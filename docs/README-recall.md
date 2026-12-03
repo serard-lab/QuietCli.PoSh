@@ -1,5 +1,24 @@
 # Recall: durable native evidence and offline analyzer development
 
+## Quick start
+
+Keep a bounded in-memory capture when you need to inspect or analyze the same result again:
+
+```powershell
+$result = quiet -AsObject -Recall -RecallMaxBytes '90KiB' -StdoutMode Bytes -Output {} executable arguments
+$analysis = Invoke-QuietRecall -InputObject $result -Output $newParser
+```
+
+For evidence that must survive the PowerShell process, explicitly save it to the durable
+Recall store and replay it later without running the native command again:
+
+```powershell
+$saved = quiet -AsObject -SaveRecall -RecallName 'build-investigation' executable arguments
+$analysis = quiet -AsObject -RecallId $saved.Recall.RecallId -Output $newParser
+```
+
+The sections below define storage, replay, integrity and retention behavior in detail.
+
 Recall separates memory retention from durable recording. All content retention is explicit; ordinary streaming still creates neither a collector nor a journal. SQLite telemetry never stores native content, recall names or callback code.
 
 ## Capture once, resume later
@@ -84,7 +103,7 @@ Each analysis receives new runtime state. Supply fresh `Data` and `State` object
 
 `quiet -RecallId` is routed before executable resolution, probes or native lifecycle control. It rejects executable arguments and native input or interaction options. Replay calls `-Output`, `-StdOut`, `-StdErr` and `-Complete` using the same dispatch rules as native analysis. `$runtime.Mode` is `Script`. `$runtime.ArgvString` contains the preserved display text or `$null` for a capture without it. Loading treats the command text as data. Replay still uses the existing offline delivery and process-control rules.
 
-In `-Complete`, use `$runtime.Recall.SourceStatus.ExitCode` for the exit code from the capture. The returned replay result exposes the same value as `$result.ExitCode`. Both yield `$null` when the capture has no recorded code. `RequestedExitCode` is available on a live invocation result. [Shared completion callback example](../readmes/README-streaming.md#read-execution-metadata-in--complete)
+In `-Complete`, use `$runtime.Recall.SourceStatus.ExitCode` for the exit code from the capture. The returned replay result exposes the same value as `$result.ExitCode`. Both yield `$null` when the capture has no recorded code. `RequestedExitCode` is available on a live invocation result. [Shared completion callback example](README-streaming.md#read-execution-metadata-in--complete)
 
 In a callback, the read-only `$runtime.IsRecall` is true during `Invoke-QuietRecall` or `quiet -RecallId`. A live command that records output with `-Recall` or `-SaveRecall` sees false. Use the flag when sharing callbacks that control a live process.
 

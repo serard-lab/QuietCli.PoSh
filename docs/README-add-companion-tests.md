@@ -1,6 +1,6 @@
 # Add a business case to a companion test suite
 
-The [monorepo companion generator](../readmes/README-add-companion.md) supplies a first test that checks module loading. Extend its runner with assertions for the business behavior your companion promises. This walkthrough follows an existing Vagrant parser case that runs without installing Vagrant or contacting a provider.
+The [monorepo companion generator](README-add-companion.md) supplies a first test that checks module loading. Extend its runner with assertions for the business behavior your companion promises. This walkthrough follows an existing Vagrant parser case that runs without installing Vagrant or contacting a provider.
 
 ## Define the fixture and its expected result
 
@@ -44,7 +44,7 @@ Keep the runner's progress and terminal report contract when adding a case. `Tes
 
 ## Check the catalogue and run the case
 
-From the monorepo root in PowerShell, with [matching local build outputs](../readmes/README-qualification-local.md#local-suites), run:
+From the monorepo root in PowerShell, with [matching local build outputs](README-qualification-local.md#local-suites), run:
 
 ```powershell
 ./scripts/Test-TestCaseMetadata.ps1 -Suite Vagrant
@@ -52,7 +52,7 @@ From the monorepo root in PowerShell, with [matching local build outputs](../rea
     -Case 'an escaped comma in Vagrant data is correctly un-escaped'
 ```
 
-The first command validates the suite's catalogue before execution. The second uses the local visible monitor. In the run directory printed by the launcher, open `summary.json` for the run result and `vagrant-suite.json` for the case details. Check the named entry in `Cases` for `State = Passed`. Expect `Passed = 1`, `Failed = 0`, `Partial = true` and `Incomplete = false` for this successful focused run. If the case is absent, compare the filter with the literal catalogue name. If it fails, read its error and the worker diagnostics beside the report. See [local reports](../readmes/README-qualification-local.md#read-the-local-reports).
+The first command validates the suite's catalogue before execution. The second uses the local visible monitor. In the run directory printed by the launcher, open `summary.json` for the run result and `vagrant-suite.json` for the case details. Check the named entry in `Cases` for `State = Passed`. Expect `Passed = 1`, `Failed = 0`, `Partial = true` and `Incomplete = false` for this successful focused run. If the case is absent, compare the filter with the literal catalogue name. If it fails, read its error and the worker diagnostics beside the report. See [local reports](README-qualification-local.md#read-the-local-reports).
 
 ## Interpret the evidence
 
@@ -63,7 +63,7 @@ The first command validates the suite's catalogue before execution. The second u
 | Dependent smoke | Selected import and integration checks run when an upstream dependency changes. |
 | Hosted qualification | The selected suite completed its required targets and evidence checks for the tested revision and reported scope. Vagrant fixture evidence does not establish real-provider coverage. |
 
-Use the [hosted qualification guide](../readmes/README-qualification-github.md) for job and receipt checks and the [Vagrant provider smoke procedure](../readmes/README-qualification-local.md#real-provider-and-interactive-console-checks) for the separate opt-in real-provider run.
+Use the [hosted qualification guide](README-qualification-github.md) for job and receipt checks and the [Vagrant provider smoke procedure](README-qualification-local.md#real-provider-and-interactive-console-checks) for the separate opt-in real-provider run.
 
 <!-- credits:begin -->
 ## Credits

@@ -121,7 +121,7 @@ selects importers; such a package is never silently classified as unused.
 The plan emits `image_suites` for product qualification and ReadyToRun. The `images` job of `companions-ci.yml` prepares these chains once per native RID and publishes a run-scoped bundle. The product and ReadyToRun jobs wait for that producer and load their image from the bundle. Standalone workflows call the same producer. Trusted upstream develop runs can also publish missing GHCR cache entries. [Linux CI images](ci/linux-images.md)
 
 Image participation per companion is `none` or `overlay` (see
-[Add a companion](../readmes/README-add-companion.md)). Test files under `test/scripts/` select the
+[Add a companion](README-add-companion.md)). Test files under `test/scripts/` select the
 tooling workflow only.
 
 The final QuietCli required CI check always runs, including documentation-only PRs.

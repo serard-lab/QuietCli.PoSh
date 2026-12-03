@@ -1,6 +1,6 @@
 # Development
 
-Automation entry points use `Verb-Noun` names and contain no functions. Put functions in `scripts/lib/*.psm1`, import with `-DisableNameChecking -ErrorAction Stop` and compose paths with `System.IO.Path`. Document the entry point and its library separately. Data profiles use `.profile.psd1`. `Test-ScriptLayout.ps1` enforces these rules through the shared local, commit and CI registry; see [the automation contract](../docs/README-automation-contracts.md).
+Automation entry points use `Verb-Noun` names and contain no functions. Put functions in `scripts/lib/*.psm1`, import with `-DisableNameChecking -ErrorAction Stop` and compose paths with `System.IO.Path`. Document the entry point and its library separately. Data profiles use `.profile.psd1`. `Test-ScriptLayout.ps1` enforces these rules through the shared local, commit and CI registry; see [the automation contract](README-automation-contracts.md).
 
 [Back to the QuietCli overview](../README.md) · [Local tests and reports](README-qualification-local.md) · [Hosted qualification](README-qualification-github.md) · [Repository and distribution](README-distribution.md)
 
@@ -10,7 +10,7 @@ on Windows, Debian, Ubuntu, Alpine and Fedora. Its host-aware installer also off
 
 The local workflow is **checkout → verify sources → build → fresh PowerShell session → import local manifests → execute → inspect YAML**. The source projects retain their internal directory and manifest names.
 
-[Internal sources and external dependency locks](../docs/README-source-identity.md) explains the Git
+[Internal sources and external dependency locks](README-source-identity.md) explains the Git
 and execution-evidence boundary. Use `Commit-Workspace.ps1` for a checked checkpoint and
 `Invoke-WorkspaceCi.ps1` for an explicitly selected test run; neither operation implies the other.
 
@@ -72,7 +72,7 @@ Data: {SdkVersion: "11.0.100"}
 Completeness: {Source: true, Analysis: true}
 ```
 
-The source manifest above loads the local Core project. The [Gallery installation guide](../docs/README-PSGallery.md) uses `FrenchExDev2.QuietCli.Core.PoSh` for both `Install-PSResource` and `Import-Module`.
+The source manifest above loads the local Core project. The [Gallery installation guide](README-PSGallery.md) uses `FrenchExDev2.QuietCli.Core.PoSh` for both `Install-PSResource` and `Import-Module`.
 
 ## Run the Git companion
 

@@ -1,6 +1,6 @@
 # Qualification on GitHub
 
-[Tests and qualification](README-qualification.md) · [Local tests and reports](README-qualification-local.md) · [CI map](../docs/ci/README.md)
+[Tests and qualification](README-qualification.md) · [Local tests and reports](README-qualification-local.md) · [CI map](ci/README.md)
 
 Use this guide to follow a pull request, a develop push, a manual run or a release tag from the impact plan through the final qualification receipt. GitHub prepares the build outputs and runs the selected test companions. Windows uses native runners and Linux uses verified Docker images.
 
@@ -11,9 +11,9 @@ The [Companions workflow](../.github/workflows/companions-ci.yml) plans product 
 - A PR uses its complete diff to select the affected groups. Core changes also request dependent integration smokes. Project references, central package consumers and inherited build files determine the affected build scope. Unclassified shared inputs request a broader product and tooling scope with a reason in the plan.
 - A push to `develop` computes a fresh before/after plan. Verified results from the same source tree may be reused in the supported scope. The plan names the selected actions and evidence. The unconditional `QuietCli required CI` check reports the required scope, including intentional documentation-only omissions.
 - Manual dispatch of `companions-ci.yml` accepts `suites` (one or more suite names, `Tooling` or the default `all`). The reusable or manually dispatched `ci.yml` accepts a single `suite`, defaulting to `All`.
-- The [release tag workflow](../.github/workflows/release-tags.yml) selects release packages. [Gallery packaging](../.github/workflows/publish-psgallery.yml) requires current-run, current-attempt `All` evidence for the exact revision before rebuilding and checking the distributions. [The release guide](../docs/README-preview-releases.md) covers publication and artifact-only previews.
+- The [release tag workflow](../.github/workflows/release-tags.yml) selects release packages. [Gallery packaging](../.github/workflows/publish-psgallery.yml) requires current-run, current-attempt `All` evidence for the exact revision before rebuilding and checking the distributions. [The release guide](README-preview-releases.md) covers publication and artifact-only previews.
 
-`All` expands to Core, Git and Vagrant through the [CI catalogue](../docs/scripts/lib/CiCompanions.md). Core runs before bounded independent companion workers. Core.Tests uses scripted Git-status fixtures and can run without the Git product module. A suite can declare tool or product prerequisites while executing only its own runner.
+`All` expands to Core, Git and Vagrant through the [CI catalogue](scripts/lib/CiCompanions.md). Core runs before bounded independent companion workers. Core.Tests uses scripted Git-status fixtures and can run without the Git product module. A suite can declare tool or product prerequisites while executing only its own runner.
 
 [Tooling](../.github/workflows/tooling-ci.yml) has its own scope. Path-filtered [script documentation](../.github/workflows/scripts-docs-check.yml) and [credits](../.github/workflows/sync-credits-check.yml) checks cover repository contracts. Check the impact plan to see which product suites actually ran.
 
@@ -21,7 +21,7 @@ The [Companions workflow](../.github/workflows/companions-ci.yml) plans product 
 
 PR scopes declaring Core evidence request collect_performance=true. Core profiling runs across four GA Windows combinations and four Linux containers; explicitly selected next-version Preview adds two Windows combinations. A separate instrumented pass collects PowerShell line profiles and CLR traces outside the ordinary benchmark samples. The `Readable performance evidence for the complete matrix` job verifies the eight production evidence bundles (ten with Preview) and uploads `quietcli-performance-results-<sha>-<suite>`, containing standalone `PERFORMANCES_RESULTS.html`, Markdown, JSON and integrity metadata. Download the artifact from the workflow run's **Artifacts** section and open the HTML locally. Raw profiles remain in the per-environment evidence artifacts. Missing or failed evidence prevents Core qualification; a partial report does not establish a completed matrix.
 
-`RunProfiles` and `RunProfilesMutation` qualify the profiling tools themselves, in independent tooling jobs, outside the product timing runners. Mutation uses two matrix shards, each with its own green baseline and at most two isolated workers. Completion requires all 92 source-bound mutants exactly once, all Killed, with matching revision, source hashes, seed and iterations. Each shard alone is partial evidence. The GitHub entry accepts only validated partitions under explicit shard controls and retains Partial=true; complete aggregation remains required. See [the shard execution contract](../docs/scripts/Invoke-GitHubCi.md#shard-execution-and-completion). The shard design does not enable or replace Core's selected eight- or ten-target profiling evidence. `collect_performance` controls the matrix pass. Use the [local profiling procedure](README-qualification-local.md#core-performance-evidence-and-profiling) for a focused instrumented workload. Keep profiler instrumentation outside A/A and A/B timing samples to avoid measuring the profiler's overhead as product performance.
+`RunProfiles` and `RunProfilesMutation` qualify the profiling tools themselves, in independent tooling jobs, outside the product timing runners. Mutation uses two matrix shards, each with its own green baseline and at most two isolated workers. Completion requires all 92 source-bound mutants exactly once, all Killed, with matching revision, source hashes, seed and iterations. Each shard alone is partial evidence. The GitHub entry accepts only validated partitions under explicit shard controls and retains Partial=true; complete aggregation remains required. See [the shard execution contract](scripts/Invoke-GitHubCi.md#shard-execution-and-completion). The shard design does not enable or replace Core's selected eight- or ten-target profiling evidence. `collect_performance` controls the matrix pass. Use the [local profiling procedure](README-qualification-local.md#core-performance-evidence-and-profiling) for a focused instrumented workload. Keep profiler instrumentation outside A/A and A/B timing samples to avoid measuring the profiler's overhead as product performance.
 
 To obtain profiling plus A/B evidence for a PR:
 
@@ -37,7 +37,7 @@ From the workspace root, the second step is:
 
 Replace the ref with the pushed PR branch. To rerun qualification manually as a separate run, use the same command with `-Workflow ci.yml`; that workflow defaults to `All` and `collect_performance=true`. To avoid duplicate qualification costs, the automatic PR run is normally sufficient.
 
-In GitHub, open **Actions**, choose **QuietCli2 ReadyToRun profiling**, click **Run workflow** and select the PR branch. For manual qualification choose **QuietCli2 PR**, keep `suite=All` and `collect_performance` enabled. Dispatch requires the workflow to exist on the default branch, but the selected ref need not be `develop`. See [manual dispatch](../docs/scripts/Invoke-RemoteWorkflow.md) and [the A/B report guide](../docs/README-readytorun_profiling.md#manual-github-runs-and-pr-evidence).
+In GitHub, open **Actions**, choose **QuietCli2 ReadyToRun profiling**, click **Run workflow** and select the PR branch. For manual qualification choose **QuietCli2 PR**, keep `suite=All` and `collect_performance` enabled. Dispatch requires the workflow to exist on the default branch, but the selected ref need not be `develop`. See [manual dispatch](scripts/Invoke-RemoteWorkflow.md) and [the A/B report guide](README-readytorun_profiling.md#manual-github-runs-and-pr-evidence).
 
 ## How a qualification job executes
 
@@ -143,7 +143,7 @@ The shared workflow uploads per-target Core evidence and combined performance re
 
 The [full Git qualification workflow](../.github/workflows/qualification.yml) expects a self-hosted Linux x64 Podman/KVM runner and `QUIETCLI_QUALIFICATION_CONFIG`. Its [runner](../scripts/Invoke-GitQualification.ps1) reports inventory gaps and currently ends with `QualificationRunnerNotImplemented` after valid prerequisites. Passing Git companion cases cover their reported scenarios.
 
-[Invoke-RemoteWorkflow](../docs/scripts/Invoke-RemoteWorkflow.md) lists recent runs with `-Status` or dispatches with `-Ref`. [Watch-GitHubRun](../docs/scripts/Watch-GitHubRun.md) monitors an existing `-RunId`.
+[Invoke-RemoteWorkflow](scripts/Invoke-RemoteWorkflow.md) lists recent runs with `-Status` or dispatches with `-Ref`. [Watch-GitHubRun](scripts/Watch-GitHubRun.md) monitors an existing `-RunId`.
 
 See [the PR checklist and scripted merge guide](../docs/README-pull-request-ci.md) to request additional validation and confirm its current result.
 

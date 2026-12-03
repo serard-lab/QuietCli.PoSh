@@ -43,7 +43,7 @@ Qualify Core with the locked Windows Preview hosts alongside the production matr
 
 ## CI results
 
-The diff controls obligatory qualification. Checked options add work, and a change to the description starts a fresh PR run. The standard Core profiling follows Core qualification. ReadyToRun requires complete measurements when selected. Either direction of the performance result is valid. A manual ReadyToRun run remains informational.
+The diff controls obligatory qualification. Script and documentation contract workflows run their own filtered checks; their workflow files do not select every product or the full tooling campaign. A change limited to a companion's test project runs that companion without dependent runtime smokes. Checked options add work, and a change to the description starts a fresh PR run. The standard Core profiling follows Core qualification. ReadyToRun requires complete measurements when selected. Either direction of the performance result is valid. A manual ReadyToRun run remains informational.
 
 For mutation or companion profiling results, open the GitHub Actions run summary and download the campaign artifact. Open `report.html` in a browser or view the measurement tables in `report.md`. Both reports show the original campaign outcome. The artifact also contains the available JSON evidence. [Campaign report evidence](scripts/lib/CampaignReports.md)
 

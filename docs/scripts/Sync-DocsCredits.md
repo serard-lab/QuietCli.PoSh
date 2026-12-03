@@ -8,7 +8,7 @@ Source file: [`Sync-DocsCredits.ps1`](../../scripts/Sync-DocsCredits.ps1)
 
 This entry point preserves its parameters and defaults and forwards explicitly bound parameters, including standard preview options, to [Sync-DocsCredits.psm1](lib/Sync-DocsCredits.md). See that library for the full operation, dependencies, examples, effects and validation limits.
 
-The scan includes docs/**/*.md, root README*.md, and readmes/README-*.md.
+The scan includes docs/**/*.md and root README*.md.
 The check requires a single current credits block at the end of each document.
 `-Apply` moves misplaced blocks to the end while preserving the document body.
 
@@ -19,7 +19,7 @@ Imports its local library using `-DisableNameChecking -ErrorAction Stop` and inv
 <!-- script-contract:begin -->
 ## Execution contract
 
-Purpose: Checks or writes the mandatory CREDITS.md paragraph in docs, root READMEs and readmes/ guides.
+Purpose: Checks or writes the mandatory CREDITS.md paragraph in docs and root READMEs.
 
 Boundary: **Executable**. Preview API: **ShouldProcess**. Guarded functions: 0.
 

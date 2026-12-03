@@ -1,6 +1,6 @@
 # Commit companion boundaries and PSDrive feasibility
 
-[Hosted qualification](../../readmes/README-qualification-github.md) maps PR triggers to runners, containers, companion execution and saved GitHub evidence. See [local tests and reports](../../readmes/README-qualification-local.md) for local report paths.
+[Hosted qualification](../README-qualification-github.md) maps PR triggers to runners, containers, companion execution and saved GitHub evidence. See [local tests and reports](../README-qualification-local.md) for local report paths.
 
 ## Local checkpoint versus CI qualification
 

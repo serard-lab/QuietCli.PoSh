@@ -1,6 +1,46 @@
 # QuietCli configuration reference
 
-[Configuration guide](../readmes/README-configuration.md) · [Delivery identity and token measurements](README-measurements-delivery-identity.md)
+[QuietCli overview](../README.md) · [Delivery identity and token measurements](README-measurements-delivery-identity.md)
+
+## Quick start
+
+In PowerShell with the installed Core module, create a template at the configured location if
+the file does not exist:
+
+```powershell
+Import-Module FrenchExDev2.QuietCli.Core.PoSh -ErrorAction Stop
+$configDirectory = $env:QUIETCLI_CONFIG_DIRECTORY
+if ([string]::IsNullOrEmpty($configDirectory)) {
+    $configDirectory = [IO.Path]::Combine($HOME, '.quietcli')
+}
+$configPath = [IO.Path]::Combine($configDirectory, 'config.yaml')
+if (-not (Test-Path -LiteralPath $configPath)) {
+    New-QuietCliConfiguration -Path $configPath
+}
+```
+
+For a new configuration, save this minimal `config.yaml` as UTF-8. It sets the default
+JSON/YAML delivery budget to 2,048 bytes; other settings use their built-in values.
+
+```yaml
+schemaVersion: 1
+delivery:
+  maxOutputBytes: 2048
+```
+
+Validate a saved file, explicitly reload it, and inspect the effective settings:
+
+```powershell
+$validation = Test-QuietCliConfiguration -Path $configPath
+if (-not $validation.IsValid) {
+    $validation.Errors
+    throw 'Fix the configuration errors before reloading.'
+}
+Import-QuietCliConfiguration -Path $configPath -ErrorAction Stop
+$effective = Get-QuietCliConfiguration
+$effective.Configuration
+$effective.Origins
+```
 
 ## Loading and precedence
 
@@ -62,7 +102,7 @@ Relative YAML paths resolve against the configuration file directory. Only a lea
 ./scripts/Invoke-WorkspaceCi.ps1 -Suite ConfigurationDelivery -SkipBuild
 ```
 
-The suite uses owned temporary configuration and database files, both hosting modes, generated Unicode and scalar properties, malformed YAML/UTF-8 inputs, and targeted PowerShell/C# source mutants. It also exercises historical SQLite fixtures and transaction conflicts for the [delivery measurement contract](README-measurements-delivery-identity.md). See the [local test guide](../readmes/README-qualification-local.md) for the visible monitor and reports.
+The suite uses owned temporary configuration and database files, both hosting modes, generated Unicode and scalar properties, malformed YAML/UTF-8 inputs, and targeted PowerShell/C# source mutants. It also exercises historical SQLite fixtures and transaction conflicts for the [delivery measurement contract](README-measurements-delivery-identity.md). See the [local test guide](README-qualification-local.md) for the visible monitor and reports.
 
 <!-- credits:begin -->
 ## Credits

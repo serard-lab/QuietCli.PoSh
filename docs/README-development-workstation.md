@@ -1,6 +1,6 @@
 # Development workstation
 
-[Development workflow](README-development.md) · [Local tests and reports](README-qualification-local.md) · [Workstation maintenance](README-development-workstation-maintenance.md) · [Documentation index](../docs/README.md)
+[Development workflow](README-development.md) · [Local tests and reports](README-qualification-local.md) · [Workstation maintenance](README-development-workstation-maintenance.md) · [Documentation index](README.md)
 
 Install **PowerShell Core 7.6 or later first**, obtain this repository, then run
 `scripts/Install-DevelopmentWorkstation.ps1`. The installer prepares a complete workstation by default.
@@ -61,7 +61,7 @@ After activation, 0.8.0 supports listing with `list --jobs`, definition checks w
 execution with `run --runtime podman`, and interactive use with `tui --runtime podman`.
 It has no `plan`, general JSON output or MCP interface. Emulation runs commands and is not a dry run.
 The planned PowerShell helpers and their `-WhatIf` contract are documented in
-[scripts to create](../docs/scripts/README-wrkflw-plan.md); they are not implemented commands.
+[scripts to create](scripts/README-wrkflw-plan.md); they are not implemented commands.
 Installing or checking wrkflw does not launch any workflow, container or remote run. Existing test
 monitors, CI images and release qualification remain required for actual execution.
 
@@ -238,7 +238,7 @@ For an existing checkout, change to its root and skip the clone.
 
 Editor setup installs/updates the saved [Insiders extension inventory](../build/vscode-extensions.json)
 through `Sync-DevelopmentEditorExtensions.ps1 -Update`. See the [extension export and synchronization
-guide](../docs/README-development-editor-extensions.md) for `-Export`, `-Update`, `-WhatIf`, release preferences
+guide](README-development-editor-extensions.md) for `-Export`, `-Update`, `-WhatIf`, release preferences
 and standalone Stable/Insiders examples. Use `-ExtensionManifest` to select another inventory.
 
 ```powershell
@@ -369,7 +369,7 @@ all download/install effects.
 
 Open a fresh PowerShell session after rebuilding loaded assemblies. Follow [local tests and reports](README-qualification-local.md) to select and run a suite or a native PTY campaign. See [hosted qualification](README-qualification-github.md) for the Windows and Linux matrix and its evidence.
 
-Internal source edits need no lock refresh. [Source identity](../docs/README-source-identity.md) explains committed sources, dirty-content evidence and external pins. Builds verify the bundled PTY bridges. To rebuild the C source explicitly, use [Build-PtyBridge](../docs/scripts/Build-PtyBridge.md) with `-CompilerPath $env:QUIETCLI_DEVELOPMENT_ZIG`.
+Internal source edits need no lock refresh. [Source identity](../docs/README-source-identity.md) explains committed sources, dirty-content evidence and external pins. Builds verify the bundled PTY bridges. To rebuild the C source explicitly, use [Build-PtyBridge](scripts/Build-PtyBridge.md) with `-CompilerPath $env:QUIETCLI_DEVELOPMENT_ZIG`.
 
 Use [workstation maintenance](README-development-workstation-maintenance.md) to run disposable installation tests and clean up expired runs.
 

@@ -1,6 +1,6 @@
 # Delivery identity and token measurements
 
-[Measurements and privacy](../readmes/README-measurements.md) · [Allocation and delivery metrics](README-allocation-and-delivery-metrics.md) · [SQLite schema and queries](README-sqlite-schema-and-queries.md)
+[Measurements and privacy](README-measurements.md) · [Allocation and delivery metrics](README-allocation-and-delivery-metrics.md) · [SQLite schema and queries](README-sqlite-schema-and-queries.md)
 
 ## Representation and token counts
 

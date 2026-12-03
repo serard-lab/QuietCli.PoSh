@@ -36,7 +36,7 @@ $result.Outcome
 $result.Data | Select-Object Branch, Counts, AnswerComplete
 ```
 
-Before basing an automated decision on the result, check `Outcome`, `Completeness`, `Error` and `Data.AnswerComplete`. [Streaming and result contract](../../../../readmes/README-streaming.md)
+Before basing an automated decision on the result, check `Outcome`, `Completeness`, `Error` and `Data.AnswerComplete`. [Streaming and result contract](../../../../docs/README-streaming.md)
 
 The local result also includes entries, upstream state, in-progress operations and a compact `Digest`.
 Use `quiet -Watch 200ms git status` at an interactive prompt to monitor the working tree, or
@@ -79,7 +79,7 @@ try {
 
 [Create a handler based on Git](../../../../docs/README-create-git-handler.md) shows how to register and assert one form.
 
-[Git test companion](../../test/FrenchExDev2.QuietCli.Git.Tests.PoSh/README.md) · [Qualification and CI](../../../../readmes/README-qualification-github.md) · [Audit index](../../../../docs/README.md#dated-audits-and-evidence)
+[Git test companion](../../test/FrenchExDev2.QuietCli.Git.Tests.PoSh/README.md) · [Qualification and CI](../../../../docs/README-qualification-github.md) · [Audit index](../../../../docs/README.md#dated-audits-and-evidence)
 
 ## Credits
 

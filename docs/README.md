@@ -4,13 +4,13 @@ Start with the [product README](../README.md) for installation, requirements and
 
 ## Usage guides
 - [First-time Windows bootstrap](./README-first-setup.md)
-- [.NET SDK installation and global.json updates](../readmes/README-dotnet-and-global-dot-json.md): release checks, verified portable SDKs, optional images and backed-up SDK pins.
-- [Streaming, callbacks and results](../readmes/README-streaming.md): build business projections and interpret outcome, execution and completeness.
-- [Recall](../readmes/README-recall.md): capture native evidence explicitly and analyze it again without rerunning the command.
-- [Hosting and native transports](../readmes/README-hosting.md): choose engine hosting and understand pipes and PTY.
-- [Configuration](../readmes/README-configuration.md): create a minimal YAML file, validate it, reload it and inspect active settings.
-- [Measurements and privacy](../readmes/README-measurements.md): interpret measured volumes, delivery budgets and retention boundaries.
-- [QuietCli with AI agents](../readmes/README-agents.md): install production instructions for an agent.
+- [.NET SDK installation and global.json updates](README-dotnet-and-global-dot-json.md): release checks, verified portable SDKs, optional images and backed-up SDK pins.
+- [Streaming, callbacks and results](README-streaming.md): build business projections and interpret outcome, execution and completeness.
+- [Recall](README-recall.md): capture native evidence explicitly and analyze it again without rerunning the command.
+- [Hosting and native transports](README-hosting.md): choose engine hosting and understand pipes and PTY.
+- [Configuration](README-configuration.md): create a minimal YAML file, validate it, reload it and inspect active settings.
+- [Measurements and privacy](README-measurements.md): interpret measured volumes, delivery budgets and retention boundaries.
+- [QuietCli with AI agents](README-agents.md): install production instructions for an agent.
 - [PowerShell Gallery installation](README-PSGallery.md): install packages and check runtime and platform requirements.
 
 ## How to
@@ -19,9 +19,9 @@ Start with the [product README](../README.md) for installation, requirements and
 
 ## Companions
 
-- [Use a companion](../readmes/README-modules.md) · import a module, inspect its handlers and check a first result.
+- [Use a companion](README-modules.md) · import a module, inspect its handlers and check a first result.
 - [Write a handler](README-create-git-handler.md) · try a Git handler, load it from a standalone module and verify its output. See [handler selection and diagnostics](README-companion-handler-selection.md) for the runtime contract.
-- [Integrate and test a companion](../readmes/README-add-companion.md) · create a monorepo group and connect it to CI. Follow [the Vagrant test example](README-add-companion-tests.md) to register and verify a business case.
+- [Integrate and test a companion](README-add-companion.md) · create a monorepo group and connect it to CI. Follow [the Vagrant test example](README-add-companion-tests.md) to register and verify a business case.
 
 ### Products and test suites
 
@@ -59,7 +59,7 @@ The [agent documentation index](agents/README.md) identifies distributed instruc
 
 ## Development, CI and distribution
 
-- [GitHub workflows](../readmes/README-github-workflows.md) and the [generated Mermaid diagrams](README-github-workflows-diagrams.md).
+- [GitHub workflows](README-github-workflows.md) and the [generated Mermaid diagrams](README-github-workflows-diagrams.md).
 - [Pull requests and CI options](README-pull-request-ci.md) · create a PR with the standard checklist and optional footer.
 - [CI map and source-change landmarks](ci/README.md): workflow routing, dates/commits, script responsibilities and evidence boundaries.
 - [Companion layout and selective CI](README-companion-layout-and-ci.md): grouped sources, local solutions, generated workflow profiles and dependency smokes.
@@ -72,24 +72,24 @@ The [agent documentation index](agents/README.md) identifies distributed instruc
 
 Repository development follows the root [AGENTS.md](../AGENTS.md). Consumer-project agent instructions are documented separately in the [agent index](agents/README.md).
 
-- [Development](../readmes/README-development.md): source checkout, prerequisites and builds.
+- [Development](README-development.md): source checkout, prerequisites and builds.
 - [Internal sources and external dependency locks](README-source-identity.md): Git identity, dirty-content evidence, external pins and separate commit/test commands.
 - [Local scriptblock launcher](scripts/Invoke-Quiet.md): load checkout Core and run `-Code { param($runtime) ... }` in the current process.
-- [Resources](../readmes/README-resources.md): pinned payload preparation, optional archive caches and the [generated inventory and code dependencies](resources/README.md).
+- [Resources](README-resources.md): pinned payload preparation, optional archive caches and the [generated inventory and code dependencies](resources/README.md).
 - [Automation requirements as code](README-automation-contracts.md): workflow receipts, shared commit checks, script logging policy and the [complete preview review](scripts/preview-support.md).
 - [Projects, suites and package eligibility](README-workspace-projects.md): reusable manifest discovery, dynamic suite parameters and explicit public-package policy.
-- [Development workstation](../readmes/README-development-workstation.md): platform-specific installations and the host-aware prerequisite installer, including VS Code Stable/Insiders.
-  - [Workstation maintenance](../readmes/README-development-workstation-maintenance.md): disposable installation smoke tests, diagnostics and ownership-based cleanup.
-- [.NET provisioning and SDK pins](README-dotnet-provisioning.md) covers portable SDK installation and pin updates. [.NET release readiness](README-dotnet-readiness.md) covers archive, image and runtime checks. The [SDK and Crossgen2 readiness guide](../readmes/README-agents-sdk-readiness.md) covers ReadyToRun feasibility for the pinned SDK.
+- [Development workstation](README-development-workstation.md): platform-specific installations and the host-aware prerequisite installer, including VS Code Stable/Insiders.
+  - [Workstation maintenance](README-development-workstation-maintenance.md): disposable installation smoke tests, diagnostics and ownership-based cleanup.
+- [.NET provisioning and SDK pins](README-dotnet-provisioning.md) covers portable SDK installation and pin updates. [.NET release readiness](README-dotnet-readiness.md) covers archive, image and runtime checks. The [SDK and Crossgen2 readiness guide](README-agents-sdk-readiness.md) covers ReadyToRun feasibility for the pinned SDK.
 - [Local workflows with wrkflw](scripts/README-wrkflw-plan.md): pinned workstation integration, released capabilities and the explicit backlog of PowerShell usage helpers.
 - [CI execution model](ci/execution-model.md): shared workers, GitHub/local boundaries, Linux routing, qualification gates and Gallery publication.
 - [Deterministic local/GitHub environment](ci/environment.md): dotenv editing, runtime precedence, generated presets and the RAC-ENV-001 contract.
 - [Editor extensions](README-development-editor-extensions.md): export the installed inventory and install/update the saved set in Stable or Insiders with `-WhatIf` and `-Update`.
-- [Tests and qualification](../readmes/README-qualification.md) links to two paths.
-  - [Local tests and reports](../readmes/README-qualification-local.md): suite selection, visible monitoring, opt-in campaigns and saved results.
-  - [Hosted qualification on GitHub](../readmes/README-qualification-github.md): workflow triggers, selected matrices, required reports and exclusions.
+- [Tests and qualification](README-qualification.md) links to two paths.
+  - [Local tests and reports](README-qualification-local.md): suite selection, visible monitoring, opt-in campaigns and saved results.
+  - [Hosted qualification on GitHub](README-qualification-github.md): workflow triggers, selected matrices, required reports and exclusions.
 - [Commit-suite boundaries and PSDrive feasibility](testing/commit-workspace.md): optional local campaigns, integration labels, physical Git fixtures and pure logic separation.
-- [Repository and distribution](../readmes/README-distribution.md): monorepo layout, packaging and publication gates.
+- [Repository and distribution](README-distribution.md): monorepo layout, packaging and publication gates.
 - [Credits and syncing](README-credits-and-syncing.md): why `CREDITS.md` is generated, the two sync scripts, their check/apply workflows and how to run the sync locally.
 - [Every script has a doc](README-scripts-have-docs.md): the `docs/scripts/` documentation gate, the generated [index](scripts/README.md), and its check/apply workflows.
 - [Script tests](../test/scripts/README.md): Pester 6 unit and integration tests of `scripts/`, run by [Invoke-ScriptsTests](scripts/Invoke-ScriptsTests.md), with property/fuzz helpers, coverage inventory, PSScriptAnalyzer and [AST mutation](scripts/Invoke-ScriptsMutation.md).
@@ -121,7 +121,7 @@ These reports describe their recorded revisions, environments and executed scope
 - 9 November 2026: [Alpine recipe correction, rebuilt image and default-host/SDK smoke](audits/2026-11-09-alpine-image-recipe.md) and its [evidence JSON](audits/2026-11-09-alpine-image-recipe.json).
 - 14 November 2026: [Git status repository states, classified errors, profiles and hot-path view](audits/2026-11-14-git-status-states-profiles.md).
 
-- [Archived Core README proposal](../readmes/README-proposal.md): historical draft. Use the [maintained Core README](../src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/README.md) for current instructions.
+- [Archived Core README proposal](README-proposal.md): historical draft. Use the [maintained Core README](../src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/README.md) for current instructions.
 
 ## Automation contracts
 

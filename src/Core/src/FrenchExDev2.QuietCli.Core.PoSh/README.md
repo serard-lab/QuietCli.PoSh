@@ -11,7 +11,7 @@
 ## What Core provides
 
 - **Native execution:** process startup, streamed stdout/stderr, stdin, cancellation, timeouts and terminal transports.
-- **Business callbacks:** `-Output`, `-StdOut` and `-StdErr` accumulate caller-local data. `-Complete` can use the command line and exit code when it builds the business result. [Execution metadata in `-Complete`](../../../../readmes/README-streaming.md#read-execution-metadata-in--complete)
+- **Business callbacks:** `-Output`, `-StdOut` and `-StdErr` accumulate caller-local data. `-Complete` can use the command line and exit code when it builds the business result. [Execution metadata in `-Complete`](../../../../docs/README-streaming.md#read-execution-metadata-in--complete)
 - **Business events:** `$runtime.Emit($kind, $data)` creates a `QuietCli2.Event` with `Type = $kind` and customizable `Data`, then notifies per-call `-Listeners`. Explicit `-CollectEvents` retains ordered events and adds an `Events` snapshot to the result. Default invocations retain none. `-UI` exposes explicit live presentation lanes.
 - **Explicit results:** `Outcome`, `ExitCode`, `Execution`, `Completeness` and errors describe the process and analysis.
 - **Controlled delivery:** local objects with `-AsObject`, or bounded JSON/YAML views with measured delivery sizes.
@@ -20,7 +20,7 @@
 
 Command-specific parsing belongs in callbacks or companion modules. Core does not automatically supply business semantics for every executable.
 
-Call `$runtime.Exit(0)` from `-Output` to stop the running child when the callback has enough information. QuietCli drains pending output and invokes `-Complete`. The result exposes the observed native `ExitCode` and the status supplied by the callback in `RequestedExitCode`. [Streaming and result contract](../../../../readmes/README-streaming.md)
+Call `$runtime.Exit(0)` from `-Output` to stop the running child when the callback has enough information. QuietCli drains pending output and invokes `-Complete`. The result exposes the observed native `ExitCode` and the status supplied by the callback in `RequestedExitCode`. [Streaming and result contract](../../../../docs/README-streaming.md)
 
 ## Requirements
 
@@ -32,7 +32,7 @@ Call `$runtime.Exit(0)` from `-Output` to stop the running child when the callba
 | Isolated hosting | `Process` requires the pinned .NET 11 runtime for the selected architecture |
 | Native tools | Install the executables you intend to invoke separately |
 
-A built module needs no SDK to import or use. Import does not compile C#, start the engine or run a native command. Distributed targets and executed qualification are separate; see [tests and qualification](../../../../readmes/README-qualification.md).
+A built module needs no SDK to import or use. Import does not compile C#, start the engine or run a native command. Distributed targets and executed qualification are separate; see [tests and qualification](../../../../docs/README-qualification.md).
 
 ## Installation
 
@@ -146,7 +146,7 @@ Data: {SdkVersion: "11.0.100"}
 Completeness: {Source: true, Analysis: true}
 ```
 
-The native version line becomes a typed object with one `SdkVersion` property. `.OnFailure(...)` checks the outcome, both completeness flags and the error list before delivery. Use `.OnSuccess(...)` for the other branch and `.AsSuccessWhen(...)` or `.AsFailureWhen(...)` for caller-specific rules. See [fluent result handling](../../../../readmes/README-streaming.md#handle-success-and-failure).
+The native version line becomes a typed object with one `SdkVersion` property. `.OnFailure(...)` checks the outcome, both completeness flags and the error list before delivery. Use `.OnSuccess(...)` for the other branch and `.AsSuccessWhen(...)` or `.AsFailureWhen(...)` for caller-specific rules. See [fluent result handling](../../../../docs/README-streaming.md#handle-success-and-failure).
 
 ## Contract
 
@@ -156,7 +156,7 @@ The native version line becomes a typed object with one `SdkVersion` property. `
 
 Native streams are consumed once through bounded buffers. Without explicit Recall capture/recording, there is no cumulative raw capture, spool or content history. Byte events expose transient `Bytes` and `ByteCount`; strict incremental UTF-8 decoding and delimiter framing reject invalid input, incomplete characters and oversized records.
 
-`-AsObject` returns the envelope without traversing, serializing or transferring business `Data` to the engine. `ConvertTo-QuietJson`, `ConvertTo-QuietYaml` and `Out-QuietResult` apply item, structural and encoded-byte budgets. `Deliveries[0]` contains the most recent delivered text and identifier; successive delivery strings do not accumulate. See [streaming, callbacks and results](../../../../readmes/README-streaming.md).
+`-AsObject` returns the envelope without traversing, serializing or transferring business `Data` to the engine. `ConvertTo-QuietJson`, `ConvertTo-QuietYaml` and `Out-QuietResult` apply item, structural and encoded-byte budgets. `Deliveries[0]` contains the most recent delivered text and identifier; successive delivery strings do not accumulate. See [streaming, callbacks and results](../../../../docs/README-streaming.md).
 
 ## Hosting, runtime and transports
 
@@ -168,7 +168,7 @@ The six architecture-specific publications under `lib/engine/<RID>` serve isolat
 
 The callback runtime exposes `Request`, `Data`, `State`, `Execution`, `Children`, identifiers and `WriteBytes`, `WriteText`, `CompleteInput`, `ReadEvent`, `Resize`, `Cancel`. Pipes distinguish stdout/stderr; PTY merges output into `TerminalBytesRead`, with separate stream counts unknown. Windows uses ConPTY; Linux uses the verified bridge. Ending terminal input is not a pipe half-close.
 
-Nested calls inherit the measurement context and default to `Script`. Their failures remain visible even when results are assigned. `quiet -C name` leaves independent calls free to select their own context. See [hosting and native transports](../../../../readmes/README-hosting.md).
+Nested calls inherit the measurement context and default to `Script`. Their failures remain visible even when results are assigned. `quiet -C name` leaves independent calls free to select their own context. See [hosting and native transports](../../../../docs/README-hosting.md).
 
 ## Invocation modes and live dashboard
 
@@ -221,7 +221,7 @@ Explicit invocation options override the session YAML snapshot, then built-in de
 
 Explicit `-Recall -AsObject` retains bounded in-memory native evidence. `-RecallMaxBytes` accepts integral bytes, IEC sizes or `All`; `-RecallPolicy` selects `Head`, `Tail` or `HeadAndTail`. `Invoke-QuietRecall` analyzes retained evidence without executing the native command again.
 
-`-SaveRecall` writes a durable journal during execution. `-RecallName`, `Get-QuietSavedRecall` and `quiet -RecallId` support later sessions with new callbacks and projections. Default export is a streaming working directory; explicit `-Zip -Compress 0..9` selects ZIP64 transport. Evidence stays outside ordinary deliveries and SQLite. See [Recall usage](../../../../readmes/README-recall.md) and the [full contract](../../../../docs/README-recall.md).
+`-SaveRecall` writes a durable journal during execution. `-RecallName`, `Get-QuietSavedRecall` and `quiet -RecallId` support later sessions with new callbacks and projections. Default export is a streaming working directory; explicit `-Zip -Compress 0..9` selects ZIP64 transport. Evidence stays outside ordinary deliveries and SQLite. See [Recall usage](../../../../docs/README-recall.md) and the [full contract](../../../../docs/README-recall.md).
 
 ## Reusable scripts and business factories
 
@@ -339,30 +339,30 @@ For the concrete mechanics behind every rule in this section, and how a companio
 
 ## Companion modules and agent integration
 
-`Register-QuietHandler`, `Get-QuietHandler` and `Unregister-QuietHandler` manage reusable handlers. `New-QuietModule` scaffolds a companion module; executable semantics and independent assertions belong in that module and its test companion. The Git module is an example under development, with explicit coverage limits. See [companion modules](../../../../readmes/README-modules.md).
+`Register-QuietHandler`, `Get-QuietHandler` and `Unregister-QuietHandler` manage reusable handlers. `New-QuietModule` scaffolds a companion module; executable semantics and independent assertions belong in that module and its test companion. The Git module is an example under development, with explicit coverage limits. See [companion modules](../../../../docs/README-modules.md).
 
 To install agent instructions after Core is installed, use `Add-QuietAgentInstruction -Path ./project -Agents`. It copies the distributed rules/skill into the project's `.skills` directory and adds a managed reference to `AGENTS.md`, preserving existing text outside that block. `-WhatIf` previews changes; `Get-QuietAgentInstruction` reads the rules without writing files or starting the engine. These commands return text or file metadata, not native execution envelopes.
 
-See [agent integration](../../../../readmes/README-agents.md), the [Codex guide](../../../../docs/agents/codex.md) and the [agent documentation index](../../../../docs/agents/README.md).
+See [agent integration](../../../../docs/README-agents.md), the [Codex guide](../../../../docs/agents/codex.md) and the [agent documentation index](../../../../docs/agents/README.md).
 
 ## Tests and dependencies
 
-[Hosted qualification](../../../../readmes/README-qualification-github.md) explains when Core tests run, which runners/containers execute them and how to inspect actual test evidence.
+[Hosted qualification](../../../../docs/README-qualification-github.md) explains when Core tests run, which runners/containers execute them and how to inspect actual test evidence.
 
 Tests live in `FrenchExDev2.QuietCli.Core.Tests.PoSh`, with independent C# assertions and PowerShell scenarios. The SDK/runtime are pinned in `global.json` and the C# projects. Companion tests verify matching build inputs and binaries, including with `-SkipBuild`; supplied RIDs do not establish qualification of unexecuted platforms.
 
 From the monorepo root, `./scripts/Invoke-WorkspaceCi.ps1 -Suite Core -SkipBuild` runs Core with the shared visible monitor. `-Suite All` also validates the dependent Git companion. Focused `Import`, `Integration`, `RealStatus`, `Script`, Recall and other suites establish only their executed scope. Property, fuzzing and targeted mutation results remain distinct from platform/release qualification.
 
-See [local tests and reports](../../../../readmes/README-qualification-local.md) for campaigns, profiling, ReadyToRun comparisons and report locations; [Core performance evidence](PERFORMANCES.md) defines controlled workloads and measurements.
+See [local tests and reports](../../../../docs/README-qualification-local.md) for campaigns, profiling, ReadyToRun comparisons and report locations; [Core performance evidence](PERFORMANCES.md) defines controlled workloads and measurements.
 
 ## Further reading
 
 | Topic | Guide |
 | --- | --- |
 | Product overview and first examples | [QuietCli](../../../../README.md) |
-| Callbacks, results and bounded delivery | [Streaming](../../../../readmes/README-streaming.md) |
-| Engine selection, process isolation and PTY | [Hosting](../../../../readmes/README-hosting.md) |
-| Measurements, allocation and retention | [Measurements and privacy](../../../../readmes/README-measurements.md), [allocation metrics](../../../../docs/README-allocation-and-delivery-metrics.md) |
+| Callbacks, results and bounded delivery | [Streaming](../../../../docs/README-streaming.md) |
+| Engine selection, process isolation and PTY | [Hosting](../../../../docs/README-hosting.md) |
+| Measurements, allocation and retention | [Measurements and privacy](../../../../docs/README-measurements.md), [allocation metrics](../../../../docs/README-allocation-and-delivery-metrics.md) |
 | Compiled framing and PowerShell/C# responsibilities | [Hosting details](../../../../docs/README-performance-and-hosting.md), [component boundaries](../../../../docs/README-powershell-csharp-boundaries.md) |
 | All guides, CI references and dated evidence | [Documentation index](../../../../docs/README.md) |
 

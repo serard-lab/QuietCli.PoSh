@@ -1,6 +1,7 @@
-<p align="center">
-  <img src="icons/logo.png" alt="QuietCli logo" width="150px" />
-</p>
+<picture>
+ <source media="(prefers-color-scheme: dark)" srcset="icons/logo.png">
+ <source media="(prefers-color-scheme: light)" srcset="icons/logo.png">
+</picture>
 
 # QuietCli
 
@@ -8,7 +9,7 @@ QuietCli (_pronouced **Quietly**_) turns native command output into structured P
 
 Keep the result local with `-AsObject`, or share a bounded JSON or YAML view. Each result reports the execution outcome and whether the output and analysis are complete.
 
-**Preview.** APIs and companion coverage may change. [Tests and qualification](readmes/README-qualification.md)
+**Preview.** APIs and companion coverage may change. [Tests and qualification](docs/README-qualification.md)
 
 ## How to install
 
@@ -25,7 +26,7 @@ Import-Module FrenchExDev2.QuietCli.Core.PoSh -ErrorAction Stop
 
 ### From a source checkout
 
-From the repository root, use Git and the [.NET SDK pinned in `global.json`](global.json) to build Core. [SDK setup](readmes/README-dotnet-and-global-dot-json.md)
+From the repository root, use Git and the [.NET SDK pinned in `global.json`](global.json) to build Core. [SDK setup](docs/README-dotnet-and-global-dot-json.md)
 
 ```powershell
 ./scripts/Initialize-Workspace.ps1 -Restore
@@ -57,7 +58,7 @@ $result.OnFailure({
 }).Data
 ```
 
-[Streaming, callbacks and results](readmes/README-streaming.md) · [Bounded delivery and privacy](readmes/README-measurements.md)
+[Streaming, callbacks and results](docs/README-streaming.md) · [Bounded delivery and privacy](docs/README-measurements.md)
 
 <a name="example-a-companion-module-git-under-development"></a>
 
@@ -69,8 +70,8 @@ $result.OnFailure({
 ## Documentation
 
 - [Documentation index](docs/README.md) for all guides, module READMEs, CI and audits.
-- [AI agent setup](readmes/README-agents.md) for Codex and Claude Code.
-- [Recall](readmes/README-recall.md) for capturing native output on demand and analyzing it later.
+- [AI agent setup](docs/README-agents.md) for Codex and Claude Code.
+- [Recall](docs/README-recall.md) for capturing native output on demand and analyzing it later.
 
 ## License
 

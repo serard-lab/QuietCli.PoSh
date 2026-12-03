@@ -4,7 +4,7 @@ QuietCli is the product. Install its Core module as `FrenchExDev2.QuietCli.Core.
 
 ## Runtime requirements and supported platforms
 
-Use PowerShell Core 7.6+ and install the native executables you plan to run. The distributed module runs without the .NET SDK. In the default `Auto` mode, a CLR 10 host uses the integrated .NET 10 engine and a CLR 11+ host uses the compatible .NET 11 engine. Explicit `Process` mode requires the pinned .NET 11 RC runtime `11.0.0-rc.3.26522.148` for the PowerShell process architecture. See [engine hosting](../readmes/README-hosting.md) for mode selection.
+Use PowerShell Core 7.6+ and install the native executables you plan to run. The distributed module runs without the .NET SDK. In the default `Auto` mode, a CLR 10 host uses the integrated .NET 10 engine and a CLR 11+ host uses the compatible .NET 11 engine. Explicit `Process` mode requires the pinned .NET 11 RC runtime `11.0.0-rc.3.26522.148` for the PowerShell process architecture. See [engine hosting](README-hosting.md) for mode selection.
 
 | Platform | x64 | ARM64 |
 | --- | --- | --- |
@@ -24,7 +24,7 @@ Install-PSResource -Name FrenchExDev2.QuietCli.Core.PoSh -Repository PSGallery -
 Import-Module FrenchExDev2.QuietCli.Core.PoSh -ErrorAction Stop
 ```
 
-Continue with the [quick start](../README.md#quick-start) or [configure QuietCli](../readmes/README-configuration.md).
+Continue with the [quick start](../README.md#quick-start) or [configure QuietCli](README-configuration.md).
 
 ## Prerelease installation
 

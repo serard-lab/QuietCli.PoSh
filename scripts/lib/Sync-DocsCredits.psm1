@@ -2,9 +2,9 @@ function Invoke-QuietScriptSyncDocsCredits {
 #requires -Version 7.6
 <#
 .SYNOPSIS
-Checks or writes the mandatory CREDITS.md paragraph in docs, root READMEs and readmes/ guides.
+Checks or writes the mandatory CREDITS.md paragraph in docs and root READMEs.
 .DESCRIPTION
-Every docs/**/*.md file (recursively, by default), root README*.md and readmes/README-*.md file must
+Every docs/**/*.md file (recursively, by default) and root README*.md file must
 end with a regex-identifiable block, surrounded by <!-- credits:begin --> / <!-- credits:end -->
 markers, linking the mandatory CREDITS.md file. Default (no -Apply) mode only reports each file's
 compliance state and writes nothing. -Apply writes the missing or stale block into every
@@ -18,7 +18,7 @@ Documentation directory scanned for *.md files. Defaults to docs under this repo
 Every docs/**/*.md file is scanned by default, including the agents, audits and ci subfolders; use
 -NoRecurse to check only its direct children.
 .PARAMETER RootPath
-Repository root scanned for README*.md files and readmes/README-*.md guides. Defaults to this
+Repository root scanned for README*.md files. Defaults to this
 script's workspace root.
 .PARAMETER CreditsPath
 Path to the mandatory CREDITS.md file. Defaults to CREDITS.md at this repository root.
@@ -53,11 +53,7 @@ if (-not (Test-Path -LiteralPath $CreditsPath)) { throw "CreditsFileMissing: $Cr
 $creditsFullPath = (Resolve-Path -LiteralPath $CreditsPath).Path
 $creditsName = Split-Path -Leaf $CreditsPath
 
-$files = @(
-    Get-ChildItem -LiteralPath $DocsPath -Filter '*.md' -File -Recurse:(-not $NoRecurse)
-    Get-ChildItem -LiteralPath $RootPath -Filter 'README*.md' -File
-    Get-QuietReadmeGuideFiles -RootPath $RootPath
-) | Where-Object { $_.FullName -ne $creditsFullPath } | Sort-Object FullName -Unique
+$files = @(Get-QuietDocsCreditsFiles -DocsPath $DocsPath -RootPath $RootPath -ExcludedFilePath $creditsFullPath -NoRecurse:$NoRecurse)
 
 $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 $portableAgentDocs = @('agents/AGENTS.md', 'agents/SKILL.md') | ForEach-Object { [IO.Path]::GetFullPath(([IO.Path]::Combine($DocsPath,$_))) }
@@ -122,6 +118,32 @@ function Get-QuietDocsCreditsBlocks {
     }
 }
 
+function Get-QuietDocsCreditsFiles {
+    <#
+    .SYNOPSIS
+    Finds Markdown documents covered by the repository credits footer.
+    .PARAMETER DocsPath
+    Documentation directory.
+    .PARAMETER RootPath
+    Repository root containing root README files.
+    .PARAMETER ExcludedFilePath
+    Resolved path to the credits file, excluded from the result.
+    .PARAMETER NoRecurse
+    Scans only direct children of the documentation directory.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$DocsPath,
+        [Parameter(Mandatory)][string]$RootPath,
+        [Parameter(Mandatory)][string]$ExcludedFilePath,
+        [switch]$NoRecurse
+    )
+
+    @(
+        Get-ChildItem -LiteralPath $DocsPath -Filter '*.md' -File -Recurse:(-not $NoRecurse)
+        Get-ChildItem -LiteralPath $RootPath -Filter 'README*.md' -File
+    ) | Where-Object { $_.FullName -ne $ExcludedFilePath } | Sort-Object FullName -Unique
+}
+
 function Format-QuietDocsCreditsBlock {
     <#
     .SYNOPSIS
@@ -138,20 +160,6 @@ function Format-QuietDocsCreditsBlock {
         "This document is covered by the mandatory [CREDITS.md]($Link), which records the licenses of all softwares which have QuietCli companions",
         '<!-- credits:end -->'
     ) -join "`n"
-}
-
-function Get-QuietReadmeGuideFiles {
-    <#
-    .SYNOPSIS
-    Finds the README guides directly under the workspace readmes directory.
-    .PARAMETER RootPath
-    Workspace containing the optional readmes directory.
-    #>
-    param([string]$RootPath)
-    $readmesPath = [IO.Path]::Combine($RootPath, 'readmes')
-    if (Test-Path -LiteralPath $readmesPath -PathType Container) {
-        Get-ChildItem -LiteralPath $readmesPath -Filter 'README-*.md' -File
-    }
 }
 
 Export-ModuleMember -Function 'Invoke-QuietScriptSyncDocsCredits','Format-QuietDocsCreditsBlock'

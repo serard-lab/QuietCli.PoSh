@@ -1,6 +1,6 @@
 # sync-credits-check.yml
 
-<!-- workflow-source-sha256: 3C01691F0C36EE381E88F195AF62C84B6FA56EAA75207F35FBF78927D7781454 -->
+<!-- workflow-source-sha256: A6816FA98B86130AA2889CB210A7830230491EA95396F23E0574DAB309331ECF -->
 
 ## Purpose
 
@@ -8,7 +8,7 @@ Read-only validation of aggregate credits and mandatory documentation footers.
 
 ## Triggers
 
-PR/develop path filters cover documentation, root READMEs, `readmes/README-*.md` guides, module license credits, CREDITS.md, the relevant generator/project scripts and these credits workflows. Manual dispatch is available.
+PR/develop path filters cover documentation, root READMEs, module license credits, CREDITS.md, the relevant generator/project scripts and these credits workflows. Manual dispatch is available.
 
 <!-- workflow-generated:begin -->
 

@@ -10,8 +10,8 @@ Implements `Invoke-QuietScriptSyncDocsCredits` and exports `Format-QuietDocsCred
 
 ## Purpose
 
-The repository requires a credits footer in every `docs/**/*.md` file, every root
-`README*.md` file and every `readmes/README-*.md` guide. The generated footer links to the
+The repository requires a credits footer in every `docs/**/*.md` file and every root
+`README*.md` file. The generated footer links to the
 mandatory `CREDITS.md` (produced by `Sync-Credits.ps1`). This solves the problem of license
 attribution being easy to omit or let drift as documentation grows — instead of trusting every doc
 author to remember the paragraph, this script can both audit (default) and repair (`-Apply`) every
@@ -42,7 +42,7 @@ param(
 
 - `DocsPath` (string, optional) — documentation directory scanned recursively for `*.md`. Defaults to
   `docs` at the repository root.
-- `RootPath` (string, optional) — repository root scanned for `README*.md` and direct `readmes/README-*.md` guides. Defaults
+- `RootPath` (string, optional) — repository root scanned for `README*.md`. Defaults
   to the script's parent directory.
 - `CreditsPath` (string, optional) — the mandatory credits file every document must link to. Defaults
   to `CREDITS.md` at the repository root.
@@ -98,6 +98,8 @@ Examples (from the doc comment):
   wiring, including staged documentation. `AgentInstructions.Tests.ps1` independently checks the
   self-contained distributed result and rejects relative-link document mutants.
   `Sync-DocsCredits.Tests.ps1` covers footer placement, preservation of Markdown and preview behavior.
+  `ReadmeRelocation.Tests.ps1` checks recursive docs scanning, root README coverage and exclusion of
+  files outside those locations.
 - No security concern: operates only on repository-local Markdown files with no secrets or network
   involvement.
 
@@ -109,7 +111,7 @@ surrounding document.
 <!-- script-contract:begin -->
 ## Execution contract
 
-Purpose: Checks or writes the mandatory CREDITS.md paragraph in docs, root READMEs and readmes/ guides.
+Purpose: Checks or writes the mandatory CREDITS.md paragraph in docs and root READMEs.
 
 Boundary: **Library**. Preview API: **Library**. Guarded functions: 1.
 

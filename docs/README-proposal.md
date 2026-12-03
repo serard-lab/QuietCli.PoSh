@@ -1,4 +1,8 @@
-# QuietCli Core
+# QuietCli Core (historical proposal)
+
+> Historical proposal retained for context. It is not current product documentation; use the
+> maintained [Core README](../src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/README.md) and the
+> [documentation index](README.md) for current instructions.
 
 > **Archived README proposal.** The [maintained Core README](../src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/README.md) provides current installation and usage instructions.
 

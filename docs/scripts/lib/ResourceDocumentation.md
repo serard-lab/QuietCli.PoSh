@@ -21,7 +21,7 @@ imported this library and call `Get-QuietResourceDocumentation -WorkspaceRoot <r
 
 ## Dependencies and effects
 
-The generated inventory links to the [resource guide](../../../readmes/README-resources.md) and the repository credits.
+The generated inventory links to the [resource guide](../../README-resources.md) and the repository credits.
 
 Reads lock/source files, returns deterministic Markdown including a Mermaid lifecycle and direct dependency references; does not load resource binaries or write files. Gallery consumers now refer to scripts/lib/Gallery.psm1; the generated inventory tracks that module's source hash and dynamic resource staging rather than the removed root Gallery.ps1 file.
 

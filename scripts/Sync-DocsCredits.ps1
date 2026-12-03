@@ -1,9 +1,9 @@
 #requires -Version 7.6
 <#
 .SYNOPSIS
-Checks or writes the mandatory CREDITS.md paragraph in docs, root READMEs and readmes/ guides.
+Checks or writes the mandatory CREDITS.md paragraph in docs and root READMEs.
 .DESCRIPTION
-Every docs/**/*.md file (recursively, by default), root README*.md and readmes/README-*.md file must
+Every docs/**/*.md file (recursively, by default) and root README*.md file must
 end with a regex-identifiable block, surrounded by <!-- credits:begin --> / <!-- credits:end -->
 markers, linking the mandatory CREDITS.md file. Default (no -Apply) mode only reports each file's
 compliance state and writes nothing. -Apply writes the missing or stale block into every
@@ -17,7 +17,7 @@ Documentation directory scanned for *.md files. Defaults to docs under this repo
 Every docs/**/*.md file is scanned by default, including the agents, audits and ci subfolders; use
 -NoRecurse to check only its direct children.
 .PARAMETER RootPath
-Repository root scanned for README*.md files and readmes/README-*.md guides. Defaults to this
+Repository root scanned for README*.md files. Defaults to this
 script's workspace root.
 .PARAMETER CreditsPath
 Path to the mandatory CREDITS.md file. Defaults to CREDITS.md at this repository root.

@@ -45,7 +45,7 @@ function Get-QuietResourceInventoryFooter {
     .SYNOPSIS
     Links the generated resource inventory to its source guide and license attribution.
     #>
-    '[Resource contract](../../readmes/README-resources.md) · [CREDITS.md](../../CREDITS.md).'
+    '[Resource contract](../README-resources.md) · [CREDITS.md](../../CREDITS.md).'
 }
 
 Export-ModuleMember -Function 'Get-QuietResourceDocumentation'

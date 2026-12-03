@@ -1,7 +1,7 @@
 name: QuietCli2 Credits sync apply
 
 # Manual only: regenerates CREDITS.md from every module's LICENSE_CREDITS.md and writes the
-# missing/stale credits footers in docs, root READMEs and readmes/ guides, then commits and
+# missing/stale credits footers in docs and root READMEs, then commits and
 # pushes that result directly to the branch this run was dispatched on. Never runs on pull_request
 # or push - triggering it is the explicit approval to write and push, per
 # docs/README-credits-and-syncing.md. Companion read-only workflow: sync-credits-check.yml.
@@ -32,7 +32,7 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
           $rootReadmes = @(Get-ChildItem -LiteralPath . -Filter 'README*.md' -File | ForEach-Object Name)
-          git add --all -- CREDITS.md docs readmes @rootReadmes
+          git add --all -- CREDITS.md docs @rootReadmes
           if (git diff --cached --quiet) {
             Write-Host 'Nothing to commit: CREDITS.md and every docs/README credits footer are already up to date.'
           } else {

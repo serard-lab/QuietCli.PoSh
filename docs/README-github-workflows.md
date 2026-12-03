@@ -1,6 +1,6 @@
 # GitHub workflows
 
-QuietCli uses GitHub Actions for automation and Mermaid to document the workflow YAML. The map shows which events start each workflow, which jobs depend on one another, and where steps call reusable workflows, local actions or repository scripts. [Open the workflow diagrams](../docs/README-github-workflows-diagrams.md)
+QuietCli uses GitHub Actions for automation and Mermaid to document the workflow YAML. The map shows which events start each workflow, which jobs depend on one another, and where steps call reusable workflows, local actions or repository scripts. [Open the workflow diagrams](README-github-workflows-diagrams.md)
 
 Read each arrow from its source to its target. An event `triggers` a workflow, a workflow `declares` a job, and a job `calls` a reusable workflow or `uses` a local action. The `depends on` arrow points from a job to a prerequisite listed in its `needs`. Flowchart nodes link to their sections in Mermaid viewers that support clicks. The table of contents, event lists and job links provide the same navigation in viewers that restrict diagram interaction. [Mermaid flowchart links](https://mermaid.js.org/syntax/flowchart.html#interaction)
 

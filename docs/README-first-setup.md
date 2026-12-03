@@ -11,3 +11,9 @@ winget install --id Redhat.Podman-Desktop
 .\scripts\Build-Workspace.ps1
 .\scripts\Invoke-Quiet.ps1 -code { quiet git status } -Companion Git
 ```
+
+<!-- credits:begin -->
+## Credits
+
+This document is covered by the mandatory [CREDITS.md](../CREDITS.md), which records the licenses of all softwares which have QuietCli companions
+<!-- credits:end -->

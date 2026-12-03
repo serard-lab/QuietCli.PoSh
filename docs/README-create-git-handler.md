@@ -82,7 +82,7 @@ try {
 
 `Probe` returns one version value and the registry caches it for this handler and executable context. `TestVersion` and `Match` each return one Boolean. `Execute` makes one business call and returns one object. The explicit stdout callback tells the nested call how to read the output, so the nested call uses direct analysis. `-HandlerId` selects the example explicitly when the Git companion is already loaded.
 
-`AsSuccessWhen` returns the same result for chaining and registers a Boolean predicate. The predicate here spells out the default rules. When it returns true, `OnSuccess` reads `git --version` with a separate callback and compares its literal record to the projected version. When it returns false, `OnFailure` throws before the independent check runs. See [fluent result handling](../readmes/README-streaming.md#handle-success-and-failure), the [runtime registry](../src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/engine/Cmdlets/HandlerCommands.cs) and the [Git version projection](../src/Git/src/FrenchExDev2.QuietCli.Git.PoSh/src/Queries.ps1).
+`AsSuccessWhen` returns the same result for chaining and registers a Boolean predicate. The predicate here spells out the default rules. When it returns true, `OnSuccess` reads `git --version` with a separate callback and compares its literal record to the projected version. When it returns false, `OnFailure` throws before the independent check runs. See [fluent result handling](README-streaming.md#handle-success-and-failure), the [runtime registry](../src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/engine/Cmdlets/HandlerCommands.cs) and the [Git version projection](../src/Git/src/FrenchExDev2.QuietCli.Git.PoSh/src/Queries.ps1).
 
 ## Load the handler from a standalone module
 
@@ -99,7 +99,7 @@ $manifestPath = [IO.Path]::Combine($scaffold.Module, "$name.psd1")
 ```
 
 1. Replace the contents of `$handlerPath` with the code above from the `$readVersion` definition through the closing brace of the `Register-QuietHandler` definition. Set `$id = 'Example.GitVersion.PoSh'` so registration and cleanup use the same ID.
-2. The generated root module already loads `src/Handler.ps1` and unregisters the handler when removed. If [adding it to the monorepo](../readmes/README-add-companion.md) instead, put the same registration file in the generated product module and add this wiring to its root `.psm1` before the export declaration. Use the actual registration ID in `OnRemove`.
+2. The generated root module already loads `src/Handler.ps1` and unregisters the handler when removed. If [adding it to the monorepo](README-add-companion.md) instead, put the same registration file in the generated product module and add this wiring to its root `.psm1` before the export declaration. Use the actual registration ID in `OnRemove`.
 
    ```powershell
    . ([IO.Path]::Combine($PSScriptRoot, 'src', 'Handler.ps1'))

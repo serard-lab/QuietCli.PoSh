@@ -3,7 +3,7 @@
 The automatic `All` path prepares one shared toolchain image per RID from the declared test requirements. Core's tests require Git even though the Core product does not depend on the Git module. Core validates first, then the other declared suites execute concurrently in separate processes inside the same runner/container. A fixture-only companion can keep `image: none`; adding a native tool requirement extends the shared image without introducing another workflow branch or build.
 
 Use this guide to integrate a companion into the QuietCli monorepo. For a module kept in your own project,
-follow the [standalone module walkthrough](../docs/README-create-git-handler.md#load-the-handler-from-a-standalone-module).
+follow the [standalone module walkthrough](README-create-git-handler.md#load-the-handler-from-a-standalone-module).
 Core owns process execution, streaming, hosting, lifecycle and bounded delivery. Keep tool-specific
 argument binding, parsing, projections and version policy in the companion and its assertions in the test project.
 
@@ -19,7 +19,7 @@ From the QuietCli repository, supply the native tool's reviewed license referenc
 ./scripts/New-QuietCompanion.ps1 -Name Packer -LicenseCreditsPath ./packer-credits.md
 ~~~
 
-The script creates `companion/packer` from updated `develop`. Add `-WithCSharp` for a parser project targeting .NET 10 and 11. Use `-GitBranch packer-parser` to select a name or `-NoGitBranch` when already on a companion branch. The initial suite checks module loading and the package starts with publication disabled. See the [generator reference](../docs/scripts/New-QuietCompanion.md).
+The script creates `companion/packer` from updated `develop`. Add `-WithCSharp` for a parser project targeting .NET 10 and 11. Use `-GitBranch packer-parser` to select a name or `-NoGitBranch` when already on a companion branch. The initial suite checks module loading and the package starts with publication disabled. See the [generator reference](scripts/New-QuietCompanion.md).
 
 ## 1. Define the business boundary
 
@@ -30,7 +30,7 @@ A command inventory is separate from semantic support.
 Use [Vagrant](../src/Vagrant/src/FrenchExDev2.QuietCli.Vagrant.PoSh/README.md) as the pure PowerShell example and
 [Git](../src/Git/src/FrenchExDev2.QuietCli.Git.PoSh/README.md) for compiled parsers and a broader command catalogue.
 See [companion modules](README-modules.md), [streaming](README-streaming.md) and
-[PowerShell/C# boundaries](../docs/README-powershell-csharp-boundaries.md).
+[PowerShell/C# boundaries](README-powershell-csharp-boundaries.md).
 
 ## 2. Add the product and test projects
 
@@ -51,7 +51,7 @@ progress contract. Imports must not rebuild, download dependencies or execute a 
 For a pure PowerShell companion, no compiled output is needed. For compiled code, add the project
 to the companion group and regenerate its solutions. Declare its `PrivateData.QuietCli.BuildProjects` outputs. The shared build and
 binary identity checks consume the same declarations:
-[compiled distributions](../docs/README-workspace-projects.md#compiled-distributions).
+[compiled distributions](README-workspace-projects.md#compiled-distributions).
 
 Stay in the monorepo. Do not create a child repository or an independent module history.
 
@@ -61,10 +61,10 @@ Register inert handlers on import. Reuse Core's execution and streaming APIs. Pr
 argument vectors and keep only explicitly required business data. Do not add automatic raw-output
 capture, output history, retries or implicit remote operations.
 
-Start with the [Git handler example](../docs/README-create-git-handler.md#register-one-form-and-verify-its-result)
+Start with the [Git handler example](README-create-git-handler.md#register-one-form-and-verify-its-result)
 for a read-only command. In a generated group, put the registration in `src/Handler.ps1` inside the product
 module. Load that file from the root `.psm1` before its export declaration and unregister the same handler
-IDs on module removal. Follow the [module wiring example](../docs/README-create-git-handler.md#load-the-handler-from-a-standalone-module).
+IDs on module removal. Follow the [module wiring example](README-create-git-handler.md#load-the-handler-from-a-standalone-module).
 With the built Core imported in a fresh PowerShell session, import the new
 product manifest by its path and verify the expected ID with `Get-QuietHandler -Binary <executable>`.
 Call a supported read-only form and check its result before adding mutating forms.
@@ -79,7 +79,7 @@ companion README. New scripts belong under `scripts/`; dependent libraries belon
 
 ## 4. Add independent tests
 
-Follow [the Vagrant case walkthrough](../docs/README-add-companion-tests.md) to pair a case with its
+Follow [the Vagrant case walkthrough](README-add-companion-tests.md) to pair a case with its
 fixture, catalogue metadata, focused launcher command and report.
 
 Use the test companion for functional assertions, generated properties, malformed-input/fuzz corpora
@@ -188,7 +188,7 @@ Two independently successful functional suites do not replace a joint integratio
 
 If future assertions need the real Vagrant executable, provide a native, verified layer and change
 its participation to `image: overlay`. The
-[module-specific CI container reference](../docs/README-module-specific-ci-container.md)
+[module-specific CI container reference](README-module-specific-ci-container.md)
 owns the file layout, contract fields, stage syntax, parent composition and fingerprint rules.
 Follow that reference rather than duplicating image-building logic in a workflow.
 
@@ -238,7 +238,7 @@ printed by the monitored launcher.
 The same common entry sees owned product and test projects.
 Its plan selects the changed suites, their dependency smokes and the `image_suites` whose Linux
 images the develop `images` job warms first (see
-[the selective CI contract](../docs/README-companion-layout-and-ci.md#linux-image-warm-up)).
+[the selective CI contract](README-companion-layout-and-ci.md#linux-image-warm-up)).
 
 The reusable/manual workflow also accepts a declared suite. Image preparation/publication retains
 its existing restrictions. A catalogue entry, a local checkpoint and an unexecuted platform plan
@@ -268,7 +268,7 @@ in the catalogue supplies a product profile to the existing shared CI planner.
 
 Internal projects are discovered from their Git-tracked manifests; no workspace source lock is
 generated. Change dedicated external dependency locks only when their reviewed inputs change.
-See [source identity](../docs/README-source-identity.md).
+See [source identity](README-source-identity.md).
 
 Run the required qualification for the delivered revision before claiming release readiness.
 A commit does not authorize pushing, and a push does not authorize publication.

@@ -75,9 +75,9 @@
             Break = 100
         }
         @{
-            Name = 'ReadmeGuideCredits'
+            Name = 'DocumentationCreditsScope'
             Module = 'lib/Sync-DocsCredits.psm1'
-            Functions = @('Get-QuietReadmeGuideFiles')
+            Functions = @('Get-QuietDocsCreditsFiles')
             UnitTestFiles = @('unit/lib/ReadmeRelocation.Tests.ps1')
             Break = 100
         }

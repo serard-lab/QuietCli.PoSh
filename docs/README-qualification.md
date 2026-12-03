@@ -1,6 +1,6 @@
 # Tests and qualification
 
-[QuietCli overview](../README.md) · [Development](README-development.md) · [Documentation index](../docs/README.md)
+[QuietCli overview](../README.md) · [Development](README-development.md) · [Documentation index](README.md)
 
 Choose the guide for the evidence you need. QuietCli qualification combines independent assertions, generated properties, malformed-input fuzzing and targeted mutation campaigns. A result covers the revision, scenarios and environments recorded in its reports.
 

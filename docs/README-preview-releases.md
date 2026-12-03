@@ -1,6 +1,6 @@
 # Preview versions and GitHub publication
 
-[Install QuietCli](README-PSGallery.md) · [Hosted qualification](../readmes/README-qualification-github.md)
+[Install QuietCli](README-PSGallery.md) · [Hosted qualification](README-qualification-github.md)
 
 Version-mode operator tags share an annotated batch. One dependency-ordered leader runs release qualification and packaging once, then publishes selected modules in order. Followers validate the plan without another matrix. PR qualification stays independent, with no cross-run receipt reuse. Legacy/manual tags without batch metadata remain standalone; existing immutable tags are not rewritten.
 

@@ -1,6 +1,6 @@
 # sync-credits-apply.yml
 
-<!-- workflow-source-sha256: D2CFAC81599F411B8FDF577BA485CAD4BFBFBF61D73F02BDAE19071EC9C0539F -->
+<!-- workflow-source-sha256: F6C219B0E68C2EF77F7E8609B52C7BA84C323674B5BEE797666E7037F7296548 -->
 
 ## Purpose
 
@@ -33,7 +33,7 @@ flowchart TD
 
 ## Scripts and effects
 
-`Sync-Credits -Apply` writes CREDITS.md. `Sync-DocsCredits -Apply` updates credits blocks in docs, root READMEs and `readmes/` guides. The final bot step stages these paths, commits if changed and pushes to the dispatched branch using contents:write and persisted credentials.
+`Sync-Credits -Apply` writes CREDITS.md. `Sync-DocsCredits -Apply` updates credits blocks in docs and root READMEs. The final bot step stages these paths, commits if changed and pushes to the dispatched branch using contents:write and persisted credentials.
 
 ## Validation and limits
 

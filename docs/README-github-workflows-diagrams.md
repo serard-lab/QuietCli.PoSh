@@ -1138,8 +1138,8 @@ Jobs · [apply](#workflow-scripts-docs-apply-yml-16-job-j0)
 
 | Trigger | Declared filters |
 | --- | --- |
-| pull_request | <code>{"paths"&#58;&#91;"scripts/&#42;&#42;","FrenchExDev2.QuietCli.&#42;.Tests.PoSh/&#42;&#42;","docs/scripts/&#42;&#42;","docs/ci/github/&#42;&#42;","docs/resources/&#42;&#42;","docs/README-github-workflows-diagrams.md","readmes/README-github-workflows.md","readmes/README-resources.md","src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/&#42;&#42;",".github/actions/&#42;&#42;","build/script-shouldprocess.json","test/scripts/&#42;&#42;","AGENTS.md","docs/README-automation-contracts.md",".github/workflows/&#42;&#42;"&#93;}</code> |
-| push | <code>{"branches"&#58;&#91;"develop"&#93;,"paths"&#58;&#91;"scripts/&#42;&#42;","FrenchExDev2.QuietCli.&#42;.Tests.PoSh/&#42;&#42;","docs/scripts/&#42;&#42;","docs/ci/github/&#42;&#42;","docs/resources/&#42;&#42;","docs/README-github-workflows-diagrams.md","readmes/README-github-workflows.md","readmes/README-resources.md","src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/&#42;&#42;",".github/actions/&#42;&#42;","build/script-shouldprocess.json","test/scripts/&#42;&#42;","AGENTS.md","docs/README-automation-contracts.md",".github/workflows/&#42;&#42;"&#93;}</code> |
+| pull_request | <code>{"paths"&#58;&#91;"scripts/&#42;&#42;","FrenchExDev2.QuietCli.&#42;.Tests.PoSh/&#42;&#42;","docs/scripts/&#42;&#42;","docs/ci/github/&#42;&#42;","docs/resources/&#42;&#42;","docs/README-github-workflows-diagrams.md","docs/README-github-workflows.md","docs/README-resources.md","src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/&#42;&#42;",".github/actions/&#42;&#42;","build/script-shouldprocess.json","test/scripts/&#42;&#42;","AGENTS.md","docs/README-automation-contracts.md",".github/workflows/&#42;&#42;"&#93;}</code> |
+| push | <code>{"branches"&#58;&#91;"develop"&#93;,"paths"&#58;&#91;"scripts/&#42;&#42;","FrenchExDev2.QuietCli.&#42;.Tests.PoSh/&#42;&#42;","docs/scripts/&#42;&#42;","docs/ci/github/&#42;&#42;","docs/resources/&#42;&#42;","docs/README-github-workflows-diagrams.md","docs/README-github-workflows.md","docs/README-resources.md","src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/&#42;&#42;",".github/actions/&#42;&#42;","build/script-shouldprocess.json","test/scripts/&#42;&#42;","AGENTS.md","docs/README-automation-contracts.md",".github/workflows/&#42;&#42;"&#93;}</code> |
 | workflow_dispatch |  |
 
 ~~~mermaid
@@ -1227,8 +1227,8 @@ Jobs · [apply](#workflow-sync-credits-apply-yml-18-job-j0)
 
 | Trigger | Declared filters |
 | --- | --- |
-| pull_request | <code>{"paths"&#58;&#91;"docs/&#42;&#42;","README.md","README-&#42;.md","readmes/README-&#42;.md","&#42;&#42;/LICENSE&#95;CREDITS.md","CREDITS.md","scripts/Sync-Credits.ps1","scripts/Sync-DocsCredits.ps1","scripts/lib/Sync-DocsCredits.psm1","scripts/lib/WorkspaceProjects.psm1",".github/workflows/sync-credits-check.yml",".github/workflows/sync-credits-apply.yml"&#93;}</code> |
-| push | <code>{"branches"&#58;&#91;"develop"&#93;,"paths"&#58;&#91;"docs/&#42;&#42;","README.md","README-&#42;.md","readmes/README-&#42;.md","&#42;&#42;/LICENSE&#95;CREDITS.md","CREDITS.md","scripts/Sync-Credits.ps1","scripts/Sync-DocsCredits.ps1","scripts/lib/Sync-DocsCredits.psm1","scripts/lib/WorkspaceProjects.psm1",".github/workflows/sync-credits-check.yml",".github/workflows/sync-credits-apply.yml"&#93;}</code> |
+| pull_request | <code>{"paths"&#58;&#91;"docs/&#42;&#42;","README.md","README-&#42;.md","&#42;&#42;/LICENSE&#95;CREDITS.md","CREDITS.md","scripts/Sync-Credits.ps1","scripts/Sync-DocsCredits.ps1","scripts/lib/Sync-DocsCredits.psm1","scripts/lib/WorkspaceProjects.psm1",".github/workflows/sync-credits-check.yml",".github/workflows/sync-credits-apply.yml"&#93;}</code> |
+| push | <code>{"branches"&#58;&#91;"develop"&#93;,"paths"&#58;&#91;"docs/&#42;&#42;","README.md","README-&#42;.md","&#42;&#42;/LICENSE&#95;CREDITS.md","CREDITS.md","scripts/Sync-Credits.ps1","scripts/Sync-DocsCredits.ps1","scripts/lib/Sync-DocsCredits.psm1","scripts/lib/WorkspaceProjects.psm1",".github/workflows/sync-credits-check.yml",".github/workflows/sync-credits-apply.yml"&#93;}</code> |
 | workflow_dispatch |  |
 
 ~~~mermaid

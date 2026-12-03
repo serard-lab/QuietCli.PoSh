@@ -20,7 +20,7 @@ MaxParallelCases is two, while the default remains Ordered: cases share mutable 
 
 Separate companion test module. Depends on Git and the Core companion's conformance assertions.
 
-See [Hosted qualification](../../../../readmes/README-qualification-github.md) for PR triggers, Windows runners, Linux containers and test evidence. See [local tests and reports](../../../../readmes/README-qualification-local.md) for local launchers.
+See [Hosted qualification](../../../../docs/README-qualification-github.md) for PR triggers, Windows runners, Linux containers and test evidence. See [local tests and reports](../../../../docs/README-qualification-local.md) for local launchers.
 
 Fixtures use a dedicated Git identity, disabled global configuration and repositories under `git-fixtures` in the private RunDirectory (under the shared temporary root locally). No commits or pushes are made to the user's repositories. The only test push targets a disposable local bare repository.
 

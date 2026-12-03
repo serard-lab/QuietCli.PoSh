@@ -28,6 +28,7 @@ file by hand, run:
 - [`Export-CiImageBundle.ps1`](../../scripts/Export-CiImageBundle.ps1) -> [documentation](Export-CiImageBundle.md)
 - [`Export-GitHubWorkflowMap.ps1`](../../scripts/Export-GitHubWorkflowMap.ps1) -> [documentation](Export-GitHubWorkflowMap.md)
 - [`Export-SqliteDocumentation.ps1`](../../scripts/Export-SqliteDocumentation.ps1) -> [documentation](Export-SqliteDocumentation.md)
+- [`First-WindowsBootstrap.ps1`](../../scripts/First-WindowsBootstrap.ps1) -> [documentation](First-WindowsBootstrap.md)
 - [`Fix-WindowsDefender.ps1`](../../scripts/Fix-WindowsDefender.ps1) -> [documentation](Fix-WindowsDefender.md)
 - [`Get-CiImageForDevelopment.ps1`](../../scripts/Get-CiImageForDevelopment.ps1) -> [documentation](Get-CiImageForDevelopment.md)
 - [`Get-CompanionBuildKey.ps1`](../../scripts/Get-CompanionBuildKey.ps1) -> [documentation](Get-CompanionBuildKey.md)

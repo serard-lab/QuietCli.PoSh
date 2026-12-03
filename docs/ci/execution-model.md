@@ -1,6 +1,6 @@
 # CI execution model and local boundaries
 
-[CI map and source dates](README.md) · [Qualification guide](../../readmes/README-qualification-github.md) · [Workflow contracts](github/README.md)
+[CI map and source dates](README.md) · [Qualification guide](../README-qualification-github.md) · [Workflow contracts](github/README.md)
 
 ## Execution paths
 
