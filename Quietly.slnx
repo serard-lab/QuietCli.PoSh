@@ -220,6 +220,7 @@
     <File Path="src/Vagrant/test/FrenchExDev2.QuietCli.Vagrant.Tests.PoSh/VagrantFuzz.Tests.ps1" />
     <File Path="src/Vagrant/test/FrenchExDev2.QuietCli.Vagrant.Tests.PoSh/VagrantLine.Tests.ps1" />
     <File Path="src/Vagrant/test/FrenchExDev2.QuietCli.Vagrant.Tests.PoSh/VagrantParser.Mutation.ps1" />
+    <File Path="src/Vagrant/test/FrenchExDev2.QuietCli.Vagrant.Tests.PoSh/fixture/Invoke-Vagrant.ps1" />
     <File Path="src/Vagrant/test/FrenchExDev2.QuietCli.Vagrant.Tests.PoSh/fixture/README.md" />
   </Folder>
 </Solution>

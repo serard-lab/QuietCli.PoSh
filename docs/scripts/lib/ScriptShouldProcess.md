@@ -40,7 +40,7 @@ Enforces the standard preview API for new executable scripts, with explicit lega
 
 ## .NET tooling review
 
-The RAC-PS-003 placement guard at scripts/ScriptShouldProcess.psm1:80 rejects every scripts/**/*.psm1 outside scripts/lib before consulting the frozen legacy inventory. Declarative module initialization is limited to function definitions, strict mode, exports and an exact sibling-module import; executable initializer statements remain unclassified. The .NET Layout suite independently generates accepted/rejected initializer corpora and removes the placement guard in a targeted mutant. AST classification is not execution qualification.
+The RAC-PS-003 placement guard at scripts/ScriptShouldProcess.psm1:80 rejects every scripts/**/*.psm1 outside scripts/lib before consulting the frozen legacy inventory. Declarative module initialization is limited to function definitions, strict mode, exports, literal Set-Alias declarations and an exact sibling-module import; executable initializer statements remain unclassified. The .NET Layout suite independently generates accepted/rejected initializer corpora and removes the placement guard in a targeted mutant. AST classification is not execution qualification.
 
 <!-- script-contract:begin -->
 ## Execution contract

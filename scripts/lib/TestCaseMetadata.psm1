@@ -62,6 +62,7 @@ function Get-QuietTestCaseInventory {
     Explicit helper sources declared by that companion for composed case factories.
     #>
     param([Parameter(Mandatory)][string]$Path,[string]$RunnerName='Invoke-QuietCoreTests',[string[]]$CaseSources=@())
+    $null = $RunnerName
     $source=[IO.File]::ReadAllText($Path,[Text.Encoding]::UTF8)
     $tokens=$null;$errors=$null
     $ast=[Management.Automation.Language.Parser]::ParseInput($source,[ref]$tokens,[ref]$errors)

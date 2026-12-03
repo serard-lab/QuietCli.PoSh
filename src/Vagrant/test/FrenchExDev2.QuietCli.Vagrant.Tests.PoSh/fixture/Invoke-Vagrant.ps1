@@ -1,0 +1,107 @@
+#requires -Version 7.6
+<#
+.SYNOPSIS
+Starts the configured Podman machine when needed and runs Vagrant against the shared fixture.
+.DESCRIPTION
+Requires podman, vagrant and a Docker-compatible CLI to be installed already. It does not install
+tools or change machine-wide configuration. Use -WhatIf to preview without starting Podman or Vagrant.
+.EXAMPLE
+./src/Vagrant/test/FrenchExDev2.QuietCli.Vagrant.Tests.PoSh/fixture/Invoke-Vagrant.ps1 -WhatIf
+Previews the fixture run without starting the Podman machine or creating containers.
+#>
+[CmdletBinding(SupportsShouldProcess)]
+param()
+$ErrorActionPreference = 'Stop'
+$workspaceRoot = [IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot, '..', '..', '..', '..', '..', '..'))
+$fixture = [IO.Path]::Combine(
+    $workspaceRoot,
+    'src',
+    'Vagrant',
+    'test',
+    'FrenchExDev2.QuietCli.Vagrant.Tests.PoSh',
+    'fixture'
+)
+
+if (!$PSCmdlet.ShouldProcess($fixture, 'Start Podman if needed and run Vagrant up')) {
+    return
+}
+
+Import-Module ([IO.Path]::Combine($workspaceRoot, 'src', 'Core', 'src', 'FrenchExDev2.QuietCli.Core.PoSh', 'FrenchExDev2.QuietCli.Core.PoSh.psd1')) -ErrorAction Stop
+Import-Module ([IO.Path]::Combine($workspaceRoot, 'src', 'Vagrant', 'src', 'FrenchExDev2.QuietCli.Vagrant.PoSh', 'FrenchExDev2.QuietCli.Vagrant.PoSh.psd1')) -ErrorAction Stop
+
+foreach ($command in 'podman', 'vagrant') {
+    if (-not (Get-Command $command -CommandType Application -ErrorAction SilentlyContinue)) {
+        throw "RequiredCommandNotFound: $command"
+    }
+}
+
+function Get-PodmanMachineState {
+    <#
+    .SYNOPSIS
+    Reads the requested Podman machine's running state.
+    .PARAMETER Name
+    Existing Podman machine to inspect.
+    .OUTPUTS
+    The matching object from `podman machine list --format json`.
+    #>
+    param([Parameter(Mandatory)][string]$Name)
+
+    $output = [Text.StringBuilder]::new()
+    $result = quiet -AsObject -FilePath podman -ArgumentList @('machine', 'list', '--format', 'json') `
+        -Data $output `
+        -Output { param($event, $runtime) if ($event.Stream -eq 'stdout') { [void]$runtime.Data.AppendLine($event.Text) } } `
+        -Complete { param($runtime) $runtime.Data.ToString() } -TimeoutSeconds 30
+    if ($result.Outcome -ne 'Success' -or !$result.Completeness.Source -or !$result.Completeness.Analysis -or $result.Error.Count) {
+        $details = @($result.Error | ForEach-Object Message) -join '; '
+        throw "PodmanMachineListFailed: $($result.Outcome); $details"
+    }
+
+    $machines = @(ConvertFrom-Json -InputObject $result.Data)
+    $matchingMachines = @($machines | Where-Object Name -CEQ $Name)
+    if ($matchingMachines.Count -ne 1) {
+        throw "PodmanMachineNotFoundOrAmbiguous: $Name"
+    }
+
+    return $matchingMachines[0]
+}
+
+$podmanMachine = Get-PodmanMachineState -Name 'frenchexdev2'
+if ($podmanMachine.Running) {
+    Write-Host 'Podman machine frenchexdev2 is already running.'
+} elseif ($podmanMachine.Starting) {
+    $deadline = [DateTimeOffset]::UtcNow.AddMinutes(2)
+    while ($podmanMachine.Starting -and -not $podmanMachine.Running -and [DateTimeOffset]::UtcNow -lt $deadline) {
+        Start-Sleep -Seconds 2
+        $podmanMachine = Get-PodmanMachineState -Name 'frenchexdev2'
+    }
+    if (-not $podmanMachine.Running) {
+        throw 'PodmanMachineStartTimeout: frenchexdev2 did not reach the running state.'
+    }
+} else {
+    $podmanResult = quiet -AsObject -FilePath podman -ArgumentList @('machine', 'start', 'frenchexdev2') `
+        -Output { param($event, $runtime) if ($event.Text) { Write-Host $event.Text } } `
+        -Complete { param($runtime) $null } -TimeoutSeconds 120
+    if ($podmanResult.Outcome -ne 'Success' -or !$podmanResult.Completeness.Source -or !$podmanResult.Completeness.Analysis -or $podmanResult.Error.Count) {
+        $details = @($podmanResult.Error | ForEach-Object Message) -join '; '
+        throw "PodmanMachineStartFailed: $($podmanResult.Outcome); $details"
+    }
+}
+
+$env:DOCKER_HOST = 'npipe:////./pipe/podman-frenchexdev2'
+$env:VAGRANT_DEFAULT_PROVIDER = 'docker'
+$engineResult = quiet -AsObject -FilePath docker -ArgumentList @('info', '--format', '{{.ServerVersion}}') `
+    -Output { param($event, $runtime) if ($event.Text) { Write-Host $event.Text } } `
+    -Complete { param($runtime) $null } -TimeoutSeconds 30
+if ($engineResult.Outcome -ne 'Success' -or !$engineResult.Completeness.Source -or !$engineResult.Completeness.Analysis -or $engineResult.Error.Count) {
+    $details = @($engineResult.Error | ForEach-Object Message) -join '; '
+    throw "DockerApiUnavailable: $($engineResult.Outcome); $details"
+}
+
+$env:QUIETCLI_VAGRANT_PREFIX = 'quietcli-sandbox-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+Set-Location -LiteralPath $fixture
+
+$result = quiet -AsObject -UI -MaxLines 4 vagrant up --provider=docker
+if ($result.Outcome -ne 'Success' -or !$result.Completeness.Source -or !$result.Completeness.Analysis -or $result.Error.Count) {
+    $details = @($result.Error | ForEach-Object Message) -join '; '
+    throw "VagrantRunIncomplete: $($result.Outcome); $details"
+}

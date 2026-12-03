@@ -13,10 +13,10 @@ function Invoke-QuietPullRequestTool {
     param([string]$WorkspaceRoot,[ValidateSet('git','gh')][string]$FilePath,[string[]]$ArgumentList)
     $state=@{Text=[Text.StringBuilder]::new();Overflow=$false}
     $result=Invoke-CiProcess -FilePath $FilePath -ArgumentList $ArgumentList -WorkingDirectory $WorkspaceRoot -TimeoutSeconds 60 -State $state -OnOutput {
-        param($event,$state)
-        if($event.Stream -ne 'stdout'){return}
-        if($state.Text.Length+$event.Text.Length -gt 262144){$state.Overflow=$true;return}
-        [void]$state.Text.Append($event.Text)
+        param($processEvent,$state)
+        if($processEvent.Stream -ne 'stdout'){return}
+        if($state.Text.Length+$processEvent.Text.Length -gt 262144){$state.Overflow=$true;return}
+        [void]$state.Text.Append($processEvent.Text)
         [void]$state.Text.Append("`n")
     }
     if($result.Outcome -ne 'Success' -or $state.Overflow){throw ('PullRequestMetadataUnavailable: '+$FilePath)}

@@ -18,9 +18,9 @@ $env:DOTNET_ROLL_FORWARD_TO_PRERELEASE='1'
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/Common.psm1')) -DisableNameChecking -ErrorAction Stop
 $state=@{Ready=$false;Path=$ReadyPath;Log=[Collections.Generic.List[string]]::new()}
 $result=Invoke-CiProcess -FilePath dotnet -ArgumentList @('--roll-forward','LatestMajor',$ClrProfilerPath,'collect','--process-id',[string]$TargetProcessId,'--profile','dotnet-sampled-thread-time','--buffersize','64','--duration','00:00:00:30','--output',$OutputPath) -TimeoutSeconds 90 -State $state -OnOutput {
-    param($event,$state)
-    if($state.Log.Count -lt 200){$state.Log.Add($event.Text)}
-    if($event.Text -match 'Recording trace|Output File\s*:'){
+    param($processEvent,$state)
+    if($state.Log.Count -lt 200){$state.Log.Add($processEvent.Text)}
+    if($processEvent.Text -match 'Recording trace|Output File\s*:'){
         [void][IO.File]::WriteAllTextAsync($state.Path,'recording',[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult();$state.Ready=$true
     }
 }

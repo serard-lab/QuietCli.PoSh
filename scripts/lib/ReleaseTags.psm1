@@ -207,7 +207,7 @@ function Get-QuietModuleReleaseSelection {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$WorkspaceRoot,[string[]]$Module=@('Core'),[Parameter(Mandatory)][string]$Version,
         [Nullable[int]]$Preview,[switch]$PreviewSpecified,[switch]$NextPreview,[switch]$NoCommit,[string[]]$KnownTags=@())
-    Import-Module ([IO.Path]::Combine($PSScriptRoot,'GalleryRelease.psm1')) -DisableNameChecking
+    Import-Module ([IO.Path]::Combine($PSScriptRoot,'GalleryRelease.psm1')) -DisableNameChecking -ErrorAction Stop
     $targets=@(Select-QuietGalleryReleaseTargets $WorkspaceRoot -Module $Module)
     if($Version -cnotmatch '\A((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))(?:-([A-Za-z][A-Za-z0-9-]*))?\z'){throw 'ReleaseVersionInvalid'}
     $base=$Matches[1];$hasSuffix=$Matches.ContainsKey(2)
@@ -275,7 +275,7 @@ function Invoke-QuietModuleRelease {
         [ValidatePattern('\A[A-Za-z0-9][A-Za-z0-9._-]*\z')][string]$Remote='origin',
         [ValidatePattern('\A[A-Za-z0-9][A-Za-z0-9._/-]*\z')][string]$DeliveryBranch='develop',[string]$Message,
         [Parameter(Mandatory)][scriptblock]$GitCommand,[Parameter(Mandatory)][scriptblock]$CommitCommand)
-    Import-Module ([IO.Path]::Combine($PSScriptRoot,'GalleryRelease.psm1')) -DisableNameChecking
+    Import-Module ([IO.Path]::Combine($PSScriptRoot,'GalleryRelease.psm1')) -DisableNameChecking -ErrorAction Stop
     $revision=(& $GitCommand @('rev-parse','--verify','HEAD^{commit}')).Value
     $branch=(& $GitCommand @('rev-parse','--abbrev-ref','HEAD')).Value
     $dirty=(& $GitCommand @('status','--porcelain=v1','--untracked-files=normal')).HasOutput

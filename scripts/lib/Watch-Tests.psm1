@@ -38,7 +38,7 @@ Measures visible Unicode width, excluding ANSI sequences.
     }
     return $width
 }
-function Fit-Cell {
+function Format-Cell {
     <#
 .SYNOPSIS
 Clips and pads a cell without splitting a Unicode text element.
@@ -73,11 +73,11 @@ try{
             if($interactive){[Console]::Title=$title}
             $lines=[Collections.Generic.List[string]]::new()
             $heading=if($width -lt 75){'P:'+($state.Project -replace 'FrenchExDev2.QuietCli.','' -replace '\.PoSh','')+' | T:Tests'}else{$title}
-            $lines.Add((Fit-Cell $heading $width));$lines.Add((Fit-Cell $state.Workspace $width));$lines.Add((Fit-Cell $state.ProjectDirectory $width))
+            $lines.Add((Format-Cell $heading $width));$lines.Add((Format-Cell $state.Workspace $width));$lines.Add((Format-Cell $state.ProjectDirectory $width))
             if($width -ge 75){
                 $columns=@([Math]::Max(12,$width-60),12,10,12,8,8)
                 $border='┌'+(($columns|ForEach-Object{'─'*$_}) -join '┬')+'┐'
-                $lines.Add((Fit-Cell $border $width))
+                $lines.Add((Format-Cell $border $width))
                 $identity=if($state.PSObject.Properties['ContainerId']){$state.ContainerId}else{[string]$state.ProcessId}
                 $passed=if($null -eq $state.Passed){'-'}else{[string]$state.Passed};$failed=if($null -eq $state.Failed){'-'}else{[string]$state.Failed}
                 $rows=[Collections.Generic.List[object]]::new();$rows.Add(@('Platform','State','Duration','Process','Passed','Failed'))
@@ -86,18 +86,18 @@ try{
                     foreach($run in $state.Runs){$elapsed=if($run.StartedUtc){Get-QuietMonitorDuration -StartedUtc $run.StartedUtc -FinishedUtc $run.FinishedUtc}else{'-'};$rows.Add(@($run.Platform,$run.State,$elapsed,$run.Identity,'-','-'))}
                 }else{$rows.Add(@($state.Platform,$state.State,$duration,$identity,$passed,$failed))}
                 $rowNumber=0
-                foreach($row in $rows){$cells=for($i=0;$i -lt 6;$i++){Fit-Cell ([string]$row[$i]) $columns[$i] -Right:($rowNumber -gt 0 -and $i -ge 2)};$rowNumber++;$lines.Add((Fit-Cell ('|'+($cells -join '|')+'|') $width))}
-                $lines.Add((Fit-Cell ('└'+(($columns|ForEach-Object{'─'*$_}) -join '┴')+'┘') $width))
-            }else{$lines.Add((Fit-Cell "$($state.Platform) | $($state.State) | $duration | PID $($state.ProcessId)" $width));$lines.Add((Fit-Cell "Passed $($state.Passed) | Failed $($state.Failed)" $width))}
-            $lines.Add((Fit-Cell $state.Case $width));$lines.Add((Fit-Cell "Rapport : $RunDirectory" $width))
-            if($state.Error){$lines.Add((Fit-Cell $state.Error $width))}
-            $lines.Add((Fit-Cell ('Report activity | bytes='+(($streams|ForEach-Object {$_.TotalBytes}|Measure-Object -Sum).Sum)+' | lines='+(($streams|ForEach-Object {$_.TotalLines}|Measure-Object -Sum).Sum)+' (not test counts)') $width))
+                foreach($row in $rows){$cells=for($i=0;$i -lt 6;$i++){Format-Cell ([string]$row[$i]) $columns[$i] -Right:($rowNumber -gt 0 -and $i -ge 2)};$rowNumber++;$lines.Add((Format-Cell ('|'+($cells -join '|')+'|') $width))}
+                $lines.Add((Format-Cell ('└'+(($columns|ForEach-Object{'─'*$_}) -join '┴')+'┘') $width))
+            }else{$lines.Add((Format-Cell "$($state.Platform) | $($state.State) | $duration | PID $($state.ProcessId)" $width));$lines.Add((Format-Cell "Passed $($state.Passed) | Failed $($state.Failed)" $width))}
+            $lines.Add((Format-Cell $state.Case $width));$lines.Add((Format-Cell "Rapport : $RunDirectory" $width))
+            if($state.Error){$lines.Add((Format-Cell $state.Error $width))}
+            $lines.Add((Format-Cell ('Report activity | bytes='+(($streams|ForEach-Object {$_.TotalBytes}|Measure-Object -Sum).Sum)+' | lines='+(($streams|ForEach-Object {$_.TotalLines}|Measure-Object -Sum).Sum)+' (not test counts)') $width))
             $room=[Math]::Max(0,$height-$lines.Count-1)
             foreach($stream in $streams){
                 foreach($line in @($stream.Lines)|Select-Object -Last ([Math]::Max(1,[int]($room/2)))){
-                    if($lines.Count -lt $height){$lines.Add((Fit-Cell $line $width))}
+                    if($lines.Count -lt $height){$lines.Add((Format-Cell $line $width))}
                 }
-                if($stream.Pending -and $lines.Count -lt $height){$lines.Add((Fit-Cell $stream.Pending $width))}
+                if($stream.Pending -and $lines.Count -lt $height){$lines.Add((Format-Cell $stream.Pending $width))}
             }
             if($interactive){[Console]::SetCursorPosition(0,0);for($row=0;$row -lt $height;$row++){[Console]::WriteLine($(if($row -lt $lines.Count){$lines[$row]}else{' '*$width}))}}else{$lines|ForEach-Object{[Console]::WriteLine($_)}}
             $terminal=$state.State -in @('Success','Failed','Crash','Timeout','Cancelled')

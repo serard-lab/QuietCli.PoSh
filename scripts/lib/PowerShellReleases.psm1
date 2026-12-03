@@ -28,8 +28,8 @@ function Get-QuietAlpinePowerShellPackage {
     $indexUrl="https://dl-cdn.alpinelinux.org/alpine/$Branch/community/$Architecture/APKINDEX.tar.gz"
     $response=Invoke-QuietPowerShellReleaseHttp $indexUrl
     if($response.Status -ne 200){throw "AlpinePackageIndexUnavailable: HTTP $($response.Status)"}
-    $input=[IO.MemoryStream]::new([byte[]]$response.Bytes)
-    $gzip=[IO.Compression.GZipStream]::new($input,[IO.Compression.CompressionMode]::Decompress)
+    $inputStream=[IO.MemoryStream]::new([byte[]]$response.Bytes)
+    $gzip=[IO.Compression.GZipStream]::new($inputStream,[IO.Compression.CompressionMode]::Decompress)
     $tar=[System.Formats.Tar.TarReader]::new($gzip)
     $text=$null
     try{
@@ -40,7 +40,7 @@ function Get-QuietAlpinePowerShellPackage {
             try{$text=$reader.ReadToEnd()}finally{$reader.Dispose()}
             break
         }
-    }finally{$tar.Dispose();$gzip.Dispose();$input.Dispose()}
+    }finally{$tar.Dispose();$gzip.Dispose();$inputStream.Dispose()}
     if(!$text){throw 'AlpinePackageIndexMissing'}
     $packages=@($text -split '\n\n'|Where-Object {$_ -cmatch '(?m)^P:powershell$'})
     if($packages.Count -ne 1){throw 'AlpinePowerShellPackageNotUnique'}

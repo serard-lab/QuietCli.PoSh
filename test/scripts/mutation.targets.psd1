@@ -89,6 +89,20 @@
             UnitTestFiles = @('unit/lib/ReadmeRelocation.Tests.ps1')
             Break = 100
         }
+        @{
+            Name = 'Resources'
+            Module = 'lib/Resources.psm1'
+            Functions = @('Assert-QuietResource')
+            UnitTestFiles = @('unit/lib/CompanionWorkflows.Tests.ps1')
+            Break = 100
+        }
+        @{
+            Name = 'ScriptShouldProcess'
+            Module = 'lib/ScriptShouldProcess.psm1'
+            Functions = @('Get-QuietScriptShouldProcess','Test-QuietScriptShouldProcessPolicy')
+            UnitTestFiles = @('unit/lib/ScriptShouldProcess.Tests.ps1')
+            Break = 100
+        }
 
         @{
             Name = 'NewQuietCompanion'

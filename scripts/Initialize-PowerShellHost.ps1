@@ -50,9 +50,9 @@ if($cacheHit){
         $response=$client.GetAsync($url,[Net.Http.HttpCompletionOption]::ResponseHeadersRead,$deadline.Token).GetAwaiter().GetResult()
         try{
             [void]$response.EnsureSuccessStatusCode()
-            $input=$response.Content.ReadAsStreamAsync($deadline.Token).GetAwaiter().GetResult()
+            $inputStreamStream=$response.Content.ReadAsStreamAsync($deadline.Token).GetAwaiter().GetResult()
             $output=[IO.FileStream]::new($archive,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None,65536,$true)
-            try{[void]$input.CopyToAsync($output,$deadline.Token).WaitAsync($deadline.Token).GetAwaiter().GetResult()}finally{$output.Dispose();$input.Dispose()}
+            try{[void]$inputStreamStream.CopyToAsync($output,$deadline.Token).WaitAsync($deadline.Token).GetAwaiter().GetResult()}finally{$output.Dispose();$inputStreamStream.Dispose()}
         }finally{$response.Dispose()}
     }finally{$deadline.Dispose();$client.Dispose()}
 }
@@ -65,8 +65,8 @@ $extracted=[IO.Path]::Combine($directory,'host')
 if($windowsHost){[void][IO.Compression.ZipFile]::ExtractToDirectoryAsync($archive,$extracted,[Threading.CancellationToken]::None).GetAwaiter().GetResult()}
 else{
     [void][IO.Directory]::CreateDirectory($extracted)
-    $input=[IO.File]::OpenRead($archive);$gzip=[IO.Compression.GZipStream]::new($input,[IO.Compression.CompressionMode]::Decompress)
-    try{[void][System.Formats.Tar.TarFile]::ExtractToDirectoryAsync($gzip,$extracted,$false,[Threading.CancellationToken]::None).GetAwaiter().GetResult()}finally{$gzip.Dispose();$input.Dispose()}
+    $inputStreamStream=[IO.File]::OpenRead($archive);$gzip=[IO.Compression.GZipStream]::new($inputStreamStream,[IO.Compression.CompressionMode]::Decompress)
+    try{[void][System.Formats.Tar.TarFile]::ExtractToDirectoryAsync($gzip,$extracted,$false,[Threading.CancellationToken]::None).GetAwaiter().GetResult()}finally{$gzip.Dispose();$inputStreamStream.Dispose()}
 }
 $executable=[IO.Path]::Combine($extracted,$(if($windowsHost){'pwsh.exe'}else{'pwsh'}))
 if(!(Test-Path -LiteralPath $executable)){throw 'PowerShellHostExecutableMissing'}

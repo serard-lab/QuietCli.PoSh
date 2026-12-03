@@ -323,7 +323,7 @@ function Get-DevelopmentInventory {
         if($inventory.Editor.State -eq 'Ready'){
             $extensionDirectory=[IO.Path]::Combine($HOME,$(if($Plan.Insiders){'.vscode-insiders/extensions/extensions.json'}else{'.vscode/extensions/extensions.json'}))
             $installed=@()
-            if(Test-Path -LiteralPath $extensionDirectory){try{$installed=@(Get-Content -LiteralPath $extensionDirectory -Raw -Encoding utf8|ConvertFrom-Json|ForEach-Object {$_.identifier.id})}catch{}}
+            if(Test-Path -LiteralPath $extensionDirectory){try{$installed=@(Get-Content -LiteralPath $extensionDirectory -Raw -Encoding utf8|ConvertFrom-Json|ForEach-Object {$_.identifier.id})}catch{$null = $_.Exception.Message; Write-Verbose ('Ignored cleanup or optional metadata error: ' + $_.Exception.Message)}}
             $missingExtensions=@($Plan.Extensions|Where-Object {$installed -inotcontains $_})
             if($missingExtensions.Count){$inventory.Editor.Detail='Missing extensions: '+($missingExtensions -join ', ')}
         }
@@ -333,7 +333,7 @@ function Get-DevelopmentInventory {
         if($zig){$query=Invoke-DevelopmentCommand $zig @('version') -Capture -AllowFailure;$inventory.Native.Path=$zig;$inventory.Native.Version=($query.Lines -join '').Trim();if($query.Outcome -eq 'Success' -and $inventory.Native.Version -ceq $spec.ZigVersion -and ($target.Id -ceq 'windows' -or ((Find-DevelopmentApplication gcc) -and (Find-DevelopmentApplication clang)))){$inventory.Native.State='Ready'}}
     }
     if($inventory.Profilers.State -ne 'Excluded'){
-        Import-Module ([IO.Path]::Combine($PSScriptRoot,'RunToolCache.psm1')) -DisableNameChecking
+        Import-Module ([IO.Path]::Combine($PSScriptRoot,'RunToolCache.psm1')) -DisableNameChecking -ErrorAction Stop
         $valid=$true
         foreach($package in Get-RunProfilerPackages){
             $directory=[IO.Path]::Combine($root,('profilers/'+$package.Name))

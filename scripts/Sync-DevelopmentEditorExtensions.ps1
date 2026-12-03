@@ -33,7 +33,7 @@ param(
     [Parameter(ParameterSetName='Sync')][string[]]$AdditionalExtension=@()
 )
 $ErrorActionPreference='Stop'
-Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/EditorExtensions.psm1')) -DisableNameChecking
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/EditorExtensions.psm1')) -DisableNameChecking -ErrorAction Stop
 $cli=if($WhatIfPreference){[pscustomobject]@{Channel=$(if($Insiders){'Insiders'}else{'Stable'})}}else{Resolve-DevelopmentEditorCli -Insiders:$Insiders -EditorPath $EditorPath}
 $caller=$PSCmdlet
 $apply={param($target,$action)$caller.ShouldProcess($target,$action)}.GetNewClosure()

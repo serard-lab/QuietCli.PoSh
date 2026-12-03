@@ -53,6 +53,9 @@
       "**/obj": true,
       "**/artifacts": true
     },
-    "dotnet.defaultSolution": "Workspace/Quietly.slnx"
+    "dotnet.defaultSolution": "Workspace/Quietly.slnx",
+    "cSpell.words": [
+      "pscustomobject"
+    ]
   }
 }

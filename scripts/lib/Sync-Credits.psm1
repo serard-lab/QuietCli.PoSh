@@ -16,7 +16,7 @@ recomputes it from the modules and compares. Default (no
 .PARAMETER WorkspaceRoot
 Monorepo containing the immediate FrenchExDev2.QuietCli.*.PoSh project directories. Defaults to
 this script's workspace root.
-.PARAMETER CreditsPath
+.PARAMETER OutputPath
 Path to the generated CREDITS.md file. Defaults to CREDITS.md at the workspace root.
 .PARAMETER Apply
 Writes the regenerated CREDITS.md when it is missing or stale. Without this switch the script
@@ -34,7 +34,7 @@ Regenerates CREDITS.md from every business module's LICENSE_CREDITS.md.
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [string]$WorkspaceRoot = (Split-Path ([IO.Path]::GetDirectoryName($PSScriptRoot)) -Parent),
-    [string]$CreditsPath = ([IO.Path]::Combine((Split-Path ([IO.Path]::GetDirectoryName($PSScriptRoot)) -Parent),'CREDITS.md')),
+    [Alias('CreditsPath')][string]$OutputPath = ([IO.Path]::Combine((Split-Path ([IO.Path]::GetDirectoryName($PSScriptRoot)) -Parent),'CREDITS.md')),
     [switch]$Apply
 )
 $ErrorActionPreference = 'Stop'
@@ -116,13 +116,13 @@ $header = @(
 
 $expectedContent = $header + $toc + (($blocks.ToArray()) -join "`n`n") + "`n"
 
-$existingContent = if (Test-Path -LiteralPath $CreditsPath -PathType Leaf) { Get-Content -LiteralPath $CreditsPath -Raw -Encoding UTF8 } else { $null }
+$existingContent = if (Test-Path -LiteralPath $OutputPath -PathType Leaf) { Get-Content -LiteralPath $OutputPath -Raw -Encoding UTF8 } else { $null }
 $state = if ($null -eq $existingContent) { 'Missing' } elseif ($existingContent.Trim() -ne $expectedContent.Trim()) { 'Stale' } else { 'UpToDate' }
 
-$report = [pscustomobject]@{ Path = $CreditsPath; Modules = @($projects.Suite); State = $state }
+$report = [pscustomobject]@{ Path = $OutputPath; Modules = @($projects.Suite); State = $state }
 
-if ($state -ne 'UpToDate' -and $Apply -and $PSCmdlet.ShouldProcess($CreditsPath, "Write regenerated CREDITS.md ($state)")) {
-    [System.IO.File]::WriteAllText($CreditsPath, $expectedContent, [System.Text.UTF8Encoding]::new($false))
+if ($state -ne 'UpToDate' -and $Apply -and $PSCmdlet.ShouldProcess($OutputPath, "Write regenerated CREDITS.md ($state)")) {
+    [System.IO.File]::WriteAllText($OutputPath, $expectedContent, [System.Text.UTF8Encoding]::new($false))
     $report.State = "$state (Applied)"
 }
 

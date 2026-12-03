@@ -36,6 +36,7 @@ Previews exactly which files -Apply would write and why, without writing them.
 ./scripts/Sync-DocsCredits.ps1 -Apply
 Writes the missing or stale credits block into every non-compliant file.
 #>
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingPlainTextForPassword', '', Justification = 'CreditsPath names a generated documentation file path and contains no credential material.')]
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [string]$DocsPath = ([IO.Path]::Combine((Split-Path $PSScriptRoot -Parent),'docs')),

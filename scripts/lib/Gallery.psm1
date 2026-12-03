@@ -6,7 +6,7 @@ function Get-QuietGalleryModuleIdentity {
     Existing .psm1; package preparation requires its matching manifest.
     #>
     param([Parameter(Mandatory)][string]$ModulePath)
-    Import-Module ([IO.Path]::Combine($PSScriptRoot,'ModulePackage.psm1')) -DisableNameChecking
+    Import-Module ([IO.Path]::Combine($PSScriptRoot,'ModulePackage.psm1')) -DisableNameChecking -ErrorAction Stop
     Get-QuietModulePackageIdentity -Path $ModulePath -RequireManifest
 }
 
@@ -150,7 +150,7 @@ Import-Module ([IO.Path]::Combine($PSScriptRoot,'RuntimeTargets.psm1')) -Disable
     $plan=Get-Content $planPath -Encoding utf8 -Raw|ConvertFrom-Json
     $release=Get-QuietGalleryVersion $plan.Version
     if($plan.SchemaVersion -ne 1 -or ($Version -and $plan.Version -cne $Version) -or $plan.BaseVersion -cne $release.BaseVersion){throw 'GalleryReleaseVersionMismatch'}
-    Import-Module ([IO.Path]::Combine($PSScriptRoot,'GalleryRelease.psm1')) -DisableNameChecking
+    Import-Module ([IO.Path]::Combine($PSScriptRoot,'GalleryRelease.psm1')) -DisableNameChecking -ErrorAction Stop
     $workspace=[IO.Path]::GetFullPath(([IO.Path]::Combine($PSScriptRoot,'../..')))
     Import-Module ([IO.Path]::Combine($PSScriptRoot,'WorkspaceLayout.psm1')) -DisableNameChecking -ErrorAction Stop
     $selector=if($plan.PSObject.Properties['Module']){[string]$plan.Module}else{'Core'}
@@ -280,7 +280,7 @@ function Get-QuietGalleryRemoteIdentity {
     Validated release version.
     #>
     param([string]$Module,[string]$Version)
-    Import-Module ([IO.Path]::Combine($PSScriptRoot,'GalleryRelease.psm1')) -DisableNameChecking
+    Import-Module ([IO.Path]::Combine($PSScriptRoot,'GalleryRelease.psm1')) -DisableNameChecking -ErrorAction Stop
     $allowed=@(Get-QuietGalleryReleaseTargets ([IO.Path]::GetFullPath(([IO.Path]::Combine($PSScriptRoot,'../..'))))).Module
     if($Module -cnotin $allowed){throw 'InvalidGalleryRemoteIdentity'}
     $null=Get-QuietGalleryVersion $Version

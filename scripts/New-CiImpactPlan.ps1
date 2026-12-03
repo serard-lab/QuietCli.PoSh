@@ -34,7 +34,7 @@ param(
     [ValidatePattern('\A[a-f0-9]{40}\z')][string]$Base,
     [Parameter(Mandatory,ParameterSetName='Revision')][ValidatePattern('\A[a-f0-9]{40}\z')][string]$Revision,
     [Parameter(Mandatory,ParameterSetName='WorkingTree')][switch]$WorkingTree,
-    [Parameter(ParameterSetName='Revision')][ValidateSet('pull_request','push','workflow_dispatch')][string]$Event='pull_request',
+    [Parameter(ParameterSetName='Revision')][ValidateSet('pull_request','push','workflow_dispatch')][string]$processEvent='pull_request',
     [Parameter(ParameterSetName='Revision')][string[]]$Suite,
     [AllowNull()][AllowEmptyString()][string]$PullRequestBody,
     [AllowNull()][AllowEmptyString()][string]$OutputPath,
@@ -48,11 +48,11 @@ $writeFiles=![string]::IsNullOrWhiteSpace($OutputPath)
 if(!$writeFiles -and !$MarkdownPath -and !$AsObject -and !$AsYaml){throw 'CiImpactOutputPathRequired: supply -OutputPath or -MarkdownPath, or use -AsObject or -AsYaml.'}
 $localPreview=[bool]$WorkingTree
 if(!$localPreview -and !$Revision){throw 'CiImpactRevisionRequired'}
-$dispatch=$Event -ceq 'workflow_dispatch'
+$dispatch=$processEvent -ceq 'workflow_dispatch'
 if($dispatch -and $Base){throw 'CiImpactDispatchTakesNoBase'}
 if(!$dispatch -and !$Base){throw 'CiImpactBaseRequired'}
 if(!$dispatch -and $PSBoundParameters.ContainsKey('Suite')){throw 'CiImpactSuiteRequiresDispatch'}
-if($Event -cne 'pull_request' -and $PSBoundParameters.ContainsKey('PullRequestBody')){throw 'CiImpactBodyRequiresPullRequest'}
+if($processEvent -cne 'pull_request' -and $PSBoundParameters.ContainsKey('PullRequestBody')){throw 'CiImpactBodyRequiresPullRequest'}
 $candidate=if($localPreview){'working-tree'}else{$Revision}
 $action=if($writeFiles -or $MarkdownPath){'Resolve changed suites and save the CI execution plan'}else{'Resolve changed suites'}
 if(!$PSCmdlet.ShouldProcess($candidate,$action)){return}
@@ -108,15 +108,15 @@ if($scriptsImpact){
 }
 $profiles=@(Get-QuietCompanionProfiles $sourceTree)
 $rows=@(foreach($name in $plan.FullSuites){
-    $profile=@($profiles|Where-Object Suite -CEQ $name)
-    if($profile.Count -ne 1){throw ('CiPlanProfileMissing: '+$name)}
+    $runProfile=@($profiles|Where-Object Suite -CEQ $name)
+    if($runProfile.Count -ne 1){throw ('CiPlanProfileMissing: '+$name)}
     $modules=@(Get-QuietWorkspaceBuildSelection $sourceTree -Suite $name)
     $roots=@(Get-QuietWorkspaceProjects $sourceTree|Where-Object Name -CIn $modules|ForEach-Object {$_.Path+'/'})
     $projects=@($plan.BuildProjects|Where-Object {$path=$_;@($roots|Where-Object {$path.StartsWith($_,[StringComparison]::Ordinal)}).Count})
     # A Preview request requires an unrestricted Core build, including on a dependency-only change.
     $preview=$name -ceq 'Core' -and $plan.RunPreview
     if($preview){$projects=@()}
-    [ordered]@{suite=$name;solution_path=$profile[0].SolutionPath;source_path=$profile[0].SourcePath;test_path=$profile[0].TestPath;collect_performance=$profile[0].CollectPerformance;run_preview=$preview;build_projects_json=(ConvertTo-Json -InputObject @($projects) -Compress)}
+    [ordered]@{suite=$name;solution_path=$runProfile[0].SolutionPath;source_path=$runProfile[0].SourcePath;test_path=$runProfile[0].TestPath;collect_performance=$runProfile[0].CollectPerformance;run_preview=$preview;build_projects_json=(ConvertTo-Json -InputObject @($projects) -Compress)}
 })
 $values="suite=$($plan.Suite)`nrun_products=$($plan.RunProducts.ToString().ToLowerInvariant())`nrun_tooling=$(($scope -cne 'none').ToString().ToLowerInvariant())`n"
 # ReadyToRun also consumes Core. A renewal-only PR prepares every declared image chain.

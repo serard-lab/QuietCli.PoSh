@@ -11,7 +11,7 @@ function Get-QuietGalleryReleaseTargets {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$WorkspaceRoot,[switch]$IncludeDisabled)
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'WorkspaceProjects.psm1')) -DisableNameChecking -ErrorAction Stop
-    Import-Module ([IO.Path]::Combine($PSScriptRoot,'ModulePackage.psm1')) -DisableNameChecking
+    Import-Module ([IO.Path]::Combine($PSScriptRoot,'ModulePackage.psm1')) -DisableNameChecking -ErrorAction Stop
     foreach($project in Get-QuietWorkspaceProjects $WorkspaceRoot | Where-Object {!$_.IsTest}){
         $identity=Get-QuietModulePackageIdentity -Path ([IO.Path]::Combine($project.Directory,($project.Name+'.psm1'))) -RequireManifest
         if($identity.Publishable -isnot [bool] -and $null -ne $identity.Publishable){throw 'GalleryPublicationPolicyMustBeBoolean'}
@@ -35,9 +35,9 @@ function Select-QuietGalleryReleaseTargets {
     $selected=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     if(!$Module.Count){throw 'GalleryModuleSelectionRequired'}
     foreach($name in $Module){
-        $matches=@($targets|Where-Object {$_.Component -ieq $name -or $_.Module -ieq $name -or ($name -ieq 'All' -and $_.Publishable)})
-        if(!$matches.Count){throw ('GalleryReleaseModuleUnknown: '+$name)}
-        foreach($target in $matches){
+        $regexMatches=@($targets|Where-Object {$_.Component -ieq $name -or $_.Module -ieq $name -or ($name -ieq 'All' -and $_.Publishable)})
+        if(!$regexMatches.Count){throw ('GalleryReleaseModuleUnknown: '+$name)}
+        foreach($target in $regexMatches){
             if(!$target.Publishable){throw ('GalleryReleaseModuleNotPublishable: '+$target.Module)}
             [void]$selected.Add($target.Module)
         }

@@ -11,6 +11,10 @@ Describe 'Get-QuietScriptShouldProcess test containers' {
         $path=& $write 'a/Only.Tests.ps1' "#requires -Version 7.6`nBeforeAll { Remove-Item x }`nDescribe d { It i { } }`nAfterAll { }"
         Get-QuietScriptShouldProcess $path|Should -BeExactly 'TestContainer'
     }
+    It 'classifies a module with a literal exported compatibility alias as Library' {
+        $path=& $write 'a/Alias.psm1' "function Assert-Thing { }`nSet-Alias -Name Ensure-Thing -Value Assert-Thing`nExport-ModuleMember -Function 'Assert-Thing' -Alias 'Ensure-Thing'"
+        Get-QuietScriptShouldProcess $path|Should -BeExactly 'Library'
+    }
     It 'does not classify <Case> as TestContainer' -ForEach @(
         @{Case='a top-level effect';Name='Effect.Tests.ps1';Text="Remove-Item x`nDescribe d { It i { } }"}
         @{Case='a param block';Name='Param.Tests.ps1';Text="param(`$x)`nDescribe d { It i { } }"}

@@ -174,10 +174,10 @@ function Get-QuietEvaluatedProjectInputs {
         $arguments=@('msbuild',(Resolve-QuietWorkspacePath -WorkspaceRoot $WorkspaceRoot -RelativePath $Project.Path),'-nologo','-p:Configuration=Release','-getItem:PackageReference,ProjectReference','-getProperty:MSBuildAllProjects')
         if($framework -and $framework -notmatch '\$\('){$arguments+=('-p:TargetFramework='+$framework)}
         $result=Invoke-CiProcess -FilePath dotnet -ArgumentList $arguments -WorkingDirectory $WorkspaceRoot -State $state -OnOutput {
-            param($event,$state)
-            if($event.Stream -eq 'stdout'){
-                if($state.Text.Length+$event.Text.Length -gt 4194304){throw 'CiEvaluationOutputBudget'}
-                [void]$state.Text.AppendLine($event.Text)
+            param($processEvent,$state)
+            if($processEvent.Stream -eq 'stdout'){
+                if($state.Text.Length+$processEvent.Text.Length -gt 4194304){throw 'CiEvaluationOutputBudget'}
+                [void]$state.Text.AppendLine($processEvent.Text)
             }
         }
         if($result.Outcome -ne 'Success'){throw ('CiProjectEvaluationFailed: '+$Project.Path)}

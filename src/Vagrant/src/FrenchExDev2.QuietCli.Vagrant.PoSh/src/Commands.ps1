@@ -39,15 +39,15 @@ function Get-QuietVagrantProvisionerName {
     Real Vagrant 2.4.9 emits "==> web: Running provisioner: shell..." in machine-readable info data.
     A prefix is stripped only when it names the envelope's machine. Unknown channels, foreign machine
     prefixes and incomplete messages do not establish that a provisioner started.
-    .PARAMETER Event
+    .PARAMETER MachineEvent
     Parsed machine-readable event.
     .OUTPUTS
     Provisioner name, or null when the event does not establish a provisioner start.
     #>
-    param($Event)
-    if($null -eq $Event -or $Event.Type -cne 'ui' -or $Event.Fields.Count -lt 2 -or $Event.Fields[0] -cne 'info'){return $null}
-    $text=[string]$Event.Fields[1]
-    $prefix="==> $($Event.Machine): "
+    param($MachineEvent)
+    if($null -eq $MachineEvent -or $MachineEvent.Type -cne 'ui' -or $MachineEvent.Fields.Count -lt 2 -or $MachineEvent.Fields[0] -cne 'info'){return $null}
+    $text=[string]$MachineEvent.Fields[1]
+    $prefix="==> $($MachineEvent.Machine): "
     if($text.StartsWith($prefix,[StringComparison]::Ordinal)){$text=$text.Substring($prefix.Length)}
     if($text -cmatch '\ARunning provisioner: (?<Provisioner>.+)\.\.\.\z'){return $Matches['Provisioner']}
     return $null
