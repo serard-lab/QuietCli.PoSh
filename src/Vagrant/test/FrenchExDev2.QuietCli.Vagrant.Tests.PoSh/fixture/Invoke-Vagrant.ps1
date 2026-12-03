@@ -49,7 +49,7 @@ function Get-PodmanMachineState {
     $output = [Text.StringBuilder]::new()
     $result = quiet -AsObject -FilePath podman -ArgumentList @('machine', 'list', '--format', 'json') `
         -Data $output `
-        -Output { param($event, $runtime) if ($event.Stream -eq 'stdout') { [void]$runtime.Data.AppendLine($event.Text) } } `
+        -Output { param($outputEvent, $runtime) if ($outputEvent.Stream -eq 'stdout') { [void]$runtime.Data.AppendLine($outputEvent.Text) } } `
         -Complete { param($runtime) $runtime.Data.ToString() } -TimeoutSeconds 30
     if ($result.Outcome -ne 'Success' -or !$result.Completeness.Source -or !$result.Completeness.Analysis -or $result.Error.Count) {
         $details = @($result.Error | ForEach-Object Message) -join '; '
@@ -79,7 +79,7 @@ if ($podmanMachine.Running) {
     }
 } else {
     $podmanResult = quiet -AsObject -FilePath podman -ArgumentList @('machine', 'start', 'frenchexdev2') `
-        -Output { param($event, $runtime) if ($event.Text) { Write-Host $event.Text } } `
+        -Output { param($outputEvent, $runtime) if ($outputEvent.Text) { Write-Host $outputEvent.Text } } `
         -Complete { param($runtime) $null } -TimeoutSeconds 120
     if ($podmanResult.Outcome -ne 'Success' -or !$podmanResult.Completeness.Source -or !$podmanResult.Completeness.Analysis -or $podmanResult.Error.Count) {
         $details = @($podmanResult.Error | ForEach-Object Message) -join '; '
@@ -90,7 +90,7 @@ if ($podmanMachine.Running) {
 $env:DOCKER_HOST = 'npipe:////./pipe/podman-frenchexdev2'
 $env:VAGRANT_DEFAULT_PROVIDER = 'docker'
 $engineResult = quiet -AsObject -FilePath docker -ArgumentList @('info', '--format', '{{.ServerVersion}}') `
-    -Output { param($event, $runtime) if ($event.Text) { Write-Host $event.Text } } `
+    -Output { param($outputEvent, $runtime) if ($outputEvent.Text) { Write-Host $outputEvent.Text } } `
     -Complete { param($runtime) $null } -TimeoutSeconds 30
 if ($engineResult.Outcome -ne 'Success' -or !$engineResult.Completeness.Source -or !$engineResult.Completeness.Analysis -or $engineResult.Error.Count) {
     $details = @($engineResult.Error | ForEach-Object Message) -join '; '
