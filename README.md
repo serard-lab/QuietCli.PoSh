@@ -1,7 +1,6 @@
-<picture>
- <source media="(prefers-color-scheme: dark)" srcset="icons/logo.png">
- <source media="(prefers-color-scheme: light)" srcset="icons/logo.png">
-</picture>
+<p align="center">
+  <img src="icons/logo.png" alt="QuietCli logo" width="150px" />
+</p>
 
 # QuietCli
 
