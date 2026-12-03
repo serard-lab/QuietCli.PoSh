@@ -24,6 +24,7 @@ function Get-QuietCiImpact {
     $modules=@(Get-QuietWorkspaceProjects $WorkspaceRoot)
     $graph=@(Get-QuietCiProjectGraph $WorkspaceRoot -Evaluate:([bool]($ChangedPaths -match '\.(cs|csproj|props|targets)$').Count))
     $selected=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $smokeCandidates=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $smokes=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $builds=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $reasons=[Collections.Generic.List[object]]::new()
@@ -35,7 +36,7 @@ function Get-QuietCiImpact {
         $reasons.Add([pscustomobject]@{Input='MSBuildEvaluation';Package=$null;Project=$project.Path;Companion='*';Action='full';Reason=('EvaluationUnavailable: '+$project.EvaluationFailure)})
     }
     foreach($path in $ChangedPaths){
-        if($path -match '^docs/|\.md$|^icons/' -or [IO.Path]::GetFileName($path) -ceq '.gitignore'){continue}
+        if($path -match '^docs/|\.md$|^icons/|^\.github/workflows/(?:scripts-docs|sync-credits)-(?:check|apply)\.yml$' -or [IO.Path]::GetFileName($path) -ceq '.gitignore'){continue}
         # Repository scripts and their tests never ship in a companion product: only the script tests and mutation
         # targets they reach qualify them (ScriptPaths). Products and the full tooling are a manual dispatch.
         if($path.StartsWith('scripts/',[StringComparison]::Ordinal) -or $path.StartsWith('test/scripts/',[StringComparison]::Ordinal)){$scripts.Add($path);continue}
@@ -65,7 +66,11 @@ function Get-QuietCiImpact {
                     if($owner.SolutionGroup -ceq 'Tooling'){$tooling=$true;continue}
                     if($owner.SolutionGroup -ceq 'Distribution'){$distribution=$true;continue}
                     foreach($suite in $configuration.Suites.Keys){
-                        if($configuration.Suites[$suite].TestsModule -ceq $owner.Name -or $configuration.Suites[$suite].Group -ceq $owner.SolutionGroup){[void]$selected.Add($configuration.Suites[$suite].Group)}
+                        if($configuration.Suites[$suite].TestsModule -ceq $owner.Name -or $configuration.Suites[$suite].Group -ceq $owner.SolutionGroup){
+                            $group=$configuration.Suites[$suite].Group
+                            [void]$selected.Add($group)
+                            if(!$owner.IsTest){[void]$smokeCandidates.Add($group)}
+                        }
                     }
                     $reasons.Add([pscustomobject]@{Input=$path;Package=$null;Project=$owner.Path;Companion=$owner.SolutionGroup;Action='full';Reason=$reason})
                     if ($path -match '\.(cs|csproj)$') {
@@ -83,7 +88,7 @@ function Get-QuietCiImpact {
             }elseif($path -match '^\.github/workflows/(?<name>[a-z0-9]+)-ci\.yml$'){
                 $workflow=$Matches.name
                 $names=@($configuration.Companions.Keys|Where-Object {$_ -ieq $workflow})
-                if($names.Count){[void]$selected.Add($names[0])}elseif($workflow -ceq 'tooling'){$tooling=$true}else{$tooling=$true;$conservative=$true;foreach($name in $configuration.Companions.Keys){[void]$selected.Add($name)}}
+                if($names.Count){[void]$selected.Add($names[0]);[void]$smokeCandidates.Add($names[0])}elseif($workflow -ceq 'tooling'){$tooling=$true}else{$tooling=$true;$conservative=$true;foreach($name in $configuration.Companions.Keys){[void]$selected.Add($name)}}
             }elseif($path -match '^src/[^/]+/[^/]+\.slnx$|^Quietly\.slnx$'){
                 # Solution files only list projects: their builds follow from the project changes themselves.
             }else{
@@ -96,6 +101,7 @@ function Get-QuietCiImpact {
             [void]$builds.Add($project.Path)
             # Selection is only ever read through companion names, so a Tooling or Distribution group is inert here.
             [void]$selected.Add($project.Group)
+            if(!$project.IsTest){[void]$smokeCandidates.Add($project.Group)}
             $reasons.Add([pscustomobject]@{Input=$path;Package=($packages -join ',');Project=$project.Path;Companion=$project.Group;Action='build';Reason=$reason})
         }
     }
@@ -112,7 +118,9 @@ function Get-QuietCiImpact {
             $pending.Enqueue($path)
         }
     }
-    foreach($suite in @(Get-QuietCiDependentSmokes $configuration $selected)){[void]$smokes.Add($suite)}
+    foreach($suite in @(Get-QuietCiDependentSmokes $configuration $smokeCandidates)){
+        if(!$selected.Contains($suite)){[void]$smokes.Add($suite)}
+    }
     # A build also needs its forward dependencies. Do not expand the reverse closure from these prerequisites.
     $pending=[Collections.Generic.Queue[string]]::new([string[]]@($builds))
     while($pending.TryDequeue([ref]$current)){

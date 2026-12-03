@@ -156,14 +156,15 @@ BeforeAll {
     $newCatalogue={param([Random]$Random)New-QuietCiCatalogue $Random}
     $ownedPath={param([Random]$Random,$Catalogue,[string]$Companion)Get-QuietCiOwnedPath $Random $Catalogue $Companion}
     # Independent oracle: companions outside Selected whose transitive requirements reach Selected.
-    $expectedSmokes={param($Catalogue,[string[]]$Selected)
+    $expectedSmokes={param($Catalogue,[string[]]$SmokeRoots,[string[]]$Selected)
+        if($null -eq $Selected){$Selected=$SmokeRoots}
         $map=$Catalogue.Configuration.Companions
         @(foreach($name in $map.Keys){
             if($name -cin $Selected){continue}
             $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal);$stack=[Collections.Generic.Stack[string]]::new()
             foreach($dependency in $map[$name].requires){$stack.Push($dependency)}
             while($stack.Count){$current=$stack.Pop();if($seen.Add($current)){foreach($dependency in $map[$current].requires){$stack.Push($dependency)}}}
-            if(@($seen|Where-Object {$_ -cin $Selected}).Count){$name}
+            if(@($seen|Where-Object {$_ -cin $SmokeRoots}).Count){$name}
         })|Sort-Object
     }
     $impact={param($Catalogue,[string[]]$Paths)
@@ -183,12 +184,20 @@ Describe 'Get-QuietCiImpact' {
         $null=Invoke-QuietProperty -Name 'impact-ownership' -Seed $seed -Count 60 -Generator {param($random)
             $catalogue=& $newCatalogue $random
             $owners=[string[]](Get-QuietRandomSubset $random @($catalogue.Configuration.Companions.Keys) 0.4)
-            $paths=@(foreach($owner in $owners){& $ownedPath $random $catalogue $owner})
-            [pscustomobject]@{Catalogue=$catalogue;Owners=$owners;Paths=[string[]]$paths}
+            $paths=[Collections.Generic.List[string]]::new()
+            $smokeOwners=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+            foreach($owner in $owners){
+                $path=& $ownedPath $random $catalogue $owner
+                $paths.Add($path)
+                if(@($catalogue.Modules|Where-Object {$_.SolutionGroup -ceq $owner -and !$_.IsTest -and $path.StartsWith($_.Path+'/',[StringComparison]::Ordinal)}).Count){
+                    [void]$smokeOwners.Add($owner)
+                }
+            }
+            [pscustomobject]@{Catalogue=$catalogue;Owners=$owners;SmokeOwners=[string[]]@($smokeOwners);Paths=[string[]]$paths.ToArray()}
         } -Property {param($case)
             $result=& $impact $case.Catalogue $case.Paths
             $order=@($case.Catalogue.Configuration.Companions.Keys|Where-Object {$_ -cin $case.Owners})
-            $smokes=@(& $expectedSmokes $case.Catalogue $case.Owners)
+            $smokes=@(& $expectedSmokes $case.Catalogue $case.SmokeOwners $case.Owners)
             if((@($result.FullSuites) -join ',') -cne ($order -join ',')){throw "full: $(@($result.FullSuites) -join ',') expected $($order -join ',')"}
             if((@($result.SmokeSuites) -join ',') -cne ($smokes -join ',')){throw "smoke: $(@($result.SmokeSuites) -join ',') expected $($smokes -join ',')"}
             if(@($result.SmokeSuites|Where-Object {$_ -cin @($result.FullSuites)}).Count){throw 'full and smoke overlap'}
@@ -286,6 +295,10 @@ Describe 'Get-QuietCiImpact' {
         @{Path='.github/workflows/tooling-component-ci.yml';Tooling=$true;Distribution=$false;Full='';Conservative=$false}
         @{Path='.github/workflows/tooling-ci.yml';Tooling=$true;Distribution=$false;Full='';Conservative=$false}
         @{Path='.github/workflows/core-ci.yml';Tooling=$false;Distribution=$false;Full='Core';Conservative=$false}
+        @{Path='.github/workflows/scripts-docs-check.yml';Tooling=$false;Distribution=$false;Full='';Conservative=$false}
+        @{Path='.github/workflows/scripts-docs-apply.yml';Tooling=$false;Distribution=$false;Full='';Conservative=$false}
+        @{Path='.github/workflows/sync-credits-check.yml';Tooling=$false;Distribution=$false;Full='';Conservative=$false}
+        @{Path='.github/workflows/sync-credits-apply.yml';Tooling=$false;Distribution=$false;Full='';Conservative=$false}
         @{Path='.github/workflows/zzz-ci.yml';Tooling=$true;Distribution=$false;Full='Core,Git';Conservative=$true}
         @{Path='scripts/New-RunProfile.ps1';Script=$true;Tooling=$false;Distribution=$false;Full='';Conservative=$false}
         @{Path='scripts/Invoke-RunProfile.ps1';Script=$true;Tooling=$false;Distribution=$false;Full='';Conservative=$false}
@@ -543,6 +556,35 @@ Describe 'Get-QuietCiImpact over the .NET project graph' {
         $result.ConservativeFull|Should -BeFalse
     }
 
+    It 'does not schedule dependent smokes for a Core test-only change' {
+        $path='src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/AutomationContracts.Tests.ps1'
+        $result=& $run @($path)
+        (@($result.FullSuites) -join ',')|Should -BeExactly 'Core'
+        @($result.SmokeSuites).Count|Should -Be 0
+        $result.RunProducts|Should -BeTrue
+        $result.RunTooling|Should -BeFalse
+    }
+
+    It 'builds a changed Core test project without scheduling dependent runtime smokes' {
+        $testProject='src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/FrenchExDev2.QuietCli.Core.Tests.PoSh.csproj'
+        $script:graph=@((& $node $testProject 'FrenchExDev2.QuietCli.Core.Tests.PoSh' 'Core'))
+        $script:graph[0].IsTest=$true
+        $result=& $run @('src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/AutomationContracts.cs')
+        (@($result.FullSuites) -join ',')|Should -BeExactly 'Core'
+        @($result.BuildProjects)|Should -BeExactly $testProject
+        @($result.SmokeSuites).Count|Should -Be 0
+    }
+
+    It 'does not smoke dependents when an inherited input only affects a Core test project' {
+        $testProject='src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/FrenchExDev2.QuietCli.Core.Tests.PoSh.csproj'
+        $script:graph=@((& $node $testProject 'FrenchExDev2.QuietCli.Core.Tests.PoSh' 'Core' @('Directory.Build.props')))
+        $script:graph[0].IsTest=$true
+        $result=& $run @('Directory.Build.props')
+        (@($result.FullSuites) -join ',')|Should -BeExactly 'Core'
+        @($result.BuildProjects)|Should -BeExactly $testProject
+        @($result.SmokeSuites).Count|Should -Be 0
+    }
+
     It 'builds the owning project of <Leaf>, its reverse and forward closures, without selecting dependents' -ForEach @(
         @{Leaf='Interop.cs'},@{Leaf='Nested/Interop.cs'},@{Leaf='Core.Native.csproj'}
     ) {
@@ -602,6 +644,7 @@ Describe 'Get-QuietCiImpact over the .NET project graph' {
         $result=& $run @('Directory.Build.props')
         # Tool (Tooling) and Core.Native import it; Git.Native is only rebuilt as a reverse dependency.
         (@($result.FullSuites) -join ',')|Should -BeExactly 'Core'
+        (@($result.SmokeSuites) -join ',')|Should -BeExactly 'Git'
         @($result.BuildProjects)|Should -Be @(@($p.Native,$p.Base,$p.Git,$p.Tool)|Sort-Object)
         $result.RunTooling|Should -BeFalse
     }

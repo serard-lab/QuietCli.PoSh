@@ -8,7 +8,7 @@ Exports `Get-QuietCiImpact`, `Get-QuietCiDispatchImpact`, `Test-QuietDevelopRece
 
 `Add-QuietCiPullRequestSelection` adds checked options to the diff-based plan. Each selected performance option adds its own unprofiled companion test campaign, independently of the mutation and profiling choices. It resolves companion names through `Get-QuietCompanions` and uses one profiled mutation pass when both options select the same companion. The script mutation cache checkbox sets `ScriptMutationNoInputCache` for selected targets. **Renew images caches** sets `RenewImageCaches` and adds a Linux image preparation reason.
 
-Get-QuietCiImpact reads the validated YAML suite catalogue. Companion changes select all suites whose transitive requirements include that product. Core changes select Core and smoke its dependents; shared or unknown changes select All plus tooling. Multiple affected suites share one matrix. Tooling.Tests belongs to its own campaign. Existing FrenchExDev application modules consume Core and separate executable companions; application membership does not qualify a CLI handler.
+Get-QuietCiImpact reads the validated YAML suite catalogue. Companion changes select all suites whose transitive requirements include that product. Core production changes select Core and smoke its dependents; changes limited to a companion's tests select that suite without dependent runtime smokes. Shared or unknown changes select All plus tooling. Multiple affected suites share one matrix. Tooling.Tests belongs to its own campaign. Existing FrenchExDev application modules consume Core and separate executable companions; application membership does not qualify a CLI handler.
 
 Test-QuietDevelopReceipt requires explicit booleans, exact tree/run/attempt identities and successful required Windows, Linux, performance, tooling and mutation outcomes. Missing fields fail closed.
 
@@ -23,6 +23,8 @@ A change below the exact, case-sensitive `scripts/` or `test/scripts/` prefix se
 Repository scripts never ship in a companion product. So a change to a CI library, an entry point or a run profile no longer qualifies every companion, Core without Git or the run profiles on a pull request or a develop push. To qualify them after such a change, run `companions-ci.yml` manually (see below).
 
 Look-alike paths keep the conservative full plan: `Scripts/`, `scriptsx/`, `src/<group>/scripts/` (owned by its group), `Test/scripts/` and `test/scriptsx/`. Combining a tooling path with a product or shared path unions both requirements, independently of path order.
+
+The `scripts-docs-check` and `sync-credits-check` workflows run their own path-filtered checks; edits to their manual apply workflows also do not select product suites or the full tooling campaign. Other unrecognized workflow or shared inputs keep the conservative full plan.
 
 Tests:
 - `CiScalability.Tests` exercises generated profile names, look-alike prefixes, mixed scopes and a targeted resolver mutation;
