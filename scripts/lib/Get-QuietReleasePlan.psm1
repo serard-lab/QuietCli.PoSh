@@ -33,10 +33,10 @@ if($ReadBatch){
         param([string[]]$Arguments)
         $state=@{Text=[Text.StringBuilder]::new()}
         $result=Invoke-CiProcess -FilePath git -ArgumentList $Arguments -WorkingDirectory $WorkspaceRoot -TimeoutSeconds 60 -State $state -OnOutput {
-            param($event,$state)
-            if($event.Stream -ne 'stdout'){return}
-            if($state.Text.Length+$event.Text.Length -gt 65536){throw 'ReleaseMetadataLimitExceeded'}
-            [void]$state.Text.AppendLine($event.Text)
+            param($processEvent,$state)
+            if($processEvent.Stream -ne 'stdout'){return}
+            if($state.Text.Length+$processEvent.Text.Length -gt 65536){throw 'ReleaseMetadataLimitExceeded'}
+            [void]$state.Text.AppendLine($processEvent.Text)
         }
         if($result.Outcome -ne 'Success'){throw 'ReleaseMetadataUnavailable'}
         $state.Text.ToString()

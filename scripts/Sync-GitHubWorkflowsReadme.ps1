@@ -27,7 +27,9 @@ foreach($entry in $entries){
     }
     $pattern='(?s)<!-- workflow-generated:begin -->.*?<!-- workflow-generated:end -->'
     if([regex]::Matches($text,$pattern).Count -ne 1){throw ('WorkflowDocumentationGraphMissing: '+$entry.DocRelativePath)}
-    $expected=[regex]::Replace($text,$pattern,[Text.RegularExpressions.MatchEvaluator]{param($m)$entry.Generated})
+    $expected=[regex]::Replace($text,$pattern,[Text.RegularExpressions.MatchEvaluator]{param($m)
+    $null = $m
+    $entry.Generated})
     if($expected -cne $text){$updates.Add(@{Path=$path;Content=$expected})}
 }
 $readme=[IO.Path]::Combine($WorkspaceRoot,'docs/ci/github/README.md')

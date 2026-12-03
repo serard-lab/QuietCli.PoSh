@@ -173,7 +173,7 @@ function Wait-WorkspaceWorker {
         if($Monitor -and $Monitor.HasExited){
             $terminal=$false
             $currentStatus=[IO.Path]::Combine($RunDirectory,'status.json')
-            if(Test-Path -LiteralPath $currentStatus){try{$current=Get-Content -LiteralPath $currentStatus -Raw -Encoding utf8|ConvertFrom-Json;$terminal=$current.State -in @('Success','Failed','Crash','Timeout','Cancelled') -and (Test-Path -LiteralPath ([IO.Path]::Combine($RunDirectory,'summary.json')))}catch{}}
+            if(Test-Path -LiteralPath $currentStatus){try{$current=Get-Content -LiteralPath $currentStatus -Raw -Encoding utf8|ConvertFrom-Json;$terminal=$current.State -in @('Success','Failed','Crash','Timeout','Cancelled') -and (Test-Path -LiteralPath ([IO.Path]::Combine($RunDirectory,'summary.json')))}catch{$null = $_.Exception.Message; Write-Verbose ('Ignored cleanup or optional metadata error: ' + $_.Exception.Message)}}
             if(!$terminal){
                 if($monitorRestarts -ge 3){$Worker.Kill($true);$monitorFailure=$true;break}
                 $monitorRestarts++

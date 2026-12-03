@@ -109,7 +109,9 @@ try{
         if([DateTimeOffset]::UtcNow -gt $deadline){throw [TimeoutException]::new('GuestTestDeadlineExceeded')}
         $progressPath=[IO.Path]::Combine($RunDirectory,'guest-progress.json')
         $observation=@{Lines=0}
-        $progress=Invoke-CiProcess -FilePath $ContainerRuntime -ArgumentList @('cp',($name+':/workspace/artifacts/tests/container-run/status.json'),$progressPath) -TimeoutSeconds 15 -State $observation -OnOutput {param($e,$s)$s.Lines++}
+        $progress=Invoke-CiProcess -FilePath $ContainerRuntime -ArgumentList @('cp',($name+':/workspace/artifacts/tests/container-run/status.json'),$progressPath) -TimeoutSeconds 15 -State $observation -OnOutput {param($e,$s)
+    $null = $e
+    $s.Lines++}
         if($progress.Outcome -eq 'Success'){
             # Container copy can race with a status replacement. Progress is advisory.
             $guest=try {

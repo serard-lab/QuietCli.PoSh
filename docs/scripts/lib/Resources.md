@@ -11,13 +11,13 @@ Located at `scripts/lib/Resources.psm1`. Load with `Import-Module ([IO.Path]::Co
 Explicit export surface:
 
 ```powershell
-Export-ModuleMember -Function 'Ensure-QuietResource'
+Export-ModuleMember -Function 'Assert-QuietResource' -Alias 'Ensure-QuietResource'
 ```
 
 
 ## Usage
 
-imported this library, then call `Ensure-QuietResource -RelativePath resources/yaml/YamlDotNet.dll -AssemblyType YamlDotNet.Serialization.DeserializerBuilder`.
+imported this library, then call `Assert-QuietResource -RelativePath resources/yaml/YamlDotNet.dll -AssemblyType YamlDotNet.Serialization.DeserializerBuilder`. `Ensure-QuietResource` remains an exported compatibility alias.
 
 ## Dependencies and effects
 

@@ -62,7 +62,9 @@ foreach($entry in $reviewed){
     $block=$block.Replace('~/preview-support.md',$relative)
     $pattern='(?s)<!-- script-contract:begin -->.*?<!-- script-contract:end -->'
     if ($text -match $pattern) {
-        $expected = [regex]::Replace($text, $pattern, [Text.RegularExpressions.MatchEvaluator]{ param($match) $block })
+        $expected = [regex]::Replace($text, $pattern, [Text.RegularExpressions.MatchEvaluator]{ param($match)
+    $null = $match
+    $block })
     } else {
         $footerStart = $creditsStartPattern.Match($text)
         if ($footerStart.Success -and $text.TrimEnd().EndsWith('<!-- credits:end -->', [StringComparison]::Ordinal)) {

@@ -1,4 +1,4 @@
-#requires -Version 7.6
+#requires -Version 7.7
 <#
 .SYNOPSIS
 Blocking PSScriptAnalyzer check of scripts/ and test/scripts/ against the pinned analyzer, the repository rules and a shrink-only baseline.

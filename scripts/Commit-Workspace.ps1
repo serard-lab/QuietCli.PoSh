@@ -7,6 +7,8 @@ Before staging, runs Invoke-WorkspaceChecks.ps1: script layout/naming, script do
 new-script WhatIf/Confirm support, documentation credits and aggregate credits. The same registry
 validates exported staged snapshots with NoAll. Explicit skip switches or SkipCheck report omissions;
 NoSyncChecks skips documentation checks but retains independent script layout and safety checks.
+ScriptAnalyzer runs in that registry. A valid empty test/scripts/ScriptAnalyzer.baseline.json is
+allowed; a non-empty baseline must match HEAD. Uncovered findings still fail ScriptAnalyzer.
 When scripts/ or .github/workflows/ changes are pending, the default mode regenerates the GitHub
 workflow graphs, index and map before staging. Review and update workflow source receipts first.
 After a successful commit, writes the selective CI plan for that commit to CiPlanPath.

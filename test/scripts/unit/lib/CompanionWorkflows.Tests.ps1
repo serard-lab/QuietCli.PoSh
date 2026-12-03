@@ -6,7 +6,7 @@ BeforeAll {
     Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','CiFixtures.psm1')) -Force -DisableNameChecking -ErrorAction Stop
     $null=Import-QuietTestLibrary -Name CompanionWorkflows
     $null=Import-QuietTestLibrary -Name Resources
-    $null=Ensure-QuietResource -WorkspaceRoot (Get-QuietTestWorkspaceRoot) -RelativePath resources/yaml/YamlDotNet.dll -AssemblyType YamlDotNet.Serialization.DeserializerBuilder
+    $null=Assert-QuietResource -WorkspaceRoot (Get-QuietTestWorkspaceRoot) -RelativePath resources/yaml/YamlDotNet.dll -AssemblyType YamlDotNet.Serialization.DeserializerBuilder
     $seed=Get-QuietTestSeed
     # Profiles only test for build/companions.yml; its content comes from the mocked reader.
     $root=[IO.Path]::Combine($TestDrive,'workspace')

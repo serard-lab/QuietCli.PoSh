@@ -143,7 +143,7 @@ function Invoke-CiProcess {
         if($process.HasExited){$exitCode=$process.ExitCode}
         if($exitCode -ne 0 -and $outcome -eq 'Success'){$outcome='Failed'}
         [pscustomobject]@{FilePath=$application.Source;Outcome=$outcome;ExitCode=$exitCode;ElapsedMs=$watch.Elapsed.TotalMilliseconds}
-    }finally{if($started -and !$process.HasExited){try{$process.Kill($true)}catch{}};$process.Dispose()}
+    }finally{if($started -and !$process.HasExited){try{$process.Kill($true)}catch{$null = $_.Exception.Message; Write-Verbose ('Ignored cleanup or optional metadata error: ' + $_.Exception.Message)}};$process.Dispose()}
 }
 
 Export-ModuleMember -Function 'ConvertTo-CiArgument','Start-CiProcess','Invoke-CiProcess'

@@ -168,9 +168,9 @@ function Get-DotNetReadinessLocal {
         $argument = switch ($kind) { Sdk { '--list-sdks' }; Runtime { '--list-runtimes' }; Selected { '--version' } }
         $state = @{ Kind = $kind; Records = [Collections.Generic.List[object]]::new() }
         $result = Invoke-CiProcess -WorkingDirectory $ProjectPath -TimeoutSeconds 30 -State $state -OnOutput {
-            param($event, $data)
-            if ($event.Stream -eq 'stdout') {
-                $record = ConvertFrom-DotNetReadinessRecord -Text $event.Text -Kind $data.Kind
+            param($processEvent, $data)
+            if ($processEvent.Stream -eq 'stdout') {
+                $record = ConvertFrom-DotNetReadinessRecord -Text $processEvent.Text -Kind $data.Kind
                 if ($record) { [void]$data.Records.Add($record) }
             }
         } -FilePath $DotNetPath -ArgumentList @($argument)
@@ -340,8 +340,8 @@ function Get-DotNetSdkRelease {
     $metadata = ConvertFrom-Json -InputObject $response.Body -AsHashtable -Depth 64 -ErrorAction Stop
     if ($Version) {
         $metadata['releases'] = @(foreach ($release in $metadata['releases']) {
-            $matches = @(@($release['sdks']) + @($release['sdk']) | Where-Object { $_ -and $_.version -eq $Version })
-            if ($matches.Count) { $copy = @{} + $release; $copy['sdk'] = $null; $copy['sdks'] = $matches; $copy }
+            $regexMatches = @(@($release['sdks']) + @($release['sdk']) | Where-Object { $_ -and $_.version -eq $Version })
+            if ($regexMatches.Count) { $copy = @{} + $release; $copy['sdk'] = $null; $copy['sdks'] = $regexMatches; $copy }
         })
     }
     $selected = Select-DotNetReadinessSdk -Metadata $metadata -Channel $Channel -Preleases:$Preleases
@@ -395,9 +395,9 @@ function Invoke-DotNetContainerPull {
     $arguments += $Image
     $data=@{Records=0;Digest=$null}
     $result = Invoke-CiProcess -TimeoutSeconds 1800 -State $data -OnOutput {
-        param($event,$state)
+        param($processEvent,$state)
         $state.Records++
-        if ($event.Text.Trim() -match '^sha256:[a-f0-9]{64}$') { $state.Digest = $event.Text.Trim() }
+        if ($processEvent.Text.Trim() -match '^sha256:[a-f0-9]{64}$') { $state.Digest = $processEvent.Text.Trim() }
     } -FilePath $ContainerRuntime -ArgumentList $arguments
     if ($result.Outcome -ne 'Success' -or $result.ExitCode -ne 0) { throw "Image pull failed or was incomplete: $Image ($Platform), outcome $($result.Outcome)." }
     [pscustomobject]@{Image=$Image;Platform=$Platform;Status='Pulled';Digest=$data.Digest}
@@ -422,9 +422,9 @@ function Get-DotNetRuntimeRelease {
     if($response.StatusCode -ne 200){throw "Runtime metadata returned HTTP $($response.StatusCode)."}
     $metadata=ConvertFrom-Json $response.Body -AsHashtable -Depth 64
     if($metadata['channel-version'] -ne $channel){throw 'Runtime metadata channel mismatch.'}
-    $matches=@($metadata.releases|Where-Object {$_['runtime'] -and $_.runtime.version -eq $Version})
-    if($matches.Count -ne 1){throw 'Runtime version must resolve to one published release.'}
-    [pscustomobject]@{Version=$Version;Files=$matches[0].runtime.files}
+    $regexMatches=@($metadata.releases|Where-Object {$_['runtime'] -and $_.runtime.version -eq $Version})
+    if($regexMatches.Count -ne 1){throw 'Runtime version must resolve to one published release.'}
+    [pscustomobject]@{Version=$Version;Files=$regexMatches[0].runtime.files}
 }
 
 Export-ModuleMember -Function Get-DotNetReadiness,Get-DotNetSdkRelease,Get-DotNetRuntimeRelease,Get-DotNetInstallation,Invoke-DotNetContainerPull
