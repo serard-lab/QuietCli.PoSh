@@ -12,7 +12,7 @@ Previews the fixture run without starting the Podman machine or creating contain
 [CmdletBinding(SupportsShouldProcess)]
 param()
 $ErrorActionPreference = 'Stop'
-$workspaceRoot = [IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot, '..', '..', '..', '..', '..', '..'))
+$workspaceRoot = [IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot, '..', '..', '..', '..'))
 $fixture = [IO.Path]::Combine(
     $workspaceRoot,
     'src',
@@ -83,25 +83,56 @@ if ($podmanMachine.Running) {
         -Complete { param($runtime) $null } -TimeoutSeconds 120
     if ($podmanResult.Outcome -ne 'Success' -or !$podmanResult.Completeness.Source -or !$podmanResult.Completeness.Analysis -or $podmanResult.Error.Count) {
         $details = @($podmanResult.Error | ForEach-Object Message) -join '; '
-        throw "PodmanMachineStartFailed: $($podmanResult.Outcome); $details"
+        $podmanMachine = Get-PodmanMachineState -Name 'frenchexdev2'
+        if ($podmanMachine.Running) {
+            Write-Host 'Podman machine frenchexdev2 became ready while the start command was running.'
+        } else {
+            throw "PodmanMachineStartFailed: $($podmanResult.Outcome); $details"
+        }
     }
 }
 
-$env:DOCKER_HOST = 'npipe:////./pipe/podman-frenchexdev2'
+$connectionOutput = [Text.StringBuilder]::new()
+$connectionResult = quiet -AsObject -FilePath podman `
+    -ArgumentList @('machine', 'inspect', 'frenchexdev2', '--format', '{{.ConnectionInfo.PodmanPipe.Path}}') `
+    -Data $connectionOutput `
+    -Output { param($outputEvent, $runtime) if ($outputEvent.Stream -eq 'stdout') { [void]$runtime.Data.AppendLine($outputEvent.Text) } } `
+    -Complete { param($runtime) $runtime.Data.ToString().Trim() } -TimeoutSeconds 30
+if ($connectionResult.Outcome -ne 'Success' -or !$connectionResult.Completeness.Source -or !$connectionResult.Completeness.Analysis -or $connectionResult.Error.Count) {
+    $details = @($connectionResult.Error | ForEach-Object Message) -join '; '
+    throw "PodmanMachineInspectFailed: $($connectionResult.Outcome); $details"
+}
+
+$pipePath = [string]$connectionResult.Data
+if ([string]::IsNullOrWhiteSpace($pipePath)) {
+    throw 'PodmanMachinePipeUnavailable: Podman returned an empty Docker-compatible pipe path for frenchexdev2.'
+}
+$env:DOCKER_HOST = 'npipe://' + $pipePath.Replace('\', '/')
 $env:VAGRANT_DEFAULT_PROVIDER = 'docker'
-$engineResult = quiet -AsObject -FilePath docker -ArgumentList @('info', '--format', '{{.ServerVersion}}') `
-    -Output { param($outputEvent, $runtime) if ($outputEvent.Text) { Write-Host $outputEvent.Text } } `
-    -Complete { param($runtime) $null } -TimeoutSeconds 30
+$engineDeadline = [DateTimeOffset]::UtcNow.AddSeconds(20)
+do {
+    $engineResult = quiet -AsObject -FilePath docker -ArgumentList @('info', '--format', '{{.ServerVersion}}') `
+        -Output { param($outputEvent, $runtime) if ($outputEvent.Text) { Write-Host $outputEvent.Text } } `
+        -Complete { param($runtime) $null } -TimeoutSeconds 10
+    if ($engineResult.Outcome -eq 'Success' -and $engineResult.Completeness.Source -and $engineResult.Completeness.Analysis -and !$engineResult.Error.Count) {
+        break
+    }
+    if ([DateTimeOffset]::UtcNow -lt $engineDeadline) {
+        Start-Sleep -Seconds 2
+    }
+} while ([DateTimeOffset]::UtcNow -lt $engineDeadline)
 if ($engineResult.Outcome -ne 'Success' -or !$engineResult.Completeness.Source -or !$engineResult.Completeness.Analysis -or $engineResult.Error.Count) {
     $details = @($engineResult.Error | ForEach-Object Message) -join '; '
-    throw "DockerApiUnavailable: $($engineResult.Outcome); $details"
+    throw "DockerApiUnavailable: $($engineResult.Outcome); DOCKER_HOST=$env:DOCKER_HOST; $details. Podman reports frenchexdev2 as running, but its API pipe is unavailable. Restart it with 'podman machine stop frenchexdev2' followed by 'podman machine start frenchexdev2', then retry."
 }
 
 $env:QUIETCLI_VAGRANT_PREFIX = 'quietcli-sandbox-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
-Set-Location -LiteralPath $fixture
+Push-Location -LiteralPath $fixture
 
-$result = quiet -AsObject -UI -MaxLines 4 vagrant up --provider=docker
+$result = quiet -AsObject -UI vagrant up --provider=docker
 if ($result.Outcome -ne 'Success' -or !$result.Completeness.Source -or !$result.Completeness.Analysis -or $result.Error.Count) {
     $details = @($result.Error | ForEach-Object Message) -join '; '
     throw "VagrantRunIncomplete: $($result.Outcome); $details"
 }
+
+Pop-Location
