@@ -109,7 +109,25 @@ function New-QuietVagrantMachineReadablePlan {
 
             # Lane model: each machine gets its own lane, keyed by name. Writing to a lane never disturbs any
             # other machine's lane, so interleaved output from several machines never blends onto one line.
-            if ($Runtime.Ui -and $parsed.Machine) { $Runtime.Ui.Write($parsed, $parsed.Machine) }
+            if ($Runtime.Ui -and $parsed.Machine) {
+                $displayFields = @($parsed.Fields)
+                if ($parsed.Type -ceq 'ui' -and $parsed.Fields.Count -ge 2) {
+                    $message = [string]$parsed.Fields[1]
+                    $machinePrefix = "==> $($parsed.Machine): "
+                    if ($message.StartsWith($machinePrefix, [StringComparison]::Ordinal)) {
+                        $message = $message.Substring($machinePrefix.Length)
+                    }
+                    $displayFields = @($message)
+                }
+                $displayEvent = [pscustomobject]@{
+                    Timestamp = $parsed.Timestamp
+                    Machine = $parsed.Machine
+                    Type = $parsed.Type
+                    Fields = $displayFields
+                }
+                $Runtime.Ui.Write($displayEvent, $parsed.Machine)
+                $Runtime.Ui.NewLine($parsed.Machine)
+            }
 
             $provisionerName=& $getProvisioner $parsed
             if ($null -ne $provisionerName) {
@@ -119,7 +137,15 @@ function New-QuietVagrantMachineReadablePlan {
                 # shows up, with zero branching in this handler.
                 $provisioner = [pscustomobject]@{ Kind = 'ProvisionerStarted'; Machine = $parsed.Machine; Provisioner = $provisionerName; Timestamp = $parsed.Timestamp }
                 $Runtime.Emit('ProvisionerStarted',$provisioner)
-                if ($Runtime.Ui -and $parsed.Machine) { $Runtime.Ui.Write($provisioner, $parsed.Machine) }   # same lane, just overwrites that machine's displayed line
+                if ($Runtime.Ui -and $parsed.Machine) {
+                    $Runtime.Ui.Write([pscustomobject]@{
+                        Timestamp = $parsed.Timestamp
+                        Machine = $parsed.Machine
+                        Type = 'provision'
+                        Fields = @("Running provisioner: $provisionerName")
+                    }, $parsed.Machine)
+                    $Runtime.Ui.NewLine($parsed.Machine)
+                }
             }
     }.GetNewClosure()
     $forward.Role = 'Business'

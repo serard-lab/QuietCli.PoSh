@@ -2,7 +2,7 @@ function New-QuietVagrantRecordingUi {
     <#
     .SYNOPSIS
     Lightweight PowerShell test double for the `$Runtime.Ui` surface New-QuietVagrantMachineReadablePlan
-    calls (`SetHeader`/`Write`). Records calls instead of rendering, so a case can assert exactly what the
+    calls (`SetHeader`/`Write`/`NewLine`). Records calls instead of rendering, so a case can assert exactly what the
     Vagrant module handed its Ui without constructing a real QuietUiRenderer/Spectre.Console surface.
     .DESCRIPTION
     The deeper lane-formatting/scrolling/dedup behavior of the real renderer is independently covered by
@@ -10,9 +10,10 @@ function New-QuietVagrantRecordingUi {
     this double only checks that the Vagrant module's own integration calls SetHeader/Write with the right
     shape and arguments, so the two suites cover different layers rather than duplicating one another.
     #>
-    $ui = [pscustomobject]@{ Headers = [Collections.Generic.List[string[]]]::new(); Calls = [Collections.Generic.List[object]]::new() }
+    $ui = [pscustomobject]@{ Headers = [Collections.Generic.List[string[]]]::new(); Calls = [Collections.Generic.List[object]]::new(); NewLines = [Collections.Generic.List[string]]::new() }
     Add-Member -InputObject $ui -MemberType ScriptMethod -Name SetHeader -Value { param($lines) $this.Headers.Add(@($lines)) }
     Add-Member -InputObject $ui -MemberType ScriptMethod -Name Write -Value { param($evt, $key) $this.Calls.Add([pscustomobject]@{ Event = $evt; Key = $key }) }
+    Add-Member -InputObject $ui -MemberType ScriptMethod -Name NewLine -Value { param($key) $this.NewLines.Add($key) }
     $ui
 }
 

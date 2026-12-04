@@ -29,7 +29,7 @@ function Invoke-QuietVagrantParserMutation {
         @{Name = 'provisioner-trigger-anchor-broken'; File = 'Commands.ps1'; From = "'\ARunning provisioner: (?<Provisioner>.+)\.\.\.\z'"; To = "'^Running provisioner NEVER: (?<Provisioner>.+)\.\.\.$'" },
         @{Name = 'real-machine-prefix-not-stripped'; File = 'Commands.ps1'; From = '$text=$text.Substring($prefix.Length)'; To = '$text=$text' },
         @{Name = 'provisioner-detail-channel-accepted'; File = 'Commands.ps1'; From = "`$Event.Fields[0] -cne 'info'"; To = '$false' },
-        @{Name = 'ui-write-lane-key-wrong'; File = 'Commands.ps1'; From = '$Runtime.Ui.Write($parsed, $parsed.Machine)'; To = "`$Runtime.Ui.Write(`$parsed, 'all')" }
+        @{Name = 'ui-write-lane-key-wrong'; File = 'Commands.ps1'; From = '$Runtime.Ui.Write($displayEvent, $parsed.Machine)'; To = "`$Runtime.Ui.Write(`$displayEvent, 'all')" }
     )
     $results = [Collections.Generic.List[object]]::new(); $passed = 0; $failed = 0
     foreach ($mutant in $mutants) {

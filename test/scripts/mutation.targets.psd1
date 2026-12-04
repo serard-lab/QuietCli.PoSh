@@ -5,6 +5,20 @@
 @{
     Targets = @(
         @{
+            Name = 'EnableWindowsHibernation'
+            Module = 'lib/Enable-WindowsHibernation.psm1'
+            Functions = @('Invoke-QuietScriptEnableWindowsHibernation')
+            UnitTestFiles = @('unit/lib/Enable-WindowsHibernation.Tests.ps1')
+            Break = 100
+        }
+        @{
+            Name = 'EnableWindowsPerformanceMode'
+            Module = 'lib/Enable-WindowsPerformanceMode.psm1'
+            Functions = @('Invoke-QuietScriptEnableWindowsPerformanceMode')
+            UnitTestFiles = @('unit/lib/Enable-WindowsPerformanceMode.Tests.ps1')
+            Break = 100
+        }
+        @{
             Name = 'EnableWindowsLongPaths'
             Module = 'lib/Enable-WindowsLongPaths.psm1'
             Functions = @('Invoke-QuietScriptEnableWindowsLongPaths')

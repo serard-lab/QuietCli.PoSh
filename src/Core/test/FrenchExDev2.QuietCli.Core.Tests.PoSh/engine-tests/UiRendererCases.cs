@@ -74,7 +74,7 @@ internal static class UiRendererCases
             foreach (var (evt, key, pattern, description) in new (object Evt, string Key, string Pattern, string Description)[]
             {
                 (new { Timestamp = DateTimeOffset.FromUnixTimeSeconds(1700000000), Machine = "web", Type = "ui", Fields = new object[] { "detail", "some output" } },
-                    "", @"^\[\d{2}:\d{2}:\d{2}\]\[ui\]\[detail\]\[web\] some output$", "generic Vagrant event"),
+                    "", @"^\[\d{2}:\d{2}:\d{2}\]\[ui\]\[web\] detail some output$", "generic Vagrant event"),
                 (new { Kind = "ProvisionerStarted", Machine = "web", Provisioner = "shell", Timestamp = DateTimeOffset.FromUnixTimeSeconds(1700000001) },
                     "", @"^\[\d{2}:\d{2}:\d{2}\]\[provision\]\[web\] Running provisioner: shell$", "ProvisionerStarted synthetic event"),
                 (new { Stream = "stdout", Text = "raw native text" },
