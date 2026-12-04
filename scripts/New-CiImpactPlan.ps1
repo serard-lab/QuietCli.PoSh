@@ -34,7 +34,7 @@ param(
     [ValidatePattern('\A[a-f0-9]{40}\z')][string]$Base,
     [Parameter(Mandatory,ParameterSetName='Revision')][ValidatePattern('\A[a-f0-9]{40}\z')][string]$Revision,
     [Parameter(Mandatory,ParameterSetName='WorkingTree')][switch]$WorkingTree,
-    [Parameter(ParameterSetName='Revision')][ValidateSet('pull_request','push','workflow_dispatch')][string]$processEvent='pull_request',
+    [Parameter(ParameterSetName='Revision')][Alias('Event')][ValidateSet('pull_request','push','workflow_dispatch')][string]$processEvent='pull_request',
     [Parameter(ParameterSetName='Revision')][string[]]$Suite,
     [AllowNull()][AllowEmptyString()][string]$PullRequestBody,
     [AllowNull()][AllowEmptyString()][string]$OutputPath,
