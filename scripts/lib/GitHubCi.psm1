@@ -56,7 +56,7 @@ function Assert-GitHubCiImagePreparationContext {
     .PARAMETER Repository
     GitHub repository identity.
     #>
-    param([bool]$ImagesOnly,[string]$processEvent,[string]$Ref,[string]$Repository)
+    param([bool]$ImagesOnly,[Alias('Event')][string]$processEvent,[string]$Ref,[string]$Repository)
     if($ImagesOnly -and ($processEvent -cne 'workflow_dispatch' -or $Ref -cne 'refs/heads/develop' -or $Repository -cne 'FrenchExDev2/QuietCli.PoSh')){throw 'CiImagesOnlyRequiresUpstreamDevelopDispatch'}
 }
 

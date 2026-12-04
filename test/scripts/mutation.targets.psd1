@@ -61,6 +61,13 @@
             Break = 100
         }
         @{
+            Name = 'GitHubCiImagePreparationContext'
+            Module = 'lib/GitHubCi.psm1'
+            Functions = @('Assert-GitHubCiImagePreparationContext')
+            UnitTestFiles = @('unit/lib/GitHubCi.Tests.ps1')
+            Break = 100
+        }
+        @{
             Name = 'GitHubWorkflowMap'
             Module = 'lib/GitHubWorkflowMap.psm1'
             Functions = @('Get-QuietWorkflowMapTarget','Format-QuietWorkflowMapText','Format-QuietWorkflowMapClick')
