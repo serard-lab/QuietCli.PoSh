@@ -12,6 +12,8 @@ For both `pull_request` and `push`, the planner selects affected suites from the
 
 With `-Event pull_request`, pass the Markdown description as `-PullRequestBody`. The plan merges the checked options with the mandatory diff scope and exposes the companion campaign matrix. Selecting mutation and profiling for the same companion profiles a single mutation run.
 
+`-Event` remains the public parameter name for revision-based plans, including manual dispatch. The implementation uses a separate internal variable name to avoid colliding with PowerShell's automatic `$Event` variable.
+
 The root and nested `.gitignore` files remain visible in the plan's changed paths and have no effect on job selection. For a working-tree preview, Git still applies its ignore rules when deciding which untracked paths enter the diff.
 
 ### Preview the local branch
