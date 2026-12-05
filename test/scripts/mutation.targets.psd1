@@ -114,7 +114,7 @@
             Name = 'Resources'
             Module = 'lib/Resources.psm1'
             Functions = @('Assert-QuietResource')
-            UnitTestFiles = @('unit/lib/CompanionWorkflows.Tests.ps1')
+            UnitTestFiles = @('unit/lib/CompanionWorkflows.Tests.ps1','unit/lib/Resources.Tests.ps1')
             Break = 100
         }
         @{

@@ -4,7 +4,7 @@
     @{ Name = 'restricted-language-off'; File = 'lib/RunProfileStore.psm1'; From = '$block.CheckRestrictedLanguage([string[]]@(), [string[]]@(''true'', ''false'', ''null''), $false)'; To = '$block | Out-Null' }
     @{ Name = 'restricted-env-allowed'; File = 'lib/RunProfileStore.psm1'; From = '''null''), $false)'; To = '''null''), $true)' }
     @{ Name = 'unknown-key-allowed'; File = 'lib/RunProfileStore.psm1'; From = 'if ($key -cnotin $script:AllowedKeys)'; To = 'if ($false)' }
-    @{ Name = 'name-mismatch-ignored'; File = 'lib/RunProfileStore.psm1'; From = 'if ($ExpectedName -and $Profile.Name -cne $ExpectedName)'; To = 'if ($false)' }
+    @{ Name = 'name-mismatch-ignored'; File = 'lib/RunProfileStore.psm1'; From = 'if ($ExpectedName -and $runProfile.Name -cne $ExpectedName)'; To = 'if ($false)' }
     @{ Name = 'script-pattern-open'; File = 'lib/RunProfileStore.psm1'; From = '''^[A-Za-z0-9][A-Za-z0-9._-]*\.ps1\z'''; To = '''^.*\.ps1\z''' }
     @{ Name = 'overwrite-unguarded'; File = 'lib/RunProfileStore.psm1'; From = '-and -not $Force)'; To = '-and $false)' }
     @{ Name = 'merge-profile-wins'; File = 'lib/RunProfileStore.psm1'; From = 'foreach ($key in $Arguments.Keys) { $merged[$key] = $Arguments[$key] }'; To = 'foreach ($key in $Arguments.Keys) { if (-not $merged.ContainsKey($key)) { $merged[$key] = $Arguments[$key] } }' }
