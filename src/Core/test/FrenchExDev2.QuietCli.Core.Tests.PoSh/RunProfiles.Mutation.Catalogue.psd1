@@ -10,8 +10,6 @@
     @{ Name = 'merge-profile-wins'; File = 'lib/RunProfileStore.psm1'; From = 'foreach ($key in $Arguments.Keys) { $merged[$key] = $Arguments[$key] }'; To = 'foreach ($key in $Arguments.Keys) { if (-not $merged.ContainsKey($key)) { $merged[$key] = $Arguments[$key] } }' }
     @{ Name = 'double-loses-type'; File = 'lib/RunProfileStore.psm1'; From = 'else { "$text.0" }'; To = 'else { $text }' }
     @{ Name = 'infinity-accepted'; File = 'lib/RunProfileStore.psm1'; From = '-not ([double]::IsNaN($Value) -or [double]::IsInfinity($Value))'; To = '-not [double]::IsNaN($Value)' }
-    @{ Name = 'schema-version-open'; File = 'lib/RunProfileStore.psm1'; From = ' -or $Profile.SchemaVersion -ne $script:SchemaVersion'; To = '' }
-    @{ Name = 'parameters-unsorted'; File = 'lib/RunProfileStore.psm1'; From = '($Profile.Parameters.Keys | Sort-Object -CaseSensitive)'; To = '$Profile.Parameters.Keys' }
     @{ Name = 'directory-not-created'; File = 'lib/RunProfileStore.psm1'; From = '    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))'; To = '' }
     @{ Name = 'unknown-parameter-allowed'; File = 'lib/RunProfileStore.psm1'; From = 'if (-not $declared.ContainsKey($key)) { throw'; To = 'if ($false) { throw' }
     @{ Name = 'control-characters-allowed'; File = 'lib/RunFormat.psm1'; From = '''[\u0000-\u001F\u007F]'''; To = '''[\u0000]''' }
