@@ -41,6 +41,59 @@ function Get-QuietSqliteSourceStatement {
     }
 }
 
+function New-QuietSqliteDocumentationAdapter {
+    <#
+    .SYNOPSIS
+    Compiles the checkout SQLite adapter in memory for documentation inspection.
+    .PARAMETER Source
+    C# source of the SQLite adapter.
+    .PARAMETER AdapterNamespace
+    Unique namespace used to isolate the compiled adapter from a loaded product assembly.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Source,
+        [Parameter(Mandatory)][string]$AdapterNamespace
+    )
+
+    $sourceWithNamespace = $Source.Replace(
+        'namespace FrenchExDev2.QuietCli.Storage {',
+        "namespace $AdapterNamespace {"
+    )
+    $syntaxTree = [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText($sourceWithNamespace)
+    $references = [Microsoft.CodeAnalysis.MetadataReference[]]@(
+        [Microsoft.CodeAnalysis.MetadataReference]::CreateFromFile([object].Assembly.Location)
+    )
+    $options = [Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions]::new(
+        [Microsoft.CodeAnalysis.OutputKind]::DynamicallyLinkedLibrary
+    )
+    $compilation = [Microsoft.CodeAnalysis.CSharp.CSharpCompilation]::Create(
+        'QuietCliDocumentationAdapter_' + [guid]::NewGuid().ToString('N'),
+        [Microsoft.CodeAnalysis.SyntaxTree[]]@($syntaxTree),
+        $references,
+        $options
+    )
+    $stream = [IO.MemoryStream]::new()
+    try {
+        $emitResult = $compilation.Emit($stream)
+        if (!$emitResult.Success) {
+            $errors = @($emitResult.Diagnostics |
+                Where-Object Severity -EQ ([Microsoft.CodeAnalysis.DiagnosticSeverity]::Error) |
+                ForEach-Object ToString)
+            throw ('SqliteDocumentationAdapterCompilationFailed: ' + ($errors -join [Environment]::NewLine))
+        }
+        $stream.Position = 0
+        $assembly = [System.Runtime.Loader.AssemblyLoadContext]::Default.LoadFromStream($stream)
+    }
+    finally {
+        $stream.Dispose()
+    }
+
+    $adapter = $assembly.GetType("$AdapterNamespace.Database", $false)
+    if (!$adapter) { throw 'SqliteDocumentationAdapterMissing: The checkout storage adapter could not be located.' }
+    $adapter
+}
+
 function Get-QuietSqliteCheckConstraint {
     <#
     .SYNOPSIS
@@ -354,9 +407,7 @@ function Export-QuietSqliteDocumentation {
     # Give the checkout adapter its own identity even when a product assembly is already loaded.
     $fingerprint = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($utf8.GetBytes($adapterSource)))
     $adapterNamespace = "QuietCliDocumentation.Storage_$fingerprint"
-    $adapter = Add-Type -TypeDefinition ($adapterSource.Replace('namespace FrenchExDev2.QuietCli.Storage {', "namespace $adapterNamespace {")) -PassThru |
-        Where-Object FullName -CEQ "$adapterNamespace.Database"
-    if (!$adapter) { throw 'SqliteDocumentationAdapterMissing: The checkout storage adapter could not be located.' }
+    $adapter = New-QuietSqliteDocumentationAdapter -Source $adapterSource -AdapterNamespace $adapterNamespace
 
     $scratch = $null
     $database = $null

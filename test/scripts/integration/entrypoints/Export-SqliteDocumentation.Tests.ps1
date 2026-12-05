@@ -1,6 +1,7 @@
 BeforeAll {
     Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','TestWorkspace.psm1')) -DisableNameChecking -ErrorAction Stop
     $scriptPath = [IO.Path]::Combine((Get-QuietTestScriptsRoot), 'Export-SqliteDocumentation.ps1')
+    $script:documentationModule = Import-Module ([IO.Path]::Combine((Get-QuietTestScriptsRoot), 'lib', 'SqliteDocumentation.psm1')) -DisableNameChecking -ErrorAction Stop -PassThru
 }
 
 Describe 'Export-SqliteDocumentation.ps1' {
@@ -45,8 +46,11 @@ Describe 'Export-SqliteDocumentation.ps1' {
     It 'inspects the declared constraints of a historical database read-only' {
         $workspace = Get-QuietTestWorkspaceRoot
         $source = [IO.Path]::Combine($workspace, 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/engine/SqliteNative.cs')
-        $adapter = Add-Type -TypeDefinition ([IO.File]::ReadAllText($source, [Text.Encoding]::UTF8)) -PassThru |
-            Where-Object FullName -CEQ 'FrenchExDev2.QuietCli.Storage.Database'
+        $adapterNamespace = "QuietCliDocumentation.Tests_$([guid]::NewGuid().ToString('N'))"
+        $adapter = & $script:documentationModule {
+            param($adapterSource, $namespace)
+            New-QuietSqliteDocumentationAdapter -Source $adapterSource -AdapterNamespace $namespace
+        } ([IO.File]::ReadAllText($source, [Text.Encoding]::UTF8)) $adapterNamespace
         $dbPath = [IO.Path]::Combine($TestDrive, 'historical.sqlite')
         $db = $adapter::new($dbPath, $true)
         try {

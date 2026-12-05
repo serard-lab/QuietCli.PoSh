@@ -101,11 +101,14 @@
         @{
             Name = 'SqliteDocumentation'
             Module = 'lib/SqliteDocumentation.psm1'
-            Functions = @('Get-QuietSqliteSourceStatement', 'Get-QuietSqliteSchema', 'Get-QuietSqliteCheckConstraint', 'ConvertTo-QuietSqliteMarkdown', 'ConvertTo-QuietSqliteMermaid', 'ConvertTo-QuietSqliteMarkdownTable', 'Format-QuietSqliteMarkdownCode', 'Format-QuietSqliteCodeBlock')
+            Functions = @('Get-QuietSqliteSourceStatement', 'New-QuietSqliteDocumentationAdapter', 'Get-QuietSqliteSchema', 'Get-QuietSqliteCheckConstraint', 'ConvertTo-QuietSqliteMarkdown', 'ConvertTo-QuietSqliteMermaid', 'ConvertTo-QuietSqliteMarkdownTable', 'Format-QuietSqliteMarkdownCode', 'Format-QuietSqliteCodeBlock')
             UnitTestFiles = @('unit/lib/SqliteDocumentation.Tests.ps1')
             Break = 100
             Equivalent = @(
                 @{Function = 'Get-QuietSqliteCheckConstraint'; Mutator = 'EqualityOperator'; Original = '-lt'; Replacement = '-le'; Reason = 'The extra iteration reads a null token in the module scope, which matches neither a parenthesis nor CHECK and emits nothing.'}
+                @{Function = 'New-QuietSqliteDocumentationAdapter'; Mutator = 'StringLiteral'; Original = "'QuietCliDocumentationAdapter_'"; Replacement = "''"; Reason = 'The remaining GUID still uniquely names the in-memory assembly; the prefix does not affect loading.'}
+                @{Function = 'New-QuietSqliteDocumentationAdapter'; Mutator = 'StringLiteral'; Original = "'N'"; Replacement = "''"; Reason = 'Guid.ToString with an empty format uses its default D format; the GUID remains unique and valid in the assembly name.'}
+                @{Function = 'New-QuietSqliteDocumentationAdapter'; Mutator = 'BlockStatement'; Original = "{`n        `$stream.Dispose()`n    }"; Replacement = '{}'; Reason = 'The MemoryStream is local and its buffer is managed; disposal has no observable effect after loading, and the stream is collectible when the function returns.'}
             )
         }
 

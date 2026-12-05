@@ -2,7 +2,41 @@ BeforeAll {
     Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','TestWorkspace.psm1')) -DisableNameChecking -ErrorAction Stop
     Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','Property.psm1')) -DisableNameChecking -ErrorAction Stop
     Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','Generators.psm1')) -DisableNameChecking -ErrorAction Stop
-    Import-QuietTestLibrary -Name SqliteDocumentation
+    $script:sqliteDocumentationModule = Import-QuietTestLibrary -Name SqliteDocumentation
+}
+
+Describe 'New-QuietSqliteDocumentationAdapter' {
+    It 'compiles and loads the adapter type from source without Add-Type reference discovery' {
+        $namespace = "QuietCliDocumentation.Tests_$([guid]::NewGuid().ToString('N'))"
+        $source = 'namespace FrenchExDev2.QuietCli.Storage { public sealed class Database {} }'
+        $adapter = & $script:sqliteDocumentationModule {
+            param($adapterSource, $adapterNamespace)
+            New-QuietSqliteDocumentationAdapter -Source $adapterSource -AdapterNamespace $adapterNamespace
+        } $source $namespace
+        $adapter.FullName | Should -BeExactly "$namespace.Database"
+    }
+
+    It 'reports compiler diagnostics when the C# source is invalid' {
+        $namespace = "QuietCliDocumentation.Tests_$([guid]::NewGuid().ToString('N'))"
+        $source = 'namespace FrenchExDev2.QuietCli.Storage { public sealed class Database { }'
+        {
+            & $script:sqliteDocumentationModule {
+                param($adapterSource, $adapterNamespace)
+                New-QuietSqliteDocumentationAdapter -Source $adapterSource -AdapterNamespace $adapterNamespace
+            } $source $namespace
+        } | Should -Throw -ExpectedMessage 'SqliteDocumentationAdapterCompilationFailed:*error CS*'
+    }
+
+    It 'reports when the compiled source does not define the adapter type' {
+        $namespace = "QuietCliDocumentation.Tests_$([guid]::NewGuid().ToString('N'))"
+        $source = 'namespace FrenchExDev2.QuietCli.Storage { public sealed class Other {} }'
+        {
+            & $script:sqliteDocumentationModule {
+                param($adapterSource, $adapterNamespace)
+                New-QuietSqliteDocumentationAdapter -Source $adapterSource -AdapterNamespace $adapterNamespace
+            } $source $namespace
+        } | Should -Throw -ExpectedMessage 'SqliteDocumentationAdapterMissing:*'
+    }
 }
 
 Describe 'Get-QuietSqliteSourceStatement' {
