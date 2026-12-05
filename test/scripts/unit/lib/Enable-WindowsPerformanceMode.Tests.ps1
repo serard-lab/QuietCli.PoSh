@@ -20,6 +20,18 @@ Describe 'Invoke-QuietScriptEnableWindowsPerformanceMode' {
         Should -Invoke -ModuleName Enable-WindowsPerformanceMode Invoke-QuietWindowsPerformanceModeCommand -Exactly -Times 0
     }
 
+    It 'describes the intended operation in the ShouldProcess preview' {
+        $command = Get-Command Invoke-QuietScriptEnableWindowsPerformanceMode
+        $shouldProcess = $command.ScriptBlock.Ast.Find({
+            param($node)
+            $node -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
+                $node.Member.Extent.Text -ceq 'ShouldProcess'
+        }, $true)
+
+        $shouldProcess | Should -Not -BeNullOrEmpty
+        $shouldProcess.Extent.Text | Should -BeExactly "`$PSCmdlet.ShouldProcess('Windows power plan', 'Activate High performance (SCHEME_MIN)')"
+    }
+
     It 'reports a failed powercfg invocation' {
         Mock -ModuleName Enable-WindowsPerformanceMode Invoke-QuietWindowsPerformanceModeCommand { 1 }
         { Invoke-QuietScriptEnableWindowsPerformanceMode -Confirm:$false } | Should -Throw -ExpectedMessage 'WindowsPerformanceModeEnableFailed: powercfg.exe exited with code 1.'

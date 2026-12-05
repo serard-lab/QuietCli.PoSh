@@ -20,6 +20,18 @@ Describe 'Invoke-QuietScriptEnableWindowsHibernation' {
         Should -Invoke -ModuleName Enable-WindowsHibernation Invoke-QuietWindowsHibernationCommand -Exactly -Times 0
     }
 
+    It 'describes the intended operation in the ShouldProcess preview' {
+        $command = Get-Command Invoke-QuietScriptEnableWindowsHibernation
+        $shouldProcess = $command.ScriptBlock.Ast.Find({
+            param($node)
+            $node -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
+                $node.Member.Extent.Text -ceq 'ShouldProcess'
+        }, $true)
+
+        $shouldProcess | Should -Not -BeNullOrEmpty
+        $shouldProcess.Extent.Text | Should -BeExactly "`$PSCmdlet.ShouldProcess('Windows hibernation configuration', 'Enable hibernation')"
+    }
+
     It 'reports a failed powercfg invocation' {
         Mock -ModuleName Enable-WindowsHibernation Invoke-QuietWindowsHibernationCommand { 1 }
         { Invoke-QuietScriptEnableWindowsHibernation -Confirm:$false } | Should -Throw -ExpectedMessage 'WindowsHibernationEnableFailed: powercfg.exe exited with code 1.*'
