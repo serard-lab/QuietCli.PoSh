@@ -10,7 +10,7 @@ Files are parsed in restricted language mode (no commands, no variables other th
 can never run code. Creating a profile means writing that file; running one means merging caller arguments over its
 parameters and invoking the target script.
 #>
-Import-Module ([IO.Path]::Combine($PSScriptRoot,'RunFormat.psm1')), ([IO.Path]::Combine($PSScriptRoot,'RunEncoding.psm1')) -DisableNameChecking
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'RunFormat.psm1')), ([IO.Path]::Combine($PSScriptRoot,'RunEncoding.psm1')) -DisableNameChecking -ErrorAction Stop
 
 $script:SchemaVersion = 1
 $script:NamePattern = '^[a-z0-9][a-z0-9-]{0,63}\z'
@@ -103,24 +103,24 @@ function Assert-RunProfile {
     <#
     .SYNOPSIS
     Validates a profile hashtable against the schema and throws a coded error on the first violation.
-    .PARAMETER Profile
-    Profile data.
+    .PARAMETER runProfile
+    Profile data. `-Profile` remains an alias for existing callers.
     .PARAMETER ExpectedName
     When given, the profile Name must equal it (the file name).
     #>
-    param([Parameter(Mandatory)]$Profile, [string]$ExpectedName)
-    if ($Profile -isnot [hashtable]) { throw 'RunProfileMalformed: not a hashtable' }
-    foreach ($key in $Profile.Keys) { if ($key -cnotin $script:AllowedKeys) { throw "RunProfileUnknownKey: $key" } }
-    foreach ($key in @('SchemaVersion', 'Name', 'Script', 'Parameters')) { if (-not $Profile.ContainsKey($key)) { throw "RunProfileMissingKey: $key" } }
-    if ($Profile.SchemaVersion -isnot [int] -or $Profile.SchemaVersion -ne $script:SchemaVersion) { throw "RunProfileUnsupportedSchema: $($Profile.SchemaVersion)" }
-    if ($Profile.Name -isnot [string] -or -not (Test-RunProfileName $Profile.Name)) { throw "RunProfileInvalidName: '$($Profile.Name)'" }
-    if ($ExpectedName -and $Profile.Name -cne $ExpectedName) { throw "RunProfileNameMismatch: file '$ExpectedName' declares '$($Profile.Name)'" }
-    if ($Profile.ContainsKey('Description') -and $Profile.Description -isnot [string]) { throw 'RunProfileInvalidDescription' }
-    if ($Profile.Script -isnot [string] -or $Profile.Script -cnotmatch $script:ScriptPattern) { throw "RunProfileInvalidScript: '$($Profile.Script)'" }
-    if ($Profile.Parameters -isnot [hashtable]) { throw 'RunProfileInvalidParameters' }
-    foreach ($key in $Profile.Parameters.Keys) {
+    param([Parameter(Mandatory)][Alias('Profile')]$runProfile, [string]$ExpectedName)
+    if ($runProfile -isnot [hashtable]) { throw 'RunProfileMalformed: not a hashtable' }
+    foreach ($key in $runProfile.Keys) { if ($key -cnotin $script:AllowedKeys) { throw "RunProfileUnknownKey: $key" } }
+    foreach ($key in @('SchemaVersion', 'Name', 'Script', 'Parameters')) { if (-not $runProfile.ContainsKey($key)) { throw "RunProfileMissingKey: $key" } }
+    if ($runProfile.SchemaVersion -isnot [int] -or $runProfile.SchemaVersion -ne $script:SchemaVersion) { throw "RunProfileUnsupportedSchema: $($runProfile.SchemaVersion)" }
+    if ($runProfile.Name -isnot [string] -or -not (Test-RunProfileName $runProfile.Name)) { throw "RunProfileInvalidName: '$($runProfile.Name)'" }
+    if ($ExpectedName -and $runProfile.Name -cne $ExpectedName) { throw "RunProfileNameMismatch: file '$ExpectedName' declares '$($runProfile.Name)'" }
+    if ($runProfile.ContainsKey('Description') -and $runProfile.Description -isnot [string]) { throw 'RunProfileInvalidDescription' }
+    if ($runProfile.Script -isnot [string] -or $runProfile.Script -cnotmatch $script:ScriptPattern) { throw "RunProfileInvalidScript: '$($runProfile.Script)'" }
+    if ($runProfile.Parameters -isnot [hashtable]) { throw 'RunProfileInvalidParameters' }
+    foreach ($key in $runProfile.Parameters.Keys) {
         if ($key -isnot [string] -or $key -cnotmatch $script:ParameterPattern) { throw "RunProfileInvalidParameterName: '$key'" }
-        if (-not (Test-RunProfileValue $Profile.Parameters[$key])) { throw "RunProfileUnsupportedValue: $key" }
+        if (-not (Test-RunProfileValue $runProfile.Parameters[$key])) { throw "RunProfileUnsupportedValue: $key" }
     }
 }
 
@@ -170,20 +170,20 @@ function ConvertTo-RunProfileSource {
     <#
     .SYNOPSIS
     Renders a validated profile as the exact text stored on disk (UTF-8, LF, sorted parameter names).
-    .PARAMETER Profile
-    Profile hashtable.
+    .PARAMETER runProfile
+    Profile data. `-Profile` remains an alias for existing callers.
     #>
-    param([Parameter(Mandatory)][hashtable]$Profile)
-    Assert-RunProfile -Profile $Profile
+    param([Parameter(Mandatory)][Alias('Profile')][hashtable]$runProfile)
+    Assert-RunProfile -Profile $runProfile
     $lines = [Collections.Generic.List[string]]::new()
-    $lines.Add("# Run profile '$($Profile.Name)'. Data only: parsed in restricted language mode, never executed.")
+    $lines.Add("# Run profile '$($runProfile.Name)'. Data only: parsed in restricted language mode, never executed.")
     $lines.Add('@{')
-    $lines.Add("    SchemaVersion = $($Profile.SchemaVersion)")
-    $lines.Add("    Name = $(ConvertTo-RunSingleQuoted $Profile.Name)")
-    if ($Profile.ContainsKey('Description')) { $lines.Add("    Description = $(ConvertTo-RunSingleQuoted $Profile.Description)") }
-    $lines.Add("    Script = $(ConvertTo-RunSingleQuoted $Profile.Script)")
+    $lines.Add("    SchemaVersion = $($runProfile.SchemaVersion)")
+    $lines.Add("    Name = $(ConvertTo-RunSingleQuoted $runProfile.Name)")
+    if ($runProfile.ContainsKey('Description')) { $lines.Add("    Description = $(ConvertTo-RunSingleQuoted $runProfile.Description)") }
+    $lines.Add("    Script = $(ConvertTo-RunSingleQuoted $runProfile.Script)")
     $lines.Add('    Parameters = @{')
-    foreach ($key in ($Profile.Parameters.Keys | Sort-Object -CaseSensitive)) { $lines.Add("        $key = $(ConvertTo-RunProfileLiteral $Profile.Parameters[$key])") }
+    foreach ($key in ($runProfile.Parameters.Keys | Sort-Object -CaseSensitive)) { $lines.Add("        $key = $(ConvertTo-RunProfileLiteral $runProfile.Parameters[$key])") }
     $lines.Add('    }')
     $lines.Add('}')
     return ($lines -join "`n") + "`n"
@@ -193,17 +193,17 @@ function Write-RunProfile {
     <#
     .SYNOPSIS
     Writes a profile file, refusing to overwrite an existing one unless forced; returns the file path.
-    .PARAMETER Profile
-    Profile hashtable.
+    .PARAMETER runProfile
+    Profile data. `-Profile` remains an alias for existing callers.
     .PARAMETER Directory
     Profile directory override.
     .PARAMETER Force
     Allows replacing an existing profile.
     #>
-    param([Parameter(Mandatory)][hashtable]$Profile, [string]$Directory, [switch]$Force)
-    $path = Get-RunProfilePath -Name $Profile.Name -Directory $Directory
-    if ((Test-Path -LiteralPath $path) -and -not $Force) { throw "RunProfileExists: $($Profile.Name)" }
-    $source = ConvertTo-RunProfileSource $Profile
+    param([Parameter(Mandatory)][Alias('Profile')][hashtable]$runProfile, [string]$Directory, [switch]$Force)
+    $path = Get-RunProfilePath -Name $runProfile.Name -Directory $Directory
+    if ((Test-Path -LiteralPath $path) -and -not $Force) { throw "RunProfileExists: $($runProfile.Name)" }
+    $source = ConvertTo-RunProfileSource $runProfile
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
     Write-RunTextFile -Path $path -Text $source
     return $path
@@ -213,14 +213,14 @@ function Merge-RunProfileArguments {
     <#
     .SYNOPSIS
     Returns the profile parameters overridden by caller arguments (caller wins).
-    .PARAMETER Profile
-    Validated profile.
+    .PARAMETER runProfile
+    Validated profile. `-Profile` remains an alias for existing callers.
     .PARAMETER Arguments
     Caller overrides.
     #>
-    param([Parameter(Mandatory)][hashtable]$Profile, [hashtable]$Arguments = @{})
+    param([Parameter(Mandatory)][Alias('Profile')][hashtable]$runProfile, [hashtable]$Arguments = @{})
     $merged = @{}
-    foreach ($key in $Profile.Parameters.Keys) { $merged[$key] = $Profile.Parameters[$key] }
+    foreach ($key in $runProfile.Parameters.Keys) { $merged[$key] = $runProfile.Parameters[$key] }
     foreach ($key in $Arguments.Keys) { $merged[$key] = $Arguments[$key] }
     return $merged
 }
@@ -229,14 +229,14 @@ function Resolve-RunProfileTarget {
     <#
     .SYNOPSIS
     Resolves the target script of a profile inside the script directory and returns its path.
-    .PARAMETER Profile
-    Validated profile.
+    .PARAMETER runProfile
+    Validated profile. `-Profile` remains an alias for existing callers.
     .PARAMETER ScriptDirectory
     Script directory override.
     #>
-    param([Parameter(Mandatory)][hashtable]$Profile, [string]$ScriptDirectory)
-    $path = [IO.Path]::Combine((Get-RunScriptDirectory $ScriptDirectory),$Profile.Script)
-    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "RunProfileTargetNotFound: $($Profile.Script)" }
+    param([Parameter(Mandatory)][Alias('Profile')][hashtable]$runProfile, [string]$ScriptDirectory)
+    $path = [IO.Path]::Combine((Get-RunScriptDirectory $ScriptDirectory),$runProfile.Script)
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "RunProfileTargetNotFound: $($runProfile.Script)" }
     return $path
 }
 

@@ -33,6 +33,7 @@ function Get-QuietScriptShouldProcess {
             $name=$command.GetCommandName()
             $nested=@($statement.FindAll({param($node)$node -is [Management.Automation.Language.CommandAst]},$true))
             if($name -in @('Set-StrictMode','Export-ModuleMember') -and $nested.Count -eq 1){continue}
+            if($name -eq 'Set-Alias' -and $nested.Count -eq 1 -and $statement.Extent.Text -cmatch '^Set-Alias -Name [A-Za-z][A-Za-z0-9-]* -Value [A-Za-z][A-Za-z0-9-]*( -WhatIf:\$false)?$'){continue}
             if($name -eq 'Import-Module' -and $nested.Count -eq 1 -and $statement.Extent.Text -match '^Import-Module \(\[IO\.Path\]::Combine\(\$PSScriptRoot,''[A-Za-z0-9_.-]+\.psm1''\)\) -(?:DisableNameChecking -ErrorAction Stop|ErrorAction Stop -DisableNameChecking)$'){continue}
             $declarative=$false;break
         }
@@ -103,7 +104,8 @@ function Test-QuietScriptShouldProcessPolicy {
     $pending=[Collections.Generic.Stack[string]]::new();$pending.Push([IO.Path]::GetFullPath($WorkspaceRoot))
     $checked=0;$grandfathered=0;$readOnly=0;$libraries=0;$testContainers=0
     while($pending.Count){
-        foreach($item in Get-ChildItem -LiteralPath $pending.Pop() -Force){
+        $directory=$pending.Pop()
+        foreach($item in Get-ChildItem -LiteralPath $directory -Force){
             if($item.Name -in @('.git','bin','obj','artifacts','.profilers','.cache','.vs')){continue}
             if($item.PSIsContainer -and $item.Name -eq 'lib' -and $item.FullName -ne [IO.Path]::GetFullPath([IO.Path]::Combine($WorkspaceRoot,'scripts/lib'))){continue}
             if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'ScriptSafetyLinkRejected'}

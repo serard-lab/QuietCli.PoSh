@@ -23,8 +23,8 @@ param([Parameter(Mandatory)][string]$ReleaseTagsJson,[Parameter(Mandatory)][stri
     [Parameter(Mandatory)][string]$PackageDirectory,[ValidateSet('Prepare','Validate','Publish')][string]$Operation='Validate',
     [string]$WorkspaceRoot=(Split-Path $PSScriptRoot -Parent),[switch]$RequireReadyToRun)
 $ErrorActionPreference='Stop'
-Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/GalleryRelease.psm1')) -DisableNameChecking
-Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/Gallery.psm1')) -DisableNameChecking
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/GalleryRelease.psm1')) -DisableNameChecking -ErrorAction Stop
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/Gallery.psm1')) -DisableNameChecking -ErrorAction Stop
 if($ReleaseTagsJson.Length -gt 32768 -or !$ReleaseTagsJson.TrimStart().StartsWith('[')){throw 'GalleryReleaseBatchInvalid'}
 $tags=@($ReleaseTagsJson|ConvertFrom-Json)
 $batch=Resolve-QuietGalleryReleaseBatch -WorkspaceRoot $WorkspaceRoot -Tag $TriggerTag -Revision $Revision -Tags $tags

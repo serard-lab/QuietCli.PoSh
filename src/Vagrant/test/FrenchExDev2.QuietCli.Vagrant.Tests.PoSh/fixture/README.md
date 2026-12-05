@@ -48,6 +48,27 @@ and build caches may remain. It never installs host tools, plugins or provider c
 The repository treats Podman compatibility separately from Vagrant's documented Docker provider.
 A Windows Docker client connected to the existing Podman 6.1.4 service passed the plugin-free smoke
 with Vagrant 2.4.9. This is one observed combination, not general cross-provider qualification.
+
+The [HashiCorp Podman provisioner](https://developer.hashicorp.com/vagrant/docs/provisioning/podman)
+is a different feature: it installs/configures Podman inside a Vagrant guest and can pull, build or
+run containers there. It does not connect the host's Vagrant Docker provider to a Podman machine.
+For the two container-backed machines in this fixture, keep `provider "docker"` and point a Docker
+CLI at Podman's compatibility API.
+
+On Windows, start the Podman machine and use its named pipe. Vagrant's Docker provider still needs
+a `docker` CLI on `PATH`; Docker Desktop's daemon is not required when that CLI is directed to Podman.
+The sandbox launcher ensures the machine is running, sets the pipe and runs `quiet vagrant up` from
+this shared fixture:
+
+```powershell
+pwsh -File ./src/Vagrant/src/FrenchExDev2.QuietCli.Vagrant.PoSh/sandboxes/simple-docker-multi-machine/Invoke-Vagrant.ps1
+```
+
+The launcher expects the Podman machine `frenchexdev2`, Vagrant, and a Docker-compatible CLI
+(`docker.exe`) to already be installed and available in `PATH`.
+It supports PowerShell's `-WhatIf` and `-Confirm`; preview with `-WhatIf` before starting the
+machine or running Vagrant.
+
 Two community options exist:
 
 1. **Plugin-free**: point `DOCKER_HOST` at Podman's own Docker-compatible socket and let Vagrant's native

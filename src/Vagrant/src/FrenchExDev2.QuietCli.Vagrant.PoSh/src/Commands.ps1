@@ -39,15 +39,15 @@ function Get-QuietVagrantProvisionerName {
     Real Vagrant 2.4.9 emits "==> web: Running provisioner: shell..." in machine-readable info data.
     A prefix is stripped only when it names the envelope's machine. Unknown channels, foreign machine
     prefixes and incomplete messages do not establish that a provisioner started.
-    .PARAMETER Event
+    .PARAMETER MachineEvent
     Parsed machine-readable event.
     .OUTPUTS
     Provisioner name, or null when the event does not establish a provisioner start.
     #>
-    param($Event)
-    if($null -eq $Event -or $Event.Type -cne 'ui' -or $Event.Fields.Count -lt 2 -or $Event.Fields[0] -cne 'info'){return $null}
-    $text=[string]$Event.Fields[1]
-    $prefix="==> $($Event.Machine): "
+    param($MachineEvent)
+    if($null -eq $MachineEvent -or $MachineEvent.Type -cne 'ui' -or $MachineEvent.Fields.Count -lt 2 -or $MachineEvent.Fields[0] -cne 'info'){return $null}
+    $text=[string]$MachineEvent.Fields[1]
+    $prefix="==> $($MachineEvent.Machine): "
     if($text.StartsWith($prefix,[StringComparison]::Ordinal)){$text=$text.Substring($prefix.Length)}
     if($text -cmatch '\ARunning provisioner: (?<Provisioner>.+)\.\.\.\z'){return $Matches['Provisioner']}
     return $null
@@ -109,7 +109,25 @@ function New-QuietVagrantMachineReadablePlan {
 
             # Lane model: each machine gets its own lane, keyed by name. Writing to a lane never disturbs any
             # other machine's lane, so interleaved output from several machines never blends onto one line.
-            if ($Runtime.Ui -and $parsed.Machine) { $Runtime.Ui.Write($parsed, $parsed.Machine) }
+            if ($Runtime.Ui -and $parsed.Machine) {
+                $displayFields = @($parsed.Fields)
+                if ($parsed.Type -ceq 'ui' -and $parsed.Fields.Count -ge 2) {
+                    $message = [string]$parsed.Fields[1]
+                    $machinePrefix = "==> $($parsed.Machine): "
+                    if ($message.StartsWith($machinePrefix, [StringComparison]::Ordinal)) {
+                        $message = $message.Substring($machinePrefix.Length)
+                    }
+                    $displayFields = @($message)
+                }
+                $displayEvent = [pscustomobject]@{
+                    Timestamp = $parsed.Timestamp
+                    Machine = $parsed.Machine
+                    Type = $parsed.Type
+                    Fields = $displayFields
+                }
+                $Runtime.Ui.Write($displayEvent, $parsed.Machine)
+                $Runtime.Ui.NewLine($parsed.Machine)
+            }
 
             $provisionerName=& $getProvisioner $parsed
             if ($null -ne $provisionerName) {
@@ -119,7 +137,15 @@ function New-QuietVagrantMachineReadablePlan {
                 # shows up, with zero branching in this handler.
                 $provisioner = [pscustomobject]@{ Kind = 'ProvisionerStarted'; Machine = $parsed.Machine; Provisioner = $provisionerName; Timestamp = $parsed.Timestamp }
                 $Runtime.Emit('ProvisionerStarted',$provisioner)
-                if ($Runtime.Ui -and $parsed.Machine) { $Runtime.Ui.Write($provisioner, $parsed.Machine) }   # same lane, just overwrites that machine's displayed line
+                if ($Runtime.Ui -and $parsed.Machine) {
+                    $Runtime.Ui.Write([pscustomobject]@{
+                        Timestamp = $parsed.Timestamp
+                        Machine = $parsed.Machine
+                        Type = 'provision'
+                        Fields = @("Running provisioner: $provisionerName")
+                    }, $parsed.Machine)
+                    $Runtime.Ui.NewLine($parsed.Machine)
+                }
             }
     }.GetNewClosure()
     $forward.Role = 'Business'

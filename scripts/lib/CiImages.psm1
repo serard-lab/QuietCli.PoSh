@@ -177,10 +177,10 @@ function Get-QuietCiVerifiedImage {
     param($Plan,[string]$Reference,[string]$ContainerRuntime)
     $observed=@{Json=[Text.StringBuilder]::new()}
     $inspection=Invoke-CiProcess -FilePath $ContainerRuntime -ArgumentList @('image','inspect',$Reference) -TimeoutSeconds 30 -State $observed -OnOutput {
-        param($event,$state)
-        if($event.Stream -eq 'stdout'){
-            if($state.Json.Length+$event.Text.Length -gt 65536){throw 'CiImageMetadataTooLarge'}
-            [void]$state.Json.Append($event.Text)
+        param($processEvent,$state)
+        if($processEvent.Stream -eq 'stdout'){
+            if($state.Json.Length+$processEvent.Text.Length -gt 65536){throw 'CiImageMetadataTooLarge'}
+            [void]$state.Json.Append($processEvent.Text)
         }
     }
     if($inspection.Outcome -ne 'Success'){throw 'CiImageInspectionFailed'}
@@ -258,9 +258,9 @@ function Get-QuietCiRegistryDigest {
                 [void]$seen.Add($digest)
                 while($manifest['mediaType'] -cin $indexTypes){
                     if($seen.Count -gt 4){throw 'CiRegistryIndexDepthExceeded'}
-                    $matches=@($manifest['manifests']|Where-Object {$_ -is [Collections.IDictionary] -and $_['platform'] -is [Collections.IDictionary] -and $_['platform']['os'] -ceq 'linux' -and $_['platform']['architecture'] -ceq $arch -and $_['mediaType'] -cin ($indexTypes+$manifestTypes)})
-                    if($matches.Count -ne 1){throw 'CiRegistryPlatformManifestAmbiguousOrMissing'}
-                    $selected=$matches[0];$selectedDigest=$selected['digest']
+                    $regexMatches=@($manifest['manifests']|Where-Object {$_ -is [Collections.IDictionary] -and $_['platform'] -is [Collections.IDictionary] -and $_['platform']['os'] -ceq 'linux' -and $_['platform']['architecture'] -ceq $arch -and $_['mediaType'] -cin ($indexTypes+$manifestTypes)})
+                    if($regexMatches.Count -ne 1){throw 'CiRegistryPlatformManifestAmbiguousOrMissing'}
+                    $selected=$regexMatches[0];$selectedDigest=$selected['digest']
                     if($selectedDigest -cnotmatch '^sha256:[a-f0-9]{64}$' -or !$seen.Add($selectedDigest)){throw 'CiRegistryPlatformManifestDigestInvalid'}
                     $child=$client.GetAsync('https://ghcr.io/v2/'+$Plan.RegistryPath+'/manifests/'+$selectedDigest,[Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
                     try{
@@ -539,7 +539,7 @@ function Invoke-QuietCiImageBuild {
             $context=$null
             if($buildCache){
                 $contextState=@{Lines=[Collections.Generic.List[string]]::new()}
-                $contextResult=Invoke-CiProcess -FilePath $ContainerRuntime -ArgumentList @('context','show') -TimeoutSeconds 20 -State $contextState -OnOutput {param($event,$state)if($event.Stream -ceq 'stdout'){$state.Lines.Add($event.Text)}}
+                $contextResult=Invoke-CiProcess -FilePath $ContainerRuntime -ArgumentList @('context','show') -TimeoutSeconds 20 -State $contextState -OnOutput {param($processEvent,$state)if($processEvent.Stream -ceq 'stdout'){$state.Lines.Add($processEvent.Text)}}
                 if($contextResult.Outcome -cne 'Success' -or $contextState.Lines.Count -ne 1){throw 'CiDockerContextUnavailable'}
                 $context=$contextState.Lines[0].Trim()
             }

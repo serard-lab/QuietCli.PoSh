@@ -9,6 +9,7 @@ function global:New-ItemProperty { throw 'UnexpectedRegistryWrite' }
 function global:Get-ItemPropertyValue { throw 'UnexpectedRegistryRead' }
 function global:Add-MpPreference { throw 'UnexpectedDefenderWrite' }
 function global:Get-MpPreference { throw 'UnexpectedDefenderRead' }
+function global:powercfg.exe { throw 'UnexpectedPowerConfigurationWrite' }
 & $EntryPoint -WhatIf
 '@
 }
@@ -30,5 +31,25 @@ Describe 'Windows settings entry-point previews' {
 
         $result.ExitCode | Should -Be 0 -Because $result.Error
         $result.Output | Should -Match 'Microsoft Defender Antivirus'
+    }
+
+    It 'describes the hibernation change without invoking powercfg' {
+        $entryPoint = [IO.Path]::Combine($scriptsRoot, 'Enable-WindowsHibernation.ps1')
+
+        $result = Invoke-QuietTestScript -ScriptPath $harness -ArgumentList @($entryPoint) -TimeoutSeconds 20
+
+        $result.ExitCode | Should -Be 0 -Because $result.Error
+        $result.Output | Should -Match 'Windows hibernation configuration'
+        $result.Output | Should -Not -Match 'UnexpectedPowerConfigurationWrite'
+    }
+
+    It 'describes the performance plan change without invoking powercfg' {
+        $entryPoint = [IO.Path]::Combine($scriptsRoot, 'Enable-WindowsPerformanceMode.ps1')
+
+        $result = Invoke-QuietTestScript -ScriptPath $harness -ArgumentList @($entryPoint) -TimeoutSeconds 20
+
+        $result.ExitCode | Should -Be 0 -Because $result.Error
+        $result.Output | Should -Match 'Windows power plan'
+        $result.Output | Should -Not -Match 'UnexpectedPowerConfigurationWrite'
     }
 }

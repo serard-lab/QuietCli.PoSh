@@ -245,7 +245,7 @@ function Set-QuietPackageVersion {
     Objects with Id, Current, Condition and Latest; attribute order inside the element does not matter.
     #>
     param([Parameter(Mandatory)][string]$Content, [Parameter(Mandatory)][object[]]$Updates)
-    $byKey = [hashtable]::new([StringComparer]::Ordinal)
+    $byKey = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
     foreach ($update in $Updates) { $byKey[$update.Id.ToLowerInvariant() + '|' + $update.Current + '|' + $update.Condition] = $update.Latest }
     $comments = @([regex]::Matches($Content, '(?s)<!--.*?-->'))
     $state = @{ Count = 0 }
@@ -451,6 +451,7 @@ param(
     [ValidateRange(1, 32)][int]$ParallelMax = 4,
     [switch]$NoRestore
 )
+    $null = $IncludePrerelease
 $ErrorActionPreference = 'Stop'
 $WorkspaceRoot = [IO.Path]::GetFullPath($WorkspaceRoot)
 if (-not $PropsPath) { $PropsPath = [IO.Path]::Combine($WorkspaceRoot, 'Directory.Packages.props') }
@@ -500,7 +501,7 @@ foreach ($element in $elements) {
 $ids = @($elements | ForEach-Object { $_.Id } | Sort-Object -Unique)
 Write-Host ("Checking {0} package id(s) on nuget.org..." -f $ids.Count) -ForegroundColor DarkGray
 $published = Get-QuietNuGetVersions -Ids $ids -ParallelMax $ParallelMax
-$tfmCache = [hashtable]::new([StringComparer]::Ordinal)
+$tfmCache = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
 $candidatesFor = {
     param($element)
     $entry = $published[$element.Id]

@@ -16,6 +16,7 @@ param([string]$Path=([IO.Path]::Combine((Split-Path $PSScriptRoot -Parent),'.env
     [Parameter(Mandatory)][ValidatePattern('\A[A-Za-z_][A-Za-z0-9_]*\z')][string]$Key,
     [Parameter(Mandatory,ParameterSetName='Set')][AllowEmptyString()][string]$Value,
     [Parameter(ParameterSetName='Read')][switch]$Read)
+    $null = $Read
 $ErrorActionPreference='Stop'
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/EnvFile.psm1')) -DisableNameChecking -ErrorAction Stop
 if($PSCmdlet.ParameterSetName -eq 'Read'){Get-QuietEnvValue -Path $Path -Key $Key;return}

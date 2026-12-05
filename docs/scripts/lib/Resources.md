@@ -11,17 +11,17 @@ Located at `scripts/lib/Resources.psm1`. Load with `Import-Module ([IO.Path]::Co
 Explicit export surface:
 
 ```powershell
-Export-ModuleMember -Function 'Ensure-QuietResource'
+Export-ModuleMember -Function 'Assert-QuietResource' -Alias 'Ensure-QuietResource'
 ```
 
 
 ## Usage
 
-imported this library, then call `Ensure-QuietResource -RelativePath resources/yaml/YamlDotNet.dll -AssemblyType YamlDotNet.Serialization.DeserializerBuilder`.
+Import this library, then call `Assert-QuietResource -RelativePath resources/yaml/YamlDotNet.dll -AssemblyType YamlDotNet.Serialization.DeserializerBuilder`. `Ensure-QuietResource` remains an exported compatibility alias. Import registers this in-memory alias even when the caller has `-WhatIf` active; that registration does not restore resources or write files.
 
 ## Dependencies and effects
 
-Reads the resource lock; verifies bytes before reuse; delegates selected package preparation to Restore-CoreResources; optionally loads the pinned assembly. `-WhatIf` returns Planned without restoring. `-Confirm` controls preparation. Loaded assembly identity is checked by hash. Progress distinguishes extraction into a fresh checkout from replacement of a resource with a mismatched checksum.
+Reads the resource lock; verifies bytes before reuse; delegates selected package preparation to the workspace's `scripts/Restore-CoreResources.ps1`; optionally loads the pinned assembly. `-WhatIf` returns Planned without restoring. `-Confirm` controls preparation. Loaded assembly identity is checked by hash. Progress distinguishes extraction into a fresh checkout from replacement of a resource with a mismatched checksum.
 
 ## Critical review and verdict
 
@@ -32,7 +32,7 @@ Verdict: suitable within the documented boundary; qualification evidence belongs
 <!-- script-contract:begin -->
 ## Execution contract
 
-Purpose: Verifies a pinned resource, restores its package when necessary, and optionally loads a managed type.
+Purpose: Reports whether a managed type name is already resolvable in the current process.
 
 Boundary: **Library**. Preview API: **Library**. Guarded functions: 1.
 

@@ -12,6 +12,9 @@ Before staging, runs Invoke-WorkspaceChecks.ps1: script layout/naming, script do
 new-script WhatIf/Confirm support, documentation credits and aggregate credits. The same registry
 validates exported staged snapshots with NoAll. Explicit skip switches or SkipCheck report omissions;
 NoSyncChecks skips documentation checks but retains independent script layout and safety checks.
+ScriptAnalyzer runs as part of the shared registry. An empty test/scripts/ScriptAnalyzer.baseline.json
+is allowed because it records no accepted findings; a non-empty baseline must match HEAD. The
+analyzer still fails on any finding that is not covered by the baseline.
 When scripts/ or .github/workflows/ changes are pending, the default mode regenerates the GitHub
 workflow graphs, index and map before staging. Review and update workflow source receipts first.
 After a successful commit, writes the selective CI plan for that commit to CiPlanPath.
@@ -122,6 +125,16 @@ param(
     [string]$MaxChangedFileSize = '500KB',
     [switch]$NoCommitFileSnifferWarning
 )
+    $null = $SkipCheck
+    $null = $NoScriptContractsCheck
+    $null = $NoResourcesCheck
+    $null = $NoScriptShouldProcessCheck
+    $null = $NoGitHubWorkflowDocsCheck
+    $null = $NoSyncChecks
+    $null = $NoCreditsCheck
+    $null = $NoDocsCreditsCheck
+    $null = $NoScriptsReadmeCheck
+    $null = $Repository
 $ErrorActionPreference = 'Stop'
 $WorkspaceRoot = [IO.Path]::GetFullPath($WorkspaceRoot, $PWD.ProviderPath)
 $planPath = [IO.Path]::GetFullPath($CiPlanPath, $WorkspaceRoot)
@@ -169,8 +182,8 @@ function Invoke-WorkspaceChecksForCommit {
     $code="`$ErrorActionPreference='Stop';try{& '"+$registry.Replace("'","''")+"' -WorkspaceRoot '"+$Root.Replace("'","''")+"' -SkipCheck @("+$skipLiteral+")|ForEach-Object {[Console]::Out.WriteLine('QUIET_INDEX_CHECK:'+(`$_|ConvertTo-Json -Compress -Depth 4))}}catch{[Console]::Error.WriteLine('QUIET_INDEX_ERROR:'+(`$_.Exception.Message|ConvertTo-Json -Compress));exit 1}"
     $state=@{Failure=$null;Checks=[Collections.Generic.List[object]]::new()}
     $result=Invoke-CiProcess -FilePath (Get-Command pwsh -CommandType Application|Select-Object -First 1).Source -ArgumentList @('-NonInteractive','-OutputFormat','Text','-EncodedCommand',[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code))) -WorkingDirectory $WorkspaceRoot -TimeoutSeconds 600 -State $state -OnOutput {
-        param($event,$state)
-        foreach($line in $event.Text.Split([char]10,[StringSplitOptions]::RemoveEmptyEntries)){
+        param($processEvent,$state)
+        foreach($line in $processEvent.Text.Split([char]10,[StringSplitOptions]::RemoveEmptyEntries)){
             if($line.StartsWith('QUIET_INDEX_ERROR:',[StringComparison]::Ordinal)){$state.Failure=$line.Substring(18)|ConvertFrom-Json}
             elseif($line.StartsWith('QUIET_INDEX_CHECK:',[StringComparison]::Ordinal)){$state.Checks.Add(($line.Substring(18)|ConvertFrom-Json))}
             else{Write-Host $line}
@@ -200,10 +213,41 @@ function Assert-QuietStagedWorkspaceChecks {
     [void][IO.Directory]::CreateDirectory($snapshot)
     try{
         $null=Invoke-WorkspaceNative git @('-C',$WorkspaceRoot,'checkout-index','--all',('--prefix='+$snapshot.Replace('\','/')+'/')) $WorkspaceRoot
+        Assert-QuietCommitScriptAnalysisBaseline -WorkspaceRoot $WorkspaceRoot -BaselineRoot $snapshot -IndexOnly
         Invoke-QuietCommitChecks -Root $snapshot
+        Assert-QuietCommitScriptAnalysisBaseline -WorkspaceRoot $WorkspaceRoot -BaselineRoot $snapshot -IndexOnly
     }finally{
         # The absolute, generated snapshot was checked against its dedicated temporary root above.
         if(Test-Path -LiteralPath $snapshot){Remove-Item -LiteralPath $snapshot -Recurse -Force -WhatIf:$false -Confirm:$false}
+    }
+}
+
+function Assert-QuietCommitScriptAnalysisBaseline {
+    <#
+    .SYNOPSIS
+    Allows an empty baseline and otherwise requires it to match HEAD.
+    .PARAMETER WorkspaceRoot
+    Repository whose HEAD and optional index are checked.
+    .PARAMETER BaselineRoot
+    Tree whose analyzer baseline is being validated. This is the prepared snapshot with NoAll.
+    .PARAMETER IndexOnly
+    Compare only the index with HEAD.
+    #>
+    param([Parameter(Mandatory)][string]$WorkspaceRoot,[string]$BaselineRoot=$WorkspaceRoot,[switch]$IndexOnly)
+    $baselinePath=[IO.Path]::Combine($BaselineRoot,'test','scripts','ScriptAnalyzer.baseline.json')
+    if(!(Test-Path -LiteralPath $baselinePath -PathType Leaf)){throw 'CommitWorkspaceScriptAnalysisBaselineInvalid: baseline file is missing.'}
+    try{$baseline=Get-Content -LiteralPath $baselinePath -Raw -Encoding utf8|ConvertFrom-Json -ErrorAction Stop}catch{throw 'CommitWorkspaceScriptAnalysisBaselineInvalid: malformed JSON.'}
+    if($baseline.SchemaVersion -ne 1 -or [string]::IsNullOrWhiteSpace([string]$baseline.Analyzer) -or $null -eq $baseline.Entries){throw 'CommitWorkspaceScriptAnalysisBaselineInvalid: invalid schema.'}
+    if(@($baseline.Entries).Count -eq 0){return}
+    $comparisons=if($IndexOnly){@('index')}else{@('worktree','index')}
+    foreach($comparison in $comparisons){
+        $arguments=@('-C',$WorkspaceRoot,'diff','--quiet','--exit-code')
+        if($comparison -ceq 'index'){$arguments+='--cached'}
+        $arguments+=@('HEAD','--','test/scripts/ScriptAnalyzer.baseline.json')
+        $result=Invoke-CiProcess -FilePath git -ArgumentList $arguments -WorkingDirectory $WorkspaceRoot
+        if($result.Outcome -ceq 'Success' -and $result.ExitCode -eq 0){continue}
+        if($result.Outcome -ceq 'Failed' -and $result.ExitCode -eq 1){throw 'CommitWorkspaceScriptAnalysisBaselineChanged: a non-empty test/scripts/ScriptAnalyzer.baseline.json must match HEAD.'}
+        throw ('CommitWorkspaceScriptAnalysisBaselineCheckFailed: '+$comparison+' comparison '+$result.Outcome+' exit='+$result.ExitCode)
     }
 }
 
@@ -380,6 +424,7 @@ foreach ($entry in $CoAuthoredBy) {
 }
 $finalMessage = if ($trailers.Count) { $Message.TrimEnd() + "`n`n" + ($trailers -join "`n") } else { $Message }
 
+if(!$NoAll){Assert-QuietCommitScriptAnalysisBaseline -WorkspaceRoot $WorkspaceRoot}
 if (!$NoAll) { Invoke-QuietCommitChecks -Root $WorkspaceRoot }
 
 if (!$NoScriptDocDriftWarning) {
@@ -398,6 +443,7 @@ if($NoAll){Assert-QuietStagedWorkspaceChecks -WorkspaceRoot $WorkspaceRoot}
 if (!$NoAll -and $PSCmdlet.ShouldProcess($WorkspaceRoot, "git add --all --")) {
     $null = Invoke-WorkspaceNative git @('-C', $WorkspaceRoot, 'add', '--all', '--') $WorkspaceRoot
 }
+if(!$NoAll){Assert-QuietCommitScriptAnalysisBaseline -WorkspaceRoot $WorkspaceRoot}
 if ($PSCmdlet.ShouldProcess($WorkspaceRoot, "git commit -m <message>")) {
     Invoke-WorkspaceNative git @('-C', $WorkspaceRoot, 'commit', '-m', $finalMessage) $WorkspaceRoot
     $revision = $null

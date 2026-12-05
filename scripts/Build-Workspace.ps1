@@ -131,7 +131,7 @@ foreach($distribution in $distributions){
 $buildProject='src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/engine/QuietCli.Engine.csproj'
 foreach($rid in $ReadyToRunRuntimeIdentifier){
     $output='src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/lib/inprocess/'+$rid
-    if($ReuseVerifiedBuild){try{$existing=Test-QuietBuildManifest $WorkspaceRoot $output;if($existing.Configuration -ceq $Configuration -and $existing.ReadyToRun){continue}}catch{}}
+    if($ReuseVerifiedBuild){try{$existing=Test-QuietBuildManifest $WorkspaceRoot $output;if($existing.Configuration -ceq $Configuration -and $existing.ReadyToRun){continue}}catch{$null = $_.Exception.Message; Write-Verbose ('Ignored cleanup or optional metadata error: ' + $_.Exception.Message)}}
     $target=Get-QuietRuntimeTargets $WorkspaceRoot|Where-Object Rid -CEQ $rid
     $inputs=@(Get-QuietBinaryInputs $WorkspaceRoot $buildProject)
     Invoke-WorkspacePublication @('publish',((Resolve-QuietWorkspacePath -WorkspaceRoot $WorkspaceRoot -RelativePath $buildProject)),'-f','net10.0','-c',$Configuration,'-r',$rid,'--self-contained','false',('-p:PlatformTarget='+$target.PlatformTarget),'-p:PublishReadyToRun=true','-o',((Resolve-QuietWorkspacePath -WorkspaceRoot $WorkspaceRoot -RelativePath $output)),'--nologo') $WorkspaceRoot
@@ -140,7 +140,7 @@ foreach($rid in $ReadyToRunRuntimeIdentifier){
 foreach($rid in $RuntimeIdentifier){
     $buildProject='src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/engine/QuietCli.Engine.csproj'
     $output='src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/lib/engine/'+$rid
-    if($ReuseVerifiedBuild){try{$existing=Test-QuietBuildManifest $WorkspaceRoot $output;if($existing.Configuration -ceq $Configuration -and ($rid -cnotin $ReadyToRunRuntimeIdentifier -or $existing.ReadyToRun)){continue}}catch{}}
+    if($ReuseVerifiedBuild){try{$existing=Test-QuietBuildManifest $WorkspaceRoot $output;if($existing.Configuration -ceq $Configuration -and ($rid -cnotin $ReadyToRunRuntimeIdentifier -or $existing.ReadyToRun)){continue}}catch{$null = $_.Exception.Message; Write-Verbose ('Ignored cleanup or optional metadata error: ' + $_.Exception.Message)}}
     $target=Get-QuietRuntimeTargets $WorkspaceRoot|Where-Object Rid -CEQ $rid
     $architecture=$target.PlatformTarget
     $inputs=@(Get-QuietBinaryInputs $WorkspaceRoot $buildProject)

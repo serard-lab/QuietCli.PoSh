@@ -55,6 +55,7 @@ param(
     [Parameter(ParameterSetName = 'Run')][string]$ProfilerModulePath,
     [Parameter(ParameterSetName = 'Run')][string]$ProfilerOutputDirectory
 )
+    $null = $List
 $ErrorActionPreference = 'Stop'
 foreach ($module in 'RunFormat', 'RunProfileStore', 'RunProfiler') { Import-Module ([IO.Path]::Combine($PSScriptRoot,"lib/$module.psm1")) -DisableNameChecking -ErrorAction Stop }
 
@@ -78,11 +79,11 @@ try {
     $logger.Increment('profile.run.requested')
     $path = Get-RunProfilePath -Name $Name -Directory $ProfilesDirectory
     $logger.Debug("loading $path")
-    $profile = $logger.Time('profile.load', { Read-RunProfile -Path $path })
-    $target = Resolve-RunProfileTarget -Profile $profile -ScriptDirectory $ScriptDirectory
-    $parameters = Merge-RunProfileArguments -Profile $profile -Arguments $Arguments
-    $logger.Add('profile.parameters.fromProfile', $profile.Parameters.get_Count())
-    $logger.Add('profile.parameters.overridden', @($Arguments.Keys | Where-Object { $profile.Parameters.ContainsKey($_) }).Count)
+    $runProfile = $logger.Time('profile.load', { Read-RunProfile -Path $path })
+    $target = Resolve-RunProfileTarget -Profile $runProfile -ScriptDirectory $ScriptDirectory
+    $parameters = Merge-RunProfileArguments -Profile $runProfile -Arguments $Arguments
+    $logger.Add('profile.parameters.fromProfile', $runProfile.Parameters.get_Count())
+    $logger.Add('profile.parameters.overridden', @($Arguments.Keys | Where-Object { $runProfile.Parameters.ContainsKey($_) }).Count)
     $declared = (Get-Command -Name $target -CommandType ExternalScript).Parameters
     foreach ($forwarded in @(@{ Key = 'LogLevel'; Value = $LogLevel }, @{ Key = 'LogPath'; Value = $LogPath })) {
         if ($declared.ContainsKey($forwarded.Key) -and -not $parameters.ContainsKey($forwarded.Key) -and $forwarded.Value) {
@@ -91,7 +92,7 @@ try {
         }
     }
     Assert-RunTargetParameters -TargetPath $target -Parameters $parameters
-    $logger.Info("profile '$Name' -> $($profile.Script) with: " + (($parameters.Keys | Sort-Object -CaseSensitive | ForEach-Object { "$_=$(ConvertTo-RunProfileLiteral $parameters[$_])" }) -join ' '))
+    $logger.Info("profile '$Name' -> $($runProfile.Script) with: " + (($parameters.Keys | Sort-Object -CaseSensitive | ForEach-Object { "$_=$(ConvertTo-RunProfileLiteral $parameters[$_])" }) -join ' '))
     if (-not $PSCmdlet.ShouldProcess($target, "Run profile '$Name'")) { $logger.Info('skipped by ShouldProcess'); $logger.Increment('profile.run.skipped'); return }
 
     $logger.Increment('profile.run.started')

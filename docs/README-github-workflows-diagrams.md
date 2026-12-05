@@ -1152,6 +1152,9 @@ flowchart TD
     j1["diagrams"]
     click j1 href "#workflow-scripts-docs-check-yml-17-job-j1" "Open section" _self
     entry -->|declares| j1
+    n5["setup-powershell"]
+    click n5 href "#action-setup-powershell-5" "Open section" _self
+    j0 -. uses .-> n5
     n1["cache-resources"]
     click n1 href "#action-cache-resources-1" "Open section" _self
     j0 -. uses .-> n1
@@ -1170,10 +1173,11 @@ Jobs · [check](#workflow-scripts-docs-check-yml-17-job-j0) · [diagrams](#workf
 | Order | Step | Action or script | Condition |
 | ---: | --- | --- | --- |
 | 1 |  | actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 |  |
-| 2 |  | [./.github/actions/cache-resources](#action-cache-resources-1) |  |
-| 3 |  | [./.github/actions/cache-test-tools](#action-cache-test-tools-2) |  |
-| 4 |  | actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 |  |
-| 5 | Check repository automation contracts through the shared registry | [scripts/Invoke-WorkspaceChecks.ps1](scripts/Invoke-WorkspaceChecks.md) |  |
+| 2 |  | [./.github/actions/setup-powershell](#action-setup-powershell-5) |  |
+| 3 |  | [./.github/actions/cache-resources](#action-cache-resources-1) |  |
+| 4 |  | [./.github/actions/cache-test-tools](#action-cache-test-tools-2) |  |
+| 5 |  | actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 |  |
+| 6 | Check repository automation contracts through the shared registry | [scripts/Invoke-WorkspaceChecks.ps1](scripts/Invoke-WorkspaceChecks.md) |  |
 
 <a name="workflow-scripts-docs-check-yml-17-job-j1"></a>
 

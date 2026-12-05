@@ -1,6 +1,6 @@
 # scripts-docs-check.yml
 
-<!-- workflow-source-sha256: 663663CA54D8FBFC9356B7FAA7B9AECC71E6C76C8DF2D126F9E1CD9DEA5C071C -->
+<!-- workflow-source-sha256: 5F94343AF8AE8FC4450643A75FA430DA6CE65A538C519B6944F596E0E95C4FB2 -->
 
 ## Purpose
 
@@ -14,7 +14,7 @@ Pull requests and pushes to `develop` use the same path filters. They cover `scr
 
 ## Checked scope
 
-Runs the shared check registry of [Invoke-WorkspaceChecks](../../scripts/Invoke-WorkspaceChecks.md), from workspace solutions and companion workflows to ScriptAnalyzer, the scripts inventory, resources, script contracts and credits. Checks are read-only apart from declared consumer preparation of verified resources, the pinned test tools and the ignored `.cache/script-analysis` documents. They execute no product companion campaign and cannot establish hosted functional or ARM64 qualification. See [the script map](../README.md#script-map).
+Runs the shared check registry of [Invoke-WorkspaceChecks](../../scripts/Invoke-WorkspaceChecks.md), from workspace solutions and companion workflows to ScriptAnalyzer, the scripts inventory, resources, script contracts and credits. The `check` job prepares checksum-pinned stable PowerShell through `setup-powershell` before invoking the registry, so ScriptAnalyzer runs on the locked 7.7.0 host it requires rather than the runner's default PowerShell. Checks are read-only apart from declared consumer preparation of verified resources, the pinned test tools and the ignored `.cache/script-analysis` documents. They execute no product companion campaign and cannot establish hosted functional or ARM64 qualification. See [the script map](../README.md#script-map).
 
 <!-- grouped-layout-review:begin -->
 ## Grouped source layout

@@ -63,7 +63,9 @@ try{
     $reports=@(foreach($collector in $collectors){
         $execution=Get-Content ($collector.Trace+'.collector.json') -Raw -Encoding utf8|ConvertFrom-Json
         if(!$execution.Ready -or $execution.Execution.Outcome -cne 'Success'){throw 'ClrCollectionIncomplete'}
-        $conversion=Invoke-CiProcess -FilePath dotnet -ArgumentList @('--roll-forward','LatestMajor',$ClrProfilerPath,'convert',$collector.Trace,'--format','Speedscope','--output',($collector.Trace+'.converted')) -TimeoutSeconds 60 -OnOutput {param($event,$state)}
+        $conversion=Invoke-CiProcess -FilePath dotnet -ArgumentList @('--roll-forward','LatestMajor',$ClrProfilerPath,'convert',$collector.Trace,'--format','Speedscope','--output',($collector.Trace+'.converted')) -TimeoutSeconds 60 -OnOutput {param($processEvent,$state)
+    $null = $state
+    $null = $processEvent}
         if($conversion.Outcome -ne 'Success'){throw 'ClrTraceConversionFailed'}
         $converted=@(Get-ChildItem -LiteralPath $directory -File -Filter (([IO.Path]::GetFileName($collector.Trace))+'*.speedscope.json'))
         if($converted.Count -ne 1){throw 'ClrSpeedscopeMissing'}
@@ -86,7 +88,7 @@ try{
     $report.State='Failed';$report.Error=$_.Exception.Message
     throw
 }finally{
-    foreach($process in $owned){if(!$process.HasExited){try{$process.Kill($true)}catch{}}}
+    foreach($process in $owned){if(!$process.HasExited){try{$process.Kill($true)}catch{$null = $_.Exception.Message; Write-Verbose ('Ignored cleanup or optional metadata error: ' + $_.Exception.Message)}}}
     Write-WorkspaceJson ([IO.Path]::Combine($directory,'summary.json')) $report
 }
 [pscustomobject]$report
