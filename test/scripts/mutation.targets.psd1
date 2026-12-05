@@ -113,9 +113,12 @@
         @{
             Name = 'Resources'
             Module = 'lib/Resources.psm1'
-            Functions = @('Assert-QuietResource')
+            Functions = @('Assert-QuietResource','Test-QuietResourceAssemblyType','Import-QuietResourceAssembly')
             UnitTestFiles = @('unit/lib/CompanionWorkflows.Tests.ps1','unit/lib/Resources.Tests.ps1')
             Break = 100
+            Equivalent = @(
+                @{Function = 'Assert-QuietResource'; Mutator = 'StringLiteral'; Original = "'Restore checksum-pinned package '"; Replacement = "''"; Reason = 'This string is only the ShouldProcess display description; changing it does not change the restore decision, effects or returned result.'}
+            )
         }
         @{
             Name = 'ScriptShouldProcess'
@@ -123,6 +126,9 @@
             Functions = @('Get-QuietScriptShouldProcess','Test-QuietScriptShouldProcessPolicy')
             UnitTestFiles = @('unit/lib/ScriptShouldProcess.Tests.ps1')
             Break = 100
+            Equivalent = @(
+                @{Function='Get-QuietScriptShouldProcess';Mutator='EqualityOperator';Original='-gt';Replacement='-ge';Reason='An empty source file is classified as Library before the Pester-container branch, so the zero-statement boundary cannot reach this comparison.'}
+            )
         }
 
         @{

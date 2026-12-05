@@ -104,7 +104,8 @@ function Test-QuietScriptShouldProcessPolicy {
     $pending=[Collections.Generic.Stack[string]]::new();$pending.Push([IO.Path]::GetFullPath($WorkspaceRoot))
     $checked=0;$grandfathered=0;$readOnly=0;$libraries=0;$testContainers=0
     while($pending.Count){
-        foreach($item in Get-ChildItem -LiteralPath $pending.Pop() -Force){
+        $directory=$pending.Pop()
+        foreach($item in Get-ChildItem -LiteralPath $directory -Force){
             if($item.Name -in @('.git','bin','obj','artifacts','.profilers','.cache','.vs')){continue}
             if($item.PSIsContainer -and $item.Name -eq 'lib' -and $item.FullName -ne [IO.Path]::GetFullPath([IO.Path]::Combine($WorkspaceRoot,'scripts/lib'))){continue}
             if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'ScriptSafetyLinkRejected'}
