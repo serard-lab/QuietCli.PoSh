@@ -45,5 +45,6 @@ function Assert-QuietResource {
     [pscustomobject]@{State='Ready';Path=$path;SHA256=$entry.SHA256;Restored=$restored;Loaded=$loaded}
 }
 
-Set-Alias -Name Ensure-QuietResource -Value Assert-QuietResource
+# Alias registration is module API setup and must remain available when consumers import under -WhatIf.
+Set-Alias -Name Ensure-QuietResource -Value Assert-QuietResource -WhatIf:$false
 Export-ModuleMember -Function 'Assert-QuietResource' -Alias 'Ensure-QuietResource'

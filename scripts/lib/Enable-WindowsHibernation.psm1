@@ -1,5 +1,17 @@
 #requires -Version 7.6
 
+function Assert-QuietWindowsHibernationHost {
+    if (-not $IsWindows) {
+        throw 'WindowsHibernationRequiresWindows: this operation is available only on Windows.'
+    }
+}
+
+function Invoke-QuietWindowsHibernationCommand {
+    param([Parameter(Mandatory)][string[]]$Arguments)
+    & powercfg.exe @Arguments
+    $LASTEXITCODE
+}
+
 function Invoke-QuietScriptEnableWindowsHibernation {
     <#
     .SYNOPSIS
@@ -8,15 +20,12 @@ function Invoke-QuietScriptEnableWindowsHibernation {
     [CmdletBinding(SupportsShouldProcess)]
     param()
 
-    if (-not $IsWindows) {
-        throw 'WindowsHibernationRequiresWindows: this operation is available only on Windows.'
-    }
-
     if (-not $PSCmdlet.ShouldProcess('Windows hibernation configuration', 'Enable hibernation')) { return }
+    Assert-QuietWindowsHibernationHost
 
-    & powercfg.exe /hibernate on
-    if ($LASTEXITCODE -ne 0) {
-        throw "WindowsHibernationEnableFailed: powercfg.exe exited with code $LASTEXITCODE. Run PowerShell as an administrator and try again."
+    $exitCode = Invoke-QuietWindowsHibernationCommand -Arguments @('/hibernate', 'on')
+    if ($exitCode -ne 0) {
+        throw "WindowsHibernationEnableFailed: powercfg.exe exited with code $exitCode. Run PowerShell as an administrator and try again."
     }
 
     'Windows hibernation is enabled.'

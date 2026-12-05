@@ -15,8 +15,9 @@ Invoke-QuietScriptEnableWindowsHibernation -WhatIf
 
 ## Review and verdict
 
-The guarded operation invokes `powercfg.exe /hibernate on` only after `ShouldProcess`
-approves the change. It checks `$LASTEXITCODE` and throws if the command fails.
+The guarded operation evaluates `ShouldProcess` before checking the host, so `-WhatIf` can
+preview on any platform. An approved execution requires Windows, invokes
+`powercfg.exe /hibernate on`, and throws if the command exits unsuccessfully.
 
 <!-- script-contract:begin -->
 ## Execution contract

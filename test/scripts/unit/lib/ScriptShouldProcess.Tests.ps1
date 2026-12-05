@@ -15,6 +15,10 @@ Describe 'Get-QuietScriptShouldProcess test containers' {
         $path=& $write 'a/Alias.psm1' "function Assert-Thing { }`nSet-Alias -Name Ensure-Thing -Value Assert-Thing`nExport-ModuleMember -Function 'Assert-Thing' -Alias 'Ensure-Thing'"
         Get-QuietScriptShouldProcess $path|Should -BeExactly 'Library'
     }
+    It 'classifies an alias that explicitly ignores ambient WhatIf as Library' {
+        $path=& $write 'a/WhatIfAlias.psm1' "function Assert-Thing { }`nSet-Alias -Name Ensure-Thing -Value Assert-Thing -WhatIf:`$false`nExport-ModuleMember -Function 'Assert-Thing' -Alias 'Ensure-Thing'"
+        Get-QuietScriptShouldProcess $path|Should -BeExactly 'Library'
+    }
     It 'does not classify <Case> as TestContainer' -ForEach @(
         @{Case='a top-level effect';Name='Effect.Tests.ps1';Text="Remove-Item x`nDescribe d { It i { } }"}
         @{Case='a param block';Name='Param.Tests.ps1';Text="param(`$x)`nDescribe d { It i { } }"}

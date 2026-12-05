@@ -18,6 +18,9 @@ function New-QuietCommitWorkspaceFixture {
     param([Parameter(Mandatory)][string]$Root, [Parameter(Mandatory)][string]$RealScriptsPath)
     $path = Join-Path $Root ('commit-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     [void][IO.Directory]::CreateDirectory($path)
+    $scriptTestsDirectory = Join-Path $path 'test/scripts'
+    [void][IO.Directory]::CreateDirectory($scriptTestsDirectory)
+    [IO.File]::WriteAllText((Join-Path $scriptTestsDirectory 'ScriptAnalyzer.baseline.json'), '{"SchemaVersion":1,"Analyzer":"PSScriptAnalyzer 1.25.0","Entries":[]}' + "`n", [Text.UTF8Encoding]::new($false))
     foreach ($arguments in @(
         @('init', '--initial-branch=main'),
         @('config', 'user.name', 'QuietCli2 Test'),

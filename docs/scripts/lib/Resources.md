@@ -17,7 +17,7 @@ Export-ModuleMember -Function 'Assert-QuietResource' -Alias 'Ensure-QuietResourc
 
 ## Usage
 
-imported this library, then call `Assert-QuietResource -RelativePath resources/yaml/YamlDotNet.dll -AssemblyType YamlDotNet.Serialization.DeserializerBuilder`. `Ensure-QuietResource` remains an exported compatibility alias.
+Import this library, then call `Assert-QuietResource -RelativePath resources/yaml/YamlDotNet.dll -AssemblyType YamlDotNet.Serialization.DeserializerBuilder`. `Ensure-QuietResource` remains an exported compatibility alias. Import registers this in-memory alias even when the caller has `-WhatIf` active; that registration does not restore resources or write files.
 
 ## Dependencies and effects
 
