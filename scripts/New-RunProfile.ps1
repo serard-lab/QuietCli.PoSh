@@ -46,21 +46,22 @@ param(
     [ValidateSet('Trace', 'Debug', 'Info', 'Warn', 'Error', 'Off')][string]$LogLevel = 'Info',
     [string]$LogPath
 )
+    $null = $Force
 $ErrorActionPreference = 'Stop'
-Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/RunProfileStore.psm1')), ([IO.Path]::Combine($PSScriptRoot,'lib/RunFormat.psm1')) -DisableNameChecking
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/RunProfileStore.psm1')), ([IO.Path]::Combine($PSScriptRoot,'lib/RunFormat.psm1')) -DisableNameChecking -ErrorAction Stop
 
 $logger = New-RunLogger -Level $LogLevel -Component 'new-profile' -LogPath $LogPath
 try {
     $logger.Increment('profile.create.requested')
-    $profile = @{ SchemaVersion = 1; Name = $Name; Script = $Script; Parameters = $Parameters }
-    if ($Description) { $profile.Description = $Description }
+    $runProfile = @{ SchemaVersion = 1; Name = $Name; Script = $Script; Parameters = $Parameters }
+    if ($Description) { $runProfile.Description = $Description }
     $logger.Debug("validating profile '$Name' for target '$Script' ($($Parameters.get_Count()) parameters)")
-    Assert-RunProfile -Profile $profile
-    $target = Resolve-RunProfileTarget -Profile $profile -ScriptDirectory $ScriptDirectory
+    Assert-RunProfile -Profile $runProfile
+    $target = Resolve-RunProfileTarget -Profile $runProfile -ScriptDirectory $ScriptDirectory
     Assert-RunTargetParameters -TargetPath $target -Parameters $Parameters
     $path = Get-RunProfilePath -Name $Name -Directory $Directory
     if ($PSCmdlet.ShouldProcess($path, 'Write run profile')) {
-        $written = $logger.Time('profile.write', { Write-RunProfile -Profile $profile -Directory $Directory -Force:$Force })
+        $written = $logger.Time('profile.write', { Write-RunProfile -Profile $runProfile -Directory $Directory -Force:$Force })
         $logger.Increment('profile.create.succeeded')
         $logger.Info("created $written")
         $written

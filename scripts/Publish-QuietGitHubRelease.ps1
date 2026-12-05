@@ -17,9 +17,9 @@ Checkout whose literal manifests own the release tags.
 param([Parameter(Mandatory)][string]$TriggerTag,[Parameter(Mandatory)][ValidatePattern('\A[a-f0-9]{40}\z')][string]$Revision,
     [Parameter(Mandatory)][string]$PackageDirectory,[string]$ReleaseTagsJson='',[string]$WorkspaceRoot=(Split-Path $PSScriptRoot -Parent))
 $ErrorActionPreference='Stop'
-Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/GalleryRelease.psm1')) -DisableNameChecking
-Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/Gallery.psm1')) -DisableNameChecking
-Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/GitHubRelease.psm1')) -DisableNameChecking
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/GalleryRelease.psm1')) -DisableNameChecking -ErrorAction Stop
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/Gallery.psm1')) -DisableNameChecking -ErrorAction Stop
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/GitHubRelease.psm1')) -DisableNameChecking -ErrorAction Stop
 $tags=@($TriggerTag)
 if($ReleaseTagsJson){
     if($ReleaseTagsJson.Length -gt 32768 -or !$ReleaseTagsJson.TrimStart().StartsWith('[')){throw 'GalleryReleaseBatchInvalid'}

@@ -35,7 +35,7 @@ param([Parameter(Mandatory)][string]$Image,
 if(!$PSCmdlet.ShouldProcess(([IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot,'../Invoke-ContainerRuntimeDiagnosis.ps1'))),'Execute automation: Invoke-ContainerRuntimeDiagnosis')){return}
 $ErrorActionPreference='Stop'
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'Common.psm1')) -DisableNameChecking -ErrorAction Stop
-Import-Module ([IO.Path]::Combine($PSScriptRoot,'RuntimeDiagnosis.psm1')) -DisableNameChecking
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'RuntimeDiagnosis.psm1')) -DisableNameChecking -ErrorAction Stop
 if($ExpectedRuntimeIdentifier -cnotin @(Get-QuietRuntimeTargets $WorkspaceRoot).Rid){throw 'DiagnosticTargetNotDistributed'}
 foreach($runtimeRoot in $RuntimeRoots){if($runtimeRoot -cnotmatch '^/[A-Za-z0-9_./-]+$' -or $runtimeRoot.Contains('..')){throw 'DiagnosticRuntimeRootInvalid'}}
 if(!$Worker){
@@ -71,7 +71,7 @@ function Invoke-DiagnosisProcess {
     #>
     param([string[]]$Arguments)
     $buffer=@{Lines=[Collections.Generic.List[string]]::new()}
-    $result=Invoke-CiProcess -FilePath podman -ArgumentList $Arguments -TimeoutSeconds 60 -State $buffer -OnOutput {param($event,$data)if($data.Lines.Count -lt 20){$data.Lines.Add($event.Text.Substring(0,[Math]::Min(2000,$event.Text.Length)))}}
+    $result=Invoke-CiProcess -FilePath podman -ArgumentList $Arguments -TimeoutSeconds 60 -State $buffer -OnOutput {param($processEvent,$data)if($data.Lines.Count -lt 20){$data.Lines.Add($processEvent.Text.Substring(0,[Math]::Min(2000,$processEvent.Text.Length)))}}
     $record=[pscustomobject]@{Arguments=$Arguments;Outcome=$result.Outcome;ExitCode=$result.ExitCode;ElapsedMs=$result.ElapsedMs;Diagnostics=$buffer.Lines.ToArray()}
     $commands.Add($record)
     return $record

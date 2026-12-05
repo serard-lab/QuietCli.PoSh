@@ -20,7 +20,7 @@ Additional recency protection beyond worker identity and the live lease.
 param([string]$WorkspaceRoot=(Split-Path $PSScriptRoot -Parent),[ValidateRange(0,3650)][int]$RetentionDays=7,[ValidateRange(0,1000)][int]$KeepLatest=3,[ValidateRange(0,1440)][int]$ActiveGraceMinutes=15)
 $ErrorActionPreference='Stop'
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/ReportPaths.psm1')) -DisableNameChecking -ErrorAction Stop
-Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/WorkstationResources.psm1')) -DisableNameChecking
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/WorkstationResources.psm1')) -DisableNameChecking -ErrorAction Stop
 $root=Get-QuietReportRoot $WorkspaceRoot workstation -ContinuousIntegration $false
 if(!(Test-Path -LiteralPath $root)){return}
 $directories=@(Get-ChildItem -LiteralPath $root -Directory -Force|Sort-Object LastWriteTimeUtc -Descending)

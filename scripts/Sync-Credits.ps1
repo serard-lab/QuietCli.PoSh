@@ -30,6 +30,7 @@ Previews exactly what -Apply would write to CREDITS.md, without writing it.
 ./scripts/Sync-Credits.ps1 -Apply
 Regenerates CREDITS.md from every business module's LICENSE_CREDITS.md.
 #>
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingPlainTextForPassword', '', Justification = 'CreditsPath names a generated documentation file path and contains no credential material.')]
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [string]$WorkspaceRoot = (Split-Path $PSScriptRoot -Parent),

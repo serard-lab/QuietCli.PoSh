@@ -30,7 +30,7 @@ $result = quiet -AsObject -UI -CollectEvents vagrant up
 $result.Events | Select-Object Type, @{ Name = "Machine"; Expression = { $_.Data.Machine } }
 ```
 
-The handler adds `--machine-readable`. The dashboard uses one lane per named machine. Use `-MaxLines` with `-UI` to control the history shown per lane.
+The handler adds `--machine-readable`. The dashboard uses one lane per named machine and displays events as `[HH:mm:ss][serviceName] message`, where `serviceName` is the event type (`ui`, `action`, `metadata`, etc.); Vagrant UI messages omit the redundant `==> <machine>:` prefix. The lane marker uses Spectre.Console's animated Braille `Dots` spinner in the live ANSI display. `-MaxLines` with `-UI` controls how many recent events remain visible per lane.
 The dashboard's provider label is a hint. It shows `docker via podman` when the PowerShell process's `DOCKER_HOST` contains `podman`, and `docker` otherwise. Use Vagrant's configuration and provider output to confirm which provider ran.
 
 ## Event contract

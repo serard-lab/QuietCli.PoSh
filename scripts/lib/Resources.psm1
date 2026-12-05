@@ -1,7 +1,7 @@
 #requires -Version 7.6
 
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'WorkspaceLayout.psm1')) -DisableNameChecking -ErrorAction Stop
-function Ensure-QuietResource {
+function Assert-QuietResource {
     <#
     .SYNOPSIS
     Verifies a pinned resource, restores its package when necessary, and optionally loads a managed type.
@@ -45,4 +45,6 @@ function Ensure-QuietResource {
     [pscustomobject]@{State='Ready';Path=$path;SHA256=$entry.SHA256;Restored=$restored;Loaded=$loaded}
 }
 
-Export-ModuleMember -Function 'Ensure-QuietResource'
+# Alias registration is module API setup and must remain available when consumers import under -WhatIf.
+Set-Alias -Name Ensure-QuietResource -Value Assert-QuietResource -WhatIf:$false
+Export-ModuleMember -Function 'Assert-QuietResource' -Alias 'Ensure-QuietResource'

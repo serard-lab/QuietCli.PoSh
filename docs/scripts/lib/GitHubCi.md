@@ -26,6 +26,8 @@ Pure policy helpers shared by Linux matrix selection, aggregate gates and compan
 | Assert-GitHubCiLinuxResults | Selection must succeed and every selected path must succeed. Only an unselected path may be skipped. |
 | Assert-GitHubCiImagePreparationContext | images_only is accepted exclusively for workflow_dispatch on upstream refs/heads/develop; normal qualification retains existing event contexts. |
 
+`Assert-GitHubCiImagePreparationContext` retains the `-Event` parameter name used by the workflow. Its implementation uses a separate variable name to avoid PowerShell's automatic `$Event` variable.
+
 ```mermaid
 flowchart LR
     I[Four validated native targets] --> M[Disjoint container and fallback matrices]

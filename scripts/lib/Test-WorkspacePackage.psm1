@@ -171,7 +171,7 @@ if($TestImport){
     try{
         $env:PSModulePath=$ExtractionDirectory+[IO.Path]::PathSeparator+$previousModulePath
         foreach($project in $projectCatalogue){
-            if(!$project.IsTest){Import-Module ([IO.Path]::Combine($ExtractionDirectory,($project.Name+'/'+$project.Name+'.psd1'))) -Force -DisableNameChecking}
+            if(!$project.IsTest){Import-Module ([IO.Path]::Combine($ExtractionDirectory,($project.Name+'/'+$project.Name+'.psd1'))) -Force -DisableNameChecking -ErrorAction Stop}
         }
         $handlers=@(Get-QuietHandler).Count
     }finally{$env:PSModulePath=$previousModulePath}

@@ -10,9 +10,11 @@
   </Folder>
   <Folder Name="/test/" />
   <Folder Name="/test/FrenchExDev2.QuietCli.Vagrant.Tests.PoSh/">
+    <File Path="test/FrenchExDev2.QuietCli.Vagrant.Tests.PoSh/Call-Vagrant.ps1" />
     <File Path="test/FrenchExDev2.QuietCli.Vagrant.Tests.PoSh/FrenchExDev2.QuietCli.Vagrant.Tests.PoSh.psd1" />
     <File Path="test/FrenchExDev2.QuietCli.Vagrant.Tests.PoSh/FrenchExDev2.QuietCli.Vagrant.Tests.PoSh.psm1" />
     <File Path="test/FrenchExDev2.QuietCli.Vagrant.Tests.PoSh/Invoke-ProviderSmoke.ps1" />
+    <File Path="test/FrenchExDev2.QuietCli.Vagrant.Tests.PoSh/Invoke-Vagrant.ps1" />
     <File Path="test/FrenchExDev2.QuietCli.Vagrant.Tests.PoSh/README.md" />
     <File Path="test/FrenchExDev2.QuietCli.Vagrant.Tests.PoSh/VagrantFuzz.Tests.ps1" />
     <File Path="test/FrenchExDev2.QuietCli.Vagrant.Tests.PoSh/VagrantLine.Tests.ps1" />

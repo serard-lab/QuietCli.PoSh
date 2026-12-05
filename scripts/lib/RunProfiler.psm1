@@ -9,7 +9,7 @@ Only the checksum-pinned Profiler 4.3.0 installed by scripts/Initialize-Profiler
 PowerShell code only; native child processes appear as the PowerShell line that waits for them.
 #>
 
-Import-Module ([IO.Path]::Combine($PSScriptRoot,'RunEncoding.psm1')) -DisableNameChecking
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'RunEncoding.psm1')) -DisableNameChecking -ErrorAction Stop
 
 $script:PinnedVersion = '4.3.0'
 
@@ -87,7 +87,7 @@ function Invoke-RunProfiled {
         $Logger
     )
     $manifest = Resolve-RunProfilerModule $ProfilerModulePath
-    Import-Module $manifest -Force -DisableNameChecking
+    Import-Module $manifest -Force -DisableNameChecking -ErrorAction Stop
     if ($Logger) { $Logger.Info("profiling '$Label' with Profiler $script:PinnedVersion"); $Logger.Increment('profiler.runs') }
     $output = Trace-Script -ScriptBlock $ScriptBlock -DisableWarning 6>$null
     $trace = @($output | Where-Object { $_.GetType().FullName -eq 'Profiler.Trace' }) | Select-Object -Last 1

@@ -105,7 +105,6 @@
     "lib/GalleryRelease.psm1::Resolve-QuietGalleryReleaseTag",
     "lib/GalleryRelease.psm1::Select-QuietGalleryReleaseTargets",
     "lib/Get-QuietReleasePlan.psm1::Invoke-QuietScriptGetQuietReleasePlan",
-    "lib/GitHubCi.psm1::Assert-GitHubCiImagePreparationContext",
     "lib/GitHubCi.psm1::Assert-GitHubCiLinuxResults",
     "lib/GitHubCi.psm1::Get-GitHubCiExecutionMatrix",
     "lib/GitHubCi.psm1::Get-GitHubCiWindowsMatrix",

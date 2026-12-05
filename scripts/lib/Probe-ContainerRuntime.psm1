@@ -13,6 +13,7 @@ Portable target whose SQLite ABI is checked independently from the reported RID.
 [CmdletBinding(SupportsShouldProcess)]
 param([Parameter(Mandatory)][string]$OutputPath,[Parameter(Mandatory)][string]$AssetsRoot,
     [Parameter(Mandatory)][ValidatePattern('^linux-(musl-)?(x64|arm64)$')][string]$ExpectedRuntimeIdentifier)
+    $null = $OutputPath
 if(!$PSCmdlet.ShouldProcess(([IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot,'../Probe-ContainerRuntime.ps1'))),'Execute automation: Probe-ContainerRuntime')){return}
 $ErrorActionPreference='Stop'
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'Ci.Process.psm1')) -DisableNameChecking -ErrorAction Stop

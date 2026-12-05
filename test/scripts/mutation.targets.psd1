@@ -5,6 +5,20 @@
 @{
     Targets = @(
         @{
+            Name = 'EnableWindowsHibernation'
+            Module = 'lib/Enable-WindowsHibernation.psm1'
+            Functions = @('Invoke-QuietScriptEnableWindowsHibernation')
+            UnitTestFiles = @('unit/lib/Enable-WindowsHibernation.Tests.ps1')
+            Break = 100
+        }
+        @{
+            Name = 'EnableWindowsPerformanceMode'
+            Module = 'lib/Enable-WindowsPerformanceMode.psm1'
+            Functions = @('Invoke-QuietScriptEnableWindowsPerformanceMode')
+            UnitTestFiles = @('unit/lib/Enable-WindowsPerformanceMode.Tests.ps1')
+            Break = 100
+        }
+        @{
             Name = 'EnableWindowsLongPaths'
             Module = 'lib/Enable-WindowsLongPaths.psm1'
             Functions = @('Invoke-QuietScriptEnableWindowsLongPaths')
@@ -44,6 +58,13 @@
             Module = 'lib/Sync-DocsCredits.psm1'
             Functions = @('Format-QuietDocsCreditsBlock', 'Get-QuietDocsCreditsBlocks')
             UnitTestFiles = @('unit/lib/Sync-DocsCredits.Tests.ps1')
+            Break = 100
+        }
+        @{
+            Name = 'GitHubCiImagePreparationContext'
+            Module = 'lib/GitHubCi.psm1'
+            Functions = @('Assert-GitHubCiImagePreparationContext')
+            UnitTestFiles = @('unit/lib/GitHubCi.Tests.ps1')
             Break = 100
         }
         @{
@@ -87,6 +108,20 @@
             Module = 'lib/ResourceDocumentation.psm1'
             Functions = @('Get-QuietResourceInventoryFooter')
             UnitTestFiles = @('unit/lib/ReadmeRelocation.Tests.ps1')
+            Break = 100
+        }
+        @{
+            Name = 'Resources'
+            Module = 'lib/Resources.psm1'
+            Functions = @('Assert-QuietResource')
+            UnitTestFiles = @('unit/lib/CompanionWorkflows.Tests.ps1')
+            Break = 100
+        }
+        @{
+            Name = 'ScriptShouldProcess'
+            Module = 'lib/ScriptShouldProcess.psm1'
+            Functions = @('Get-QuietScriptShouldProcess','Test-QuietScriptShouldProcessPolicy')
+            UnitTestFiles = @('unit/lib/ScriptShouldProcess.Tests.ps1')
             Break = 100
         }
 

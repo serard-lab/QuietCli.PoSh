@@ -89,7 +89,7 @@ param(
 if(!$PSCmdlet.ShouldProcess($PSCommandPath,'Execute automation: Invoke-ColdStartMatrix')){return}
 $ErrorActionPreference = 'Stop'
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/Common.psm1')) -DisableNameChecking -ErrorAction Stop
-foreach ($module in 'RunEncoding', 'RunFormat') { Import-Module ([IO.Path]::Combine($PSScriptRoot,"lib/$module.psm1")) -Force -DisableNameChecking }
+foreach ($module in 'RunEncoding', 'RunFormat') { Import-Module ([IO.Path]::Combine($PSScriptRoot,"lib/$module.psm1")) -Force -DisableNameChecking -ErrorAction Stop }
 
 $linuxTargetMap = @{
     'debian-x64'    = @{ Platform = 'debian'; Rid = 'linux-x64' }

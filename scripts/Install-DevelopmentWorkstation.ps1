@@ -50,8 +50,8 @@ param(
     [string]$ExtensionManifest=([IO.Path]::Combine($WorkspaceRoot,'build/vscode-extensions.json'))
 )
 $ErrorActionPreference='Stop'
-Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/DevelopmentWorkstation.psm1')) -DisableNameChecking
-Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/EditorExtensions.psm1')) -DisableNameChecking
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/DevelopmentWorkstation.psm1')) -DisableNameChecking -ErrorAction Stop
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/EditorExtensions.psm1')) -DisableNameChecking -ErrorAction Stop
 $target=Get-DevelopmentHost
 if(!$InstallRoot){$InstallRoot=if($target.Id -ceq 'windows'){[IO.Path]::Combine($env:LOCALAPPDATA,'QuietCli2/development')}else{[IO.Path]::Combine($HOME,'.local/share/QuietCli2/development')}}
 $skipped=@(if($SkipEditor){'Editor'};if($SkipContainers){'Containers'};if($SkipNativeTools){'Native'};if($SkipProfilers){'Profilers'};if($SkipWorkflows){'Workflows'})
