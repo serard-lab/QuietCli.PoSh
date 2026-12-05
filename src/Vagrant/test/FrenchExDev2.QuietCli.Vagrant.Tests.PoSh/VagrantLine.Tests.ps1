@@ -278,7 +278,8 @@ function Get-QuietVagrantLineCases {
         $machine01Calls = @($ui.Calls | Where-Object Key -CEQ 'machine-01')
         Assert-QuietEqual $machine00Calls.Count 1 'machine-00 only ever wrote once -- its lane must keep exactly that one entry'
         Assert-QuietEqual $machine01Calls.Count 3
-        Assert-QuietEqual $machine00Calls[0].Event.Fields[1] 'boot'
+        Assert-QuietEqual $machine00Calls[0].Event.Fields.Count 1
+        Assert-QuietEqual $machine00Calls[0].Event.Fields[0] 'boot'
     }
 
     $cases['registered Vagrant handlers deliver live events through the outer native pipeline and preserve failure visibility'] = {

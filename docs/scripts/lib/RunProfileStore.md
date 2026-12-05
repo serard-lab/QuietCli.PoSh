@@ -34,6 +34,10 @@ Assert-RunTargetParameters -TargetPath $target -Parameters $args
 & $target @args
 ```
 
+Functions that accept profile data use the internal parameter name `runProfile` to avoid
+PowerShell's automatic `$PROFILE` variable. The public `-Profile` name remains available as an
+alias for existing callers.
+
 ## Dependencies
 
 - Imports `RunFormat.psm1` (for `ConvertTo-RunSingleQuoted`) and `RunEncoding.psm1` (for `Read-RunTextFile`/`Write-RunTextFile`), both siblings in `scripts/lib/`.

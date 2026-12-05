@@ -15,8 +15,9 @@ Invoke-QuietScriptEnableWindowsPerformanceMode -WhatIf
 
 ## Review and verdict
 
-After `ShouldProcess` approves the change, the guarded operation invokes
-`powercfg.exe /setactive SCHEME_MIN` and checks `$LASTEXITCODE`. A nonzero exit code throws.
+The guarded operation evaluates `ShouldProcess` before checking the host, so `-WhatIf` can
+preview on any platform. An approved execution requires Windows, invokes
+`powercfg.exe /setactive SCHEME_MIN`, and throws for a nonzero exit code.
 
 <!-- script-contract:begin -->
 ## Execution contract
