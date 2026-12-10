@@ -25,7 +25,12 @@ A `*.Tests.ps1` file is classified `TestContainer` when it has no param block an
 
 Library modules may register a literal compatibility alias as module API setup. The policy also
 accepts `Set-Alias ... -WhatIf:$false`, which keeps that in-memory registration available when a
-module is imported under an ambient `-WhatIf` preference.
+module is imported under an ambient `-WhatIf` preference. The anchored alias and sibling-import
+patterns already require the named command as the statement's only command, and only an actual
+`$PSCmdlet.ShouldProcess(...)` invocation at the top level of a script (or of a thin wrapper's
+target function) counts as a guard: a bare member access or an invocation inside a script block
+does not. The policy walk drains its pending directory stack through `TryPop` over
+`DirectoryInfo` enumerations and rejects linked directories exactly like linked files.
 
 ## Dependencies and side effects
 
