@@ -73,9 +73,9 @@ jobs:
       test_path: '%TEST%'
       qualification_mode: %MODE%
 '@
-    foreach($profile in Get-QuietCompanionProfiles $WorkspaceRoot | Where-Object Engine -CEQ 'workspace-component-ci.yml'){
-        $content=$template.Replace('%SUITE%',$profile.Suite).Replace('%ENGINE%',$profile.Engine).Replace('%SOLUTION%',$profile.SolutionPath).Replace('%SOURCE%',$profile.SourcePath).Replace('%TEST%',$profile.TestPath).Replace('%MODE%',('$'+'{{ inputs.qualification_mode || ''full'' }}')).TrimEnd()+[char]10
-        [pscustomobject]@{Path=$profile.Workflow;Content=$content;Profile=$profile}
+    foreach($runProfile in Get-QuietCompanionProfiles $WorkspaceRoot | Where-Object Engine -CEQ 'workspace-component-ci.yml'){
+        $content=$template.Replace('%SUITE%',$runProfile.Suite).Replace('%ENGINE%',$runProfile.Engine).Replace('%SOLUTION%',$runProfile.SolutionPath).Replace('%SOURCE%',$runProfile.SourcePath).Replace('%TEST%',$runProfile.TestPath).Replace('%MODE%',('$'+'{{ inputs.qualification_mode || ''full'' }}')).TrimEnd()+[char]10
+        [pscustomobject]@{Path=$runProfile.Workflow;Content=$content;Profile=$runProfile}
     }
 }
 
@@ -143,11 +143,11 @@ function Assert-QuietCompanionProfile {
     #>
     param([Parameter(Mandatory)][string]$WorkspaceRoot,[Parameter(Mandatory)][string]$Suite,[string]$SolutionPath,[string]$SourcePath,[string]$TestPath)
     if($Suite -ceq 'All'){if($SolutionPath -or $SourcePath -or $TestPath){throw 'AllDoesNotHaveCompanionPaths'};return}
-    $profile=@(Get-QuietCompanionProfiles $WorkspaceRoot|Where-Object Suite -CEQ $Suite)
-    if($profile.Count -ne 1){throw ('CompanionProfileUnknown: '+$Suite)}
+    $runProfile=@(Get-QuietCompanionProfiles $WorkspaceRoot|Where-Object Suite -CEQ $Suite)
+    if($runProfile.Count -ne 1){throw ('CompanionProfileUnknown: '+$Suite)}
     foreach($name in @('SolutionPath','SourcePath','TestPath')){
         $value=Get-Variable -Name $name -ValueOnly
-        if($value -and $value -cne $profile[0].$name){throw ('CompanionProfilePathMismatch: '+$name)}
+        if($value -and $value -cne $runProfile[0].$name){throw ('CompanionProfilePathMismatch: '+$name)}
     }
 }
 Export-ModuleMember -Function Get-QuietCompanionProfiles,Get-QuietCompanionWorkflowDefinitions,Sync-QuietCompanionWorkflows,Assert-QuietCompanionProfile

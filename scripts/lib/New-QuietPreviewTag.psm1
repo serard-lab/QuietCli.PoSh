@@ -102,9 +102,9 @@ function Invoke-QuietPreviewGit {
     param([string[]]$Arguments)
     $result = quiet -AsObject -C preview-tag -WorkingDirectory $WorkspaceRoot -RecordDelimiter "`n" `
         -Data @{ Value = ''; HasOutput = $false; Lines=[Collections.Generic.List[string]]::new(); Bytes=0L } -Output {
-            param($event, $runtime)
-            if ($event.Stream -ne 'stdout') { return }
-            $line = $event.Text.TrimEnd([char[]]"`r`n")
+            param($processEvent, $runtime)
+            if ($processEvent.Stream -ne 'stdout') { return }
+            $line = $processEvent.Text.TrimEnd([char[]]"`r`n")
             if (!$line.Length) { return }
             $runtime.Data.Bytes+=[Text.Encoding]::UTF8.GetByteCount($line)
             if($runtime.Data.Lines.Count -ge 50000 -or $runtime.Data.Bytes -gt 4MB){throw 'ReleaseGitMetadataLimitExceeded'}
@@ -158,7 +158,7 @@ $manifestPath = [IO.Path]::Combine($WorkspaceRoot,"$project/$project.psd1")
 $manifest=Import-PowerShellDataFile -LiteralPath $manifestPath
 $version = [string]$manifest.ModuleVersion
 if($Release){
-    Import-Module ([IO.Path]::Combine($PSScriptRoot,'ModulePackage.psm1')) -DisableNameChecking
+    Import-Module ([IO.Path]::Combine($PSScriptRoot,'ModulePackage.psm1')) -DisableNameChecking -ErrorAction Stop
     $identity=Get-QuietModulePackageIdentity -Path ([IO.Path]::Combine($WorkspaceRoot,"$project/$project.psm1")) -RequireManifest
     $version=$identity.Version
     $publicName=$identity.Name

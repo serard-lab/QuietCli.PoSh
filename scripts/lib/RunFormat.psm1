@@ -76,6 +76,7 @@ function Format-RunTable {
     #>
     [OutputType([string[]])]
     param([string[]]$Headers, [object[]]$Rows = @(), [int[]]$RightAligned = @(), [int]$Width = 0)
+    $null = $RightAligned
     if ($Width -le 0) {
         $Width = 110
         try {

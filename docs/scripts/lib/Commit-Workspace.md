@@ -39,9 +39,13 @@ checks continue in the caller process. The timeout fails closed without creating
 The child streams progress as text and returns each check record through a JSON envelope; callers
 retain the structured `Skipped` records used by preview and omission checks.
 
-The [shared registry](../Invoke-WorkspaceChecks.md) validates ScriptLayout, TestCaseMetadata,
-ScriptsReadme, GitHubWorkflowDocs, ScriptShouldProcess, Resources, ScriptContracts,
-DocsCredits and Credits. ScriptLayout rejects invalid Verb-Noun names, functions in entry
+The [shared registry](../Invoke-WorkspaceChecks.md) runs ScriptAnalyzer and validates ScriptLayout,
+TestCaseMetadata, ScriptsReadme, GitHubWorkflowDocs, ScriptShouldProcess, Resources,
+ScriptContracts, DocsCredits and Credits. Commit-Workspace allows a valid empty
+`test/scripts/ScriptAnalyzer.baseline.json`, since it records no accepted findings. A non-empty
+baseline must match `HEAD`, including in the prepared index under `-NoAll`. ScriptAnalyzer still
+fails on every finding that is not covered by the baseline.
+ScriptLayout rejects invalid Verb-Noun names, functions in entry
 points, misplaced modules, Join-Path and imports lacking DisableNameChecking. Legacy preview
 waivers do not waive this policy. Check failures stop the commit.
 

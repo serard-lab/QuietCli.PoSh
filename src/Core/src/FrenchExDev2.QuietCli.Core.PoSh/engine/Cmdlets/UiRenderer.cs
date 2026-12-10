@@ -338,9 +338,8 @@ public sealed class QuietUiRenderer : IDisposable
             {
                 string type = Convert.ToString(Unwrap(typeValue), CultureInfo.InvariantCulture) ?? "";
                 object?[] values = Unwrap(fieldsValue) is IEnumerable sequence and not string ? sequence.Cast<object?>().ToArray() : [];
-                string stage = values.Length > 0 ? Convert.ToString(Unwrap(values[0]), CultureInfo.InvariantCulture) ?? "" : "";
-                string content = values.Length > 1 ? string.Join(" ", values.Skip(1).Select(v => Convert.ToString(Unwrap(v), CultureInfo.InvariantCulture))) : "";
-                return $"[{date}][{type}][{stage}]{machinePart} {content}".TrimEnd();
+                string content = string.Join(" ", values.Select(v => Convert.ToString(Unwrap(v), CultureInfo.InvariantCulture)));
+                return $"[{date}][{type}]{machinePart} {content}".TrimEnd();
             }
             if (evt.Properties["Stream"]?.Value is { } streamValue && evt.Properties["Text"]?.Value is { } textValue)
             {

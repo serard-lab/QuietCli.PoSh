@@ -23,6 +23,15 @@ Read-only AST/policy library. Get-QuietScriptShouldProcess -Path <file> classifi
 
 A `*.Tests.ps1` file is classified `TestContainer` when it has no param block and every top-level statement is a single `BeforeAll`, `AfterAll`, `BeforeDiscovery` or `Describe` command. Pester runs these blocks itself, so the file performs no effect when it is dot-sourced or discovered. `Test-QuietScriptShouldProcessPolicy` accepts this classification only for paths under `test/scripts/` and counts them in `TestContainers`. Anywhere else, or with any other top-level statement, the file stays an executable script that needs ShouldProcess.
 
+Library modules may register a literal compatibility alias as module API setup. The policy also
+accepts `Set-Alias ... -WhatIf:$false`, which keeps that in-memory registration available when a
+module is imported under an ambient `-WhatIf` preference. The anchored alias and sibling-import
+patterns already require the named command as the statement's only command, and only an actual
+`$PSCmdlet.ShouldProcess(...)` invocation at the top level of a script (or of a thin wrapper's
+target function) counts as a guard: a bare member access or an invocation inside a script block
+does not. The policy walk drains its pending directory stack through `TryPop` over
+`DirectoryInfo` enumerations and rejects linked directories exactly like linked files.
+
 ## Dependencies and side effects
 
 Uses the host PowerShell parser and UTF-8 JSON policy. Scans .ps1/.psm1 sources without executing them, excluding generated .git/bin/obj/lib/artifacts/.profilers/.cache/.vs trees and rejecting links. Authored scripts/lib sources are included, unlike generated lib outputs; a dedicated unsafe-module regression checks that boundary. No native command, build, network or file mutation.
@@ -40,7 +49,7 @@ Enforces the standard preview API for new executable scripts, with explicit lega
 
 ## .NET tooling review
 
-The RAC-PS-003 placement guard at scripts/ScriptShouldProcess.psm1:80 rejects every scripts/**/*.psm1 outside scripts/lib before consulting the frozen legacy inventory. Declarative module initialization is limited to function definitions, strict mode, exports and an exact sibling-module import; executable initializer statements remain unclassified. The .NET Layout suite independently generates accepted/rejected initializer corpora and removes the placement guard in a targeted mutant. AST classification is not execution qualification.
+The RAC-PS-003 placement guard at scripts/ScriptShouldProcess.psm1:80 rejects every scripts/**/*.psm1 outside scripts/lib before consulting the frozen legacy inventory. Declarative module initialization is limited to function definitions, strict mode, exports, literal Set-Alias declarations and an exact sibling-module import; executable initializer statements remain unclassified. The .NET Layout suite independently generates accepted/rejected initializer corpora and removes the placement guard in a targeted mutant. AST classification is not execution qualification.
 
 <!-- script-contract:begin -->
 ## Execution contract

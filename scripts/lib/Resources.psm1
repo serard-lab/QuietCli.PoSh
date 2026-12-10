@@ -1,7 +1,31 @@
 #requires -Version 7.6
 
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'WorkspaceLayout.psm1')) -DisableNameChecking -ErrorAction Stop
-function Ensure-QuietResource {
+function Test-QuietResourceAssemblyType {
+    <#
+    .SYNOPSIS
+    Reports whether a managed type name is already resolvable in the current process.
+    .PARAMETER AssemblyType
+    Qualified managed type name to resolve.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$AssemblyType)
+    return $null -ne ($AssemblyType -as [type])
+}
+
+function Import-QuietResourceAssembly {
+    <#
+    .SYNOPSIS
+    Loads an assembly from a checksum-verified resource path.
+    .PARAMETER Path
+    Absolute path to the verified assembly file.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Path)
+    return [Reflection.Assembly]::LoadFrom($Path)
+}
+
+function Assert-QuietResource {
     <#
     .SYNOPSIS
     Verifies a pinned resource, restores its package when necessary, and optionally loads a managed type.
@@ -27,22 +51,25 @@ function Ensure-QuietResource {
         if(!$PSCmdlet.ShouldProcess($path,('Restore checksum-pinned package '+$entry.Package))){return [pscustomobject]@{State='Planned';Path=$path;Loaded=$false;Restored=$false}}
         if($exists){Write-Host ('Progress: Replace pinned resource with mismatched checksum '+$RelativePath)}
         else{Write-Host ('Progress: Extract pinned resource for this checkout '+$RelativePath)}
-        $null=& ([IO.Path]::Combine(([IO.Path]::GetDirectoryName($PSScriptRoot)),'Restore-CoreResources.ps1')) -WorkspaceRoot $WorkspaceRoot -IncludePackage $entry.Package -Confirm:$false
+        $restoreScript=[IO.Path]::Combine($WorkspaceRoot,'scripts','Restore-CoreResources.ps1')
+        if(!(Test-Path -LiteralPath $restoreScript -PathType Leaf)){$restoreScript=[IO.Path]::Combine(([IO.Path]::GetDirectoryName($PSScriptRoot)),'Restore-CoreResources.ps1')}
+        $null=& $restoreScript -WorkspaceRoot $WorkspaceRoot -IncludePackage $entry.Package -Confirm:$false
         $restored=$true
     }
     if(!(Test-Path -LiteralPath $path) -or (Get-FileHash -LiteralPath $path).Hash -cne $entry.SHA256){throw ('ResourceIntegrityFailed: '+$RelativePath)}
     $loaded=$false
     if($AssemblyType){
         $type=$AssemblyType -as [type]
-        if($type){
+        if(Test-QuietResourceAssemblyType -AssemblyType $AssemblyType){
             if((Get-FileHash -LiteralPath $type.Assembly.Location).Hash -cne $entry.SHA256){throw 'ResourceAssemblyConflict: restart PowerShell before loading a different assembly.'}
-        }else{
-            $null=[Reflection.Assembly]::LoadFrom($path)
-            if(!($AssemblyType -as [type])){throw ('ResourceAssemblyTypeMissing: '+$AssemblyType)}
         }
+        $null=Import-QuietResourceAssembly -Path $path
+        if(!(Test-QuietResourceAssemblyType -AssemblyType $AssemblyType)){throw ('ResourceAssemblyTypeMissing: '+$AssemblyType)}
         $loaded=$true
     }
     [pscustomobject]@{State='Ready';Path=$path;SHA256=$entry.SHA256;Restored=$restored;Loaded=$loaded}
 }
 
-Export-ModuleMember -Function 'Ensure-QuietResource'
+# Alias registration is module API setup and must remain available when consumers import under -WhatIf.
+Set-Alias -Name Ensure-QuietResource -Value Assert-QuietResource -WhatIf:$false
+Export-ModuleMember -Function 'Assert-QuietResource' -Alias 'Ensure-QuietResource'

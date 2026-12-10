@@ -8,24 +8,25 @@ function Get-QuietCiCompanionOrder {
     Product roots required by the selected test suites.
     #>
     param([Collections.IDictionary]$Companions,[string[]]$Roots)
+    $null = $Companions
     $state=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
     $visiting=1
     $visited=2
     $ordered=[Collections.Generic.List[string]]::new()
-    function Visit-Companion([string]$name) {
+    function Invoke-CompanionVisit([string]$name) {
         if($name -cnotin $Companions.Keys){throw ('CiCompanionUnknown: '+$name)}
         switch($state[$name]){
             $visiting {throw ('CiCompanionCycle: '+$name)}
             $visited {}
             default {
                 $state[$name]=$visiting
-                foreach($dependency in $Companions[$name].requires){Visit-Companion $dependency}
+                foreach($dependency in $Companions[$name].requires){Invoke-CompanionVisit $dependency}
                 $state[$name]=$visited
                 $ordered.Add($name)
             }
         }
     }
-    foreach($name in $Roots){Visit-Companion $name}
+    foreach($name in $Roots){Invoke-CompanionVisit $name}
     $ordered.ToArray()
 }
 

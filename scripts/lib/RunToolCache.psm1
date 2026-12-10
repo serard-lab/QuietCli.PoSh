@@ -2,6 +2,45 @@
 #requires -Version 7.6
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'RunEncoding.psm1')) -DisableNameChecking -ErrorAction Stop
 
+function Enter-QuietRunToolCacheLock {
+    <#
+    .SYNOPSIS
+    Acquires the exclusive per-cache lock that serializes download, extraction and receipt publication between processes sharing one tool cache.
+    .PARAMETER Path
+    Lock file inside the shared tool cache directory.
+    .PARAMETER TimeoutSeconds
+    Maximum seconds to wait for another process to release the lock.
+    #>
+    param([Parameter(Mandatory)][string]$Path,[int]$TimeoutSeconds=600)
+    if($null -eq $script:RunToolCacheLocks){$script:RunToolCacheLocks=@{}}
+    if($script:RunToolCacheLocks.ContainsKey($Path)){return $null}
+    $deadline=[DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+    while($true){
+        try{
+            $stream=[IO.File]::Open($Path,[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+            $script:RunToolCacheLocks[$Path]=$stream
+            return $stream
+        }catch [IO.IOException]{
+            if([DateTime]::UtcNow -ge $deadline){throw ('RunToolCacheLockTimeout: '+$Path)}
+            [void][Threading.Tasks.Task]::Delay(250).GetAwaiter().GetResult()
+        }
+    }
+}
+
+function Exit-QuietRunToolCacheLock {
+    <#
+    .SYNOPSIS
+    Releases a lock acquired by Enter-QuietRunToolCacheLock.
+    .PARAMETER Path
+    Lock file previously passed to Enter-QuietRunToolCacheLock.
+    .PARAMETER Stream
+    Stream returned by Enter-QuietRunToolCacheLock; null when the lock was already held by this process.
+    #>
+    param([Parameter(Mandatory)][string]$Path,$Stream)
+    if($null -eq $Stream){return}
+    try{$Stream.Dispose()}finally{$script:RunToolCacheLocks.Remove($Path)}
+}
+
 function Get-RunProfilerPackages {
     <#
     .SYNOPSIS
@@ -136,8 +175,11 @@ function Initialize-RunToolCache {
     param([Parameter(Mandatory)][string]$OutputDirectory, [Parameter(Mandatory)][hashtable[]]$Packages, [switch]$Offline, [scriptblock]$DownloadBytes)
     $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
     [void][IO.Directory]::CreateDirectory($OutputDirectory)
+    $lockPath=[IO.Path]::Combine($OutputDirectory,'tool-cache.lock')
+    $lockStream=Enter-QuietRunToolCacheLock -Path $lockPath
     $paths = @{}
     $client = $null
+    try {
     try {
         foreach ($package in $Packages) {
             $directory = [IO.Path]::Combine($OutputDirectory,$package.Name)
@@ -162,11 +204,13 @@ function Initialize-RunToolCache {
             if (-not [IO.File]::Exists($entrypoint)) { throw 'ProfilerPackageLayoutMismatch' }
             $paths[$package.Name] = [IO.Path]::GetFullPath($entrypoint)
         }
+        }
+        finally { if ($null -ne $client) { $client.Dispose() } }
+        $receipt = [IO.Path]::Combine($OutputDirectory,'tool-receipt.json')
+        $result = [ordered]@{ ProfilerModulePath = $paths['Profiler']; ClrProfilerPath = $paths['dotnet-trace']; Paths = $paths; Receipt = $receipt; Directory = $OutputDirectory }
+        Write-RunTextFile -Path $receipt -Text ((ConvertTo-Json -InputObject @{ Packages = $Packages; ProfilerModulePath = $result.ProfilerModulePath; ClrProfilerPath = $result.ClrProfilerPath; Paths = $paths; GlobalInstallation = $false } -Depth 8) + "`n")
+        return [pscustomobject]$result
     }
-    finally { if ($null -ne $client) { $client.Dispose() } }
-    $receipt = [IO.Path]::Combine($OutputDirectory,'tool-receipt.json')
-    $result = [ordered]@{ ProfilerModulePath = $paths['Profiler']; ClrProfilerPath = $paths['dotnet-trace']; Paths = $paths; Receipt = $receipt; Directory = $OutputDirectory }
-    Write-RunTextFile -Path $receipt -Text ((ConvertTo-Json -InputObject @{ Packages = $Packages; ProfilerModulePath = $result.ProfilerModulePath; ClrProfilerPath = $result.ClrProfilerPath; Paths = $paths; GlobalInstallation = $false } -Depth 8) + "`n")
-    return [pscustomobject]$result
+    finally { Exit-QuietRunToolCacheLock -Path $lockPath -Stream $lockStream }
 }
 Export-ModuleMember -Function Get-RunProfilerPackages, Get-RunTestToolPackages, Get-QuietTestToolDirectory, Initialize-QuietTestTools, Test-RunToolTransientDownloadError, Invoke-RunToolDownload, Initialize-RunToolCache

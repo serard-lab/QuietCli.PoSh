@@ -17,7 +17,7 @@ function Get-QuietScriptShouldProcess {
     if(!$ast.ParamBlock -and $Path.EndsWith('.Tests.ps1',[StringComparison]::OrdinalIgnoreCase) -and $statements.Count -gt 0){
         $container=$true
         foreach($statement in $statements){
-            if($statement -isnot [Management.Automation.Language.PipelineAst] -or $statement.PipelineElements.Count -ne 1 -or $statement.PipelineElements[0] -isnot [Management.Automation.Language.CommandAst] -or $statement.PipelineElements[0].GetCommandName() -cnotin @('BeforeAll','AfterAll','BeforeDiscovery','Describe')){$container=$false;break}
+            if($statement -isnot [Management.Automation.Language.PipelineAst] -or $statement.PipelineElements.Count -ne 1 -or $statement.PipelineElements[0] -isnot [Management.Automation.Language.CommandAst] -or $statement.PipelineElements[0].GetCommandName() -cnotin @('BeforeAll','AfterAll','BeforeDiscovery','Describe')){$container=$false}
         }
         if($container){return 'TestContainer'}
     }
@@ -27,14 +27,18 @@ function Get-QuietScriptShouldProcess {
         $declarative=$true
         foreach($statement in $statements){
             if($statement -is [Management.Automation.Language.FunctionDefinitionAst]){continue}
-            if($statement -isnot [Management.Automation.Language.PipelineAst] -or $statement.PipelineElements.Count -ne 1){$declarative=$false;break}
-            $command=$statement.PipelineElements[0]
+            $command=$null
+            if($statement -is [Management.Automation.Language.PipelineAst]){
+                if($statement.PipelineElements.Count -eq 1){$command=$statement.PipelineElements[0]}
+            }
             if($command -isnot [Management.Automation.Language.CommandAst]){$declarative=$false;break}
             $name=$command.GetCommandName()
             $nested=@($statement.FindAll({param($node)$node -is [Management.Automation.Language.CommandAst]},$true))
             if($name -in @('Set-StrictMode','Export-ModuleMember') -and $nested.Count -eq 1){continue}
-            if($name -eq 'Import-Module' -and $nested.Count -eq 1 -and $statement.Extent.Text -match '^Import-Module \(\[IO\.Path\]::Combine\(\$PSScriptRoot,''[A-Za-z0-9_.-]+\.psm1''\)\) -(?:DisableNameChecking -ErrorAction Stop|ErrorAction Stop -DisableNameChecking)$'){continue}
-            $declarative=$false;break
+            # The anchored alias/import patterns already require the named command as the statement's only command.
+            if($statement.Extent.Text -cmatch '^Set-Alias -Name [A-Za-z][A-Za-z0-9-]* -Value [A-Za-z][A-Za-z0-9-]*( -WhatIf:\$false)?$'){continue}
+            if($statement.Extent.Text -match '^Import-Module \(\[IO\.Path\]::Combine\(\$PSScriptRoot,''[A-Za-z0-9_.-]+\.psm1''\)\) -(?:DisableNameChecking -ErrorAction Stop|ErrorAction Stop -DisableNameChecking)$'){continue}
+            $declarative=$false
         }
         if($declarative){return 'Library'}
     }
@@ -100,14 +104,15 @@ function Test-QuietScriptShouldProcessPolicy {
         if($exception.Path -match '(^/|\\|(^|/)\.\.(/|$))' -or $exception.SHA256 -cnotmatch '^[A-F0-9]{64}$' -or $exception.Reason.Length -lt 30 -or $exceptions.ContainsKey($exception.Path)){throw 'ScriptShouldProcessExceptionInvalid'}
         $exceptions[$exception.Path]=$exception
     }
-    $pending=[Collections.Generic.Stack[string]]::new();$pending.Push([IO.Path]::GetFullPath($WorkspaceRoot))
+    $directory=[IO.Path]::GetFullPath($WorkspaceRoot)
+    $pending=[Collections.Generic.Stack[string]]::new();$pending.Push($directory)
     $checked=0;$grandfathered=0;$readOnly=0;$libraries=0;$testContainers=0
-    while($pending.Count){
-        foreach($item in Get-ChildItem -LiteralPath $pending.Pop() -Force){
+    while($pending.TryPop([ref]$directory)){
+        foreach($item in [IO.DirectoryInfo]::new($directory).EnumerateFileSystemInfos()){
             if($item.Name -in @('.git','bin','obj','artifacts','.profilers','.cache','.vs')){continue}
-            if($item.PSIsContainer -and $item.Name -eq 'lib' -and $item.FullName -ne [IO.Path]::GetFullPath([IO.Path]::Combine($WorkspaceRoot,'scripts/lib'))){continue}
+            if($item -is [IO.DirectoryInfo] -and $item.Name -eq 'lib' -and $item.FullName -ne [IO.Path]::GetFullPath([IO.Path]::Combine($WorkspaceRoot,'scripts/lib'))){continue}
             if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'ScriptSafetyLinkRejected'}
-            if($item.PSIsContainer){$pending.Push($item.FullName);continue}
+            if($item -is [IO.DirectoryInfo]){$pending.Push($item.FullName);continue}
             if($item.Extension -notin @('.ps1','.psm1')){continue}
             $relative=[IO.Path]::GetRelativePath($WorkspaceRoot,$item.FullName).Replace('\','/')
             if($item.Extension -eq '.psm1' -and $relative -like 'scripts/*' -and $relative -notlike 'scripts/lib/*'){

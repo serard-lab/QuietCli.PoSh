@@ -64,6 +64,7 @@ function Invoke-QuietScriptTests {
         $source = @'
 param([string]$LauncherPath)
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $before = @(Get-Module FrenchExDev2.QuietCli.Core.PoSh -All).Count
 & $LauncherPath -WhatIf -Code { throw 'PreviewExecuted' }
 if (@(Get-Module FrenchExDev2.QuietCli.Core.PoSh -All).Count -ne $before) { throw 'PreviewImportedCore' }

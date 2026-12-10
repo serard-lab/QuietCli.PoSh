@@ -49,9 +49,9 @@ foreach($group in ($downloadable|Group-Object Package)){
             $response=$client.GetAsync($package.Source,[Net.Http.HttpCompletionOption]::ResponseHeadersRead,$deadline.Token).GetAwaiter().GetResult()
             try{
                 [void]$response.EnsureSuccessStatusCode()
-                $input=$response.Content.ReadAsStreamAsync($deadline.Token).GetAwaiter().GetResult()
+                $inputStream=$response.Content.ReadAsStreamAsync($deadline.Token).GetAwaiter().GetResult()
                 $output=[IO.FileStream]::new($nupkgPath,[IO.FileMode]::Create,[IO.FileAccess]::Write,[IO.FileShare]::None,65536,$true)
-                try{[void]$input.CopyToAsync($output,$deadline.Token).WaitAsync($deadline.Token).GetAwaiter().GetResult()}finally{$output.Dispose();$input.Dispose()}
+                try{[void]$inputStream.CopyToAsync($output,$deadline.Token).WaitAsync($deadline.Token).GetAwaiter().GetResult()}finally{$output.Dispose();$inputStream.Dispose()}
             }finally{$response.Dispose()}
         }finally{$deadline.Dispose();$client.Dispose()}
     }

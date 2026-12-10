@@ -113,6 +113,9 @@ param(
     [ValidateSet('Trace', 'Debug', 'Info', 'Warn', 'Error', 'Off')][string]$LogLevel = 'Info',
     [string]$LogPath
 )
+    $null = $ProfileDirectory
+    $null = $ProfilerModulePath
+    $null = $RunTimeoutSeconds
 if(!$PSCmdlet.ShouldProcess(([IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot,'../Measure-ColdStart.ps1'))),'Execute automation: Measure-ColdStart')){return}
 $ErrorActionPreference = 'Stop'
 foreach ($module in 'RunFormat', 'RunStatistics', 'RunProfiler', 'RunEncoding', 'RunColdStart') { Import-Module ([IO.Path]::Combine(([IO.Path]::GetDirectoryName($PSScriptRoot)),"lib/$module.psm1")) -DisableNameChecking -ErrorAction Stop }

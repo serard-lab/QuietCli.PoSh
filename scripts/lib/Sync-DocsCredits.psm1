@@ -20,7 +20,7 @@ Every docs/**/*.md file is scanned by default, including the agents, audits and 
 .PARAMETER RootPath
 Repository root scanned for README*.md files. Defaults to this
 script's workspace root.
-.PARAMETER CreditsPath
+.PARAMETER OutputPath
 Path to the mandatory CREDITS.md file. Defaults to CREDITS.md at this repository root.
 .PARAMETER NoRecurse
 Checks only the direct children of docs/*.md, skipping the agents, audits and ci subfolders.
@@ -41,7 +41,7 @@ Writes the missing or stale credits block into every non-compliant file.
 param(
     [string]$DocsPath = ([IO.Path]::Combine((Split-Path ([IO.Path]::GetDirectoryName($PSScriptRoot)) -Parent),'docs')),
     [string]$RootPath = (Split-Path ([IO.Path]::GetDirectoryName($PSScriptRoot)) -Parent),
-    [string]$CreditsPath = ([IO.Path]::Combine((Split-Path ([IO.Path]::GetDirectoryName($PSScriptRoot)) -Parent),'CREDITS.md')),
+    [Alias('CreditsPath')][string]$OutputPath = ([IO.Path]::Combine((Split-Path ([IO.Path]::GetDirectoryName($PSScriptRoot)) -Parent),'CREDITS.md')),
     [switch]$NoRecurse,
     [switch]$Apply
 )
@@ -49,9 +49,9 @@ $ErrorActionPreference = 'Stop'
 
 if (-not (Test-Path -LiteralPath $DocsPath)) { throw "DocsPathMissing: $DocsPath" }
 if (-not (Test-Path -LiteralPath $RootPath)) { throw "RootPathMissing: $RootPath" }
-if (-not (Test-Path -LiteralPath $CreditsPath)) { throw "CreditsFileMissing: $CreditsPath" }
-$creditsFullPath = (Resolve-Path -LiteralPath $CreditsPath).Path
-$creditsName = Split-Path -Leaf $CreditsPath
+if (-not (Test-Path -LiteralPath $OutputPath)) { throw "CreditsFileMissing: $OutputPath" }
+$creditsFullPath = (Resolve-Path -LiteralPath $OutputPath).Path
+$creditsName = Split-Path -Leaf $OutputPath
 
 $files = @(Get-QuietDocsCreditsFiles -DocsPath $DocsPath -RootPath $RootPath -ExcludedFilePath $creditsFullPath -NoRecurse:$NoRecurse)
 

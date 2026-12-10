@@ -5,6 +5,20 @@
 @{
     Targets = @(
         @{
+            Name = 'EnableWindowsHibernation'
+            Module = 'lib/Enable-WindowsHibernation.psm1'
+            Functions = @('Invoke-QuietScriptEnableWindowsHibernation')
+            UnitTestFiles = @('unit/lib/Enable-WindowsHibernation.Tests.ps1')
+            Break = 100
+        }
+        @{
+            Name = 'EnableWindowsPerformanceMode'
+            Module = 'lib/Enable-WindowsPerformanceMode.psm1'
+            Functions = @('Invoke-QuietScriptEnableWindowsPerformanceMode')
+            UnitTestFiles = @('unit/lib/Enable-WindowsPerformanceMode.Tests.ps1')
+            Break = 100
+        }
+        @{
             Name = 'EnableWindowsLongPaths'
             Module = 'lib/Enable-WindowsLongPaths.psm1'
             Functions = @('Invoke-QuietScriptEnableWindowsLongPaths')
@@ -44,6 +58,13 @@
             Module = 'lib/Sync-DocsCredits.psm1'
             Functions = @('Format-QuietDocsCreditsBlock', 'Get-QuietDocsCreditsBlocks')
             UnitTestFiles = @('unit/lib/Sync-DocsCredits.Tests.ps1')
+            Break = 100
+        }
+        @{
+            Name = 'GitHubCiImagePreparationContext'
+            Module = 'lib/GitHubCi.psm1'
+            Functions = @('Assert-GitHubCiImagePreparationContext')
+            UnitTestFiles = @('unit/lib/GitHubCi.Tests.ps1')
             Break = 100
         }
         @{
@@ -88,6 +109,30 @@
             Functions = @('Get-QuietResourceInventoryFooter')
             UnitTestFiles = @('unit/lib/ReadmeRelocation.Tests.ps1')
             Break = 100
+        }
+        @{
+            Name = 'Resources'
+            Module = 'lib/Resources.psm1'
+            Functions = @('Assert-QuietResource','Test-QuietResourceAssemblyType','Import-QuietResourceAssembly')
+            UnitTestFiles = @('unit/lib/CompanionWorkflows.Tests.ps1','unit/lib/Resources.Tests.ps1')
+            Break = 100
+            Equivalent = @(
+                @{Function = 'Assert-QuietResource'; Mutator = 'StringLiteral'; Original = "'Restore checksum-pinned package '"; Replacement = "''"; Reason = 'This string is only the ShouldProcess display description; changing it does not change the restore decision, effects or returned result.'}
+            )
+        }
+        @{
+            Name = 'ScriptShouldProcess'
+            Module = 'lib/ScriptShouldProcess.psm1'
+            Functions = @('Get-QuietScriptShouldProcess','Test-QuietScriptShouldProcessPolicy')
+            UnitTestFiles = @('unit/lib/ScriptShouldProcess.Tests.ps1')
+            Break = 100
+            Equivalent = @(
+                @{Function='Get-QuietScriptShouldProcess';Mutator='EqualityOperator';Original='-gt';Replacement='-ge';Reason='An empty source file is classified as Library before the Pester-container branch, so the zero-statement boundary cannot reach this comparison.'}
+                @{Function='Get-QuietScriptShouldProcess';Mutator='ConditionalExpression';Original='$statement -is [Management.Automation.Language.PipelineAst]';Replacement='$true';Reason='Forcing the pipeline test true still reads a null element count for non-pipeline statements, leaving the command null for the command test to reject; pipeline statements already take the branch.'}
+                @{Function='Get-QuietScriptShouldProcess';Mutator='ConditionalExpression';Original='$statement.PipelineElements.Count -eq 1';Replacement='$true';Reason='Forcing the count test true takes the first element of a multi-element pipeline, which downstream checks still reject: expression elements are non-commands, a second element raises the nested-command count above one, and the anchored patterns cannot match a piped statement.'}
+                @{Function='Get-QuietScriptShouldProcess';Mutator='ConditionalExpression';Original='$ast.ParamBlock';Replacement='$true';Reason='When no parameter block exists, its Attributes reads as null and the attribute loop body never runs, so forcing the condition cannot mark any script as supported.'}
+                @{Function='Test-QuietScriptShouldProcessPolicy';Mutator='StringLiteral';Original="'/'";Replacement="''";Platform='Linux';Reason='On Linux GetRelativePath already separates segments with /, so replacing backslashes with an empty string instead of / changes no relative path.'}
+            )
         }
 
         @{

@@ -54,7 +54,7 @@ while($pending.Count -and $records.Count -lt 64){
                 $cases=if($report.PSObject.Properties['Cases']){@($report.Cases)}elseif($report.PSObject.Properties['Suites']){@($report.Suites|ForEach-Object {$_.Cases})}else{@()}
                 $state=if($report.PSObject.Properties['State']){$report.State|Select-Object Project,Platform,State,Passed,Failed,Error}else{$null}
                 $text=@{State=$state;FailedCases=@($cases|Where-Object State -NE Passed|Select-Object -First 8 Name,State,Error)}|ConvertTo-Json -Depth 6
-            }catch{
+            }catch{$null = $_.Exception.Message; Write-Verbose ('Ignored cleanup or optional metadata error: ' + $_.Exception.Message)
                 # Incomplete JSON remains redacted diagnostic text, never accepted as qualification evidence.
             }
         }
