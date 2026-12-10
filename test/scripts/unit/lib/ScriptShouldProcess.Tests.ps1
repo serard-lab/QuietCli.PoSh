@@ -69,6 +69,31 @@ Export-ModuleMember -Function Get-Fixture -Alias Ensure-Fixture
         Get-QuietScriptShouldProcess (& $write ('declaration/'+($Name -replace '\s','-')+'.psm1') $text)|Should -BeExactly 'Unclassified'
     }
 
+    It 'applies the declarative branch only to modules without a parameter block' {
+        $script=& $write 'declaration/Script.ps1' "function Get-Fixture { }`nSet-StrictMode -Version Latest"
+        Get-QuietScriptShouldProcess $script|Should -BeExactly 'Unclassified'
+        $module=& $write 'declaration/WithParam.psm1' "[CmdletBinding()]param()`nfunction Get-Fixture { }"
+        Get-QuietScriptShouldProcess $module|Should -BeExactly 'Unclassified'
+    }
+    It 'rejects multi-element pipelines and commands nested in declaration scriptblocks' {
+        $pipeline=& $write 'declaration/Pipeline.psm1' "function Get-Fixture { }`nSet-StrictMode -Version Latest | Out-Null"
+        Get-QuietScriptShouldProcess $pipeline|Should -BeExactly 'Unclassified'
+        $nested=& $write 'declaration/NestedScriptBlock.psm1' "function Get-Fixture { }`nSet-StrictMode -Version { Get-Version }"
+        Get-QuietScriptShouldProcess $nested|Should -BeExactly 'Unclassified'
+    }
+    It 'requires a real guard invocation outside scriptblocks and only on CmdletBinding attributes' {
+        $member=& $write 'shape/MemberOnly.ps1' "[CmdletBinding(SupportsShouldProcess)]param()`n`$x=`$PSCmdlet.ShouldProcess"
+        Get-QuietScriptShouldProcess $member|Should -BeExactly 'Unclassified'
+        $scriptBlock=& $write 'shape/GuardInScriptBlock.ps1' "[CmdletBinding(SupportsShouldProcess)]param()`n`$action={ `$PSCmdlet.ShouldProcess('x','write') }"
+        Get-QuietScriptShouldProcess $scriptBlock|Should -BeExactly 'Unclassified'
+        $foreign=& $write 'shape/ForeignAttribute.ps1' "[Foo(SupportsShouldProcess=`$true)]param()`n`$PSCmdlet.ShouldProcess('x','write')"
+        Get-QuietScriptShouldProcess $foreign|Should -BeExactly 'Unclassified'
+    }
+    It 'classifies a file without a parameter block under strict mode' {
+        $path=& $write 'shape/StrictPlain.ps1' 'Write-Output x'
+        $result=& { Set-StrictMode -Version Latest; Get-QuietScriptShouldProcess $path }
+        $result|Should -BeExactly 'Unclassified'
+    }
     It 'requires both a literal local import and a real guarded target for a thin wrapper' {
         $scripts=[IO.Path]::Combine($TestDrive,'thin','scripts')
         $null=New-Item -ItemType Directory -Path ([IO.Path]::Combine($scripts,'lib')) -Force
@@ -101,6 +126,40 @@ Export-ModuleMember -Function Get-Fixture -Alias Ensure-Fixture
         Get-QuietScriptShouldProcess $wrapper|Should -BeExactly 'Unclassified'
     }
 
+    It 'rejects thin wrappers whose import or call hides in a scriptblock, duplicates the import, or misses the wrapper call shape' {
+        $scripts=[IO.Path]::Combine($TestDrive,'thin-boundaries','scripts')
+        $null=New-Item -ItemType Directory -Path ([IO.Path]::Combine($scripts,'lib')) -Force
+        $library=[IO.Path]::Combine($scripts,'lib','Fixture.psm1')
+        [IO.File]::WriteAllText($library,"function Invoke-QuietScriptFixture { [CmdletBinding(SupportsShouldProcess)]param(); if(!`$PSCmdlet.ShouldProcess('fixture','write')){return} }`nfunction Invoke-Fixture { [CmdletBinding(SupportsShouldProcess)]param(); if(!`$PSCmdlet.ShouldProcess('fixture','write')){return} }`n",[Text.UTF8Encoding]::new($false))
+        $import="Import-Module ([IO.Path]::Combine(`$PSScriptRoot,'lib/Fixture.psm1')) -DisableNameChecking -ErrorAction Stop"
+        $call='Invoke-QuietScriptFixture @PSBoundParameters'
+        $cases=@(
+            "& { $import }`n$call"
+            "$import`n& { $call }"
+            "`$imports = { $import }`n$call"
+            "$import`n`$action = { $call }"
+            "$import | $import`n$call"
+            "$import`nInvoke-Fixture @PSBoundParameters"
+        )
+        foreach($body in $cases){
+            $wrapper=[IO.Path]::Combine($scripts,('Invoke-'+[guid]::NewGuid().ToString('N')+'.ps1'))
+            [IO.File]::WriteAllText($wrapper,"[CmdletBinding(SupportsShouldProcess)]param()`n$body`n",[Text.UTF8Encoding]::new($false))
+            Get-QuietScriptShouldProcess $wrapper|Should -BeExactly 'Unclassified'
+        }
+    }
+    It 'requires an explicit or omitted SupportsShouldProcess declaration and a real guard invocation in the thin target' {
+        $scripts=[IO.Path]::Combine($TestDrive,'thin-target','scripts')
+        $null=New-Item -ItemType Directory -Path ([IO.Path]::Combine($scripts,'lib')) -Force
+        $library=[IO.Path]::Combine($scripts,'lib','Fixture.psm1')
+        $wrapper=[IO.Path]::Combine($scripts,'Invoke-Target.ps1')
+        [IO.File]::WriteAllText($wrapper,"[CmdletBinding(SupportsShouldProcess)]param()`nImport-Module ([IO.Path]::Combine(`$PSScriptRoot,'lib/Fixture.psm1')) -DisableNameChecking -ErrorAction Stop`nInvoke-QuietScriptFixture @PSBoundParameters`n",[Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllText($library,"function Invoke-QuietScriptFixture { [CmdletBinding(SupportsShouldProcess=`$true)]param(); if(!`$PSCmdlet.ShouldProcess('fixture','write')){return} }`n",[Text.UTF8Encoding]::new($false))
+        Get-QuietScriptShouldProcess $wrapper|Should -BeExactly 'ShouldProcess'
+        [IO.File]::WriteAllText($library,"function Invoke-QuietScriptFixture { [CmdletBinding(SupportsShouldProcess)]param(); `$x=`$PSCmdlet.ShouldProcess }`n",[Text.UTF8Encoding]::new($false))
+        Get-QuietScriptShouldProcess $wrapper|Should -BeExactly 'Unclassified'
+        [IO.File]::WriteAllText($library,"function Invoke-QuietScriptFixture { [CmdletBinding(SupportsShouldProcess)]param(); `$action={ `$PSCmdlet.ShouldProcess('fixture','write') } }`n",[Text.UTF8Encoding]::new($false))
+        Get-QuietScriptShouldProcess $wrapper|Should -BeExactly 'Unclassified'
+    }
     It 'classifies guarded entry points and declarative syntax with exact boundaries' -ForEach @(
         @{Name='direct guard';Text="[CmdletBinding(SupportsShouldProcess)]param()`nif(!`$PSCmdlet.ShouldProcess('x','write')){return}";Expected='ShouldProcess'}
         @{Name='omitted SupportsShouldProcess value';Text="[CmdletBinding(SupportsShouldProcess)]param()`n`$PSCmdlet.ShouldProcess('x','write')";Expected='ShouldProcess'}
@@ -108,6 +167,7 @@ Export-ModuleMember -Function Get-Fixture -Alias Ensure-Fixture
         @{Name='module initializer despite a parameter block';Text="[CmdletBinding()]param()`n`$PSCmdlet.ShouldProcess('x','write')";Expected='Unclassified'}
         @{Name='missing guard';Text='[CmdletBinding(SupportsShouldProcess)]param()';Expected='Unclassified'}
         @{Name='disabled ShouldProcess';Text="[CmdletBinding(SupportsShouldProcess=`$false)]param()`n`$PSCmdlet.ShouldProcess('x','write')";Expected='Unclassified'}
+        @{Name='explicit SupportsShouldProcess value';Text="[CmdletBinding(SupportsShouldProcess=`$true)]param()`n`$PSCmdlet.ShouldProcess('x','write')";Expected='ShouldProcess'}
         @{Name='function only';Text='function Get-Fixture { }';Expected='Library'}
         @{Name='invalid strict mode argument';Text="function Get-Fixture { }`nSet-StrictMode (Get-Version)";Expected='Unclassified'}
         @{Name='invalid alias syntax';Text="function Get-Fixture { }`nSet-Alias -Name Ensure-Fixture -Value Get-Fixture -Scope Global";Expected='Unclassified'}
@@ -127,7 +187,7 @@ Describe 'Test-QuietScriptShouldProcessPolicy test containers' {
     It 'still requires ShouldProcess for a container outside test/scripts' {
         $root=[IO.Path]::Combine($TestDrive,'outside');$null=New-QuietTestFile ([IO.Path]::Combine($root,'build','script-shouldprocess.json')) '{"SchemaVersion":1,"ReadOnlyExceptions":[],"LegacyPaths":[]}'
         $null=New-QuietTestFile ([IO.Path]::Combine($root,'tools','Elsewhere.Tests.ps1')) 'Describe d { It i { } }'
-        {Test-QuietScriptShouldProcessPolicy -WorkspaceRoot $root}|Should -Throw -ExpectedMessage 'ScriptShouldProcessRequired: tools/Elsewhere.Tests.ps1*'
+        {Test-QuietScriptShouldProcessPolicy -WorkspaceRoot $root}|Should -Throw -ExpectedMessage 'ScriptShouldProcessRequired: tools/Elsewhere.Tests.ps1; implement SupportsShouldProcess and a real $PSCmdlet.ShouldProcess guard, or document a reviewed read-only exception.'
     }
 
     It 'rejects malformed frozen legacy entries and reviewed exceptions' -ForEach @(
@@ -207,6 +267,23 @@ Describe 'Test-QuietScriptShouldProcessPolicy test containers' {
             New-Item -ItemType SymbolicLink -Path $link -Target ([IO.Path]::Combine($root,'build','script-shouldprocess.json')) -ErrorAction Stop|Out-Null
         } catch {
             Set-ItResult -Skipped -Because 'The host does not permit symbolic link fixtures.'
+            return
+        }
+        {Test-QuietScriptShouldProcessPolicy -WorkspaceRoot $root}|Should -Throw -ExpectedMessage 'ScriptSafetyLinkRejected'
+    }
+
+    It 'rejects a linked directory inside the scan' {
+        $root=[IO.Path]::Combine($TestDrive,'policy-linked-directory')
+        $null=New-QuietTestFile ([IO.Path]::Combine($root,'build','script-shouldprocess.json')) '{"SchemaVersion":1,"ReadOnlyExceptions":[],"LegacyPaths":[]}'
+        $target=[IO.Path]::Combine($root,'build','target-directory')
+        $null=New-QuietTestFile ([IO.Path]::Combine($target,'Guarded.ps1')) "[CmdletBinding(SupportsShouldProcess)]param()`n`$PSCmdlet.ShouldProcess('x','write')"
+        $link=[IO.Path]::Combine($root,'scripts','linked-directory')
+        [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($root,'scripts'))
+        try {
+            if($IsWindows){New-Item -ItemType Junction -Path $link -Target $target -ErrorAction Stop|Out-Null}
+            else{New-Item -ItemType SymbolicLink -Path $link -Target $target -ErrorAction Stop|Out-Null}
+        } catch {
+            Set-ItResult -Skipped -Because 'The host does not permit directory link fixtures.'
             return
         }
         {Test-QuietScriptShouldProcessPolicy -WorkspaceRoot $root}|Should -Throw -ExpectedMessage 'ScriptSafetyLinkRejected'

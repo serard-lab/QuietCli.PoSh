@@ -35,6 +35,7 @@ $tools.ProfilerModulePath   # path to Profiler.psd1, hash-verified
 - Writes `.nupkg` archive files when downloading (never deletes/overwrites an existing archive without first checking its hash — see Findings).
 - Extracts each archive's entrypoint if missing (`ZipFile::ExtractToDirectoryAsync` with `overwrite=$true`, so extraction *would* overwrite existing extracted files, but only runs when the entrypoint file is absent).
 - Writes/overwrites `tool-receipt.json` unconditionally at the end of every call (no existence guard, unlike `RunProfileStore.psm1`'s `Write-RunProfile`).
+- Serializes whole initializations that share one cache directory through the exclusive `tool-cache.lock` file (wait up to ten minutes, then `RunToolCacheLockTimeout`), so parallel workers cannot race the archive download, extraction or receipt write; a process that already holds the lock re-enters without re-acquiring it.
 - Opens an `HttpClient` only when needed; always disposed in the `finally` block (line 57).
 - No git interaction.
 
@@ -78,7 +79,7 @@ The mutation target `RunToolCache` covers both functions. `Initialize-RunToolCac
 <!-- script-contract:begin -->
 ## Execution contract
 
-Purpose: Returns the two checksum-pinned diagnostic packages and their required entrypoints.
+Purpose: Acquires the exclusive per-cache lock that serializes download, extraction and receipt publication between processes sharing one tool cache.
 
 Boundary: **Library**. Preview API: **Library**. Guarded functions: 0.
 

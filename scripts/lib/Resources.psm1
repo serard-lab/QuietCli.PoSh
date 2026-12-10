@@ -51,7 +51,9 @@ function Assert-QuietResource {
         if(!$PSCmdlet.ShouldProcess($path,('Restore checksum-pinned package '+$entry.Package))){return [pscustomobject]@{State='Planned';Path=$path;Loaded=$false;Restored=$false}}
         if($exists){Write-Host ('Progress: Replace pinned resource with mismatched checksum '+$RelativePath)}
         else{Write-Host ('Progress: Extract pinned resource for this checkout '+$RelativePath)}
-        $null=& ([IO.Path]::Combine($WorkspaceRoot,'scripts','Restore-CoreResources.ps1')) -WorkspaceRoot $WorkspaceRoot -IncludePackage $entry.Package -Confirm:$false
+        $restoreScript=[IO.Path]::Combine($WorkspaceRoot,'scripts','Restore-CoreResources.ps1')
+        if(!(Test-Path -LiteralPath $restoreScript -PathType Leaf)){$restoreScript=[IO.Path]::Combine(([IO.Path]::GetDirectoryName($PSScriptRoot)),'Restore-CoreResources.ps1')}
+        $null=& $restoreScript -WorkspaceRoot $WorkspaceRoot -IncludePackage $entry.Package -Confirm:$false
         $restored=$true
     }
     if(!(Test-Path -LiteralPath $path) -or (Get-FileHash -LiteralPath $path).Hash -cne $entry.SHA256){throw ('ResourceIntegrityFailed: '+$RelativePath)}

@@ -170,6 +170,24 @@ Describe 'Initialize-RunToolCache generic paths' {
     }
 }
 
+Describe 'run tool cache lock' {
+    It 'times out while another holder owns the cache lock and succeeds after release' {
+        $directory=[IO.Path]::Combine($TestDrive,'locked-cache');[void][IO.Directory]::CreateDirectory($directory)
+        $lockPath=[IO.Path]::Combine($directory,'tool-cache.lock')
+        $module=Get-Module RunToolCache
+        $hold=[IO.File]::Open($lockPath,[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+        try{
+            {& $module { param($path) Enter-QuietRunToolCacheLock -Path $path -TimeoutSeconds 1 } $lockPath}|Should -Throw -ExpectedMessage 'RunToolCacheLockTimeout:*'
+        }finally{$hold.Dispose()}
+        $stream=& $module { param($path) Enter-QuietRunToolCacheLock -Path $path -TimeoutSeconds 5 } $lockPath
+        $stream|Should -Not -BeNullOrEmpty
+        & $module { param($path,$value) Exit-QuietRunToolCacheLock -Path $path -Stream $value } $lockPath $stream
+        $again=& $module { param($path) Enter-QuietRunToolCacheLock -Path $path -TimeoutSeconds 5 } $lockPath
+        $again|Should -Not -BeNullOrEmpty
+        & $module { param($path,$value) Exit-QuietRunToolCacheLock -Path $path -Stream $value } $lockPath $again
+    }
+}
+
 Describe 'Initialize-QuietTestTools' {
     It 'defaults to the ignored workspace cache directory' {
         Get-QuietTestToolDirectory -WorkspaceRoot $TestDrive|Should -Be ([IO.Path]::Combine([IO.Path]::GetFullPath($TestDrive),'.cache','test-tools'))

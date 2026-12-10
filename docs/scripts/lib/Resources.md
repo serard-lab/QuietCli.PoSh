@@ -21,7 +21,7 @@ Import this library, then call `Assert-QuietResource -RelativePath resources/yam
 
 ## Dependencies and effects
 
-Reads the resource lock; verifies bytes before reuse; delegates selected package preparation to the workspace's `scripts/Restore-CoreResources.ps1`; optionally loads the pinned assembly. `-WhatIf` returns Planned without restoring. `-Confirm` controls preparation. Loaded assembly identity is checked by hash. Progress distinguishes extraction into a fresh checkout from replacement of a resource with a mismatched checksum.
+Reads the resource lock; verifies bytes before reuse; delegates selected package preparation to the workspace's `scripts/Restore-CoreResources.ps1`, falling back to the restore script beside this library when a staged workspace carries none; optionally loads the pinned assembly. `-WhatIf` returns Planned without restoring. `-Confirm` controls preparation. Loaded assembly identity is checked by hash. Progress distinguishes extraction into a fresh checkout from replacement of a resource with a mismatched checksum.
 
 ## Critical review and verdict
 

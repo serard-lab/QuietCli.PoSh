@@ -10,9 +10,9 @@ BeforeAll {
         [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($resource))
         [IO.File]::WriteAllBytes($resource,$Bytes)
         $hash=(Get-FileHash -LiteralPath $resource -Algorithm SHA256).Hash
-        $lock=[ordered]@{SchemaVersion=1;Files=@(@{Path=$RelativePath;SHA256=$hash;Package=$Package});Packages=@()}
+        $lock=[ordered]@{SchemaVersion=1;Files=@(@{Path=$RelativePath;SHA256=$hash;Bytes=$Bytes.Count;Package=$Package});Packages=@()}
         [IO.File]::WriteAllText([IO.Path]::Combine($module,'resources','dependencies.lock.json'),($lock|ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false))
-        [pscustomobject]@{Root=$root;Path=$resource;Bytes=$Bytes;RelativePath=$RelativePath;Hash=$hash}
+        [pscustomobject]@{Root=$root;Path=$resource;Bytes=$Bytes;RelativePath=$RelativePath;Hash=$hash;Package=$Package}
     }
     function Set-ResourceRestoreScript {
         param($Fixture,[byte[]]$RestoredBytes=$Fixture.Bytes)
@@ -26,8 +26,21 @@ $module=[IO.Path]::Combine($WorkspaceRoot,'FrenchExDev2.QuietCli.Core.PoSh')
 $bytes=[Convert]::FromBase64String('__RESOURCE_BYTES__')
 [IO.File]::WriteAllBytes([IO.Path]::Combine($module,'__RESOURCE_RELATIVE__'),$bytes)
 'restored'
-'@.Replace('__RESOURCE_BYTES__',$encoded).Replace('__RESOURCE_RELATIVE__',$Fixture.RelativePath.Replace('/','\\'))
+'@.Replace('__RESOURCE_BYTES__',$encoded).Replace('__RESOURCE_RELATIVE__',$Fixture.RelativePath.Replace('/',[IO.Path]::DirectorySeparatorChar))
         [IO.File]::WriteAllText($scriptPath,$body,[Text.UTF8Encoding]::new($false))
+    }
+    function Set-ResourcePackageCache {
+        param($Fixture)
+        $module=[IO.Path]::Combine($Fixture.Root,'FrenchExDev2.QuietCli.Core.PoSh')
+        $lockPath=[IO.Path]::Combine($module,'resources','dependencies.lock.json')
+        $lock=[IO.File]::ReadAllText($lockPath)|ConvertFrom-Json
+        $lock.Packages=@(@{Id=$Fixture.Package;Version='1.0.0';Source='https://example.invalid/not-called'})
+        [IO.File]::WriteAllText($lockPath,($lock|ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false))
+        $cache=[IO.Path]::Combine($Fixture.Root,'.cache','nuget-resources')
+        [void][IO.Directory]::CreateDirectory($cache)
+        $nupkg=[IO.Path]::Combine($cache,($Fixture.Package+'.1.0.0.nupkg'))
+        $zip=[IO.Compression.ZipFile]::Open($nupkg,[IO.Compression.ZipArchiveMode]::Create)
+        try{$entry=$zip.CreateEntry('lib/fixture.bin');$stream=$entry.Open();try{$stream.Write($Fixture.Bytes,0,$Fixture.Bytes.Count)}finally{$stream.Dispose()}}finally{$zip.Dispose()}
     }
 }
 
@@ -109,6 +122,17 @@ Describe 'Assert-QuietResource' {
         $result.State|Should -BeExactly 'Ready'
         $result.Restored|Should -BeTrue
         [IO.File]::ReadAllBytes($mismatch.Path)|Should -Be $mismatch.Bytes
+    }
+
+    It 'falls back to the library restore script when the workspace has none' {
+        $fixture=New-ResourceFixture
+        [IO.File]::Delete($fixture.Path)
+        Set-ResourcePackageCache -Fixture $fixture
+        (Test-Path -LiteralPath ([IO.Path]::Combine($fixture.Root,'scripts','Restore-CoreResources.ps1')))|Should -BeFalse
+        $result=Assert-QuietResource -WorkspaceRoot $fixture.Root -RelativePath $fixture.RelativePath
+        $result.State|Should -BeExactly 'Ready'
+        $result.Restored|Should -BeTrue
+        [IO.File]::ReadAllBytes($fixture.Path)|Should -Be $fixture.Bytes
     }
 
     It 'rejects a restore script that leaves the package resource invalid' {

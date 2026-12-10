@@ -128,6 +128,10 @@
             Break = 100
             Equivalent = @(
                 @{Function='Get-QuietScriptShouldProcess';Mutator='EqualityOperator';Original='-gt';Replacement='-ge';Reason='An empty source file is classified as Library before the Pester-container branch, so the zero-statement boundary cannot reach this comparison.'}
+                @{Function='Get-QuietScriptShouldProcess';Mutator='ConditionalExpression';Original='$statement -is [Management.Automation.Language.PipelineAst]';Replacement='$true';Reason='Forcing the pipeline test true still reads a null element count for non-pipeline statements, leaving the command null for the command test to reject; pipeline statements already take the branch.'}
+                @{Function='Get-QuietScriptShouldProcess';Mutator='ConditionalExpression';Original='$statement.PipelineElements.Count -eq 1';Replacement='$true';Reason='Forcing the count test true takes the first element of a multi-element pipeline, which downstream checks still reject: expression elements are non-commands, a second element raises the nested-command count above one, and the anchored patterns cannot match a piped statement.'}
+                @{Function='Get-QuietScriptShouldProcess';Mutator='ConditionalExpression';Original='$ast.ParamBlock';Replacement='$true';Reason='When no parameter block exists, its Attributes reads as null and the attribute loop body never runs, so forcing the condition cannot mark any script as supported.'}
+                @{Function='Test-QuietScriptShouldProcessPolicy';Mutator='StringLiteral';Original="'/'";Replacement="''";Platform='Linux';Reason='On Linux GetRelativePath already separates segments with /, so replacing backslashes with an empty string instead of / changes no relative path.'}
             )
         }
 
