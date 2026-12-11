@@ -37,8 +37,9 @@ function Copy-QuietContainerInputs {
   Import-Module ([IO.Path]::Combine($PSScriptRoot,'Common.psm1')) -DisableNameChecking -ErrorAction Stop
   $projects=if($NativeOnly) {@()}else {@(Get-QuietWorkspaceProjects $WorkspaceRoot)}
   $directories=if($NativeOnly) {@('src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/native','src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/transport','src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/native-tests')}else {
-    @('scripts','build','docs','.github','build-deps-powershell') +
+    @('scripts','build','docs','.github') +
     @($projects.Path) +
+    @($(if(Test-Path -LiteralPath ([IO.Path]::Combine($WorkspaceRoot,'build-deps-powershell')) -PathType Container){'build-deps-powershell'})) +
     @(Get-QuietContainerGroupScripts -WorkspaceRoot $WorkspaceRoot -Projects $projects)
   }
   foreach($directory in $directories) {
