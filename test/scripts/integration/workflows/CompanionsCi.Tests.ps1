@@ -505,15 +505,6 @@ Describe 'Shared PR build artifact' {
         }
     }
 }
- } | Select-Object -Last 1)
-        $jsonLine.Count | Should -Be 1 -Because $result.Output
-        $keys=$jsonLine[0] | ConvertFrom-Json
-        $keys.Core | Should -Match '\A[0-9a-f]{64}\z'
-        $keys.WithAlias | Should -BeExactly $keys.Core
-        $keys.Alpine | Should -Not -BeExactly $keys.Core
-        $keys.CoreAndGit | Should -Not -BeExactly $keys.Core
-        $keys.Reordered | Should -BeExactly $keys.CoreAndGit
-    }
 
     It 'previews archive reuse without opening a receipt or creating the archive directory' {
         $export=[IO.Path]::Combine($root,'scripts','Export-CiImageBundle.ps1')
