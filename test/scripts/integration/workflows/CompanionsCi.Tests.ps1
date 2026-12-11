@@ -140,7 +140,9 @@ $ErrorActionPreference='Stop'
 '@
         $result=Invoke-QuietTestScript -ScriptPath $probe -Environment @{IMAGE_EXPORT_SCRIPT=$export}
         $result.ExitCode | Should -Be 0 -Because $result.Error
-        $jsonLine=@($result.Output -split '\r?\n' | Where-Object { $_ -match '^\s*\{.*\}\s*
+        $jsonMatch=[regex]::Match($result.Output,'(?m)^\s*\{.*\}\s*$')
+        $jsonMatch.Success | Should -BeTrue -Because $result.Output
+        $keys=$jsonMatch.Value | ConvertFrom-Json
         $keys.Core | Should -Match '\A[0-9a-f]{64}\z'
         $keys.WithAlias | Should -BeExactly $keys.Core
         $keys.Alpine | Should -Not -BeExactly $keys.Core
