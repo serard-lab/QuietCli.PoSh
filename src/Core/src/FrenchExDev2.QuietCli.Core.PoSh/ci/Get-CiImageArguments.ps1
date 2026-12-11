@@ -177,10 +177,14 @@ if ($platform -ceq 'alpine') {
         throw 'CiImagePowerShellLockInvalid'
     }
 
-    if ($packageRows['powershell'] -cne $lock.AlpinePowerShellPackage -replace '^7\.', '7.') {
-        # The package version in the TSV must be identical to the reviewed lock.
+    if ($packageRows['powershell'] -cne $lock.AlpinePowerShellPackage) {
         throw 'CiImagePowerShellPackageMismatch'
     }
+
+    Write-Host "RuntimeIdentifier: $RuntimeIdentifier"
+    Write-Host "AlpinePowerShellPackage: [$($lock.AlpinePowerShellPackage)]"
+    Write-Host "Locked powershell version: [$($packageRows['powershell'])]"
+    Write-Host "Lock file: [$packageLockPath]"
 
     $arguments = [ordered]@{
         SDK_URL = "https://builds.dotnet.microsoft.com/dotnet/Sdk/$sdk/dotnet-sdk-$sdk-$RuntimeIdentifier.tar.gz"
