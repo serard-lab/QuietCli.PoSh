@@ -237,7 +237,7 @@ function Get-QuietScriptMutantCacheKeys {
     .PARAMETER TargetFingerprint
     Result of Get-QuietScriptMutationTargetFingerprint.
     .PARAMETER EngineFingerprint
-    Identifies the test runtime, for example 'Pester=6.2.0;PowerShell=7.6.0;Platform=win-x64'.
+    Identifies the test runtime, for example 'Pester=6.3.0;PowerShell=7.6.0;Platform=win-x64'.
     #>
     param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Mutants,[Parameter(Mandatory)][string]$TargetFingerprint,[Parameter(Mandatory)][string]$EngineFingerprint)
     $keys=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)

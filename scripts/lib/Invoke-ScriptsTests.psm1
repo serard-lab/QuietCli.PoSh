@@ -92,7 +92,7 @@ function Invoke-QuietScriptsTestWorker {
         # pinned Pester; otherwise PowerShell autoloads another Pester from PSModulePath, which starts its own run.
         Import-Module $request.PesterModulePath -Force -Global -DisableNameChecking -ErrorAction Stop
         $loaded=@(Get-Module Pester -All)
-        if($loaded.Count -ne 1 -or $loaded[0].Version -ne [version]'6.2.0'){throw 'ScriptsTestPesterVersionMismatch'}
+        if($loaded.Count -ne 1 -or $loaded[0].Version -ne [version]'6.3.0'){throw 'ScriptsTestPesterVersionMismatch'}
         Write-Host ("Seed: $($request.Seed) (replay with -Seed $($request.Seed))")
         $configuration=New-PesterConfiguration -Hashtable $request.Configuration
         # The JUnit report is written below, once its texts are XML-safe: Pester's own export fails the whole run on

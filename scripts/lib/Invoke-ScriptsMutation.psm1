@@ -171,7 +171,7 @@ function Invoke-QuietScriptsMutationWorker {
     $roots=[string[]]::new($count);$slots=[object[]]::new($count);$generations=[int[]]::new($count)
     # The trusted modules that load and run the tests are part of the engine: editing them invalidates the cache.
     $runner=Get-QuietScriptMutationSha256 (@(foreach($name in 'ScriptMutationSlot.psm1','ScriptsTests.psm1'){(Get-FileHash -LiteralPath ([IO.Path]::Combine($PSScriptRoot,$name)) -Algorithm SHA256).Hash}) -join ',')
-    $engine='Pester=6.2.0;PowerShell='+$PSVersionTable.PSVersion+';Platform='+[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier+';Runner='+$runner
+    $engine='Pester=6.3.0;PowerShell='+$PSVersionTable.PSVersion+';Platform='+[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier+';Runner='+$runner
     # A baseline duration depends on the machine: its key adds the host, so a cache restored elsewhere (CI) reruns it.
     $machine=[Environment]::MachineName+';'+[Environment]::ProcessorCount
     $toResult={param([string]$TargetName,$Mutant,[string]$MutantStatus,[double]$Seconds,[bool]$Cached)

@@ -206,12 +206,12 @@ function Stop-QuietScriptsMutationSlot {
 function Test-QuietScriptsMutationSlotPester {
     <#
     .SYNOPSIS
-    True when exactly one Pester module is loaded and it is the pinned 6.2.0.
+    True when exactly one Pester module is loaded and it is the pinned 6.3.0.
     .PARAMETER Modules
     Loaded Pester modules, as returned by Get-Module Pester.
     #>
     param([AllowEmptyCollection()][object[]]$Modules=@())
-    $Modules.Count -eq 1 -and $Modules[0].Version -eq [version]'6.2.0'
+    $Modules.Count -eq 1 -and $Modules[0].Version -eq [version]'6.3.0'
 }
 
 function Test-QuietScriptsMutationSlotParent {
