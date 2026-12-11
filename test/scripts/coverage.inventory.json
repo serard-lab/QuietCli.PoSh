@@ -151,7 +151,6 @@
     "lib/ReleaseTags.psm1::Invoke-QuietModuleRelease",
     "lib/ReleaseTags.psm1::Push-QuietReleaseTags",
     "lib/Remove-QuietTags.psm1::Invoke-QuietScriptRemoveQuietTags",
-    "lib/ReportPaths.psm1::Get-QuietReportRoot",
     "lib/ReportStreaming.psm1::New-QuietReportStream",
     "lib/ReportStreaming.psm1::Read-QuietReportStream",
     "lib/RunColdStart.psm1::ConvertFrom-RunColdSample",
