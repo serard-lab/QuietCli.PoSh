@@ -326,12 +326,7 @@ set -eu
 apk update >/dev/null
 for p in $packageList; do
     echo "###PACKAGE:`$p"
-    installed=`$(apk info -v -e "`$p" 2>/dev/null | sed "s/^`$p-//" | head -n 1 || true)
-    if [ -n "`$installed" ]; then
-        echo "###INSTALLED:`$installed"
-    else
-        apk policy "`$p"
-    fi
+    apk policy "`$p"
 done
 "@
 
@@ -344,24 +339,14 @@ done
     $currentPackage = $null
     $currentPolicy = [System.Collections.Generic.List[string]]::new()
 
-    $currentInstalledVersion = $null
     foreach ($line in $result) {
         if ($line -match '^###PACKAGE:(.+)$') {
             if ($null -ne $currentPackage) {
-                $version = if ($currentInstalledVersion) {
-                    $currentInstalledVersion
-                }
-                else {
-                    Get-PolicyVersion -PolicyText $currentPolicy.ToArray() -Package $currentPackage -Distribution alpine
-                }
+                $version = Get-PolicyVersion -PolicyText $currentPolicy.ToArray() -Package $currentPackage -Distribution alpine
                 $resolved.Add([pscustomobject]@{ Distribution = "alpine"; Package = $currentPackage; Version = $version })
             }
             $currentPackage = $matches[1]
             $currentPolicy = [System.Collections.Generic.List[string]]::new()
-            $currentInstalledVersion = $null
-        }
-        elseif ($line -match '^###INSTALLED:(.+)$') {
-            $currentInstalledVersion = $matches[1]
         }
         elseif ($null -ne $currentPackage) {
             $currentPolicy.Add($line)
@@ -369,12 +354,7 @@ done
     }
 
     if ($null -ne $currentPackage) {
-        $version = if ($currentInstalledVersion) {
-            $currentInstalledVersion
-        }
-        else {
-            Get-PolicyVersion -PolicyText $currentPolicy.ToArray() -Package $currentPackage -Distribution alpine
-        }
+        $version = Get-PolicyVersion -PolicyText $currentPolicy.ToArray() -Package $currentPackage -Distribution alpine
         $resolved.Add([pscustomobject]@{ Distribution = "alpine"; Package = $currentPackage; Version = $version })
     }
 
