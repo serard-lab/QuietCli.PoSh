@@ -206,11 +206,19 @@ function Stop-QuietScriptsMutationSlot {
 function Test-QuietScriptsMutationSlotPester {
     <#
     .SYNOPSIS
-    True when exactly one Pester module is loaded and it is the pinned 6.3.0.
+    True when exactly one Pester module is available to the current command scope and it is the pinned 6.3.0.
     .PARAMETER Modules
-    Loaded Pester modules, as returned by Get-Module Pester.
+    Pester module objects. When omitted, the modules owning the visible Invoke-Pester commands are used.
+    .DESCRIPTION
+    Get-Module is scoped to the calling module's session state and can miss Pester imported globally by the worker.
+    Invoke-Pester command metadata exposes its owning module across that scope boundary.
     #>
-    param([AllowEmptyCollection()][object[]]$Modules=@())
+    param([AllowEmptyCollection()][object[]]$Modules)
+    if(!$PSBoundParameters.ContainsKey('Modules')){
+        $Modules=@(Get-Command -Name Invoke-Pester -All -ErrorAction SilentlyContinue |
+            Where-Object {$_.ModuleName -eq 'Pester' -and $null -ne $_.Module} |
+            ForEach-Object {$_.Module})
+    }
     $Modules.Count -eq 1 -and $Modules[0].Version -eq [version]'6.3.0'
 }
 
