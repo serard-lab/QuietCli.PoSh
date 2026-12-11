@@ -291,3 +291,93 @@ Describe 'CI image bundle handoff' {
     Should -Invoke -ModuleName CiImages Invoke-WorkspaceNative -Times 0 -Exactly -ParameterFilter { $Arguments[1] -ceq 'load' }
   }
 }
+
+Describe 'CI image fingerprint build arguments' {
+  BeforeEach {
+    $buildDirectory=[IO.Path]::Combine($TestDrive,'build')
+    $null=New-Item -ItemType Directory -Path $buildDirectory -Force
+    [IO.File]::WriteAllText(
+      [IO.Path]::Combine($buildDirectory,'input.lock'),
+      'package=1.2.3'
+    )
+  }
+
+  It 'changes when a build argument value changes' {
+    $first=Get-QuietCiFingerprint `
+      -WorkspaceRoot $TestDrive `
+      -InputPaths @('build/input.lock') `
+      -ContainerfileText 'FROM scratch' `
+      -BuildArguments ([ordered]@{GIT_SHA256='a'*64})
+
+    $second=Get-QuietCiFingerprint `
+      -WorkspaceRoot $TestDrive `
+      -InputPaths @('build/input.lock') `
+      -ContainerfileText 'FROM scratch' `
+      -BuildArguments ([ordered]@{GIT_SHA256='b'*64})
+
+    $first | Should -Not -BeExactly $second
+  }
+
+  It 'is independent of build argument insertion order' {
+    $first=Get-QuietCiFingerprint `
+      -WorkspaceRoot $TestDrive `
+      -InputPaths @('build/input.lock') `
+      -ContainerfileText 'FROM scratch' `
+      -BuildArguments ([ordered]@{A='one';B='two'})
+
+    $second=Get-QuietCiFingerprint `
+      -WorkspaceRoot $TestDrive `
+      -InputPaths @('build/input.lock') `
+      -ContainerfileText 'FROM scratch' `
+      -BuildArguments ([ordered]@{B='two';A='one'})
+
+    $first | Should -BeExactly $second
+  }
+}
+
+Describe 'CI Containerfile stage references' {
+  It 'accepts a reference to a previously declared stage' {
+    $text=Get-QuietModuleContainerfile -Platform debian -Objective 'test' -Stages @(
+      @{Name='builder';From='debian:bookworm-slim'}
+      @{Name='runtime';From='builder'}
+    )
+
+    $text | Should -Match 'FROM builder AS runtime'
+  }
+
+  It 'rejects a FROM reference to a later stage' {
+    {
+      Get-QuietModuleContainerfile -Platform debian -Objective 'test' -Stages @(
+        @{Name='builder';From='runtime'}
+        @{Name='runtime';From='debian:bookworm-slim'}
+      )
+    } | Should -Throw '*CiContainerfileForwardStageReference*'
+  }
+
+  It 'rejects a COPY reference to a later stage' {
+    {
+      Get-QuietModuleContainerfile -Platform debian -Objective 'test' -Stages @(
+        @{Name='builder';From='debian:bookworm-slim';Copy=@(@{Stage='runtime';Spec='/app /app'})}
+        @{Name='runtime';From='debian:bookworm-slim'}
+      )
+    } | Should -Throw '*CiContainerfileForwardCopyReference*'
+  }
+
+  It 'rejects duplicate stage names' {
+    {
+      Get-QuietModuleContainerfile -Platform debian -Objective 'test' -Stages @(
+        @{Name='builder';From='debian:bookworm-slim'}
+        @{Name='builder';From='debian:bookworm-slim'}
+      )
+    } | Should -Throw '*CiContainerfileStageNameDuplicate*'
+  }
+
+  It 'renders ENTRYPOINT as valid JSON when an argument contains quotes' {
+    $text=Get-QuietModuleContainerfile -Platform debian -Objective 'test' -Stages @(
+      @{Name='runtime';From='debian:bookworm-slim';Entrypoint=@('pwsh','-Command','Write-Output "ok"')}
+    )
+
+    $line=@($text -split "`n" | Where-Object {$_ -like 'ENTRYPOINT *'})[0]
+    { $line.Substring('ENTRYPOINT '.Length) | ConvertFrom-Json } | Should -Not -Throw
+  }
+}
