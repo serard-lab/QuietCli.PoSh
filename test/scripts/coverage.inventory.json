@@ -10,7 +10,6 @@
     "lib/CiCompanionWorkers.psm1::Invoke-QuietCiCompanionWorkers",
     "lib/CiImages.psm1::ConvertTo-QuietCiRegistryDiagnostic",
     "lib/CiImages.psm1::Get-QuietCiBuildCommand",
-    "lib/CiImages.psm1::Get-QuietCiFingerprint",
     "lib/CiImages.psm1::Get-QuietCiImagePlan",
     "lib/CiImages.psm1::Get-QuietCiLocalImageArchitecture",
     "lib/CiImages.psm1::Get-QuietCiModuleImagePlan",
