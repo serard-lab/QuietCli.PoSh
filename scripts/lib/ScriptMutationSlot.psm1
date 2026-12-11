@@ -146,7 +146,7 @@ function Receive-QuietScriptsMutationJob {
         $strict=[Text.Encoding]::GetEncoding('utf-8',[Text.EncoderFallback]::ExceptionFallback,[Text.DecoderFallback]::ExceptionFallback)
         $saved=try{[IO.File]::ReadAllText($resultPath,$strict)|ConvertFrom-Json -ErrorAction Stop}catch{$null}
         if($null -ne $saved -and [string]$saved.Sequence -ceq [string]$job.Sequence){
-            $outcome=[pscustomobject][ordered]@{State=[string]$saved.State;Passed=[int]$saved.Passed;Failed=[int]$saved.Failed;Seconds=[double]$saved.Seconds;TimedOut=$false;Error=[string]$saved.Error}
+            $outcome=[pscustomobject][ordered]@{State=[string]$saved.State;Passed=[int]$saved.Passed;Failed=[int]$saved.Failed;Seconds=[double]$saved.Seconds;TimedOut=$false;Error=[string]$saved.Error;Failures=@($saved.Failures)}
         }else{
             # The worker and the parent no longer agree on the sequence: restart rather than trust it.
             $outcome=[pscustomobject][ordered]@{State='Crash';Passed=0;Failed=0;Seconds=$seconds;TimedOut=$false;Error='ScriptMutationSlotResultInvalid'}
@@ -269,7 +269,7 @@ function Invoke-QuietScriptsMutationSlotJob {
         $phases=[Collections.Generic.List[string[]]]::new()
         foreach($phase in @($Job['Phases'])){if($null -ne $phase){$phases.Add([string[]]@($phase))}}
         if($phases.Count -eq 0){$phases.Add([string[]]@())}
-        $verdict='Success';$passed=0;$failed=0
+        $verdict='Success';$passed=0;$failed=0;$failures=[Collections.Generic.List[object]]::new()
         foreach($filter in $phases){
             $plan=Get-QuietScriptsTestPlan -TestsRoot $Request.TestsRoot -Kind Unit -Path ([string[]]@($Job.UnitTestFiles)) -FullNameFilter $filter
             $settings=New-QuietScriptsPesterConfiguration -Plan $plan -RunDirectory $Request.Directory
@@ -280,11 +280,12 @@ function Invoke-QuietScriptsMutationSlotJob {
             $result=& $Scope { param($InvokePester,$Configuration) & $InvokePester -Configuration $Configuration } (Get-Command Invoke-Pester) $configuration
             $report=ConvertTo-QuietScriptsTestReport -Result $result -Plan $plan -Seed ([int]$Request.Seed)
             $passed+=[int]$report.Passed;$failed+=[int]$report.Failed
+            foreach($failure in @($report.Failures)){$failures.Add($failure)}
             if([string]$report.State -cne 'Success'){$verdict=[string]$report.State;if($Job.Bail){break}}
         }
-        [ordered]@{Sequence=$Job.Sequence;State=$verdict;Passed=$passed;Failed=$failed;Seconds=[Math]::Round($started.Elapsed.TotalSeconds,1);Error=$null}
+        [ordered]@{Sequence=$Job.Sequence;State=$verdict;Passed=$passed;Failed=$failed;Seconds=[Math]::Round($started.Elapsed.TotalSeconds,1);Error=$null;Failures=$failures.ToArray()}
     }catch{
-        [ordered]@{Sequence=$Job.Sequence;State='Crash';Passed=0;Failed=1;Seconds=[Math]::Round($started.Elapsed.TotalSeconds,1);Error=$_.Exception.Message}
+        [ordered]@{Sequence=$Job.Sequence;State='Crash';Passed=0;Failed=1;Seconds=[Math]::Round($started.Elapsed.TotalSeconds,1);Error=$_.Exception.Message;Failures=@([ordered]@{Name='Worker exception';File=[string]$_.InvocationInfo.ScriptName;Message=$_.Exception.Message;StackTrace=[string]$_.ScriptStackTrace})}
     }
 }
 
