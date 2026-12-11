@@ -1,0 +1,120 @@
+{
+  "source": "AGENTS.original.md",
+  "source_sha256": "bffd1a2d09c08261837e0fb80d12e23baa948cd5a345206ce40353252e7db35f",
+  "source_bytes": 56999,
+  "source_lines": 234,
+  "source_words": 7278,
+  "sections": [
+    {
+      "section": "Script-first automation",
+      "source_lines": "3-7",
+      "verbatim_occurrences": 1
+    },
+    {
+      "section": "Automation requirements as code",
+      "source_lines": "8-23",
+      "verbatim_occurrences": 1
+    },
+    {
+      "section": "Production documentation",
+      "source_lines": "24-48",
+      "verbatim_occurrences": 1
+    },
+    {
+      "section": "Monorepo projects and dependency-aware CI",
+      "source_lines": "49-86",
+      "verbatim_occurrences": 1
+    },
+    {
+      "section": "NuGet dependency map (Central Package Management)",
+      "source_lines": "87-93",
+      "verbatim_occurrences": 1
+    },
+    {
+      "section": "Native PTY mutation qualification",
+      "source_lines": "94-105",
+      "verbatim_occurrences": 1
+    },
+    {
+      "section": "CI bootstrap and mandatory native phases",
+      "source_lines": "106-116",
+      "verbatim_occurrences": 1
+    },
+    {
+      "section": "Full QuietCli test qualification",
+      "source_lines": "117-124",
+      "verbatim_occurrences": 1
+    },
+    {
+      "section": "Property testing, fuzzing and mutation testing",
+      "source_lines": "125-135",
+      "verbatim_occurrences": 1
+    },
+    {
+      "section": "SOLID, DRY and modular design",
+      "source_lines": "136-144",
+      "verbatim_occurrences": 1
+    },
+    {
+      "section": "Commit checkpoints",
+      "source_lines": "145-154",
+      "verbatim_occurrences": 1
+    },
+    {
+      "section": "Text encoding and line endings",
+      "source_lines": "155-159",
+      "verbatim_occurrences": 1
+    },
+    {
+      "section": "Local test reports",
+      "source_lines": "160-167",
+      "verbatim_occurrences": 1
+    },
+    {
+      "section": "Test selection and fail-fast",
+      "source_lines": "168-177",
+      "verbatim_occurrences": 1
+    },
+    {
+      "section": "Mandatory Core performance evidence",
+      "source_lines": "178-184",
+      "verbatim_occurrences": 1
+    },
+    {
+      "section": "Configuration and delivery validation",
+      "source_lines": "185-190",
+      "verbatim_occurrences": 1
+    },
+    {
+      "section": "Run-profile tooling qualification",
+      "source_lines": "191-196",
+      "verbatim_occurrences": 1
+    },
+    {
+      "section": "SDK readiness",
+      "source_lines": "197-200",
+      "verbatim_occurrences": 1
+    },
+    {
+      "section": ".NET release installation and SDK pins",
+      "source_lines": "201-215",
+      "verbatim_occurrences": 1
+    },
+    {
+      "section": "Mandatory CREDITS.md linkage",
+      "source_lines": "216-223",
+      "verbatim_occurrences": 1
+    },
+    {
+      "section": "Every script has a doc",
+      "source_lines": "224-230",
+      "verbatim_occurrences": 1
+    },
+    {
+      "section": "Gallery preview qualification",
+      "source_lines": "231-234",
+      "verbatim_occurrences": 1
+    }
+  ],
+  "all_sections_preserved_verbatim_exactly_once": true
+}
