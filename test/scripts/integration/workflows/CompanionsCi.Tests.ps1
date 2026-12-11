@@ -140,9 +140,10 @@ $ErrorActionPreference='Stop'
 '@
         $result=Invoke-QuietTestScript -ScriptPath $probe -Environment @{IMAGE_EXPORT_SCRIPT=$export}
         $result.ExitCode | Should -Be 0 -Because $result.Error
-        $jsonMatch=[regex]::Match($result.Output,'(?m)^\s*\{.*\}\s*$')
-        $jsonMatch.Success | Should -BeTrue -Because $result.Output
-        $keys=$jsonMatch.Value | ConvertFrom-Json
+        $jsonStart=$result.Output.IndexOf('{')
+        $jsonEnd=$result.Output.LastIndexOf('}')
+        if($jsonStart -lt 0 -or $jsonEnd -lt $jsonStart){throw 'ImageCacheProbeJsonMissing'}
+        $keys=$result.Output.Substring($jsonStart,$jsonEnd-$jsonStart+1) | ConvertFrom-Json
         $keys.Core | Should -Match '\A[0-9a-f]{64}\z'
         $keys.WithAlias | Should -BeExactly $keys.Core
         $keys.Alpine | Should -Not -BeExactly $keys.Core
