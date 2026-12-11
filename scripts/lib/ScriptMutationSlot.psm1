@@ -258,7 +258,7 @@ function Invoke-QuietScriptsMutationSlotJob {
     try{
         $null=Restore-QuietScriptsMutationSlotState -State $State -Roots @($Request.ScriptsRoot,$Request.TestsRoot)
         # A previous run that unloaded or replaced Pester must not fail, and so falsely kill, this one.
-        if(!$PSBoundParameters.ContainsKey('PesterModules')){$PesterModules=@(Get-Module Pester)}
+        if(!$PSBoundParameters.ContainsKey('PesterModules')){$PesterModules=@(Get-Module Pester -All)}
         if(!(Test-QuietScriptsMutationSlotPester -Modules $PesterModules)){
             return [ordered]@{Sequence=$Job.Sequence;State='Corrupted';Passed=0;Failed=0;Seconds=0.0;Error='ScriptMutationSlotCorrupted: Pester'}
         }
