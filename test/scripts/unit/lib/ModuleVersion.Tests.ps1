@@ -225,7 +225,7 @@ Describe 'Invoke-QuietScriptNewVersion' {
 
   It 'uses the planned module names and versions in the ShouldProcess summary' {
     $summary = 'FrenchExDev2.QuietCli.Core.PoSh 1.2.3-preview3 -> 1.2.4, FrenchExDev2.QuietCli.Git.PoSh 4.5.6 -> 4.5.7'
-    $whatIf = Invoke-QuietScriptNewVersion -WorkspaceRoot $root -Bump patch -WhatIf 4>&1 | Out-String
+    $whatIf = Invoke-QuietScriptNewVersion -WorkspaceRoot $root -Bump patch -WhatIf 6>&1 | Out-String
     $whatIf | Should -Match ([regex]::Escape("Update module versions ($summary)"))
     $whatIf | Should -Match ([regex]::Escape($root))
     [IO.File]::ReadAllText($core,[Text.Encoding]::UTF8) | Should -BeExactly $coreText
