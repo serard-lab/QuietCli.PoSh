@@ -1,20 +1,84 @@
-# Objectif : définir les entrées vérifiées du module Git pour son image CI dérivée de Core.
 <#
 .SYNOPSIS
 Resolves the Git module's CI image build arguments and Containerfile fragment.
 
 .DESCRIPTION
+Resolves the Git module's CI image configuration using its own dependency and
+upstream source locks.
+
+The script:
 - Reads the Debian or Alpine dependency lock from build-deps-powershell.
-- Pins every package to its locked version.
-- Uses the module's own upstream source lock.
-- Never reads or modifies Core.
-- Fails if a required dependency cannot be resolved.
+- Pins every required package to its locked version.
+- Resolves runtime package versions through explicit development-package aliases.
+- Reads the Git source URL and SHA-256 from the module's upstream source lock.
+- Produces the build arguments and Containerfile stages required by the CI image.
+- Tracks all configuration and lock files used to produce the result.
+
+The script operates exclusively on the Git module's configuration.
+It never reads or modifies Core.
+
+The script fails if a required dependency, source definition, or lock entry
+cannot be resolved or validated.
 
 .PARAMETER WorkspaceRoot
-Monorepo root.
+Root directory of the monorepo.
+
+Must contain the repository workspace layout and build-deps-powershell directory.
 
 .PARAMETER Platform
-debian or alpine.
+Target Linux distribution.
+
+Accepted values:
+- debian
+- alpine
+
+Determines which dependency lock and package names are used.
+
+.OUTPUTS
+System.Management.Automation.PSCustomObject
+
+Returns an object containing:
+- Arguments: Git source URL and SHA-256 build arguments.
+- InputPaths: Repository-relative paths used to resolve the configuration.
+- Containerfile: Platform-specific build stages and package definitions.
+
+.EXAMPLE
+$result = .\Get-CiImageArguments.ps1 `
+    -WorkspaceRoot 'C:\code\QuietCli.PoSh' `
+    -Platform debian
+
+Resolves the Git CI image configuration for Debian.
+
+.EXAMPLE
+$result = .\Get-CiImageArguments.ps1 `
+    -WorkspaceRoot 'C:\code\QuietCli.PoSh' `
+    -Platform alpine
+
+Resolves the Git CI image configuration for Alpine.
+
+.EXAMPLE
+$result.Containerfile.Stages
+
+Displays the resolved Containerfile stages.
+
+.NOTES
+The dependency lock files are maintained by build-deps-powershell.
+
+The Git source version and checksum are maintained by the Git module's own
+metadata/locks files.
+
+Runtime package aliases reuse the version of their corresponding development
+package to avoid duplicate version entries in the dependency lock.
+
+The returned InputPaths must be included in the caller's build dependency
+tracking to ensure that changes to any lock or source definition invalidate
+the relevant build cache.
+
+The script requires:
+- PowerShell 7 or later.
+- A valid monorepo workspace layout.
+- Existing Debian or Alpine dependency lock files.
+- Valid Git module source lock metadata.
 #>
 
 [CmdletBinding()]
@@ -131,6 +195,45 @@ else {
 # ---------------------------------------------------------------------------
 
 function Resolve-LockedPackageSpec {
+    <#
+    .SYNOPSIS
+    Resolves a package name to its locked installation specification.
+
+    .DESCRIPTION
+    Retrieves the exact package version from the dependency lock.
+
+    If the requested package is a runtime package with a configured alias,
+    its version is inherited from the corresponding development package.
+
+    Returns a package specification in the format:
+    package=version
+
+    Fails if neither the requested package nor its alias source is present
+    in the dependency lock.
+
+    .PARAMETER Package
+    Name of the Debian or Alpine package to resolve.
+
+    .OUTPUTS
+    System.String
+
+    Returns the package name and its locked version, separated by '='.
+
+    .EXAMPLE
+    Resolve-LockedPackageSpec -Package 'curl'
+
+    Returns the locked curl package specification.
+
+    .EXAMPLE
+    Resolve-LockedPackageSpec -Package 'libcurl4'
+
+    Resolves libcurl4 using its configured development-package alias
+    when a direct lock entry is unavailable.
+
+    .NOTES
+    Uses the script-scoped dependency lock and runtime alias definitions.
+    Does not query package repositories or resolve versions dynamically.
+    #>
     param(
         [Parameter(Mandatory)]
         [string]$Package
@@ -150,6 +253,41 @@ function Resolve-LockedPackageSpec {
     return "$Package=$version"
 }
 
+<#
+.SYNOPSIS
+Resolves multiple package names into locked installation specifications.
+
+.DESCRIPTION
+Resolves each requested package through Resolve-LockedPackageSpec.
+
+Preserves the input package order and combines the resulting specifications
+into a space-separated string suitable for the Containerfile package
+installation arguments.
+
+Fails if any requested package cannot be resolved.
+
+.PARAMETER Packages
+Array of Debian or Alpine package names to resolve.
+
+.OUTPUTS
+System.String
+
+Returns a space-separated list of package=version specifications.
+
+.EXAMPLE
+Resolve-LockedPackages -Packages @('curl', 'build-essential')
+
+Returns the locked specifications for both packages.
+
+.EXAMPLE
+$toolsPackages = Resolve-LockedPackages -Packages $toolsPackageNames
+
+Resolves all build-tool dependencies for the selected platform.
+
+.NOTES
+Delegates individual package resolution to Resolve-LockedPackageSpec.
+No package version is selected dynamically.
+#>
 function Resolve-LockedPackages {
     param(
         [Parameter(Mandatory)]
