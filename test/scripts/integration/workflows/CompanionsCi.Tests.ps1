@@ -131,19 +131,16 @@ Describe 'Shared Linux image production' {
         $probe=New-QuietTestFile ([IO.Path]::Combine($TestDrive,'image-key.ps1')) @'
 $ErrorActionPreference='Stop'
 @{
-    Core=(& $env:IMAGE_EXPORT_SCRIPT -Suite Core -RuntimeIdentifier linux-x64 -CacheKey)
-    WithAlias=(& $env:IMAGE_EXPORT_SCRIPT -Suite Core,Vagrant -RuntimeIdentifier linux-x64 -CacheKey)
-    Alpine=(& $env:IMAGE_EXPORT_SCRIPT -Suite Core -RuntimeIdentifier linux-musl-x64 -CacheKey)
-    CoreAndGit=(& $env:IMAGE_EXPORT_SCRIPT -Suite Core,Git -RuntimeIdentifier linux-x64 -CacheKey)
-    Reordered=(& $env:IMAGE_EXPORT_SCRIPT -Suite Git,Core,Core -RuntimeIdentifier linux-x64 -CacheKey)
+    Core=(& $env:IMAGE_EXPORT_SCRIPT -Suite Core -RuntimeIdentifier linux-x64 -CacheKey 6>$null)
+    WithAlias=(& $env:IMAGE_EXPORT_SCRIPT -Suite Core,Vagrant -RuntimeIdentifier linux-x64 -CacheKey 6>$null)
+    Alpine=(& $env:IMAGE_EXPORT_SCRIPT -Suite Core -RuntimeIdentifier linux-musl-x64 -CacheKey 6>$null)
+    CoreAndGit=(& $env:IMAGE_EXPORT_SCRIPT -Suite Core,Git -RuntimeIdentifier linux-x64 -CacheKey 6>$null)
+    Reordered=(& $env:IMAGE_EXPORT_SCRIPT -Suite Git,Core,Core -RuntimeIdentifier linux-x64 -CacheKey 6>$null)
 } | ConvertTo-Json -Compress
 '@
         $result=Invoke-QuietTestScript -ScriptPath $probe -Environment @{IMAGE_EXPORT_SCRIPT=$export}
         $result.ExitCode | Should -Be 0 -Because $result.Error
-        $jsonStart=$result.Output.IndexOf('{')
-        $jsonEnd=$result.Output.LastIndexOf('}')
-        if($jsonStart -lt 0 -or $jsonEnd -lt $jsonStart){throw 'ImageCacheProbeJsonMissing'}
-        $keys=$result.Output.Substring($jsonStart,$jsonEnd-$jsonStart+1) | ConvertFrom-Json
+        $keys=$result.Output | ConvertFrom-Json
         $keys.Core | Should -Match '\A[0-9a-f]{64}\z'
         $keys.WithAlias | Should -BeExactly $keys.Core
         $keys.Alpine | Should -Not -BeExactly $keys.Core
