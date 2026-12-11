@@ -346,7 +346,7 @@ function Invoke-QuietScriptsMutationWorker {
         $detail=$message
         if($_.ScriptStackTrace){$detail+="`n"+[string]$_.ScriptStackTrace}
         Write-Host ('Worker error: '+$message)
-        $status.State='Crash';$status.Failed=[int]$status.Failed+1;$status.Error=$message
+        $status.State='Crash';$status.Failed=[int]$status.Failed+1;$status.Error=$detail
         $status.Case=('Mutation campaign stopped{0}; {1} of {2} targets finished' -f $(if($current){' in '+$current}),$finished,@($request.Targets).Count)
         # The finished targets keep their report; a complete report already written (a prune failure) is kept as is.
         if($null -eq $report){
