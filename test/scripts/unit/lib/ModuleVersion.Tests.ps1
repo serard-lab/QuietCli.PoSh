@@ -38,7 +38,10 @@ Describe 'Invoke-QuietScriptNewVersion' {
     $manifest.PrivateData.PSData.Prerelease | Should -BeExactly 'preview3'
     [IO.File]::ReadAllText($git,[Text.Encoding]::UTF8) | Should -BeExactly $gitText
   }
-  It 'leaves an exact version byte-for-byte intact' {
+  It 'leaves an exact version byte-for-byte intact without invoking the file updater' {
+    Mock -ModuleName ModuleVersion -CommandName Update-QuietModuleVersionFiles -MockWith {
+      throw 'ModuleVersionUnexpectedEmptyUpdate'
+    }
     $plan = Invoke-QuietScriptNewVersion -WorkspaceRoot $root -Version 1.2.3-preview3 -Module Core
     $plan.Changed | Should -BeFalse
     $plan.Updated | Should -BeFalse
@@ -199,20 +202,34 @@ Describe 'Invoke-QuietScriptNewVersion' {
     @(Get-ChildItem -LiteralPath $root -Recurse -File).Count | Should -Be 2
   }
 
-  It 'uses the repository root when WorkspaceRoot is omitted' {
-    $expectedRoot = [IO.Path]::GetFullPath((Get-QuietTestWorkspaceRoot))
+  It 'uses the module repository root fallback when the workspace environment variable is absent' {
+    $oldWorkspaceRoot = $env:QUIETCLI_WORKSPACE_ROOT
+    try {
+      Remove-Item Env:QUIETCLI_WORKSPACE_ROOT -ErrorAction SilentlyContinue
+      $expectedRoot = [IO.Path]::GetFullPath((Get-QuietTestWorkspaceRoot))
+      Mock -ModuleName ModuleVersion -CommandName Get-QuietWorkspaceProjects -MockWith {
+        param($WorkspaceRoot)
+        throw "ObservedWorkspaceRoot=$WorkspaceRoot"
+      }
+      {
+        Invoke-QuietScriptNewVersion -Module Core -Bump patch -WhatIf
+      } | Should -Throw -ExpectedMessage "ObservedWorkspaceRoot=$expectedRoot"
+    } finally {
+      if ($null -eq $oldWorkspaceRoot) {
+        Remove-Item Env:QUIETCLI_WORKSPACE_ROOT -ErrorAction SilentlyContinue
+      } else {
+        $env:QUIETCLI_WORKSPACE_ROOT = $oldWorkspaceRoot
+      }
+    }
+  }
 
-    $result = @(
-      Invoke-QuietScriptNewVersion -Module Core -Bump patch -WhatIf
-    )
-
-    $result.Count | Should -Be 1
-
-    $actualPath = [IO.Path]::GetFullPath($result[0].ManifestPath)
-    $actualPath.StartsWith(
-      $expectedRoot + [IO.Path]::DirectorySeparatorChar,
-      [StringComparison]::OrdinalIgnoreCase
-    ) | Should -BeTrue
+  It 'uses the planned module names and versions in the ShouldProcess summary' {
+    $summary = 'FrenchExDev2.QuietCli.Core.PoSh 1.2.3-preview3 -> 1.2.4, FrenchExDev2.QuietCli.Git.PoSh 4.5.6 -> 4.5.7'
+    $whatIf = Invoke-QuietScriptNewVersion -WorkspaceRoot $root -Bump patch -WhatIf 4>&1 | Out-String
+    $whatIf | Should -Match ([regex]::Escape("Update module versions ($summary)"))
+    $whatIf | Should -Match ([regex]::Escape($root))
+    [IO.File]::ReadAllText($core,[Text.Encoding]::UTF8) | Should -BeExactly $coreText
+    [IO.File]::ReadAllText($git,[Text.Encoding]::UTF8) | Should -BeExactly $gitText
   }
 
   It 'uses Stop as the error action preference during workspace filtering' {
@@ -226,7 +243,7 @@ Describe 'Invoke-QuietScriptNewVersion' {
     }
 
     Mock -ModuleName ModuleVersion -CommandName Where-Object -MockWith {
-      throw "ModuleVersionFilteringFailure"
+      Write-Error -Message "ModuleVersionFilteringFailure"
     }
 
     {
