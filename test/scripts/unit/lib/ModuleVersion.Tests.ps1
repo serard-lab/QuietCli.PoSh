@@ -232,7 +232,7 @@ Describe 'Invoke-QuietScriptNewVersion' {
     [IO.File]::ReadAllText($git,[Text.Encoding]::UTF8) | Should -BeExactly $gitText
   }
 
-  It 'uses Stop as the error action preference during workspace filtering' {
+  It 'propagates a terminating error during workspace filtering' {
     Mock -ModuleName ModuleVersion -CommandName Get-QuietWorkspaceProjects -MockWith {
       [pscustomobject]@{
         IsTest = $false
@@ -243,7 +243,7 @@ Describe 'Invoke-QuietScriptNewVersion' {
     }
 
     Mock -ModuleName ModuleVersion -CommandName Where-Object -MockWith {
-      Write-Error -Message "ModuleVersionFilteringFailure"
+      throw "ModuleVersionFilteringFailure"
     }
 
     {
