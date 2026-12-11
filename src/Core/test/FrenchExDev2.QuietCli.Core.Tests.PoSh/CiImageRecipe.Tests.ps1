@@ -18,6 +18,9 @@ function Test-QuietCiImageRecipe {
     $lockText=[IO.File]::ReadAllTextAsync((Join-Path $WorkspaceRoot 'build/ci-images.lock.json'),[Text.UTF8Encoding]::new($false,$true)).GetAwaiter().GetResult()
     $lockPath=Join-Path $fixture 'build/ci-images.lock.json'
     [void][IO.File]::WriteAllTextAsync($lockPath,$lockText,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+    foreach($rid in 'linux-x64','linux-arm64','linux-musl-x64','linux-musl-arm64'){
+        Copy-Item -LiteralPath (Join-Path $WorkspaceRoot ("build/core-ci-packages.$rid.lock")) -Destination (Join-Path $fixture ("build/core-ci-packages.$rid.lock"))
+    }
     function Assert-RecipeContract {
         <# .SYNOPSIS
         Asserts observable final-stage requirements independently from how the recipe constructs them.
