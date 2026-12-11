@@ -388,7 +388,7 @@ try{
                 if('build' -cin $script:ciCacheCalls -or @($script:ciCacheCalls|Where-Object {$_ -ceq 'pull'}).Count -ne [int]$hit -or [bool]$result -ne $hit){throw 'CacheOnlyPreparedMissingParents'}
             }
             $source=(Get-Command Invoke-QuietCiImageBuild).ScriptBlock.ToString()
-            $anchor='if($CacheOnly -and !$digest){return}'
+            $anchor='if($CacheOnly -and !$digest) {return}'
             if(!$source.Contains($anchor)){throw 'CacheOnlyMutationAnchorMissing'}
             $mutant=[scriptblock]::Create($source.Replace($anchor,''))
             $script:ciCacheHit=$false;$script:ciCacheCalls.Clear()
