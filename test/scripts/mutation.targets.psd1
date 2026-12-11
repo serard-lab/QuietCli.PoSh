@@ -23,14 +23,14 @@
             Module = 'lib/Enable-WindowsLongPaths.psm1'
             Functions = @('Invoke-QuietScriptEnableWindowsLongPaths')
             UnitTestFiles = @('unit/lib/Enable-WindowsLongPaths.Tests.ps1')
-            Break = 80
+            Break = 100
         }
         @{
             Name = 'FixWindowsDefender'
             Module = 'lib/Fix-WindowsDefender.psm1'
             Functions = @('Invoke-QuietScriptFixWindowsDefender')
             UnitTestFiles = @('unit/lib/Fix-WindowsDefender.Tests.ps1')
-            Break = 80
+            Break = 100
         }
         @{
             Name = 'CiPlanReport'
@@ -345,14 +345,14 @@
             Module = 'lib/ModuleVersion.psm1'
             Functions = @('Get-QuietBumpedModuleVersion','Invoke-QuietScriptNewVersion')
             UnitTestFiles = @('unit/lib/ModuleVersion.Tests.ps1')
-            Break = 80
+            Break = 100
         }
         @{
             Name = 'ReleaseManifestVersion'
             Module = 'lib/ReleaseTags.psm1'
             Functions = @('Get-QuietReleaseManifestText')
             UnitTestFiles = @('unit/lib/ReleaseTags.Tests.ps1')
-            Break = 80
+            Break = 100
         }
         @{
             Name = 'WorkBranch'
