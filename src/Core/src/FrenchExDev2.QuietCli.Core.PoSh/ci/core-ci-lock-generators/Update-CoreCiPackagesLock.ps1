@@ -202,20 +202,39 @@ function Get-PolicyVersion {
         return $match.Groups[1].Value
     }
 
-    # apk policy prints the installed version and repository versions.
-    # Prefer the highest-priority repository candidate, not the installed row.
+    # apk policy lists the installed version as well as repository candidates.
+    # The installed block is NOT necessarily the repository candidate: for
+    # example, Alpine can report 3.5.9-r0 from lib/apk/db/installed followed
+    # by 3.5.10-r0 from the v3.24/main repository.
+    #
+    # Select the first version block backed by a repository URL, preserving
+    # repository priority while explicitly skipping the installed-only block.
     $lines = @($PolicyText)
-    # apk policy commonly prints repository candidates as:
-    #   3.5.10-r0:
-    #     https://...
-    # The first version block is the highest-priority candidate.
+    $candidateVersion = $null
+    $candidateHasRepository = $false
+
     foreach ($line in $lines) {
         if ($line -match '^\s*(\d+[^\s:]*-r\d+)\s*:\s*$') {
-            return $matches[1]
+            if ($null -ne $candidateVersion -and $candidateHasRepository) {
+                return $candidateVersion
+            }
+
+            $candidateVersion = $matches[1]
+            $candidateHasRepository = $false
+            continue
+        }
+
+        if ($null -ne $candidateVersion -and
+            $line -match '^\s*(https?://|file://)\S+') {
+            $candidateHasRepository = $true
         }
     }
 
-    throw "Could not parse an Alpine repository version for package '$Package'. apk policy output:`n$($lines -join "`n")"
+    if ($null -ne $candidateVersion -and $candidateHasRepository) {
+        return $candidateVersion
+    }
+
+    throw "Could not parse an Alpine repository candidate for package '$Package'. apk policy output:`n$($lines -join "`n")"
 }
 
 <#
