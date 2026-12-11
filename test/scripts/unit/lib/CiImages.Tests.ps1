@@ -4,6 +4,45 @@ BeforeAll {
     $null=Import-QuietTestLibrary -Name CiImages
 }
 
+Describe 'CI image fingerprint' {
+    BeforeEach {
+        $buildDirectory=Join-Path $TestDrive 'build'
+        $null=New-Item -ItemType Directory -Path $buildDirectory -Force
+        $script:containerfile='FROM debian:bookworm-slim'
+    }
+
+    It 'shares a platform lock identity across architecture metadata and line endings' {
+        [IO.File]::WriteAllText((Join-Path $buildDirectory 'core-ci-packages.linux-x64.lock'),"# RuntimeIdentifier: linux-x64`npackage=1.2.3`n")
+        [IO.File]::WriteAllText((Join-Path $buildDirectory 'core-ci-packages.linux-arm64.lock'),"# RuntimeIdentifier: linux-arm64`r`npackage=1.2.3`r`n")
+
+        $x64=Get-QuietCiFingerprint -WorkspaceRoot $TestDrive -InputPaths @('build/core-ci-packages.linux-x64.lock') -ContainerfileText $containerfile
+        $arm64=Get-QuietCiFingerprint -WorkspaceRoot $TestDrive -InputPaths @('build/core-ci-packages.linux-arm64.lock') -ContainerfileText $containerfile
+
+        $x64 | Should -BeExactly $arm64
+    }
+
+    It 'changes when a package version changes' {
+        [IO.File]::WriteAllText((Join-Path $buildDirectory 'core-ci-packages.linux-x64.lock'),"# RuntimeIdentifier: linux-x64`npackage=1.2.3`n")
+        [IO.File]::WriteAllText((Join-Path $buildDirectory 'core-ci-packages.linux-arm64.lock'),"# RuntimeIdentifier: linux-arm64`npackage=1.2.4`n")
+
+        $x64=Get-QuietCiFingerprint -WorkspaceRoot $TestDrive -InputPaths @('build/core-ci-packages.linux-x64.lock') -ContainerfileText $containerfile
+        $arm64=Get-QuietCiFingerprint -WorkspaceRoot $TestDrive -InputPaths @('build/core-ci-packages.linux-arm64.lock') -ContainerfileText $containerfile
+
+        $x64 | Should -Not -BeExactly $arm64
+    }
+
+    It 'keeps ordinary input paths and parent fingerprints significant' {
+        [IO.File]::WriteAllText((Join-Path $buildDirectory 'ordinary.lock'),'package=1.2.3')
+        [IO.File]::WriteAllText((Join-Path $buildDirectory 'other.lock'),'package=1.2.3')
+        $fingerprint=Get-QuietCiFingerprint -WorkspaceRoot $TestDrive -InputPaths @('build/ordinary.lock') -ContainerfileText $containerfile
+        $otherPath=Get-QuietCiFingerprint -WorkspaceRoot $TestDrive -InputPaths @('build/other.lock') -ContainerfileText $containerfile
+        $withParent=Get-QuietCiFingerprint -WorkspaceRoot $TestDrive -InputPaths @('build/ordinary.lock') -ContainerfileText $containerfile -ParentFingerprint ('a'*64)
+
+        $fingerprint | Should -Not -BeExactly $otherPath
+        $fingerprint | Should -Not -BeExactly $withParent
+    }
+}
+
 Describe 'Unavailable GHCR cache during image preparation' {
     BeforeEach {
         $previousToken=$env:QUIETCLI_REGISTRY_TOKEN

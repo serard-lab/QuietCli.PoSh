@@ -19,9 +19,31 @@ function Get-QuietCiFingerprint {
     .PARAMETER ParentFingerprint
     A Core-consumer module's own Core fingerprint, folded in so a Core change also invalidates every
     module built on top of it. Omitted for Core's own plan, which has no parent.
+    Package-lock files are architecture-specific in name, but their RuntimeIdentifier comment is
+    metadata rather than package content. Normalize only that metadata and use a platform-level
+    logical identity so equivalent architectures share the same Core fingerprint.
     #>
     param([Parameter(Mandatory)][string]$WorkspaceRoot,[Parameter(Mandatory)][string[]]$InputPaths,[Parameter(Mandatory)][string]$ContainerfileText,[string]$ParentFingerprint)
-    [string[]]$lines=@($InputPaths|ForEach-Object {$_+' '+(Get-FileHash ([IO.Path]::Combine($WorkspaceRoot,$_)) -Algorithm SHA256).Hash})
+    [string[]]$lines=@(
+        foreach($inputPath in $InputPaths){
+            $identity=$inputPath.Replace('\','/')
+            $fullPath=[IO.Path]::Combine($WorkspaceRoot,$inputPath)
+            $lockMatch=[regex]::Match($identity,'(?:^|/)core-ci-packages\.(linux-x64|linux-arm64|linux-musl-x64|linux-musl-arm64)\.lock$')
+            if($lockMatch.Success){
+                # The lock contents remain fingerprint inputs; only the generated RID comment and
+                # platform-independent line-ending differences are excluded from the content hash.
+                $platform=if($lockMatch.Groups[1].Value.StartsWith('linux-musl-')){'alpine'}else{'debian'}
+                $identity="build/core-ci-packages.$platform.lock"
+                $content=[IO.File]::ReadAllText($fullPath)
+                $content=[regex]::Replace($content,'(?m)^# RuntimeIdentifier:[^\r\n]*(?:\r?\n|$)','')
+                $content=$content -replace "`r`n?","`n"
+                $contentHash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($content))).ToLowerInvariant()
+            }else{
+                $contentHash=(Get-FileHash -LiteralPath $fullPath -Algorithm SHA256).Hash
+            }
+            "$identity $contentHash"
+        }
+    )
     $lines+='CONTAINERFILE '+[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($ContainerfileText))).ToLowerInvariant()
     if($ParentFingerprint){$lines+='CORE_FINGERPRINT '+$ParentFingerprint}
     [Array]::Sort($lines,[StringComparer]::Ordinal)
