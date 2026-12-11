@@ -105,11 +105,32 @@ $alpineMutationPackages = @(
     "linux-headers"
 )
 
+<#
+.SYNOPSIS
+Writes an informational progress message.
+
+.DESCRIPTION
+Displays a consistently formatted progress message in the host console.
+
+.PARAMETER Message
+The message to display.
+#>
 function Write-Info {
     param([string]$Message)
     Write-Host "==> $Message" -ForegroundColor Cyan
 }
 
+<#
+.SYNOPSIS
+Checks that a required executable is available.
+
+.DESCRIPTION
+Searches the current command discovery path and throws when the command
+cannot be found.
+
+.PARAMETER Name
+The executable or command name to locate.
+#>
 function Assert-Command {
     param([string]$Name)
     if (-not (Get-Command $Name -ErrorAction SilentlyContinue)) {
@@ -117,6 +138,20 @@ function Assert-Command {
     }
 }
 
+<#
+.SYNOPSIS
+Runs Podman and validates its exit code.
+
+.DESCRIPTION
+Invokes Podman with the supplied argument list, captures standard output,
+and throws a descriptive error when Podman returns a non-zero exit code.
+
+.PARAMETER Arguments
+The argument list passed to Podman.
+
+.PARAMETER Description
+A short description used in error messages.
+#>
 function Invoke-Podman {
     param(
         [Parameter(Mandatory)][string[]]$Arguments,
@@ -132,6 +167,22 @@ function Invoke-Podman {
     return $output
 }
 
+<#
+.SYNOPSIS
+Extracts a package version from package-manager policy output.
+
+.DESCRIPTION
+Parses apt-cache policy output for Debian or apk policy output for Alpine.
+
+.PARAMETER PolicyText
+The lines returned by the package manager.
+
+.PARAMETER Package
+The package whose version is being resolved.
+
+.PARAMETER Distribution
+The package distribution, either debian or alpine.
+#>
 function Get-PolicyVersion {
     param(
         [Parameter(Mandatory)][string[]]$PolicyText,
@@ -167,6 +218,23 @@ function Get-PolicyVersion {
     throw "Could not parse an Alpine repository version for package '$Package'. apk policy output:`n$($lines -join "`n")"
 }
 
+<#
+.SYNOPSIS
+Resolves and validates Debian package versions.
+
+.DESCRIPTION
+Queries candidate versions from the pinned Debian image and simulates
+installation of the exact resolved package versions.
+
+.PARAMETER Image
+The pinned Debian base image reference.
+
+.PARAMETER Packages
+The package names to resolve.
+
+.PARAMETER Architecture
+The container architecture passed to Podman.
+#>
 function Resolve-DebianPackages {
     param(
         [string]$Image,
@@ -227,6 +295,24 @@ done
     return $resolved.ToArray()
 }
 
+<#
+.SYNOPSIS
+Resolves and validates Alpine package versions.
+
+.DESCRIPTION
+Uses installed package versions from the pinned Alpine image when available,
+otherwise resolves repository candidates, then simulates the exact APK
+transaction to detect incompatible package constraints.
+
+.PARAMETER Image
+The pinned Alpine base image reference.
+
+.PARAMETER Packages
+The package names to resolve.
+
+.PARAMETER Architecture
+The container architecture passed to Podman.
+#>
 function Resolve-AlpinePackages {
     param(
         [string]$Image,
