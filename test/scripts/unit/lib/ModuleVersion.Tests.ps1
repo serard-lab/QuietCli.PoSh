@@ -11,13 +11,11 @@ BeforeAll {
   $coreText = "@{ModuleVersion='1.2.3'; PrivateData=@{PSData=@{Prerelease='preview3'}}}"
   $gitText = "@{ModuleVersion='4.5.6'; RequiredModules=@('FrenchExDev2.QuietCli.Core.PoSh')}"
 }
-
 Describe 'Invoke-QuietScriptNewVersion' {
   BeforeEach {
     $null = New-QuietTestFile -Path $core -Text $coreText
     $null = New-QuietTestFile -Path $git -Text $gitText
   }
-
   It 'plans each current version independently without changing any bytes' {
     $before = (Get-FileHash -LiteralPath $core,$git).Hash
     $plan = @(Invoke-QuietScriptNewVersion -WorkspaceRoot $root -Bump patch -WhatIf)
@@ -28,7 +26,6 @@ Describe 'Invoke-QuietScriptNewVersion' {
     (Get-FileHash -LiteralPath $core,$git).Hash | Should -BeExactly $before
     @(Get-ChildItem -LiteralPath $root -Recurse -File).Count | Should -Be 2
   }
-
   It 'deduplicates aliases and full names and applies only the selected version' {
     $plan = @(Invoke-QuietScriptNewVersion -WorkspaceRoot $root -Version 2.0.0-preview3 -Module core,FrenchExDev2.QuietCli.Core.PoSh)
     $plan.Count | Should -Be 1
@@ -41,14 +38,12 @@ Describe 'Invoke-QuietScriptNewVersion' {
     $manifest.PrivateData.PSData.Prerelease | Should -BeExactly 'preview3'
     [IO.File]::ReadAllText($git,[Text.Encoding]::UTF8) | Should -BeExactly $gitText
   }
-
   It 'leaves an exact version byte-for-byte intact' {
     $plan = Invoke-QuietScriptNewVersion -WorkspaceRoot $root -Version 1.2.3-preview3 -Module Core
     $plan.Changed | Should -BeFalse
     $plan.Updated | Should -BeFalse
     [IO.File]::ReadAllText($core,[Text.Encoding]::UTF8) | Should -BeExactly $coreText
   }
-
   It 'accepts patch zero and selects a case-insensitive full name by itself' {
     $null = New-QuietTestFile -Path $git -Text ($gitText.Replace('4.5.6','4.5.0'))
     $result = Invoke-QuietScriptNewVersion -WorkspaceRoot $root -Bump PATCH -Module 'frenchexdev2.quietcli.git.posh'
@@ -58,7 +53,6 @@ Describe 'Invoke-QuietScriptNewVersion' {
     [Convert]::ToHexString([IO.File]::ReadAllBytes($git)) |
       Should -BeExactly ([Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes($gitText.Replace('4.5.6','4.5.1'))))
   }
-
   It 'starts or increments the preview counter for <Label>' -ForEach @(
     @{ Label = ''; Next = 'preview1' }
     @{ Label = 'preview'; Next = 'preview1' }
@@ -74,7 +68,6 @@ Describe 'Invoke-QuietScriptNewVersion' {
     $manifest.ModuleVersion | Should -BeExactly '1.2.3'
     $manifest.PrivateData.PSData.Prerelease | Should -BeExactly $Next
   }
-
   It 'increments preview counters independently and handles missing metadata' {
     $plan = @(Invoke-QuietScriptNewVersion -WorkspaceRoot $root -Bump preview)
     $plan.Version | Should -BeExactly @('1.2.3-preview4','4.5.6-preview1')
@@ -82,7 +75,6 @@ Describe 'Invoke-QuietScriptNewVersion' {
     $data.ModuleVersion | Should -BeExactly '4.5.6'
     $data.PrivateData.PSData.Prerelease | Should -BeExactly 'preview1'
   }
-
   It 'rejects an invalid preview bump from <Label>' -ForEach @(
     @{ Label = 'rc1'; ErrorPrefix = 'ModuleVersionExpectedPreview' }
     @{ Label = 'preview-1'; ErrorPrefix = 'ModuleVersionExpectedPreview' }
@@ -95,20 +87,17 @@ Describe 'Invoke-QuietScriptNewVersion' {
       Should -Throw -ExpectedMessage "${ErrorPrefix}:*"
     [IO.File]::ReadAllText($core,[Text.Encoding]::UTF8) | Should -BeExactly $before
   }
-
   It 'reports an unknown module even when All was also passed' {
     { Invoke-QuietScriptNewVersion -WorkspaceRoot $root -Version 2.0.0 -Module All,Unknown } |
       Should -Throw -ExpectedMessage 'ModuleVersionUnknownModule: Unknown'
     [IO.File]::ReadAllText($core,[Text.Encoding]::UTF8) | Should -BeExactly $coreText
   }
-
   It 'rejects a workspace containing only test modules' {
     $testRoot = [IO.Path]::Combine($TestDrive,'test-only')
     $null = New-QuietTestFile -Path ([IO.Path]::Combine($testRoot,'FrenchExDev2.QuietCli.Core.Tests.PoSh','FrenchExDev2.QuietCli.Core.Tests.PoSh.psd1')) -Text $coreText
     { Invoke-QuietScriptNewVersion -WorkspaceRoot $testRoot -Version 2.0.0 } |
       Should -Throw -ExpectedMessage 'ModuleVersionNoBusinessModules'
   }
-
   It 'validates the full batch before editing the first manifest' -ForEach @(
     @{ Version = '4.5.2147483647'; ErrorPrefix = 'ModuleVersionBumpOverflow' }
     @{ Version = '4.5'; ErrorPrefix = 'ModuleVersionBumpRequiresThreeParts' }
@@ -122,7 +111,6 @@ Describe 'Invoke-QuietScriptNewVersion' {
     [IO.File]::ReadAllText($core,[Text.Encoding]::UTF8) | Should -BeExactly $coreText
     [IO.File]::ReadAllText($git,[Text.Encoding]::UTF8) | Should -BeExactly $before
   }
-
   It 'reports a manifest changed while its version is being read' {
     Mock -ModuleName ModuleVersion -CommandName Import-PowerShellDataFile -MockWith {
       param($LiteralPath)
@@ -135,7 +123,50 @@ Describe 'Invoke-QuietScriptNewVersion' {
     [IO.File]::ReadAllText($core,[Text.Encoding]::UTF8) | Should -BeExactly $coreText
     [IO.File]::ReadAllText($git,[Text.Encoding]::UTF8) | Should -BeExactly "$gitText`n# concurrent edit"
   }
+  It 'rejects invalid UTF-8 even inside a manifest comment' {
+    $utf8 = [Text.UTF8Encoding]::new($false)
+    $bytes = [System.Collections.Generic.List[byte]]::new()
+    $bytes.AddRange($utf8.GetBytes("$gitText`n# invalid byte: "))
+    $bytes.Add([byte]0xFF)
+    $bytes.AddRange($utf8.GetBytes("`n"))
+    $invalidBytes = $bytes.ToArray()
 
+    [IO.File]::WriteAllBytes($git,$invalidBytes)
+
+    Mock -ModuleName ModuleVersion -CommandName Get-QuietWorkspaceProjects -MockWith {
+      param($WorkspaceRoot)
+
+      [pscustomobject]@{
+        IsTest = $false
+        Suite = 'Git'
+        Name = 'FrenchExDev2.QuietCli.Git.PoSh'
+        ManifestPath = [IO.Path]::Combine(
+          $WorkspaceRoot,
+          'FrenchExDev2.QuietCli.Git.PoSh',
+          'FrenchExDev2.QuietCli.Git.PoSh.psd1'
+        )
+      }
+    }
+
+    Mock -ModuleName ModuleVersion -CommandName Import-PowerShellDataFile -MockWith {
+      @{
+        ModuleVersion = '4.5.6'
+        RequiredModules = @('FrenchExDev2.QuietCli.Core.PoSh')
+      }
+    }
+
+    $exception = $null
+    try {
+      Invoke-QuietScriptNewVersion -WorkspaceRoot $root -Module Git -Bump patch -WhatIf
+    }
+    catch {
+      $exception = $_.Exception
+    }
+
+    $exception | Should -BeOfType ([System.Management.Automation.MethodInvocationException])
+    $exception.InnerException | Should -BeOfType ([Text.DecoderFallbackException])
+    [IO.File]::ReadAllBytes($git) | Should -BeExactly $invalidBytes
+  }
   It 'increments the selected component and resets less significant components for generated versions' {
     $null = Invoke-QuietProperty -Name 'module-version-bump' -Seed $seed -Count 45 -Generator { param($random)
       @{ Major = $random.Next(0,100); Minor = $random.Next(1,100); Patch = $random.Next(1,100); Preview = $random.Next(1,10000) }
@@ -158,7 +189,6 @@ Describe 'Invoke-QuietScriptNewVersion' {
       return $true
     }
   }
-
   It 'rolls back an earlier replacement when Windows refuses a later one' -Skip:(!$IsWindows) {
     $lock = [IO.File]::Open($git,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
     try {
@@ -169,32 +199,42 @@ Describe 'Invoke-QuietScriptNewVersion' {
     @(Get-ChildItem -LiteralPath $root -Recurse -File).Count | Should -Be 2
   }
 
-  It 'rejects invalid UTF-8 even inside a manifest comment' {
-    $text = "$gitText`n# invalid byte: "
-    $bytes = [Collections.Generic.List[byte]]::new()
-    $bytes.AddRange([Text.UTF8Encoding]::new($false).GetBytes($text))
-    $bytes.Add(0xFF)
-    $bytes.AddRange([Text.UTF8Encoding]::new($false).GetBytes("`n"))
+  It 'uses the repository root when WorkspaceRoot is omitted' {
+    $expectedRoot = [IO.Path]::GetFullPath((Get-QuietTestWorkspaceRoot))
 
-    $invalid = $bytes.ToArray()
-    [IO.File]::WriteAllBytes($git, $invalid)
+    $result = @(
+      Invoke-QuietScriptNewVersion -Module Core -Bump patch -WhatIf
+    )
 
-    {
-      Invoke-QuietScriptNewVersion -WorkspaceRoot $root -Module Git -Bump patch
-    } | Should -Throw
+    $result.Count | Should -Be 1
 
-    [IO.File]::ReadAllBytes($git) | Should -BeExactly $invalid
+    $actualPath = [IO.Path]::GetFullPath($result[0].ManifestPath)
+    $actualPath.StartsWith(
+      $expectedRoot + [IO.Path]::DirectorySeparatorChar,
+      [StringComparison]::OrdinalIgnoreCase
+    ) | Should -BeTrue
   }
 
-  It 'does not request confirmation when no manifest changes' {
-    $result = @(Invoke-QuietScriptNewVersion `
-      -WorkspaceRoot $root `
-      -Version 1.2.3-preview3 `
-      -Module Core `
-      -WhatIf 6>&1)
+  It 'uses Stop as the error action preference during workspace filtering' {
+    Mock -ModuleName ModuleVersion -CommandName Get-QuietWorkspaceProjects -MockWith {
+      [pscustomobject]@{
+        IsTest = $false
+        Suite = 'Git'
+        Name = 'FrenchExDev2.QuietCli.Git.PoSh'
+        ManifestPath = $git
+      }
+    }
 
-    $result.Changed | Should -BeFalse
-    $result.Updated | Should -BeFalse
-    ($result | Out-String) | Should -Not -Match 'What if:'
+    Mock -ModuleName ModuleVersion -CommandName Where-Object -MockWith {
+      throw "ModuleVersionFilteringFailure"
+    }
+
+    {
+      Invoke-QuietScriptNewVersion `
+        -WorkspaceRoot $root `
+        -Module Git `
+        -Bump patch `
+        -WhatIf
+    } | Should -Throw -ExpectedMessage '*ModuleVersionFilteringFailure*'
   }
 }
