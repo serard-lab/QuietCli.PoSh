@@ -239,7 +239,7 @@ function ConvertTo-QuietScriptsTestReport {
         foreach($record in @(Get-QuietScriptsTestValue $test 'ErrorRecord')){
             if($null -eq $record){continue}
             $message=[string](Get-QuietScriptsTestValue $record 'DisplayErrorMessage')
-            if([string]::IsNullOrWhiteSpace($message)){$message=[string](Get-QuietScriptsTestValue $record 'ToString')}
+            if([string]::IsNullOrWhiteSpace($message)){$message=[string]$record}
             $stack=[string](Get-QuietScriptsTestValue $record 'DisplayStackTrace')
             $failures.Add([ordered]@{Name=[string]$name;File=$file;Message=$message;StackTrace=$stack})
         }
