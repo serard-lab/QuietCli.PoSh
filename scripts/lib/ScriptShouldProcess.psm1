@@ -9,7 +9,7 @@ function Get-QuietScriptShouldProcess {
     param([Parameter(Mandatory)][string]$Path)
     $tokens=$null;$errors=$null
     $ast=[Management.Automation.Language.Parser]::ParseFile($Path,[ref]$tokens,[ref]$errors)
-    if($errors.Count){throw ('ScriptSafetyParseFailed: '+$Path)}
+    if($errors.Count){$details=@($errors|ForEach-Object { '{0}:{1}: {2}' -f $_.Extent.StartLineNumber,$_.Extent.StartColumnNumber,$_.Message });throw ('ScriptSafetyParseFailed: '+$Path+'; '+($details -join ' | '))}
     $statements=@(foreach($block in @($ast.BeginBlock,$ast.ProcessBlock,$ast.EndBlock)){if($block){$block.Statements}})
     if(!$ast.ParamBlock -and @($statements|Where-Object {$_ -isnot [Management.Automation.Language.FunctionDefinitionAst]}).Count -eq 0){return 'Library'}
     # A Pester container whose top level only declares Pester blocks has no load-time effect; its
