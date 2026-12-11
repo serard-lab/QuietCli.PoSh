@@ -371,7 +371,7 @@ Describe 'Test-QuietScriptsMutationSlotPester' {
   }
 
   It 'holds for the Pester running this test' {
-    Test-QuietScriptsMutationSlotPester -Modules @(Get-Module Pester)|Should -BeTrue
+    Test-QuietScriptsMutationSlotPester -Modules @(Get-Module Pester -All)|Should -BeTrue
   }
 }
 
