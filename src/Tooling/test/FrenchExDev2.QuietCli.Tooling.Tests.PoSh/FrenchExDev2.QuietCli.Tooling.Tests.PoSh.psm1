@@ -311,7 +311,7 @@ function Invoke-QuietToolingTests {
                 if($plan.Fingerprint -cnotmatch '^[a-f0-9]{64}$'){throw 'Cache identity missing'}
             }
             $copy=Join-Path $root ('artifacts/ci-image-contract/'+[guid]::NewGuid().ToString('N'))
-            $files=@('global.json','build/ci-images.lock.json','scripts/lib/CiImages.psm1','scripts/New-CiImage.ps1','src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/ci/Get-CiImageArguments.ps1')
+            $files=@('global.json','build/ci-images.lock.json','build/core-ci-packages.linux-x64.lock','build/core-ci-packages.linux-arm64.lock','build/core-ci-packages.linux-musl-x64.lock','build/core-ci-packages.linux-musl-arm64.lock','scripts/lib/CiImages.psm1','scripts/New-CiImage.ps1','src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/ci/Get-CiImageArguments.ps1')
             $files+=@(Get-ChildItem (Join-Path $root '.github/containers') -File -Force|ForEach-Object {'.github/containers/'+$_.Name})
             foreach($file in $files){$destination=Join-Path $copy $file;[void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination));Copy-Item -LiteralPath (Join-Path $root $file) -Destination $destination}
             $before=Get-QuietCiImagePlan $copy linux-arm64
