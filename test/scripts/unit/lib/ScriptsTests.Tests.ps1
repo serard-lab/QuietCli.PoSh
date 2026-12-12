@@ -519,7 +519,7 @@ Describe 'ConvertTo-QuietScriptsTestReport' {
         $report.Failures[0].StackTrace|Should -BeExactly 'failed stack'
         $report.Failures[1].Name|Should -BeExactly 'D.failed'
         $report.Failures[1].File|Should -BeExactly 'failed.Tests.ps1'
-        $report.Failures[1].Message|Should -Not -BeNullOrEmpty
+        $report.Failures[1].Message|Should -BeExactly ([string]$blankMessage) -Because 'a blank DisplayErrorMessage must fall back to the ErrorRecord text'
         $report.Failures[1].StackTrace|Should -BeExactly 'fallback stack'
         ($report.Failures|Where-Object {$_.Message -eq 'must not leak'}).Count|Should -Be 0
     }
