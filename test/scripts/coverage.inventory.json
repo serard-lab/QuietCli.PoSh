@@ -1,8 +1,6 @@
 {
   "SchemaVersion": 1,
   "Untested": [
-    "lib/AgentDocuments.psm1::Copy-QuietProductionAgentDocuments",
-    "lib/AgentDocuments.psm1::New-QuietSkillDocumentText",
     "lib/Assert-PtyQualification.psm1::Assert-PtyQualification",
     "lib/BinaryHeaders.psm1::Get-QuietPeMachine",
     "lib/Ci.Process.psm1::ConvertTo-CiArgument",
