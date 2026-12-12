@@ -27,12 +27,13 @@ Describe 'ConvertTo-CiArgument' {
 
 Describe 'Start-CiProcess' {
     It 'does not start a process when ShouldProcess declines the operation' {
-        $process=Start-CiProcess -FilePath (Get-Command pwsh -CommandType Application).Source -ArgumentList @('-NoProfile','-Command','exit 0') -WhatIf
+        $application=[Environment]::ProcessPath
+        $process=Start-CiProcess -FilePath $application -ArgumentList @('-NoProfile','-Command','exit 0') -WhatIf
         $process | Should -BeNullOrEmpty
     }
 
     It 'starts the requested application with its exact argument vector' {
-        $application=(Get-Command pwsh -CommandType Application -ErrorAction Stop).Source
+        $application=[Environment]::ProcessPath
         $process=Start-CiProcess -FilePath $application -ArgumentList @('-NoProfile','-Command','exit 23') -WorkingDirectory $TestDrive
         try {
             $process | Should -BeOfType ([Diagnostics.Process])
