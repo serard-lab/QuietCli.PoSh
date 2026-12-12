@@ -37,3 +37,72 @@ Describe 'Test-QuietCommitWorkflowChanges' {
             Should -Throw '*CommitWorkspaceWorkflowChangesUnavailable*'
     }
 }
+
+
+Describe 'Invoke-QuietScriptCommitWorkspace' {
+    BeforeEach {
+        $script:commitWorkspace = [IO.Path]::Combine($TestDrive,('commit-' + [guid]::NewGuid().ToString('N')))
+        [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($script:commitWorkspace,'test','scripts'))
+        Set-Content -LiteralPath ([IO.Path]::Combine($script:commitWorkspace,'test','scripts','ScriptAnalyzer.baseline.json')) -Value '{"SchemaVersion":1,"Analyzer":"PSScriptAnalyzer","Entries":[]}' -Encoding utf8
+        $script:commitOperations = [Collections.Generic.List[string]]::new()
+
+        Mock Get-QuietWorkspaceProjects -ModuleName 'Commit-Workspace' { @() }
+        Mock Invoke-CiProcess -ModuleName 'Commit-Workspace' {
+            if ($FilePath -eq 'pwsh') {
+                return @{Outcome='Success';ExitCode=0}
+            }
+            if (@($ArgumentList) -contains 'HEAD' -and @($ArgumentList) -contains 'rev-parse') {
+                & $OnOutput @{Stream='stdout';Text=('a' * 40)} $State
+                return @{Outcome='Success';ExitCode=0}
+            }
+            if (@($ArgumentList) -contains 'refs/remotes/origin/develop' -or @($ArgumentList) -contains ('a' * 40 + '^')) {
+                return @{Outcome='Failed';ExitCode=1}
+            }
+            return @{Outcome='Success';ExitCode=0}
+        }
+        Mock Invoke-WorkspaceNative -ModuleName 'Commit-Workspace' {
+            $script:commitOperations.Add(($FilePath + ' ' + ($Arguments -join ' ')))
+            [pscustomobject]@{Tool=$FilePath;Outcome='Success';Lines=0;LogPath=$null}
+        }
+    }
+
+    It 'stages and commits when ShouldProcess approves the normal path' {
+        & $commitModule {
+            Invoke-QuietScriptCommitWorkspace -Message 'test commit' -WorkspaceRoot $using:script:commitWorkspace -NoScriptDocDriftWarning -NoCommitFileSnifferWarning -Confirm:$false
+        }
+
+        @($script:commitOperations | Where-Object {$_ -like 'git *'}).Count | Should -BeGreaterThan 0
+        ($script:commitOperations -join "`n") | Should -Match 'git add --all --'
+        ($script:commitOperations -join "`n") | Should -Match 'git commit -m test commit'
+    }
+
+    It 'runs validation but neither stages nor commits under WhatIf' {
+        & $commitModule {
+            Invoke-QuietScriptCommitWorkspace -Message 'preview only' -WorkspaceRoot $using:script:commitWorkspace -NoScriptDocDriftWarning -NoCommitFileSnifferWarning -WhatIf
+        }
+
+        @($script:commitOperations).Count | Should -Be 0
+        Should -Invoke Invoke-CiProcess -ModuleName 'Commit-Workspace' -AtLeast 1 -ParameterFilter {
+            $FilePath -eq 'pwsh'
+        }
+    }
+
+    It 'honours NoAll by never staging the working tree' {
+        # NoAll requires a prepared index; this case verifies the command rejects an empty index
+        # before reaching either the staging or commit operation.
+        Mock Invoke-CiProcess -ModuleName 'Commit-Workspace' {
+            if ($FilePath -eq 'git' -and @($ArgumentList) -contains '--cached') {
+                return @{Outcome='Success';ExitCode=0}
+            }
+            return @{Outcome='Success';ExitCode=0}
+        }
+
+        {
+            & $commitModule {
+                Invoke-QuietScriptCommitWorkspace -Message 'prepared index' -WorkspaceRoot $using:script:commitWorkspace -NoAll -NoScriptDocDriftWarning -NoCommitFileSnifferWarning -Confirm:$false
+            }
+        } | Should -Throw '*CommitWorkspaceNothingStaged*'
+
+        @($script:commitOperations).Count | Should -Be 0
+    }
+}
