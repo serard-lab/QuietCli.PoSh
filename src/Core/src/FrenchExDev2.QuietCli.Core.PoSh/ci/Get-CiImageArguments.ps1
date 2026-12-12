@@ -167,9 +167,14 @@ if ($packageRows.Count -ne $expectedPackages.Count) {
 # Build the package expression exclusively from locked versions.
 $ciPackages = @(
     foreach ($package in $expectedPackages) {
+        if ($platform -ceq 'alpine' -and $package -ceq 'powershell') {
+            continue
+        }
         "$package=$($packageRows[$package])"
     }
 ) -join ' '
+
+if ($platform -ceq 'alpine') {$ciPackages += ' powershell=$POWERSHELL_PACKAGE'}
 
 # Validate Alpine PowerShell against the upstream source lock.
 if ($platform -ceq 'alpine') {
