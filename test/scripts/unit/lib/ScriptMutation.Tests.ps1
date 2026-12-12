@@ -581,12 +581,12 @@ Describe 'ConvertTo-QuietScriptMutationMarkdown' {
     }
 
     It 'renders multiline crash diagnostics in a fenced block and preserves LF and CRLF lines' -ForEach @(
-        @{Case='LF';Error="First diagnostic line`nSecond diagnostic line"}
-        @{Case='CRLF';Error="First diagnostic line`r`nSecond diagnostic line"}
+        @{Case='LF';DiagnosticText="First diagnostic line`nSecond diagnostic line"}
+        @{Case='CRLF';DiagnosticText="First diagnostic line`r`nSecond diagnostic line"}
     ) {
         $report=New-QuietScriptMutationReport -Targets @() -Results @() -Seed 12 -Crash @{
             Target=''
-            Error=$Error
+            Error=$DiagnosticText
             NotRun=@()
         }
         $escapedError=if($Case -eq 'CRLF'){'First diagnostic line  Second diagnostic line'}else{'First diagnostic line Second diagnostic line'}
