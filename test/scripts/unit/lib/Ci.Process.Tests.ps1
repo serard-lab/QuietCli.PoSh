@@ -30,6 +30,8 @@ Describe 'Start-CiProcess' {
         $application=[Environment]::ProcessPath
         $process=Start-CiProcess -FilePath $application -ArgumentList @('-NoProfile','-Command','exit 0') -WhatIf
         $process | Should -BeNullOrEmpty
+        $whatIf = Start-CiProcess -FilePath $application -WhatIf 4>&1 | Out-String
+        $whatIf | Should -Match ([regex]::Escape('Start owned process with inherited output streams'))
     }
 
     It 'starts the requested application with its exact argument vector' {
@@ -38,6 +40,8 @@ Describe 'Start-CiProcess' {
         try {
             $process | Should -BeOfType ([Diagnostics.Process])
             $process.StartInfo.FileName | Should -BeExactly $application
+            $process.StartInfo.UseShellExecute | Should -BeFalse
+            $process.StartInfo.CreateNoWindow | Should -BeTrue
             $process.StartInfo.ArgumentList.Count | Should -Be 3
             $process.StartInfo.ArgumentList[2] | Should -BeExactly 'exit 23'
             $process.WaitForExit(10000) | Should -BeTrue
@@ -45,6 +49,25 @@ Describe 'Start-CiProcess' {
         } finally {
             $process.Dispose()
         }
+    }
+
+    It 'throws the stable start failure and disposes the owned process when Start returns false' {
+        $script:ciProcessDisposed = $false
+        Mock -ModuleName $ciProcessModule.Name Start-CiProcessInstance { $false }
+        Mock -ModuleName $ciProcessModule.Name Dispose-CiProcessInstance { $script:ciProcessDisposed = $true }
+        { Start-CiProcess -FilePath ([Environment]::ProcessPath) } |
+            Should -Throw -ExpectedMessage 'CiProcessStartFailed'
+        $script:ciProcessDisposed | Should -BeTrue
+    }
+
+    It 'disposes the owned process and rethrows the original start exception' {
+        $script:ciProcessDisposed = $false
+        $failure = [InvalidOperationException]::new('synthetic process start failure')
+        Mock -ModuleName $ciProcessModule.Name Start-CiProcessInstance { throw $failure }
+        Mock -ModuleName $ciProcessModule.Name Dispose-CiProcessInstance { $script:ciProcessDisposed = $true }
+        { Start-CiProcess -FilePath ([Environment]::ProcessPath) } |
+            Should -Throw -ExpectedMessage 'synthetic process start failure'
+        $script:ciProcessDisposed | Should -BeTrue
     }
 
     It 'rejects a path that does not resolve to an application' {
