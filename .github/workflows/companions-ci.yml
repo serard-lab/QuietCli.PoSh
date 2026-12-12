@@ -100,8 +100,8 @@ jobs:
   build:
     name: Build shared PR distributions
     needs: [plan, source-checks]
-    # PRs consume the cache; trusted pushes to develop populate it for subsequent PRs.
-    if: (github.event_name == 'pull_request' || github.event_name == 'push') && needs.plan.outputs.run_shared_build == 'true'
+    # Each PR has its own GitHub cache scope; reuse it across runs until build inputs change.
+    if: github.event_name == 'pull_request' && needs.plan.outputs.run_shared_build == 'true'
     runs-on: windows-latest
     timeout-minutes: 35
     outputs:
@@ -164,8 +164,8 @@ jobs:
           retention-days: 7
           compression-level: 0
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        # Only trusted develop pushes seed the cross-PR cache. PR caches are isolated by GitHub.
-        if: github.event_name == 'push' && steps.build_cache.outputs.cache-hit != 'true'
+        # Save only in this PR's cache scope; a changed input hash creates a new cache key.
+        if: github.event_name == 'pull_request' && steps.build_cache.outputs.cache-hit != 'true'
         with:
           path: artifacts/ci-build
           key: ${{ steps.build_cache.outputs.cache-primary-key }}
