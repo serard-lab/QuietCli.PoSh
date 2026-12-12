@@ -140,7 +140,9 @@ $ErrorActionPreference='Stop'
 '@
         $result=Invoke-QuietTestScript -ScriptPath $probe -Environment @{IMAGE_EXPORT_SCRIPT=$export}
         $result.ExitCode | Should -Be 0 -Because $result.Error
-        $keys=$result.Output | ConvertFrom-Json
+        $jsonLine=@($result.Output -split '\\r?\\n' | Where-Object { $_.TrimStart().StartsWith('{') } | Select-Object -Last 1)
+        $jsonLine.Count | Should -Be 1 -Because $result.Output
+        $keys=$jsonLine[0] | ConvertFrom-Json
         $keys.Core | Should -Match '\A[0-9a-f]{64}\z'
         $keys.WithAlias | Should -BeExactly $keys.Core
         $keys.Alpine | Should -Not -BeExactly $keys.Core
