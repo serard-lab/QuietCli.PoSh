@@ -34,6 +34,17 @@ function ConvertTo-CiArgument {
     [void]$builder.Append('\',($backslashes*2)).Append('"')
     $builder.ToString()
 }
+function New-CiProcessInstance {
+    [Diagnostics.Process]::new()
+}
+function Start-CiProcessInstance {
+    param([Parameter(Mandatory)][Diagnostics.Process]$Process)
+    $Process.Start()
+}
+function Dispose-CiProcessInstance {
+    param([Parameter(Mandatory)][Diagnostics.Process]$Process)
+    $Process.Dispose()
+}
 function Start-CiProcess {
     <#
     .SYNOPSIS
@@ -53,8 +64,8 @@ function Start-CiProcess {
     $start=[Diagnostics.ProcessStartInfo]::new($application.Source)
     $start.UseShellExecute=$false;$start.CreateNoWindow=$true;$start.WorkingDirectory=$WorkingDirectory
     foreach($argument in $ArgumentList){[void]$start.ArgumentList.Add($argument)}
-    $process=[Diagnostics.Process]::new();$process.StartInfo=$start
-    try{if(!$process.Start()){throw 'CiProcessStartFailed'};$process}catch{$process.Dispose();throw}
+    $process=New-CiProcessInstance;$process.StartInfo=$start
+    try{if(!(Start-CiProcessInstance -Process $process)){throw 'CiProcessStartFailed'};$process}catch{Dispose-CiProcessInstance -Process $process;throw}
 }
 function Invoke-CiProcess {
     <#
