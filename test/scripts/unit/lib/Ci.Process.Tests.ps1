@@ -17,7 +17,7 @@ Describe 'ConvertTo-CiArgument' {
 
     It 'doubles backslashes before quotes and at the closing boundary' {
         ConvertTo-CiArgument -Value 'a\"b' | Should -BeExactly '"a\\\"b"'
-        ConvertTo-CiArgument -Value 'folder\' | Should -BeExactly '"folder\\\"'
+        ConvertTo-CiArgument -Value 'folder\' | Should -BeExactly '"folder\\"'
     }
 
     It 'preserves backslashes that do not precede a quote' {
