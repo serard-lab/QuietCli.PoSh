@@ -110,6 +110,24 @@ function Invoke-QuietScriptsTestWorker {
         }
         $report=ConvertTo-QuietScriptsTestReport -Result $result -Plan $request.Plan -Seed ([int]$request.Seed) -CoverageTarget $request.CoverageTarget
         Write-WorkspaceJson ([IO.Path]::Combine($runDirectory,'report.json')) $report
+        # The supervised worker's live output is the primary CI log. Emit structured failure details here:
+        # the report is complete at this point, and Pester's detailed output is not reliably forwarded by
+        # the worker monitor on every host.
+        if([int]$report.Failed -gt 0){
+            Write-Host ("Failed test details ({0} failure(s)):" -f $report.Failures.Count)
+            if(@($report.Failures).Count -eq 0){
+                Write-Host ("No per-test error records were available. Full report: {0}" -f ([IO.Path]::Combine($runDirectory,'report.json')))
+            }
+            foreach($failure in @($report.Failures)){
+                Write-Host ("[FAILED] {0}" -f $failure.Name)
+                if(![string]::IsNullOrWhiteSpace([string]$failure.File)){Write-Host ("  File: {0}" -f $failure.File)}
+                if(![string]::IsNullOrWhiteSpace([string]$failure.Message)){Write-Host ("  Message: {0}" -f $failure.Message)}
+                if(![string]::IsNullOrWhiteSpace([string]$failure.StackTrace)){
+                    Write-Host "  Stack trace:"
+                    Write-Host ([string]$failure.StackTrace)
+                }
+            }
+        }
         $status=Update-QuietScriptsTestStatus -Status $status -Report $report
     }catch{
         Write-Host ('Worker error: '+$_.Exception.Message)
