@@ -19,11 +19,3 @@ function Get-QuietReportRoot {
 }
 
 Export-ModuleMember -Function 'Get-QuietReportRoot'
-    $workspace=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($WorkspaceRoot,$PWD.Path))
-    if($ContinuousIntegration){return [IO.Path]::Combine($workspace,'artifacts',$Category)}
-    $identity=if($IsWindows){$workspace.ToUpperInvariant()}else{$workspace}
-    $hash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($identity))).Substring(0,12).ToLowerInvariant()
-    return [IO.Path]::Combine(([IO.Path]::GetTempPath()),'QuietCli2',$hash,$Category)
-}
-
-Export-ModuleMember -Function 'Get-QuietReportRoot'
