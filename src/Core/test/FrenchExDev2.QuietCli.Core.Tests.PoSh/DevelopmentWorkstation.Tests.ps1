@@ -95,6 +95,65 @@ function Test-QuietDevelopmentWorkstation {
                 if($alpinePlan.Extensions -contains 'ms-vscode-remote.remote-wsl'){throw 'Windows extension leaked into Linux'}
                 $packages=@(Get-DevelopmentPackages $alpine Native)
                 if($packages -notcontains 'compiler-rt' -or $packages -notcontains 'musl-dev' -and $packages -notcontains 'build-base'){throw 'Native sanitizer/header prerequisites missing'}
+                # Package contracts cover every supported package-manager family and component,
+                # not just Alpine's native toolchain.
+                $packageTargets=@(
+                    @{Target=[pscustomobject]@{Id='debian';Version='12';Manager='apt-get'};System='libicu72';Native='build-essential';Containers='uidmap'},
+                    @{Target=[pscustomobject]@{Id='debian';Version='13';Manager='apt-get'};System='libicu76';Native='build-essential';Containers='uidmap'},
+                    @{Target=[pscustomobject]@{Id='ubuntu';Version='24.04';Manager='apt-get'};System='libicu74';Native='build-essential';Containers='uidmap'},
+                    @{Target=[pscustomobject]@{Id='ubuntu';Version='26.04';Manager='apt-get'};System='libicu78';Native='build-essential';Containers='uidmap'},
+                    @{Target=[pscustomobject]@{Id='fedora';Version='43';Manager='dnf'};System='libicu';Native='gcc-c++';Containers='shadow-utils'},
+                    @{Target=[pscustomobject]@{Id='fedora';Version='44';Manager='dnf'};System='libicu';Native='gcc-c++';Containers='shadow-utils'},
+                    @{Target=[pscustomobject]@{Id='alpine';Version='3.24';Manager='apk'};System='icu-data-full';Native='build-base';Containers='shadow-uidmap'}
+                )
+                foreach($entry in $packageTargets){
+                    foreach($component in @('System','Native','Containers')){
+                        $names=@(Get-DevelopmentPackages $entry.Target $component)
+                        if(!$names.Count -or @($names|Select-Object -Unique).Count -ne $names.Count -or $names -notcontains $entry[$component]){
+                            throw "Package contract failed: $($entry.Target.Id) $component"
+                        }
+                    }
+                }
+                foreach($version in @('12','13')){
+                    $debian=[pscustomobject]@{Id='debian';Version=$version;Manager='apt-get'}
+                    $system=@(Get-DevelopmentPackages $debian System)
+                    if($system -notcontains $(if($version -eq '12'){'libssl3'}else{'libssl3t64'})){throw 'Debian OpenSSL ABI selection failed'}
+                }
+                if(@(Get-DevelopmentPackages ([pscustomobject]@{Id='windows'}) System).Count -ne 0 -or
+                    @(Get-DevelopmentPackages ([pscustomobject]@{Id='windows'}) Native).Count -ne 0 -or
+                    @(Get-DevelopmentPackages ([pscustomobject]@{Id='windows'}) Containers).Count -ne 0){throw 'Windows package plan must be empty'}
+                $invalidComponent=$false
+                try{$null=Get-DevelopmentPackages $alpine Invalid}catch{$invalidComponent=$true}
+                if(!$invalidComponent){throw 'Unknown package component accepted'}
+
+                # Exercise both Git installation recipes through trapped archive/build boundaries.
+                $script:GitInstallCalls=[Collections.Generic.List[object]]::new()
+                function script:Install-DevelopmentPackages {param($Target,$Packages)$script:GitInstallCalls.Add(@('packages',$Target.Id,@($Packages)))}
+                function script:Get-DevelopmentArchive {param($Url,$Digest,$Destination)$script:GitInstallCalls.Add(@('archive',$Url,$Digest,$Destination));'verified-git-archive'}
+                function script:Expand-DevelopmentArchive {param($Archive,$Destination,$StripComponents)$script:GitInstallCalls.Add(@('extract',$Archive,$Destination,$StripComponents))}
+                function script:Invoke-DevelopmentCommand {param($FilePath,$Arguments,$WorkingDirectory,[switch]$Capture,[switch]$AllowFailure,$TimeoutSeconds)$script:GitInstallCalls.Add(@('command',$FilePath,@($Arguments),$WorkingDirectory,$TimeoutSeconds));[pscustomobject]@{Outcome='Success';ExitCode=0;Lines=@();Diagnostics=@()}}
+                $linuxTarget=[pscustomobject]@{Id='fedora';Architecture='x64'}
+                $linuxSpec=[pscustomobject]@{GitVersion='2.56.0';GitSource=[pscustomobject]@{URL='https://example.invalid/git.tar.gz';SHA256=('a'*64)}}
+                $linuxPlan=[pscustomobject]@{Target=$linuxTarget;InstallRoot=(Join-Path $output 'git-linux');Specification=$linuxSpec}
+                Install-DevelopmentGit $linuxPlan
+                if($script:GitInstallCalls[0][0] -cne 'packages' -or $script:GitInstallCalls[0][1] -cne 'fedora' -or
+                    $script:GitInstallCalls[1][0] -cne 'archive' -or $script:GitInstallCalls[1][1] -cne $linuxSpec.GitSource.URL -or
+                    $script:GitInstallCalls[2][0] -cne 'extract' -or $script:GitInstallCalls[2][3] -ne 1 -or
+                    $script:GitInstallCalls[3][0] -cne 'command' -or $script:GitInstallCalls[3][1] -cne 'make' -or
+                    $script:GitInstallCalls[3][4] -ne 3600 -or $script:GitInstallCalls[3][2] -notcontains 'NO_RUST=YesPlease'){
+                    throw 'Linux Git source-build recipe lost its locked inputs or bounded build options'
+                }
+                $script:GitInstallCalls.Clear()
+                $windowsTarget=[pscustomobject]@{Id='windows';Architecture='arm64'}
+                $windowsSpec=[pscustomobject]@{GitVersion='2.56.0';WindowsGit=[pscustomobject]@{Url='https://example.invalid/git.zip';SHA256=('b'*64)}}
+                $windowsPlan=[pscustomobject]@{Target=$windowsTarget;InstallRoot=(Join-Path $output 'git-windows');Specification=$windowsSpec}
+                Install-DevelopmentGit $windowsPlan
+                if($script:GitInstallCalls.Count -ne 2 -or $script:GitInstallCalls[0][0] -cne 'archive' -or
+                    $script:GitInstallCalls[0][1] -cne $windowsSpec.WindowsGit.Url -or $script:GitInstallCalls[0][2] -cne $windowsSpec.WindowsGit.SHA256 -or
+                    $script:GitInstallCalls[1][0] -cne 'extract' -or $script:GitInstallCalls[1][2] -cne (Join-Path $windowsPlan.InstallRoot 'git')){
+                    throw 'Windows Git archive recipe did not use the architecture-specific locked artifact'
+                }
+                $counts.Examples+=18
                 $machines=@([pscustomobject]@{Name='keep';Default=$true},[pscustomobject]@{Name='other';Default=$false})
                 if((Select-DevelopmentPodmanMachine $machines) -cne 'keep' -or (Select-DevelopmentPodmanMachine @()) -cne 'quietcli2-development'){throw 'Machine preservation/default failed'}
                 if((Select-DevelopmentPodmanMachine $machines 'explicit') -cne 'explicit'){throw 'Explicit machine ignored'}
