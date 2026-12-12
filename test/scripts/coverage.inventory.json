@@ -1,7 +1,6 @@
 {
   "SchemaVersion": 1,
   "Untested": [
-    "lib/CiCompanionWorkers.psm1::Invoke-QuietCiCompanionWorkers",
     "lib/CiImages.psm1::ConvertTo-QuietCiRegistryDiagnostic",
     "lib/CiImages.psm1::Get-QuietCiBuildCommand",
     "lib/CiImages.psm1::Get-QuietCiImagePlan",
