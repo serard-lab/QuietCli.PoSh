@@ -115,7 +115,7 @@ jobs:
         with:
           path: artifacts/ci-build
           # Stable across commits and PRs; change only when build inputs or build variants change.
-          key: quietcli-pr-build-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/**', 'scripts/**', 'build/**', '**/*.csproj', '**/*.props', '**/*.targets', '**/*.sln', '**/*.lock.json', 'global.json', 'NuGet.Config') }}-products-${{ needs.plan.outputs.run_products }}-baseline-${{ needs.plan.outputs.run_readytorun }}
+          key: quietcli-pr-build-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/**', 'scripts/**', 'build/**', '.config/**', '.github/actions/**', '.github/workflows/companions-ci.yml', '**/*.csproj', '**/*.props', '**/*.targets', '**/*.sln', '**/*.lock.json', '**/packages.lock.json', 'global.json', 'NuGet.Config') }}-products-${{ needs.plan.outputs.run_products }}-baseline-${{ needs.plan.outputs.run_readytorun }}
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         if: steps.build_cache.outputs.cache-hit != 'true'
         with:
