@@ -100,7 +100,8 @@ jobs:
   build:
     name: Build shared PR distributions
     needs: [plan, source-checks]
-    if: github.event_name == 'pull_request' && needs.plan.outputs.run_shared_build == 'true'
+    # PRs consume the cache; trusted pushes to develop populate it for subsequent PRs.
+    if: (github.event_name == 'pull_request' || github.event_name == 'push') && needs.plan.outputs.run_shared_build == 'true'
     runs-on: windows-latest
     timeout-minutes: 35
     outputs:
@@ -113,7 +114,8 @@ jobs:
         id: build_cache
         with:
           path: artifacts/ci-build
-          key: quietcli-pr-build-v1-${{ github.sha }}-${{ needs.plan.outputs.run_products }}-${{ needs.plan.outputs.run_readytorun }}
+          # Stable across commits and PRs; change only when build inputs or build variants change.
+          key: quietcli-pr-build-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/**', 'scripts/**', 'build/**', '**/*.csproj', '**/*.props', '**/*.targets', '**/*.sln', '**/*.lock.json', 'global.json', 'NuGet.Config') }}-products-${{ needs.plan.outputs.run_products }}-baseline-${{ needs.plan.outputs.run_readytorun }}
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         if: steps.build_cache.outputs.cache-hit != 'true'
         with:
@@ -144,11 +146,18 @@ jobs:
           if($env:BASELINE -ceq 'true'){$parameters.ReadyToRunBaselineDirectory='artifacts/ci-build-baseline'}
           ./scripts/Build-Workspace.ps1 @parameters
           ./scripts/Sync-CiBuildArtifact.ps1 -Mode Export -Baseline:($env:BASELINE -ceq 'true')
+      - name: Rebind verified cache to this commit
+        if: steps.build_cache.outputs.cache-hit == 'true'
+        shell: pwsh
+        env:
+          BASELINE: ${{ needs.plan.outputs.run_readytorun }}
+        run: ./scripts/Sync-CiBuildArtifact.ps1 -Mode Rebind -Baseline:($env:BASELINE -ceq 'true')
       - name: Verify the revision and archive checksum
         shell: pwsh
         run: ./scripts/Sync-CiBuildArtifact.ps1 -Mode Verify
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload
+        if: github.event_name == 'pull_request'
         with:
           name: quietcli-pr-build-${{ github.sha }}-attempt${{ github.run_attempt }}
           path: artifacts/ci-build
@@ -156,7 +165,8 @@ jobs:
           retention-days: 7
           compression-level: 0
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: steps.build_cache.outputs.cache-hit != 'true'
+        # Only trusted develop pushes seed the cross-PR cache. PR caches are isolated by GitHub.
+        if: github.event_name == 'push' && steps.build_cache.outputs.cache-hit != 'true'
         with:
           path: artifacts/ci-build
           key: ${{ steps.build_cache.outputs.cache-primary-key }}
