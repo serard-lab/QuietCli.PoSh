@@ -47,6 +47,7 @@ Describe 'Invoke-QuietScriptCommitWorkspace' {
         $script:commitOperations = [Collections.Generic.List[string]]::new()
 
         Mock Get-QuietWorkspaceProjects -ModuleName 'Commit-Workspace' { @() }
+        Mock Invoke-WorkspaceChecksForCommit -ModuleName 'Commit-Workspace' { @() }
         Mock Invoke-CiProcess -ModuleName 'Commit-Workspace' {
             if ($FilePath -eq 'pwsh') {
                 return @{Outcome='Success';ExitCode=0}
@@ -67,9 +68,9 @@ Describe 'Invoke-QuietScriptCommitWorkspace' {
     }
 
     It 'stages and commits when ShouldProcess approves the normal path' {
-        & $commitModule {
-            Invoke-QuietScriptCommitWorkspace -Message 'test commit' -WorkspaceRoot $using:script:commitWorkspace -NoScriptDocDriftWarning -NoCommitFileSnifferWarning -Confirm:$false
-        }
+        & $commitModule { param($root)
+            Invoke-QuietScriptCommitWorkspace -Message 'test commit' -WorkspaceRoot $root -NoScriptDocDriftWarning -NoCommitFileSnifferWarning -Confirm:$false
+        } $script:commitWorkspace
 
         @($script:commitOperations | Where-Object {$_ -like 'git *'}).Count | Should -BeGreaterThan 0
         ($script:commitOperations -join "`n") | Should -Match 'git add --all --'
@@ -77,14 +78,27 @@ Describe 'Invoke-QuietScriptCommitWorkspace' {
     }
 
     It 'runs validation but neither stages nor commits under WhatIf' {
-        & $commitModule {
-            Invoke-QuietScriptCommitWorkspace -Message 'preview only' -WorkspaceRoot $using:script:commitWorkspace -NoScriptDocDriftWarning -NoCommitFileSnifferWarning -WhatIf
-        }
+        & $commitModule { param($root)
+            Invoke-QuietScriptCommitWorkspace -Message 'preview only' -WorkspaceRoot $root -NoScriptDocDriftWarning -NoCommitFileSnifferWarning -WhatIf
+        } $script:commitWorkspace
 
         @($script:commitOperations).Count | Should -Be 0
         Should -Invoke Invoke-CiProcess -ModuleName 'Commit-Workspace' -AtLeast 1 -ParameterFilter {
             $FilePath -eq 'pwsh'
         }
+    }
+
+    It 'refuses Watch when the post-commit CI plan could not be produced' {
+        Mock Write-QuietCommitCiPlan -ModuleName 'Commit-Workspace' { throw 'plan unavailable in test' }
+
+        {
+            & $commitModule { param($root)
+                Invoke-QuietScriptCommitWorkspace -Message 'watch requires a plan' -WorkspaceRoot $root -Watch -NoScriptDocDriftWarning -NoCommitFileSnifferWarning -Confirm:$false
+            } $script:commitWorkspace
+        } | Should -Throw '*CommitWorkspacePullRequestPlanUnavailable*'
+
+        ($script:commitOperations -join "`n") | Should -Match 'git commit -m watch requires a plan'
+        ($script:commitOperations -join "`n") | Should -Not -Match 'push'
     }
 
     It 'honours NoAll by never staging the working tree' {
@@ -98,9 +112,9 @@ Describe 'Invoke-QuietScriptCommitWorkspace' {
         }
 
         {
-            & $commitModule {
-                Invoke-QuietScriptCommitWorkspace -Message 'prepared index' -WorkspaceRoot $using:script:commitWorkspace -NoAll -NoScriptDocDriftWarning -NoCommitFileSnifferWarning -Confirm:$false
-            }
+            & $commitModule { param($root)
+                Invoke-QuietScriptCommitWorkspace -Message 'prepared index' -WorkspaceRoot $root -NoAll -NoScriptDocDriftWarning -NoCommitFileSnifferWarning -Confirm:$false
+            } $script:commitWorkspace
         } | Should -Throw '*CommitWorkspaceNothingStaged*'
 
         @($script:commitOperations).Count | Should -Be 0
