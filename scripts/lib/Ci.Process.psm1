@@ -41,7 +41,7 @@ function Start-CiProcessInstance {
     param([Parameter(Mandatory)][Diagnostics.Process]$Process)
     $Process.Start()
 }
-function Dispose-CiProcessInstance {
+function Invoke-DisposeCiProcessInstance {
     param([Parameter(Mandatory)][Diagnostics.Process]$Process)
     $Process.Dispose()
 }
@@ -65,7 +65,7 @@ function Start-CiProcess {
     $start.UseShellExecute=$false;$start.CreateNoWindow=$true;$start.WorkingDirectory=$WorkingDirectory
     foreach($argument in $ArgumentList){[void]$start.ArgumentList.Add($argument)}
     $process=New-CiProcessInstance;$process.StartInfo=$start
-    try{if(!(Start-CiProcessInstance -Process $process)){throw 'CiProcessStartFailed'};$process}catch{Dispose-CiProcessInstance -Process $process;throw}
+    try{if(!(Start-CiProcessInstance -Process $process)){throw 'CiProcessStartFailed'};$process}catch{Invoke-DisposeCiProcessInstance -Process $process;throw}
 }
 function Invoke-CiProcess {
     <#
