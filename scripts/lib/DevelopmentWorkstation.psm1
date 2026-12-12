@@ -222,18 +222,6 @@ function Invoke-DevelopmentCommand {
     Owned-process deadline in seconds (default 1800 / 30 minutes).
     #> 
     param([string]$FilePath,[string[]]$Arguments=@(),[string]$WorkingDirectory=$PWD.Path,[switch]$Capture,[switch]$AllowFailure,[int]$TimeoutSeconds=1800)
-    .PARAMETER Arguments
-    Native arguments, preserved individually.
-    .PARAMETER WorkingDirectory
-    Explicit working directory, including for global.json resolution.
-    .PARAMETER Capture
-    Retains bounded query lines; installation output otherwise streams to the terminal.
-    .PARAMETER AllowFailure
-    Returns an unsuccessful query or reboot code for the caller to classify.
-    .PARAMETER TimeoutSeconds
-    Owned-process deadline.
-    #>
-    param([string]$FilePath,[string[]]$Arguments=@(),[string]$WorkingDirectory=$PWD.Path,[switch]$Capture,[switch]$AllowFailure,[int]$TimeoutSeconds=1800)
     $state=@{Lines=[Collections.Generic.List[string]]::new();Tail=[Collections.Generic.Queue[string]]::new();Chars=0;Capture=[bool]$Capture}
     $result=Invoke-CiProcess -FilePath $FilePath -ArgumentList $Arguments -WorkingDirectory $WorkingDirectory -TimeoutSeconds $TimeoutSeconds -State $state -OnOutput {
         param($e,$s)
