@@ -128,7 +128,18 @@ function Test-QuietDevelopmentWorkstation {
 
                 # Exercise both Git installation recipes through trapped archive/build boundaries.
                 $script:GitInstallCalls=[Collections.Generic.List[object]]::new()
-                function script:Install-DevelopmentPackages {param($Target,$Packages)$script:GitInstallCalls.Add(@('packages',$Target.Id,@($Packages)))}
+                function script:Install-DevelopmentPackages {
+                    <#
+                    .SYNOPSIS
+                    Records the package-install request without changing the test host.
+                    .PARAMETER Target
+                    Isolated distribution target supplied by the Git installation recipe.
+                    .PARAMETER Packages
+                    Package names requested by the recipe.
+                    #>
+                    param($Target,$Packages)
+                    $script:GitInstallCalls.Add(@('packages',$Target.Id,@($Packages)))
+                }
                 function script:Get-DevelopmentArchive {param($Url,$Digest,$Destination)$script:GitInstallCalls.Add(@('archive',$Url,$Digest,$Destination));'verified-git-archive'}
                 function script:Expand-DevelopmentArchive {param($Archive,$Destination,$StripComponents)$script:GitInstallCalls.Add(@('extract',$Archive,$Destination,$StripComponents))}
                 function script:Invoke-DevelopmentCommand {param($FilePath,$Arguments,$WorkingDirectory,[switch]$Capture,[switch]$AllowFailure,$TimeoutSeconds)$script:GitInstallCalls.Add(@('command',$FilePath,@($Arguments),$WorkingDirectory,$TimeoutSeconds));[pscustomobject]@{Outcome='Success';ExitCode=0;Lines=@();Diagnostics=@()}}
