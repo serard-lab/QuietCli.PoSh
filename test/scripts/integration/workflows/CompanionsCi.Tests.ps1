@@ -504,7 +504,6 @@ Describe 'Shared PR build artifact' {
             ($steps|Where-Object {$_['run'] -match 'Build-Workspace\.ps1 -RequireVerifiedBuild'})['if']|Should -BeExactly "inputs.build_artifact != ''"
         }
     }
-}
 
     It 'previews archive reuse without opening a receipt or creating the archive directory' {
         $export=[IO.Path]::Combine($root,'scripts','Export-CiImageBundle.ps1')
