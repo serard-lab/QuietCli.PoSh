@@ -60,45 +60,7 @@ function Test-QuietCiImageRecipe {
         foreach($rid in 'linux-musl-x64','linux-musl-arm64'){
             $packageLockPath=Join-Path $fixture ('build/core-ci-packages.'+$rid+'.lock')
             $packageLockText=[IO.File]::ReadAllText($packageLockPath,[Text.Encoding]::UTF8)
-            $packageLockText=[regex]::Replace($packageLockText,'(?m)^alpine\tpowershell\t[^\r\n]+
-            Assert-RecipeContract $declaration $version $true
-        }
-    }
-    $malformed=@('','latest','7.5.9-r0','7.10.0-r0','7.6.9','7.6.9-r0;echo injected',"7.6.9-r0`nnext", "7.6.9-r0`n",'7.6.9-r999999999999999999999999999999999999999x')
-    foreach($version in $malformed){
-        $lock=$lockText|ConvertFrom-Json;$lock.AlpinePowerShellPackage=$version;Write-WorkspaceJson $lockPath $lock
-        $rejected=$false
-        try{$null=& $sourcePath -WorkspaceRoot $fixture -RuntimeIdentifier linux-musl-x64}catch{$rejected=$_.Exception.Message -match 'CiImagePowerShellLockInvalid'}
-        if(!$rejected){throw 'MalformedPowerShellPackageAccepted'}
-    }
-    [void][IO.File]::WriteAllTextAsync($lockPath,$lockText,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
-    $mutants=@(
-        @{Name='psresourceget-copy-removed';From="`$ciStage.Copy+=[pscustomobject]@{Stage='tools';Spec='/opt/powershell/Modules/Microsoft.PowerShell.PSResourceGet /usr/local/share/powershell/Modules/Microsoft.PowerShell.PSResourceGet'}";To=''},
-        @{Name='powershell-installation-removed';From="if(`$platform -ceq 'alpine'){`$ciPackages+=' powershell=`$POWERSHELL_PACKAGE'}";To=''},
-        @{Name='powershell-package-unpinned';From=' powershell=$POWERSHELL_PACKAGE';To=' powershell'},
-        @{Name='alpine-host-root-points-at-sdk';From="DOTNET_ROOT='/opt/pwsh-runtime'";To="DOTNET_ROOT='/usr/share/dotnet'"},
-        @{Name='alpine-sdk-path-shadowed';From="PATH='/usr/share/dotnet:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'";To="PATH='/usr/bin:/bin'"},
-        @{Name='package-final-newline-accepted';From='\A7\.[6-9]\.\d+-r\d+\z';To='^7\.[6-9]\.\d+-r\d+$'}
-    )
-    $outcomes=@(foreach($mutant in $mutants){
-        if(([regex]::Matches($source,[regex]::Escape($mutant.From))).Count -ne 1){throw ('CiRecipeMutationAnchorInvalid: '+$mutant.Name)}
-        $path=Join-Path $fixture ($mutant.Name+'.ps1')
-        [void][IO.File]::WriteAllTextAsync($path,$source.Replace($mutant.From,$mutant.To),[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
-        $killed=$false
-        if($mutant.Name -eq 'package-final-newline-accepted'){
-            $lock=$lockText|ConvertFrom-Json;$lock.AlpinePowerShellPackage=$originalLock.AlpinePowerShellPackage+"`n";Write-WorkspaceJson $lockPath $lock
-            try{$null=& $path -WorkspaceRoot $fixture -RuntimeIdentifier linux-musl-x64;$killed=$true}catch{$killed=$false}
-            [void][IO.File]::WriteAllTextAsync($lockPath,$lockText,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
-        }else{
-            $declaration=& $path -WorkspaceRoot $fixture -RuntimeIdentifier linux-musl-x64
-            try{Assert-RecipeContract $declaration $originalLock.AlpinePowerShellPackage $true}catch{$killed=$true}
-        }
-        if(!$killed){throw ('CiImageRecipeMutantSurvived: '+$mutant.Name)}
-        @{Name=$mutant.Name;Outcome='Killed'}
-    })
-    Write-WorkspaceJson (Join-Path $fixture 'summary.json') @{Seed=$seed;TargetExamples=4;GeneratedPlans=200;MalformedInputs=$malformed.Count;Mutations=$outcomes;SourceSHA256=(Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash}
-}
-,('alpine'+[char]9+'powershell'+[char]9+$version))
+            $packageLockText=[regex]::Replace($packageLockText,'(?m)^alpine[\t]powershell[\t].+$',('alpine'+[char]9+'powershell'+[char]9+$version))
             [IO.File]::WriteAllText($packageLockPath,$packageLockText,[Text.UTF8Encoding]::new($false))
             $declaration=& $sourcePath -WorkspaceRoot $fixture -RuntimeIdentifier $rid
             Assert-RecipeContract $declaration $version $true
