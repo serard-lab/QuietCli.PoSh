@@ -589,10 +589,11 @@ Describe 'ConvertTo-QuietScriptMutationMarkdown' {
             Error=$Error
             NotRun=@()
         }
+        $escapedError=if($Case -eq 'CRLF'){'First diagnostic line  Second diagnostic line'}else{'First diagnostic line Second diagnostic line'}
         $expected=@(
             '# Script mutation report',''
             'Verdict: **incomplete**. Seed: 12.',''
-            'Stopped outside any target with `First diagnostic line Second diagnostic line`. Not run: none. Only the finished targets are scored below.'
+            "Stopped outside any target with `$escapedError`. Not run: none. Only the finished targets are scored below."
             ''
             '### Diagnostic details'
             ''
