@@ -381,3 +381,122 @@ Describe 'CI Containerfile stage references' {
     { $line.Substring('ENTRYPOINT '.Length) | ConvertFrom-Json } | Should -Not -Throw
   }
 }
+
+Describe 'ConvertTo-QuietCiRegistryDiagnostic' {
+  It 'redacts a raw GitHub token' {
+    ConvertTo-QuietCiRegistryDiagnostic -Text 'token=ghp_abcdef1234567890' -Token 'ghp_abcdef1234567890' -Actor 'user' | Should -BeExactly 'token=[REDACTED]'
+  }
+
+  It 'redacts a GitHub PAT' {
+    ConvertTo-QuietCiRegistryDiagnostic -Text 'auth=github_pat_abc123def456' | Should -BeExactly 'auth=[REDACTED]'
+  }
+
+  It 'redacts actor+token basic auth base64' {
+    $base64=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('user:mytoken'))
+    ConvertTo-QuietCiRegistryDiagnostic -Text "creds=$base64" -Token 'mytoken' -Actor 'user' | Should -BeExactly 'creds=[REDACTED]'
+  }
+
+  It 'removes ANSI escape sequences' {
+    ConvertTo-QuietCiRegistryDiagnostic -Text ("hello" + [char]0x1B + "[31mworld") | Should -BeExactly 'helloworld'
+  }
+
+  It 'replaces control characters with spaces' {
+    ConvertTo-QuietCiRegistryDiagnostic -Text "a`tb" | Should -BeExactly 'a b'
+  }
+
+  It 'truncates text longer than 2048 characters' {
+    $long='a'*3000
+    ConvertTo-QuietCiRegistryDiagnostic -Text $long | Should -BeExactly ('a'*2048)
+  }
+
+  It 'returns empty text unchanged' {
+    ConvertTo-QuietCiRegistryDiagnostic -Text '' | Should -BeExactly ''
+  }
+}
+
+Describe 'Get-QuietCiBuildCommand' {
+  It 'returns docker buildx command when cached' {
+    Get-QuietCiBuildCommand -ContainerRuntime docker -Cached -DockerContext mybuilder | Should -BeExactly @('buildx','build','--builder','mybuilder','--load')
+  }
+
+  It 'throws on invalid docker context when cached' {
+    { Get-QuietCiBuildCommand -ContainerRuntime docker -Cached -DockerContext 'bad context!' } | Should -Throw 'CiDockerContextInvalid'
+  }
+
+  It 'returns simple build command for docker without cached' {
+    Get-QuietCiBuildCommand -ContainerRuntime docker | Should -BeExactly @('build')
+  }
+
+  It 'returns simple build command for podman' {
+    Get-QuietCiBuildCommand -ContainerRuntime podman | Should -BeExactly @('build')
+  }
+}
+
+Describe 'Get-QuietCiImagePlan' {
+  It 'throws when Core contract is missing' {
+    { Get-QuietCiImagePlan -WorkspaceRoot $TestDrive -RuntimeIdentifier linux-x64 } | Should -Throw 'CiCoreContractMissing'
+  }
+}
+
+Describe 'Get-QuietCiLocalImageArchitecture' {
+  It 'reads architecture from container runtime inspection' {
+    $observed=@{Json=[Text.StringBuilder]::new()}
+    Mock -ModuleName CiImages Invoke-CiProcess {
+      & $OnOutput ([pscustomobject]@{Stream='stdout';Text='{"Architecture":"amd64"}'}) $State
+      [pscustomobject]@{Outcome='Success'}
+    }
+    Get-QuietCiLocalImageArchitecture -Reference 'myimage@sha256:abc' -ContainerRuntime docker | Should -BeExactly 'amd64'
+  }
+
+  It 'throws when image inspection fails' {
+    Mock -ModuleName CiImages Invoke-CiProcess {
+      [pscustomobject]@{Outcome='Failed'}
+    }
+    { Get-QuietCiLocalImageArchitecture -Reference 'myimage' -ContainerRuntime docker } | Should -Throw 'CiImageInspectionFailed'
+  }
+}
+
+Describe 'Get-QuietCiModuleImagePlan' {
+  It 'throws when Core contract is missing' {
+    $fragment=@{Platform='debian';Objective='test';Stages=@(@{Name='runtime';From='debian:bookworm-slim'})}
+    { Get-QuietCiModuleImagePlan -WorkspaceRoot $TestDrive -RuntimeIdentifier linux-x64 -Module test -ContainerfileFragment $fragment -ModuleArguments @{} -ModuleInputPaths @() } | Should -Throw 'CiCoreContractMissing'
+  }
+}
+
+Describe 'Read-QuietCiRegistryDocument' {
+  It 'throws when document digest does not match' {
+    $bytes=[Text.Encoding]::UTF8.GetBytes('{}')
+    $content=[System.Net.Http.StringContent]::new([Text.Encoding]::UTF8.GetString($bytes))
+    $response=[System.Net.Http.HttpResponseMessage]::new([System.Net.Http.HttpStatusCode]::OK)
+    $response.Content=$content
+    { Read-QuietCiRegistryDocument -Response $response -Digest 'sha256:deadbeef' } | Should -Throw 'CiRegistryDocumentIdentityInvalid'
+  }
+
+  It 'returns parsed document when digest matches' {
+    $bytes=[Text.Encoding]::UTF8.GetBytes('{"schemaVersion":2}')
+    $hash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+    $content=[System.Net.Http.StringContent]::new([Text.Encoding]::UTF8.GetString($bytes))
+    $response=[System.Net.Http.HttpResponseMessage]::new([System.Net.Http.HttpStatusCode]::OK)
+    $response.Content=$content
+    $result=Read-QuietCiRegistryDocument -Response $response -Digest "sha256:$hash"
+    $result['schemaVersion'] | Should -BeExactly 2
+  }
+
+  It 'throws when document is not a dictionary' {
+    $bytes=[Text.Encoding]::UTF8.GetBytes('"just a string"')
+    $hash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+    $content=[System.Net.Http.StringContent]::new([Text.Encoding]::UTF8.GetString($bytes))
+    $response=[System.Net.Http.HttpResponseMessage]::new([System.Net.Http.HttpStatusCode]::OK)
+    $response.Content=$content
+    { Read-QuietCiRegistryDocument -Response $response -Digest "sha256:$hash" } | Should -Throw 'CiRegistryDocumentInvalid'
+  }
+
+  It 'throws when manifest schemaVersion is not 2 in non-configuration mode' {
+    $bytes=[Text.Encoding]::UTF8.GetBytes('{"schemaVersion":1}')
+    $hash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+    $content=[System.Net.Http.StringContent]::new([Text.Encoding]::UTF8.GetString($bytes))
+    $response=[System.Net.Http.HttpResponseMessage]::new([System.Net.Http.HttpStatusCode]::OK)
+    $response.Content=$content
+    { Read-QuietCiRegistryDocument -Response $response -Digest "sha256:$hash" } | Should -Throw 'CiRegistryDocumentInvalid'
+  }
+}
