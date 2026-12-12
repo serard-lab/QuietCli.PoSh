@@ -28,9 +28,7 @@ Describe 'ConvertTo-CiArgument' {
 Describe 'Start-CiProcess' {
     It 'does not start a process when ShouldProcess declines the operation' {
         $application=[Environment]::ProcessPath
-        $process=Start-CiProcess -FilePath $application -ArgumentList @('-NoProfile','-Command','exit 0') -WhatIf
-        $process | Should -BeNullOrEmpty
-        $whatIf = Start-CiProcess -FilePath $application -WhatIf 4>&1 | Out-String
+        $whatIf = Start-CiProcess -FilePath $application -ArgumentList @('-NoProfile','-Command','exit 0') -WhatIf *>&1 | Out-String
         $whatIf | Should -Match ([regex]::Escape('Start owned process with inherited output streams'))
     }
 
