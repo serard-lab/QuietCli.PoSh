@@ -5,7 +5,6 @@
     "lib/CiProjectGraph.psm1::Get-QuietEvaluatedProjectInputs",
     "lib/CiProjectGraph.psm1::Get-QuietPackageDeclarations",
     "lib/CiProjectGraph.psm1::Read-QuietBuildXml",
-    "lib/Commit-Workspace.psm1::Invoke-QuietScriptCommitWorkspace",
     "lib/Common.psm1::Assert-QuietPtyPublications",
     "lib/Common.psm1::Assert-QuietRuntimePublication",
     "lib/Common.psm1::ConvertFrom-QuietEnvLiteral",
