@@ -1,12 +1,6 @@
 {
   "SchemaVersion": 1,
   "Untested": [
-    "lib/CiImages.psm1::ConvertTo-QuietCiRegistryDiagnostic",
-    "lib/CiImages.psm1::Get-QuietCiBuildCommand",
-    "lib/CiImages.psm1::Get-QuietCiImagePlan",
-    "lib/CiImages.psm1::Get-QuietCiLocalImageArchitecture",
-    "lib/CiImages.psm1::Get-QuietCiModuleImagePlan",
-    "lib/CiImages.psm1::Read-QuietCiRegistryDocument",
     "lib/CiProjectGraph.psm1::Get-QuietChangedPackages",
     "lib/CiProjectGraph.psm1::Get-QuietEvaluatedProjectInputs",
     "lib/CiProjectGraph.psm1::Get-QuietPackageDeclarations",
