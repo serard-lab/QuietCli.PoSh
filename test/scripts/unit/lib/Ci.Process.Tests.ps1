@@ -28,8 +28,9 @@ Describe 'ConvertTo-CiArgument' {
 Describe 'Start-CiProcess' {
     It 'does not start a process when ShouldProcess declines the operation' {
         $application=[Environment]::ProcessPath
-        $whatIf = Start-CiProcess -FilePath $application -ArgumentList @('-NoProfile','-Command','exit 0') -WhatIf *>&1 | Out-String
-        $whatIf | Should -Match ([regex]::Escape('Start owned process with inherited output streams'))
+        Mock -ModuleName $ciProcessModule.Name Start-CiProcessInstance { throw 'ShouldProcessWasBypassed' }
+        $null = Start-CiProcess -FilePath $application -WhatIf
+        Should -Invoke Start-CiProcessInstance -Exactly -Times 0 -ModuleName $ciProcessModule.Name
     }
 
     It 'starts the requested application with its exact argument vector' {
@@ -52,7 +53,7 @@ Describe 'Start-CiProcess' {
     It 'throws the stable start failure and disposes the owned process when Start returns false' {
         $script:ciProcessDisposed = $false
         Mock -ModuleName $ciProcessModule.Name Start-CiProcessInstance { $false }
-        Mock -ModuleName $ciProcessModule.Name Dispose-CiProcessInstance { $script:ciProcessDisposed = $true }
+        Mock -ModuleName $ciProcessModule.Name Invoke-DisposeCiProcessInstance { $script:ciProcessDisposed = $true }
         { Start-CiProcess -FilePath ([Environment]::ProcessPath) } |
             Should -Throw -ExpectedMessage 'CiProcessStartFailed'
         $script:ciProcessDisposed | Should -BeTrue
