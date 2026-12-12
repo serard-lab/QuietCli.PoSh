@@ -467,7 +467,7 @@ Describe 'Read-QuietCiRegistryDocument' {
   It 'throws when document digest does not match' {
     $bytes=[Text.Encoding]::UTF8.GetBytes('{}')
     $content=[System.Net.Http.StringContent]::new([Text.Encoding]::UTF8.GetString($bytes))
-    $response=[System.Net.Http.HttpResponseMessage]::new([System.Net.Http.HttpStatusCode]::OK)
+    $response=[System.Net.Http.HttpResponseMessage]::new([System.Net.HttpStatusCode]::OK)
     $response.Content=$content
     { Read-QuietCiRegistryDocument -Response $response -Digest 'sha256:deadbeef' } | Should -Throw 'CiRegistryDocumentIdentityInvalid'
   }
@@ -476,7 +476,7 @@ Describe 'Read-QuietCiRegistryDocument' {
     $bytes=[Text.Encoding]::UTF8.GetBytes('{"schemaVersion":2}')
     $hash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
     $content=[System.Net.Http.StringContent]::new([Text.Encoding]::UTF8.GetString($bytes))
-    $response=[System.Net.Http.HttpResponseMessage]::new([System.Net.Http.HttpStatusCode]::OK)
+    $response=[System.Net.Http.HttpResponseMessage]::new([System.Net.HttpStatusCode]::OK)
     $response.Content=$content
     $result=Read-QuietCiRegistryDocument -Response $response -Digest "sha256:$hash"
     $result['schemaVersion'] | Should -BeExactly 2
@@ -486,7 +486,7 @@ Describe 'Read-QuietCiRegistryDocument' {
     $bytes=[Text.Encoding]::UTF8.GetBytes('"just a string"')
     $hash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
     $content=[System.Net.Http.StringContent]::new([Text.Encoding]::UTF8.GetString($bytes))
-    $response=[System.Net.Http.HttpResponseMessage]::new([System.Net.Http.HttpStatusCode]::OK)
+    $response=[System.Net.Http.HttpResponseMessage]::new([System.Net.HttpStatusCode]::OK)
     $response.Content=$content
     { Read-QuietCiRegistryDocument -Response $response -Digest "sha256:$hash" } | Should -Throw 'CiRegistryDocumentInvalid'
   }
@@ -495,7 +495,7 @@ Describe 'Read-QuietCiRegistryDocument' {
     $bytes=[Text.Encoding]::UTF8.GetBytes('{"schemaVersion":1}')
     $hash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
     $content=[System.Net.Http.StringContent]::new([Text.Encoding]::UTF8.GetString($bytes))
-    $response=[System.Net.Http.HttpResponseMessage]::new([System.Net.Http.HttpStatusCode]::OK)
+    $response=[System.Net.Http.HttpResponseMessage]::new([System.Net.HttpStatusCode]::OK)
     $response.Content=$content
     { Read-QuietCiRegistryDocument -Response $response -Digest "sha256:$hash" } | Should -Throw 'CiRegistryDocumentInvalid'
   }

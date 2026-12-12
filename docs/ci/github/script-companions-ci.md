@@ -1,6 +1,6 @@
 # companions-ci.yml
 
-<!-- workflow-source-sha256: CED6FEF283537FC749F56DFFFDA7753D1B5F5D065FB51162429C587099B3DA49 -->
+<!-- workflow-source-sha256: 2FE990321EBF8193BA7A9D1AB7531CCD23BA095A56620CBBD07ECECAFDBD339C -->
 
 ## Purpose
 
@@ -26,7 +26,7 @@ Selected campaigns wait for successful planning, source checks and layout valida
 
 When the plan selects products, ReadyToRun or image cache renewal, the `images` job calls the shared image workflow once for the run. Four native jobs prepare the selected chains and upload one handoff per RID. `products` and `readytorun` restore or load the identified images. Checking **Renew images caches** forces fresh images and records the option in the CI plan. Registry publication is restricted to upstream develop pushes and dispatches. A failed producer blocks its consumers and fails the required status.
 
-For a PR with a selected binary consumer, the `build` job on Windows x64 compiles the Release solution once and prepares the declared libraries. Product and benchmark plans request the six ReadyToRun RIDs. Benchmarks also request the six IL apphost publications. The job verifies the archive's checkout SHA and checksum after either building or restoring an exact cache entry. It uploads the archive for the current run and passes its immutable artifact ID to product, smoke, distribution, tooling and profiling consumers. Plans containing only source checks and source-only campaigns skip the build job.
+For a PR with a selected binary consumer, the `build` job on Windows x64 compiles the Release solution once and prepares the declared libraries. Product and benchmark plans request the six ReadyToRun RIDs. Benchmarks also request the six IL apphost publications. The cache key (`quietcli-pr-build-v2`) fingerprints the runner OS/architecture, the build inputs (sources, scripts, build recipes, props/targets, solution and lock files, `global.json`, `NuGet.Config`, this workflow and the composite actions) and the product and ReadyToRun variants. Each pull request saves into its own cache scope; only a miss builds and saves the cache, and only on pull requests. On a hit, the `Rebind` step rebinds the verified archive to the current commit with `Sync-CiBuildArtifact.ps1 -Mode Rebind`, keeping the baseline variant checked, before verification. The job verifies the archive's checkout SHA and checksum after either building or rebinding a restored cache entry. It uploads the archive for the current run and passes its immutable artifact ID to product, smoke, distribution, tooling and profiling consumers. Plans containing only source checks and source-only campaigns skip the build job.
 
 The PR planner publishes plan.json and impact.md with the affected project paths and test scopes. Test runners still qualify the planned suites, host modes and native RIDs. Standalone and develop invocations retain their own build/cache path. The Git-absent Core build and mutation builds still execute in their isolated source copies.
 

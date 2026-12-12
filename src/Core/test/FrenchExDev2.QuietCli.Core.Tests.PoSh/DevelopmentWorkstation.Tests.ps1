@@ -18,7 +18,7 @@ function Test-QuietDevelopmentWorkstation {
         $module=New-Module -Name ('WorkstationFixture'+[guid]::NewGuid().ToString('N')) -ScriptBlock ([scriptblock]::Create($candidate))
         try{
             & $module {
-                param($output,$counts)
+                param($output,$counts,$candidate)
                 $random=[Random]::new($counts.Seed)
                 foreach($banner in @('Vagrant 2.3.0','Vagrant 2.4.9')){if(!(Test-DevelopmentVagrantVersion $banner)){throw 'Compatible Vagrant rejected'}}
                 foreach($banner in @('Vagrant 2.2.99','Vagrant 2.5.0','Vagrant 3.0.0','Vagrant 2.4.9-rc1')){if(Test-DevelopmentVagrantVersion $banner){throw 'Unsupported Vagrant accepted'}}
@@ -222,11 +222,17 @@ param($Name,$Preferred) if($Name -in @('dotnet','git') -or ($Name -ceq 'wrkflw' 
                 $archivePath=Join-Path $output 'wrkflw-cache.zip'
                 [void][IO.File]::WriteAllTextAsync($archivePath,'independent archive fixture',[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
                 $archiveHash=(Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash
-                if((Get-DevelopmentArchive $workflowLock.Artifacts[0].Url $archiveHash $archivePath) -cne $archivePath){throw 'Verified wrkflw cache was not reused'}
-                $rejected=$false;try{$null=Get-DevelopmentArchive $workflowLock.Artifacts[0].Url ('0'*64) $archivePath}catch{$rejected=$_.Exception.Message -ceq 'WorkstationCacheDigestMismatch'}
+                # The git fixture above shadows Get-DevelopmentArchive in this module scope, so the real cache contract uses a pristine instance.
+                # Extract the production definition from the parsed source, so the real cache contract runs without importing a second module into this scope.
+                $archiveAst=[Management.Automation.Language.Parser]::ParseInput($candidate,[ref]$null,[ref]$null)
+                $archiveDefinition=$archiveAst.FindAll({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq 'Get-DevelopmentArchive'},$true)|Select-Object -First 1
+                if(!$archiveDefinition){throw 'WorkstationArchiveDefinitionMissing'}
+                $realArchive=[scriptblock]::Create($archiveDefinition.Extent.Text+"`nGet-DevelopmentArchive @args")
+                if((& $realArchive $workflowLock.Artifacts[0].Url $archiveHash $archivePath) -cne $archivePath){throw 'Verified wrkflw cache was not reused'}
+                $rejected=$false;try{$null=& $realArchive $workflowLock.Artifacts[0].Url ('0'*64) $archivePath}catch{$rejected=$_.Exception.Message -ceq 'WorkstationCacheDigestMismatch'}
                 if(!$rejected){throw 'Corrupt wrkflw cache accepted'}
                 foreach($url in @('https://github.com.evil.invalid/bahdotsh/wrkflw/releases/download/v0.8.0/wrkflw-x86_64-pc-windows-msvc.zip',($workflowLock.Artifacts[0].Url+'?alternate'),($workflowLock.Artifacts[0].Url+"`n"))){
-                    $rejected=$false;try{$null=Get-DevelopmentArchive $url $archiveHash $archivePath}catch{$rejected=$_.Exception.Message -ceq 'WorkstationArtifactIdentityInvalid'}
+                    $rejected=$false;try{$null=& $realArchive $url $archiveHash $archivePath}catch{$rejected=$_.Exception.Message -ceq 'WorkstationArtifactIdentityInvalid'}
                     if(!$rejected){throw 'Unreviewed wrkflw archive URL accepted'};$counts.FuzzInputs++
                 }
                 $script:ArchiveRequest=$null;$script:ExtractionRequest=$null
@@ -360,7 +366,7 @@ param($Plan)$false}
                 $resumed=Invoke-DevelopmentProvisioning $plan $missing -ShouldApply {$true}
                 if($resumed.State -cne 'Ready'){throw 'Reboot resume failed'}
                 $counts.Examples+=5
-            } $output $counts
+            } $output $counts $candidate
         }finally{Remove-Module $module -Force -ErrorAction SilentlyContinue}
     }
     $baseline=Join-Path $RunDirectory 'workstation-baseline'

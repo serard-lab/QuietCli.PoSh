@@ -66,6 +66,10 @@ function Test-QuietCiImageRecipe {
             Assert-RecipeContract $declaration $version $true
         }
     }
+    # The random loop rewrites the Alpine package locks; restore them so later mutants see the committed versions.
+    foreach($rid in 'linux-musl-x64','linux-musl-arm64'){
+        Copy-Item -LiteralPath (Join-Path $WorkspaceRoot ("build/core-ci-packages.$rid.lock")) -Destination (Join-Path $fixture ("build/core-ci-packages.$rid.lock")) -Force
+    }
     $malformed=@('','latest','7.5.9-r0','7.10.0-r0','7.6.9','7.6.9-r0;echo injected',"7.6.9-r0`nnext", "7.6.9-r0`n",'7.6.9-r999999999999999999999999999999999999999x')
     foreach($version in $malformed){
         $lock=$lockText|ConvertFrom-Json;$lock.AlpinePowerShellPackage=$version;Write-WorkspaceJson $lockPath $lock
@@ -89,7 +93,8 @@ function Test-QuietCiImageRecipe {
         $killed=$false
         if($mutant.Name -eq 'package-final-newline-accepted'){
             $lock=$lockText|ConvertFrom-Json;$lock.AlpinePowerShellPackage=$originalLock.AlpinePowerShellPackage+"`n";Write-WorkspaceJson $lockPath $lock
-            try{$null=& $path -WorkspaceRoot $fixture -RuntimeIdentifier linux-musl-x64;$killed=$true}catch{$killed=$false}
+            # The package-row guard also rejects the newline, so the mutant is distinguished by its diagnostic: the committed recipe reports the lock error first.
+            try{$null=& $path -WorkspaceRoot $fixture -RuntimeIdentifier linux-musl-x64;$killed=$true}catch{$killed=$_.Exception.Message -notmatch 'CiImagePowerShellLockInvalid'}
             [void][IO.File]::WriteAllTextAsync($lockPath,$lockText,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
         }else{
             $declaration=& $path -WorkspaceRoot $fixture -RuntimeIdentifier linux-musl-x64

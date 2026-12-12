@@ -533,9 +533,10 @@ Condition · <code>github.event&#95;name == 'pull&#95;request' &#38;&#38; needs.
 | 4 |  | actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 | <code>steps.build&#95;cache.outputs.cache-hit != 'true'</code> |
 | 5 |  | [./.github/actions/cache-resources](#action-cache-resources-1) | <code>steps.build&#95;cache.outputs.cache-hit != 'true'</code> |
 | 6 | Compile the solution and prepare the selected engine variants | [scripts/Initialize-CiEnvironment.ps1](scripts/Initialize-CiEnvironment.md), [scripts/Initialize-Workspace.ps1](scripts/Initialize-Workspace.md), [scripts/lib/RuntimeTargets.psm1](scripts/lib/RuntimeTargets.md), [scripts/Build-Workspace.ps1](scripts/Build-Workspace.md), [scripts/Sync-CiBuildArtifact.ps1](scripts/Sync-CiBuildArtifact.md) | <code>steps.build&#95;cache.outputs.cache-hit != 'true'</code> |
-| 7 | Verify the revision and archive checksum | [scripts/Sync-CiBuildArtifact.ps1](scripts/Sync-CiBuildArtifact.md) |  |
-| 8 | upload | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 |  |
-| 9 |  | actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 | <code>steps.build&#95;cache.outputs.cache-hit != 'true'</code> |
+| 7 | Rebind verified cache to this commit | [scripts/Sync-CiBuildArtifact.ps1](scripts/Sync-CiBuildArtifact.md) | <code>steps.build&#95;cache.outputs.cache-hit == 'true'</code> |
+| 8 | Verify the revision and archive checksum | [scripts/Sync-CiBuildArtifact.ps1](scripts/Sync-CiBuildArtifact.md) |  |
+| 9 | upload | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 |  |
+| 10 |  | actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 | <code>github.event&#95;name == 'pull&#95;request' &#38;&#38; steps.build&#95;cache.outputs.cache-hit != 'true'</code> |
 
 <a name="workflow-companions-ci-yml-7-job-j4"></a>
 

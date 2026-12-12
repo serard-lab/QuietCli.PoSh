@@ -17,7 +17,7 @@ Export requires previously built distributions. Pass `-Baseline` when the build 
 <!-- script-contract:begin -->
 ## Execution contract
 
-Purpose: Exports or installs the revision-bound compiled distributions shared by GitHub PR jobs.
+Purpose: Exports, verifies, rebinds, or installs compiled distributions shared by GitHub CI jobs.
 
 Boundary: **Executable**. Preview API: **ShouldProcess**. Guarded functions: 0.
 
