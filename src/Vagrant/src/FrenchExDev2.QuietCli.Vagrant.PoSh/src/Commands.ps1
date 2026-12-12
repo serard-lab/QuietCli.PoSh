@@ -124,17 +124,21 @@ function New-QuietVagrantMachineReadablePlan {
     $arguments = @($Runtime.Request.ArgumentList) + '--machine-readable'
     $parseLine = Get-Command ConvertFrom-QuietVagrantMachineReadableLine -CommandType Function
     $getProvisioner = Get-Command Get-QuietVagrantProvisionerName -CommandType Function
+    # Capture the caller runtime under a distinct local name before creating the callback's closure.
+    # The callback's second parameter is the nested runtime; keeping the outer instance explicit
+    # ensures UI writes always target the caller's dashboard rather than the child invocation.
+    $outerRuntime = $Runtime
     $output = {
             param($e, $r)
             if ($e.Stream -ne 'stdout') { return }
             $parsed = & $parseLine $e.Text.TrimEnd("`r")
             if ($null -eq $parsed) { return }   # malformed/unrecognized line -- forward-compatible: never throw on an unknown shape
             [void]$r.Data.Add($parsed)
-            $Runtime.Emit($parsed.Type,$parsed)   # outer runtime captured by closure, not $r (the nested call's own runtime)
+            $outerRuntime.Emit($parsed.Type,$parsed)   # outer runtime captured by closure, not $r (the nested call's own runtime)
 
             # Lane model: each machine gets its own lane, keyed by name. Writing to a lane never disturbs any
             # other machine's lane, so interleaved output from several machines never blends onto one line.
-            if ($Runtime.Ui -and $parsed.Machine) {
+            if ($outerRuntime.Ui -and $parsed.Machine) {
                 $displayFields = @($parsed.Fields)
                 if ($parsed.Type -ceq 'ui' -and $parsed.Fields.Count -ge 2) {
                     $message = [string]$parsed.Fields[1]
@@ -150,8 +154,8 @@ function New-QuietVagrantMachineReadablePlan {
                     Type = $parsed.Type
                     Fields = $displayFields
                 }
-                $Runtime.Ui.Write($displayEvent, $parsed.Machine)
-                $Runtime.Ui.NewLine($parsed.Machine)
+                $outerRuntime.Ui.Write($displayEvent, $parsed.Machine)
+                $outerRuntime.Ui.NewLine($parsed.Machine)
             }
 
             $provisionerName=& $getProvisioner $parsed
@@ -161,15 +165,15 @@ function New-QuietVagrantMachineReadablePlan {
                 # there is no `if (-not $noProvision)` here: the absence of this event IS how --no-provision
                 # shows up, with zero branching in this handler.
                 $provisioner = [pscustomobject]@{ Kind = 'ProvisionerStarted'; Machine = $parsed.Machine; Provisioner = $provisionerName; Timestamp = $parsed.Timestamp }
-                $Runtime.Emit('ProvisionerStarted',$provisioner)
-                if ($Runtime.Ui -and $parsed.Machine) {
-                    $Runtime.Ui.Write([pscustomobject]@{
+                $outerRuntime.Emit('ProvisionerStarted',$provisioner)
+                if ($outerRuntime.Ui -and $parsed.Machine) {
+                    $outerRuntime.Ui.Write([pscustomobject]@{
                         Timestamp = $parsed.Timestamp
                         Machine = $parsed.Machine
                         Type = 'provision'
                         Fields = @("Running provisioner: $provisionerName")
                     }, $parsed.Machine)
-                    $Runtime.Ui.NewLine($parsed.Machine)
+                    $outerRuntime.Ui.NewLine($parsed.Machine)
                 }
             }
     }.GetNewClosure()
