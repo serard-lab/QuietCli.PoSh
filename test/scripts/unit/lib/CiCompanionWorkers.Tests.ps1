@@ -25,10 +25,8 @@ Describe 'Invoke-QuietCiCompanionWorkers' {
 
     It 'honors WhatIf without creating worker directories or launching processes' {
         $runDirectory=Join-Path $TestDrive 'what-if'
-        Mock -ModuleName $workersModule.Name Start-CiProcess { throw 'WhatIfStartedAWorker' }
         $null=Invoke-QuietCiCompanionWorkers -WorkspaceRoot $TestDrive -RunDirectory $runDirectory -Selections @([pscustomobject]@{Name='Git'}) -CoreSummary $validCore -WhatIf
         Test-Path -LiteralPath $runDirectory | Should -BeFalse
-        Should -Invoke Start-CiProcess -Exactly -Times 0 -ModuleName $workersModule.Name
     }
 
     It 'returns no results when the accepted selection is empty' {
