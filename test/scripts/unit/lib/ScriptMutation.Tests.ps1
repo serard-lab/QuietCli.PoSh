@@ -593,7 +593,7 @@ Describe 'ConvertTo-QuietScriptMutationMarkdown' {
         $expected=@(
             '# Script mutation report',''
             'Verdict: **incomplete**. Seed: 12.',''
-            "Stopped outside any target with `$escapedError`. Not run: none. Only the finished targets are scored below."
+            "Stopped outside any target with ``$escapedError``. Not run: none. Only the finished targets are scored below."
             ''
             '### Diagnostic details'
             ''
