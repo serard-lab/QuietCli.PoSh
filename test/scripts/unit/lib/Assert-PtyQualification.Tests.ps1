@@ -32,7 +32,7 @@ Describe 'Assert-PtyQualification' {
         @{Case='a timed-out mutant';Edit={param($s)$s.Mutation.Timeout=1}}
         @{Case='a mutation error';Edit={param($s)$s.Mutation.Error=1}}
     ) {
-        $summary=ConvertFrom-Json -AsHashtable (ConvertTo-Json -InputObject $validSummary -Depth 8)
+        $summary=ConvertFrom-Json -AsHashtable -InputObject (ConvertTo-Json -InputObject $validSummary -Depth 8)
         & $Edit $summary
         { Assert-PtyQualification -Summary $summary } | Should -Throw -ExpectedMessage 'NativeQualificationIncomplete*' -Because $Case
     }
