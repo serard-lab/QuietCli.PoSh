@@ -107,6 +107,14 @@ Boundary: **Library**. Preview API: **Library**. Guarded functions: 1.
 See [the complete review](../preview-support.md) for orchestration guards, delegated effects and static-analysis limits.
 <!-- script-contract:end -->
 
+## Restoration review
+
+Commit `ccb22d1` truncated this module to a single stray `}`, which made every script-layout, parser and mutation check fail. The restored file is byte-identical to its last good version in `b35c5a0`, so this review covers the restored behavior rather than a new implementation.
+
+- Findings: none new in the restored body. The parse check of `scripts/lib/Commit-Workspace.psm1:1` passes, and `Invoke-WorkspaceChecksForCommit` (`scripts/lib/Commit-Workspace.psm1:162`) is now a named mutation target in `test/scripts/mutation.targets.psd1`.
+- Known gap: the script/doc drift heuristic (`scripts/lib/Commit-Workspace.psm1:254`) only compares change paths. Any restoration of a `.psm1` therefore warns until its mirrored doc changes, as it did here. This doc change records the review instead of suppressing the warning.
+- Verdict: accepted. The restored module passes the shared check registry, and its mutation target lists the commit-check boundary.
+
 ## Fresh-session product loading
 
 Core is bound to process-global scope before importing Git, because Git registration resolves Core commands there. Both modules must come from this checkout; a conflicting loaded path requires a fresh session. No profile is changed and imports do not rebuild binaries. The Tooling layout regression previews Commit-Workspace in a clean, profile-disabled child and rejects missing-registration or skipped-sniffer warnings.
