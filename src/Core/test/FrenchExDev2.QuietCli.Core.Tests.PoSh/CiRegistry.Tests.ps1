@@ -143,7 +143,7 @@ namespace QuietCiRegistryFixture {
     $oldAccept="'application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json'"
     $mutations=@(
         @{From=$oldAccept;To="'application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json'";Arch='amd64'},
-        @{From="`$arch=if(`$Plan.Architecture -eq 'x64'){'amd64'}else{'arm64'}";To="`$arch='amd64'";Arch='arm64'},
+        @{From="`$arch=if(`$Plan.Architecture -eq 'x64') {'amd64'}else {'arm64'}";To="`$arch='amd64'";Arch='arm64'},
         @{From='Digest=$digest;Reference=';To='Digest=$selectedDigest;Reference=';Arch='amd64'}
     )
     $killed=0

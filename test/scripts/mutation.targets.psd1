@@ -23,14 +23,14 @@
             Module = 'lib/Enable-WindowsLongPaths.psm1'
             Functions = @('Invoke-QuietScriptEnableWindowsLongPaths')
             UnitTestFiles = @('unit/lib/Enable-WindowsLongPaths.Tests.ps1')
-            Break = 80
+            Break = 100
         }
         @{
             Name = 'FixWindowsDefender'
             Module = 'lib/Fix-WindowsDefender.psm1'
             Functions = @('Invoke-QuietScriptFixWindowsDefender')
             UnitTestFiles = @('unit/lib/Fix-WindowsDefender.Tests.ps1')
-            Break = 80
+            Break = 100
         }
         @{
             Name = 'CiPlanReport'
@@ -212,6 +212,16 @@
             Break = 100
         }
         @{
+            Name = 'CiProcess'
+            Module = 'lib/Ci.Process.psm1'
+            Functions = @('ConvertTo-CiArgument','Start-CiProcess')
+            UnitTestFiles = @('unit/lib/Ci.Process.Tests.ps1')
+            Break = 100
+            Equivalent = @(
+                @{Function='Start-CiProcess';Mutator='StringLiteral';Original="'Start owned process with inherited output streams'";Replacement="''";Reason='The ShouldProcess action message is only shown to the host under -WhatIf or -Confirm; it does not affect the start decision, process creation, or returned result.'}
+            )
+        }
+        @{
             Name = 'CiImpact'
             Module = 'lib/CiImpact.psm1'
             Functions = @('Get-QuietCiImpact','Get-QuietCiDependentSmokes','Get-QuietCiDispatchImpact','Test-QuietDevelopReceipt','Add-QuietCiPullRequestSelection')
@@ -345,14 +355,14 @@
             Module = 'lib/ModuleVersion.psm1'
             Functions = @('Get-QuietBumpedModuleVersion','Invoke-QuietScriptNewVersion')
             UnitTestFiles = @('unit/lib/ModuleVersion.Tests.ps1')
-            Break = 80
+            Break = 100
         }
         @{
             Name = 'ReleaseManifestVersion'
             Module = 'lib/ReleaseTags.psm1'
             Functions = @('Get-QuietReleaseManifestText')
             UnitTestFiles = @('unit/lib/ReleaseTags.Tests.ps1')
-            Break = 80
+            Break = 100
         }
         @{
             Name = 'WorkBranch'

@@ -15,7 +15,7 @@ function Get-A {
 
 function Get-B { $true -and $false }
 '@
-    $engine='Pester=6.2.0;PowerShell=7.6.0;Platform=test'
+    $engine='Pester=6.3.0;PowerShell=7.6.0;Platform=test'
     # A fixture repository: scripts/ (the closure), test/ (the tests root) and repository inputs.
     $newFixture={
         $root=[IO.Path]::Combine($TestDrive,'repo-'+[guid]::NewGuid().ToString('N'))

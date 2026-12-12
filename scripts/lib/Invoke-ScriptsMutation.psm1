@@ -171,7 +171,7 @@ function Invoke-QuietScriptsMutationWorker {
     $roots=[string[]]::new($count);$slots=[object[]]::new($count);$generations=[int[]]::new($count)
     # The trusted modules that load and run the tests are part of the engine: editing them invalidates the cache.
     $runner=Get-QuietScriptMutationSha256 (@(foreach($name in 'ScriptMutationSlot.psm1','ScriptsTests.psm1'){(Get-FileHash -LiteralPath ([IO.Path]::Combine($PSScriptRoot,$name)) -Algorithm SHA256).Hash}) -join ',')
-    $engine='Pester=6.2.0;PowerShell='+$PSVersionTable.PSVersion+';Platform='+[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier+';Runner='+$runner
+    $engine='Pester=6.3.0;PowerShell='+$PSVersionTable.PSVersion+';Platform='+[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier+';Runner='+$runner
     # A baseline duration depends on the machine: its key adds the host, so a cache restored elsewhere (CI) reruns it.
     $machine=[Environment]::MachineName+';'+[Environment]::ProcessorCount
     $toResult={param([string]$TargetName,$Mutant,[string]$MutantStatus,[double]$Seconds,[bool]$Cached)
@@ -270,7 +270,15 @@ function Invoke-QuietScriptsMutationWorker {
                 $status.Case=('Baseline {0} ({1} mutants, {2} cached)' -f $targetEntry.Name,$mutants.Count,$reused);Write-WorkspaceJson $statusPath $status
                 Write-Host ("Progress: Baseline $($targetEntry.Name) | mutants=$($mutants.Count) cached=$reused")
                 $baseline=& $runJob 0 'baseline' $files 1800
-                if($baseline.State -cne 'Success' -or $baseline.Failed -ne 0 -or $baseline.Passed -eq 0){throw ("ScriptMutationBaselineFailed: {0} state={1} passed={2} failed={3}; {4}" -f $targetEntry.Name,$baseline.State,$baseline.Passed,$baseline.Failed,$baseline.Error)}
+                if($baseline.State -cne 'Success' -or $baseline.Failed -ne 0 -or $baseline.Passed -eq 0){
+                    $diagnostics=@($baseline.Failures|ForEach-Object {
+                        $text=('{0} ({1}): {2}' -f $_.Name,$_.File,$_.Message)
+                        if($_.StackTrace){$text+="`n"+[string]$_.StackTrace}
+                        $text
+                    })
+                    $detail=if($diagnostics.Count){$diagnostics -join "`n`n"}else{[string]$baseline.Error}
+                    throw ("ScriptMutationBaselineFailed: {0} state={1} passed={2} failed={3}; {4}" -f $targetEntry.Name,$baseline.State,$baseline.Passed,$baseline.Failed,$detail)
+                }
                 $reuse=& $runJob 0 'baseline-reuse' $files 1800
                 if($reuse.State -cne 'Success' -or $reuse.Failed -ne 0 -or $reuse.Passed -ne $baseline.Passed){throw ("ScriptMutationSlotStateLeak: {0} first={1} second={2} state={3}; {4}" -f $targetEntry.Name,$baseline.Passed,$reuse.Passed,$reuse.State,$reuse.Error)}
                 $seconds=[Math]::Max($baseline.Seconds,$reuse.Seconds)
@@ -335,13 +343,15 @@ function Invoke-QuietScriptsMutationWorker {
         $status.Case=((@($report.Targets)|ForEach-Object {'{0} {1:0.##} % (break {2}, cached {3})' -f $_.Name,[double]$_.Score,$_.Break,$_.Cached}) -join '; ')
     }catch{
         $message=$_.Exception.Message
+        $detail=$message
+        if($_.ScriptStackTrace){$detail+="`n"+[string]$_.ScriptStackTrace}
         Write-Host ('Worker error: '+$message)
-        $status.State='Crash';$status.Failed=[int]$status.Failed+1;$status.Error=$message
+        $status.State='Crash';$status.Failed=[int]$status.Failed+1;$status.Error=$detail
         $status.Case=('Mutation campaign stopped{0}; {1} of {2} targets finished' -f $(if($current){' in '+$current}),$finished,@($request.Targets).Count)
         # The finished targets keep their report; a complete report already written (a prune failure) is kept as is.
         if($null -eq $report){
             $notRun=[string[]]@($request.Targets|Select-Object -Skip ($finished+[int][bool]$current)|ForEach-Object {[string]$_.Name})
-            try{$null=& $writeReports ([pscustomobject]@{Target=$current;Error=$message;NotRun=$notRun})}catch{Write-Host ('Partial report failed: '+$_.Exception.Message)}
+            try{$null=& $writeReports ([pscustomobject]@{Target=$current;Error=$detail;NotRun=$notRun})}catch{Write-Host ('Partial report failed: '+$_.Exception.Message)}
         }
     }finally{
         for($index=0;$index -lt $count;$index++){try{& $retireSlot $index}catch{Write-Host ('Slot stop failed: '+$_.Exception.Message)}}

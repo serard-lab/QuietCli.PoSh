@@ -8,6 +8,8 @@
     <File Path="src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/PERFORMANCES.md" />
     <File Path="src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/README.md" />
     <File Path="src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/ci/Get-CiImageArguments.ps1" />
+    <File Path="src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/ci/core-ci-lock-generators/README.md" />
+    <File Path="src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/ci/core-ci-lock-generators/Update-CoreCiPackagesLock.ps1" />
     <Project Path="src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/engine/QuietCli.Engine.csproj" />
     <File Path="src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/src/Invoke.ps1" />
     <File Path="src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/src/Protocol.ps1" />

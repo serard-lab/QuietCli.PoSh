@@ -71,7 +71,8 @@ function ConvertFrom-QuietVagrantOracleLine {
     if ($Line -notmatch '^(?<ts>[0-9]+),(?<machine>[^,]*),(?<type>[^,]*)(,(?<data>.*))?$') { return $null }
     try {
         $fields = if ($Matches.ContainsKey('data')) {
-            @($Matches['data'] -split ',' | ForEach-Object { $_.Replace('%!(VAGRANT_COMMA)', ',').Replace('\n', "`n").Replace('\r', "`r") })
+            # Protect Vagrant's escaped-comma token before the oracle splits field separators.
+            @($Matches['data'].Replace('%!(VAGRANT_COMMA)', [string][char]1) -split ',' | ForEach-Object { $_.Replace([string][char]1, ',').Replace('\n', "`n").Replace('\r', "`r") })
         } else { @() }
         [pscustomobject]@{
             Timestamp = [DateTimeOffset]::FromUnixTimeSeconds([long]$Matches['ts'])

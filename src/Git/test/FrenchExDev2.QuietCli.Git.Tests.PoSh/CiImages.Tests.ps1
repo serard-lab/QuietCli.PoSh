@@ -25,7 +25,7 @@ function Get-QuietGitCiImageCases {
             if($plan.ContainerfileText.Contains('FROM docker.io')){throw 'Module Containerfile must never name a floating base image directly'}
 
             $copy=Join-Path $root ('artifacts/git-ci-image-contract/'+[guid]::NewGuid().ToString('N'))
-            $files=@('global.json','build/ci-images.lock.json','scripts/lib/CiImages.psm1','scripts/New-CiImage.ps1','src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/ci/Get-CiImageArguments.ps1','src/Git/src/FrenchExDev2.QuietCli.Git.PoSh/metadata/locks/ci-image.lock.json','src/Git/src/FrenchExDev2.QuietCli.Git.PoSh/metadata/locks/UpstreamSources.json',$contractPath,'src/Git/src/FrenchExDev2.QuietCli.Git.PoSh/.github/containers/fetch-git-tools.sh')
+            $files=@('global.json','build/ci-images.lock.json','build/core-ci-packages.linux-x64.lock','build-deps-powershell/tools-versions.debian.lock','scripts/lib/CiImages.psm1','scripts/New-CiImage.ps1','src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/ci/Get-CiImageArguments.ps1','src/Git/src/FrenchExDev2.QuietCli.Git.PoSh/metadata/locks/ci-image.lock.json','src/Git/src/FrenchExDev2.QuietCli.Git.PoSh/metadata/locks/UpstreamSources.json',$contractPath,'src/Git/src/FrenchExDev2.QuietCli.Git.PoSh/.github/containers/fetch-git-tools.sh')
             $files+=@(Get-ChildItem (Join-Path $root '.github/containers') -File -Force|ForEach-Object {'.github/containers/'+$_.Name})
             # Preserve the imported library graph as well as the image entry point.
             $files+=@(Get-ChildItem ([IO.Path]::Combine($root,'scripts/lib')) -File -Filter *.psm1 | ForEach-Object {'scripts/lib/'+$_.Name})

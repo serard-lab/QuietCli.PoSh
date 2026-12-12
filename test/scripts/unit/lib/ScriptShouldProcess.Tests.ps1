@@ -47,6 +47,21 @@ Export-ModuleMember -Function Get-Fixture -Alias Ensure-Fixture
         Get-QuietScriptShouldProcess (& $write 'c/Declaration.psm1' $text)|Should -BeExactly 'Library'
     }
 
+    It 'reports every parser diagnostic with its exact location and separators' {
+        $path=& $write 'd/MultipleErrors.ps1' 'param( ; }'
+        $tokens=$null;$parseErrors=$null
+        [void][Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$parseErrors)
+        $parseErrors.Count|Should -BeGreaterThan 1
+        $details=@($parseErrors|ForEach-Object { '{0}:{1}: {2}' -f $_.Extent.StartLineNumber,$_.Extent.StartColumnNumber,$_.Message })
+        $expected='ScriptSafetyParseFailed: '+$path+'; '+($details -join ' | ')
+        try {
+            Get-QuietScriptShouldProcess $path
+            throw 'Expected ScriptSafetyParseFailed'
+        } catch {
+            $_.Exception.Message|Should -BeExactly $expected
+        }
+    }
+
     It 'rejects malformed or executable sources before classifying them' {
         $bad=& $write 'd/Broken.ps1' 'param('
         {Get-QuietScriptShouldProcess $bad}|Should -Throw -ExpectedMessage 'ScriptSafetyParseFailed:*'

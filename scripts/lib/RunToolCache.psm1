@@ -62,13 +62,13 @@ function Get-RunProfilerPackages {
 function Get-RunTestToolPackages {
     <#
     .SYNOPSIS
-    Returns the checksum-pinned script test tools (Pester 6.2.0, PSScriptAnalyzer 1.25.0) and their entrypoints.
+    Returns the checksum-pinned script test tools (Pester 6.3.0, PSScriptAnalyzer 1.25.0) and their entrypoints.
     .PARAMETER Tool
     Selects pester and/or scriptanalyzer, once each in catalogue order. Defaults to both.
     #>
     param([ValidateNotNullOrEmpty()][ValidateCount(1,2)][ValidateSet('pester','scriptanalyzer')][string[]]$Tool=@('pester','scriptanalyzer'))
     $catalogue=@(
-        @{ Name = 'Pester'; Version = '6.2.0'; Url = 'https://www.powershellgallery.com/api/v2/package/Pester/6.2.0'; SHA256 = 'E6AC7418D4F12500269AACA58AE56CF1CAAFBBF1AFA2CEC334E289D1CF50A239'; Entrypoint = 'Pester.psd1' }
+        @{ Name = 'Pester'; Version = '6.3.0'; Url = 'https://www.powershellgallery.com/api/v2/package/Pester/6.3.0'; SHA256 = 'CB60972ACE947C6F4CA37B4D32FEF91B49BFC317BC3A66FDDF74D4193FC2A3A2'; Entrypoint = 'Pester.psd1' }
         @{ Name = 'PSScriptAnalyzer'; Version = '1.25.0'; Url = 'https://www.powershellgallery.com/api/v2/package/PSScriptAnalyzer/1.25.0'; SHA256 = '14E634C828EB98EFB9F40B2918BA90F139ED5ECCDF663A2A747736D996995D60'; Entrypoint = 'PSScriptAnalyzer.psd1' }
     )
     foreach($package in $catalogue){

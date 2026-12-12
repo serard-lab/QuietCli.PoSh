@@ -146,7 +146,7 @@ function Receive-QuietScriptsMutationJob {
         $strict=[Text.Encoding]::GetEncoding('utf-8',[Text.EncoderFallback]::ExceptionFallback,[Text.DecoderFallback]::ExceptionFallback)
         $saved=try{[IO.File]::ReadAllText($resultPath,$strict)|ConvertFrom-Json -ErrorAction Stop}catch{$null}
         if($null -ne $saved -and [string]$saved.Sequence -ceq [string]$job.Sequence){
-            $outcome=[pscustomobject][ordered]@{State=[string]$saved.State;Passed=[int]$saved.Passed;Failed=[int]$saved.Failed;Seconds=[double]$saved.Seconds;TimedOut=$false;Error=[string]$saved.Error}
+            $outcome=[pscustomobject][ordered]@{State=[string]$saved.State;Passed=[int]$saved.Passed;Failed=[int]$saved.Failed;Seconds=[double]$saved.Seconds;TimedOut=$false;Error=[string]$saved.Error;Failures=@($saved.Failures)}
         }else{
             # The worker and the parent no longer agree on the sequence: restart rather than trust it.
             $outcome=[pscustomobject][ordered]@{State='Crash';Passed=0;Failed=0;Seconds=$seconds;TimedOut=$false;Error='ScriptMutationSlotResultInvalid'}
@@ -206,12 +206,20 @@ function Stop-QuietScriptsMutationSlot {
 function Test-QuietScriptsMutationSlotPester {
     <#
     .SYNOPSIS
-    True when exactly one Pester module is loaded and it is the pinned 6.2.0.
+    True when exactly one Pester module is available to the current command scope and it is the pinned 6.3.0.
     .PARAMETER Modules
-    Loaded Pester modules, as returned by Get-Module Pester.
+    Pester module objects. When omitted, the modules owning the visible Invoke-Pester commands are used.
+    .DESCRIPTION
+    Get-Module is scoped to the calling module's session state and can miss Pester imported globally by the worker.
+    Invoke-Pester command metadata exposes its owning module across that scope boundary.
     #>
-    param([AllowEmptyCollection()][object[]]$Modules=@())
-    $Modules.Count -eq 1 -and $Modules[0].Version -eq [version]'6.2.0'
+    param([AllowEmptyCollection()][object[]]$Modules)
+    if(!$PSBoundParameters.ContainsKey('Modules')){
+        $Modules=@(Get-Command -Name Invoke-Pester -All -ErrorAction SilentlyContinue |
+            Where-Object {$_.ModuleName -eq 'Pester' -and $null -ne $_.Module} |
+            ForEach-Object {$_.Module})
+    }
+    $Modules.Count -eq 1 -and $Modules[0].Version -eq [version]'6.3.0'
 }
 
 function Test-QuietScriptsMutationSlotParent {
@@ -258,8 +266,8 @@ function Invoke-QuietScriptsMutationSlotJob {
     try{
         $null=Restore-QuietScriptsMutationSlotState -State $State -Roots @($Request.ScriptsRoot,$Request.TestsRoot)
         # A previous run that unloaded or replaced Pester must not fail, and so falsely kill, this one.
-        if(!$PSBoundParameters.ContainsKey('PesterModules')){$PesterModules=@(Get-Module Pester)}
-        if(!(Test-QuietScriptsMutationSlotPester -Modules $PesterModules)){
+        $validPester=if($PSBoundParameters.ContainsKey('PesterModules')){Test-QuietScriptsMutationSlotPester -Modules $PesterModules}else{Test-QuietScriptsMutationSlotPester}
+        if(!$validPester){
             return [ordered]@{Sequence=$Job.Sequence;State='Corrupted';Passed=0;Failed=0;Seconds=0.0;Error='ScriptMutationSlotCorrupted: Pester'}
         }
         $env:QUIETCLI_TEST_SEED=[string]$Request.Seed
@@ -269,7 +277,7 @@ function Invoke-QuietScriptsMutationSlotJob {
         $phases=[Collections.Generic.List[string[]]]::new()
         foreach($phase in @($Job['Phases'])){if($null -ne $phase){$phases.Add([string[]]@($phase))}}
         if($phases.Count -eq 0){$phases.Add([string[]]@())}
-        $verdict='Success';$passed=0;$failed=0
+        $verdict='Success';$passed=0;$failed=0;$failures=[Collections.Generic.List[object]]::new()
         foreach($filter in $phases){
             $plan=Get-QuietScriptsTestPlan -TestsRoot $Request.TestsRoot -Kind Unit -Path ([string[]]@($Job.UnitTestFiles)) -FullNameFilter $filter
             $settings=New-QuietScriptsPesterConfiguration -Plan $plan -RunDirectory $Request.Directory
@@ -280,11 +288,12 @@ function Invoke-QuietScriptsMutationSlotJob {
             $result=& $Scope { param($InvokePester,$Configuration) & $InvokePester -Configuration $Configuration } (Get-Command Invoke-Pester) $configuration
             $report=ConvertTo-QuietScriptsTestReport -Result $result -Plan $plan -Seed ([int]$Request.Seed)
             $passed+=[int]$report.Passed;$failed+=[int]$report.Failed
+            foreach($failure in @($report.Failures)){$failures.Add($failure)}
             if([string]$report.State -cne 'Success'){$verdict=[string]$report.State;if($Job.Bail){break}}
         }
-        [ordered]@{Sequence=$Job.Sequence;State=$verdict;Passed=$passed;Failed=$failed;Seconds=[Math]::Round($started.Elapsed.TotalSeconds,1);Error=$null}
+        [ordered]@{Sequence=$Job.Sequence;State=$verdict;Passed=$passed;Failed=$failed;Seconds=[Math]::Round($started.Elapsed.TotalSeconds,1);Error=$null;Failures=$failures.ToArray()}
     }catch{
-        [ordered]@{Sequence=$Job.Sequence;State='Crash';Passed=0;Failed=1;Seconds=[Math]::Round($started.Elapsed.TotalSeconds,1);Error=$_.Exception.Message}
+        [ordered]@{Sequence=$Job.Sequence;State='Crash';Passed=0;Failed=1;Seconds=[Math]::Round($started.Elapsed.TotalSeconds,1);Error=$_.Exception.Message;Failures=@([ordered]@{Name='Worker exception';File=[string]$_.InvocationInfo.ScriptName;Message=$_.Exception.Message;StackTrace=[string]$_.ScriptStackTrace})}
     }
 }
 
@@ -301,7 +310,7 @@ function Invoke-QuietScriptsMutationSlotWorker {
     $request=Get-Content -LiteralPath $RequestPath -Raw -Encoding utf8|ConvertFrom-Json -AsHashtable
     # Global, as in the Invoke-ScriptsTests worker: test files must resolve Describe/It to the pinned Pester.
     Import-Module $request.PesterModulePath -Force -Global -DisableNameChecking -ErrorAction Stop
-    if(!(Test-QuietScriptsMutationSlotPester -Modules @(Get-Module Pester -All))){throw 'ScriptsTestPesterVersionMismatch'}
+    if(!(Test-QuietScriptsMutationSlotPester)){throw 'ScriptsTestPesterVersionMismatch'}
     $scope=New-Module -Name QuietScriptsMutationScope -ScriptBlock {}
     $state=Get-QuietScriptsMutationSlotState
     $sequence=1

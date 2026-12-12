@@ -388,7 +388,7 @@ try{
                 if('build' -cin $script:ciCacheCalls -or @($script:ciCacheCalls|Where-Object {$_ -ceq 'pull'}).Count -ne [int]$hit -or [bool]$result -ne $hit){throw 'CacheOnlyPreparedMissingParents'}
             }
             $source=(Get-Command Invoke-QuietCiImageBuild).ScriptBlock.ToString()
-            $anchor='if($CacheOnly -and !$digest){return}'
+            $anchor='if($CacheOnly -and !$digest) {return}'
             if(!$source.Contains($anchor)){throw 'CacheOnlyMutationAnchorMissing'}
             $mutant=[scriptblock]::Create($source.Replace($anchor,''))
             $script:ciCacheHit=$false;$script:ciCacheCalls.Clear()
@@ -529,7 +529,7 @@ $source=if($RegistryCache){'cache'}else{'local'}
     foreach($rid in @('linux-x64','linux-arm64','linux-musl-x64','linux-musl-arm64')){
         $declaration=& (Join-Path $WorkspaceRoot src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/ci/Get-CiImageArguments.ps1) -WorkspaceRoot $WorkspaceRoot -RuntimeIdentifier $rid
         $packages=@($declaration.Containerfile.Stages|Where-Object Name -CEQ ci)[0].Packages.Split(' ')
-        if('tar' -cnotin $packages -or 'zstd' -cnotin $packages){throw 'ContainerCacheArchiveToolsMissing'}
+        if(@($packages|Where-Object {$_ -match '^tar='}).Count -ne 1 -or @($packages|Where-Object {$_ -match '^zstd='}).Count -ne 1){throw 'ContainerCacheArchiveToolsMissing'}
     }
     Write-WorkspaceJson (Join-Path $fixture campaign.json) @{QualificationRejections=$rejections;RealParallelProcesses=2;MutableStatusesExclusivelyLocked=$true;ImmutableCaseReportsObserved=$true;ProgressObservations=$progress.Samples;CorePrerequisiteRejections=3;ChildFailureRejected=$true;HostCacheHits=2;DamagedCacheRejected=$true;CacheOnlyCases=$cacheChecks;WarmFinalImageCases=2;MutantsKilled=2;NetworkRequests=0;ExternalPublication=$false}
 }

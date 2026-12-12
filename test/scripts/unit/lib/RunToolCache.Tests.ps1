@@ -11,10 +11,10 @@ BeforeAll {
 }
 
 Describe 'Get-RunTestToolPackages' {
-    It 'pins Pester 6.2.0 and PSScriptAnalyzer 1.25.0 by SHA-256 in catalogue order' {
+    It 'pins Pester 6.3.0 and PSScriptAnalyzer 1.25.0 by SHA-256 in catalogue order' {
         $packages=@(Get-RunTestToolPackages)
         $packages.Name|Should -Be @('Pester','PSScriptAnalyzer')
-        $packages[0].Version|Should -BeExactly '6.2.0'
+        $packages[0].Version|Should -BeExactly '6.3.0'
         $packages[1].Version|Should -BeExactly '1.25.0'
         foreach($package in $packages){$package.SHA256|Should -Match '^[0-9A-F]{64}$';$package.Url|Should -BeLike 'https://www.powershellgallery.com/api/v2/package/*'}
     }
@@ -200,13 +200,13 @@ Describe 'Initialize-QuietTestTools' {
     }
     It 'returns verified module manifests from the pinned archives' {
         $cache=Get-QuietTestToolDirectory -WorkspaceRoot (Get-QuietTestWorkspaceRoot)
-        $archive=[IO.Path]::Combine($cache,'Pester','Pester.6.2.0.nupkg')
+        $archive=[IO.Path]::Combine($cache,'Pester','Pester.6.3.0.nupkg')
         if(![IO.File]::Exists($archive)){Set-ItResult -Skipped -Because 'the pinned Pester archive is not cached';return}
         $target=[IO.Path]::Combine($TestDrive,'pinned');[void][IO.Directory]::CreateDirectory([IO.Path]::Combine($target,'Pester'))
-        [IO.File]::Copy($archive,[IO.Path]::Combine($target,'Pester','Pester.6.2.0.nupkg'))
+        [IO.File]::Copy($archive,[IO.Path]::Combine($target,'Pester','Pester.6.3.0.nupkg'))
         $tools=Initialize-QuietTestTools -WorkspaceRoot $TestDrive -OutputDirectory $target -Tool pester -Offline
         $tools.PesterModulePath|Should -BeLike '*Pester.psd1'
         $tools.ScriptAnalyzerModulePath|Should -BeNullOrEmpty
-        (Import-PowerShellDataFile -LiteralPath $tools.PesterModulePath).ModuleVersion|Should -BeExactly '6.2.0'
+        (Import-PowerShellDataFile -LiteralPath $tools.PesterModulePath).ModuleVersion|Should -BeExactly '6.3.0'
     }
 }

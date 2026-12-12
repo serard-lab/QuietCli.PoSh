@@ -328,6 +328,14 @@ function ConvertTo-QuietScriptMutationMarkdown {
     if($incomplete){
         $crash=$Report.Crash
         $lines.Add(('Stopped {0} with `{1}`. Not run: {2}. Only the finished targets are scored below.' -f $(if($crash.Target){'in target `'+(& $escape $crash.Target)+'`'}else{'outside any target'}),(& $escape $crash.Error),$(if(@($crash.NotRun).Count){(@($crash.NotRun|ForEach-Object {'`'+(& $escape $_)+'`'}) -join ', ')}else{'none'})))
+        if($crash.Error -match "`n"){
+            $lines.Add('')
+            $lines.Add('### Diagnostic details')
+            $lines.Add('')
+            $lines.Add('```text')
+            foreach($line in ([string]$crash.Error -split "`r?`n")){$lines.Add($line)}
+            $lines.Add('```')
+        }
         $lines.Add('')
     }
     $lines.Add('| Target | Module | Mutants | Killed | Timeout | Survived | Compile errors | Equivalent | Cached | Score | Break | Verdict |')

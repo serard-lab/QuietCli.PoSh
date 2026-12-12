@@ -580,6 +580,35 @@ Describe 'ConvertTo-QuietScriptMutationMarkdown' {
         ConvertTo-QuietScriptMutationMarkdown -Report $report|Should -BeExactly $markdown
     }
 
+    It 'renders multiline crash diagnostics in a fenced block and preserves LF and CRLF lines' -ForEach @(
+        @{Case='LF';DiagnosticText="First diagnostic line`nSecond diagnostic line"}
+        @{Case='CRLF';DiagnosticText="First diagnostic line`r`nSecond diagnostic line"}
+    ) {
+        $report=New-QuietScriptMutationReport -Targets @() -Results @() -Seed 12 -Crash @{
+            Target=''
+            Error=$DiagnosticText
+            NotRun=@()
+        }
+        $escapedError=if($Case -eq 'CRLF'){'First diagnostic line  Second diagnostic line'}else{'First diagnostic line Second diagnostic line'}
+        $expected=@(
+            '# Script mutation report',''
+            'Verdict: **incomplete**. Seed: 12.',''
+            "Stopped outside any target with ``$escapedError``. Not run: none. Only the finished targets are scored below."
+            ''
+            '### Diagnostic details'
+            ''
+            '```text'
+            'First diagnostic line'
+            'Second diagnostic line'
+            '```'
+            ''
+            '| Target | Module | Mutants | Killed | Timeout | Survived | Compile errors | Equivalent | Cached | Score | Break | Verdict |'
+            '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |'
+        ) -join "`n"
+        $markdown=ConvertTo-QuietScriptMutationMarkdown -Report $report
+        $markdown|Should -BeExactly ($expected+"`n") -Because "the $Case crash message must retain both diagnostic lines and the fenced block"
+    }
+
     It 'names where an incomplete campaign stopped <Case>, with its escaped error and the targets never run' -ForEach @(
         @{Case='in a target';Crash=@{Target='B|1';Error='Baseline | `x`';NotRun=@('C|2','D')};Line='Stopped in target `B\|1` with `Baseline \| ''x''`. Not run: `C\|2`, `D`. Only the finished targets are scored below.'}
         @{Case='outside any target';Crash=@{Target='';Error='boom';NotRun=@()};Line='Stopped outside any target with `boom`. Not run: none. Only the finished targets are scored below.'}

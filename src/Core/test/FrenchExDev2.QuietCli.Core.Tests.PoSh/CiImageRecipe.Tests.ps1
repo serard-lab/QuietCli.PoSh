@@ -18,6 +18,9 @@ function Test-QuietCiImageRecipe {
     $lockText=[IO.File]::ReadAllTextAsync((Join-Path $WorkspaceRoot 'build/ci-images.lock.json'),[Text.UTF8Encoding]::new($false,$true)).GetAwaiter().GetResult()
     $lockPath=Join-Path $fixture 'build/ci-images.lock.json'
     [void][IO.File]::WriteAllTextAsync($lockPath,$lockText,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+    foreach($rid in 'linux-x64','linux-arm64','linux-musl-x64','linux-musl-arm64'){
+        Copy-Item -LiteralPath (Join-Path $WorkspaceRoot ("build/core-ci-packages.$rid.lock")) -Destination (Join-Path $fixture ("build/core-ci-packages.$rid.lock"))
+    }
     function Assert-RecipeContract {
         <# .SYNOPSIS
         Asserts observable final-stage requirements independently from how the recipe constructs them.
@@ -55,6 +58,10 @@ function Test-QuietCiImageRecipe {
         $lock=$lockText|ConvertFrom-Json;$lock.AlpinePowerShellPackage=$version
         Write-WorkspaceJson $lockPath $lock
         foreach($rid in 'linux-musl-x64','linux-musl-arm64'){
+            $packageLockPath=Join-Path $fixture ('build/core-ci-packages.'+$rid+'.lock')
+            $packageLockText=[IO.File]::ReadAllText($packageLockPath,[Text.Encoding]::UTF8)
+            $packageLockText=[regex]::Replace($packageLockText,'(?m)^alpine[\t]powershell[\t].+$',('alpine'+[char]9+'powershell'+[char]9+$version))
+            [IO.File]::WriteAllText($packageLockPath,$packageLockText,[Text.UTF8Encoding]::new($false))
             $declaration=& $sourcePath -WorkspaceRoot $fixture -RuntimeIdentifier $rid
             Assert-RecipeContract $declaration $version $true
         }
@@ -68,11 +75,11 @@ function Test-QuietCiImageRecipe {
     }
     [void][IO.File]::WriteAllTextAsync($lockPath,$lockText,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
     $mutants=@(
-        @{Name='psresourceget-copy-removed';From="`$ciStage.Copy+=[pscustomobject]@{Stage='tools';Spec='/opt/powershell/Modules/Microsoft.PowerShell.PSResourceGet /usr/local/share/powershell/Modules/Microsoft.PowerShell.PSResourceGet'}";To=''},
-        @{Name='powershell-installation-removed';From="if(`$platform -ceq 'alpine'){`$ciPackages+=' powershell=`$POWERSHELL_PACKAGE'}";To=''},
+        @{Name='psresourceget-copy-removed';From=('    $ciStage.Copy += [pscustomobject]@{'+"`n"+"        Stage = 'tools'"+"`n"+"        Spec = '/opt/powershell/Modules/Microsoft.PowerShell.PSResourceGet /usr/local/share/powershell/Modules/Microsoft.PowerShell.PSResourceGet'"+"`n"+"    }");To=''},
+        @{Name='powershell-installation-removed';From="if (`$platform -ceq 'alpine') {`$ciPackages += ' powershell=`$POWERSHELL_PACKAGE'}";To=''},
         @{Name='powershell-package-unpinned';From=' powershell=$POWERSHELL_PACKAGE';To=' powershell'},
-        @{Name='alpine-host-root-points-at-sdk';From="DOTNET_ROOT='/opt/pwsh-runtime'";To="DOTNET_ROOT='/usr/share/dotnet'"},
-        @{Name='alpine-sdk-path-shadowed';From="PATH='/usr/share/dotnet:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'";To="PATH='/usr/bin:/bin'"},
+        @{Name='alpine-host-root-points-at-sdk';From="DOTNET_ROOT = '/opt/pwsh-runtime'";To="DOTNET_ROOT = '/usr/share/dotnet'"},
+        @{Name='alpine-sdk-path-shadowed';From="PATH = '/usr/share/dotnet:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'";To="PATH = '/usr/bin:/bin'"},
         @{Name='package-final-newline-accepted';From='\A7\.[6-9]\.\d+-r\d+\z';To='^7\.[6-9]\.\d+-r\d+$'}
     )
     $outcomes=@(foreach($mutant in $mutants){

@@ -205,21 +205,22 @@ function Get-DevelopmentSpecification {
 
 function Invoke-DevelopmentCommand {
     <#
-    .SYNOPSIS
-    Runs an argument vector through the engine-independent process helper, without a shell.
-    .PARAMETER FilePath
-    Explicit application.
-    .PARAMETER Arguments
-    Native arguments, preserved individually.
-    .PARAMETER WorkingDirectory
+    .SYNOPSIS Runs an argument vector through the engine-independent process helper, without a shell.
+    .DESCRIPTION 
+    Executes a command file with explicit arguments in an engine-independent process, without involving a shell. Useful for running native installers, scripts, and tools with controlled timeouts and output capture.
+    .PARAMETER FilePath 
+    Explicit application or script file path to execute.
+    .PARAMETER Arguments 
+    Native arguments, preserved individually without shell interpretation.
+    .PARAMETER WorkingDirectory 
     Explicit working directory, including for global.json resolution.
-    .PARAMETER Capture
+    .PARAMETER Capture 
     Retains bounded query lines; installation output otherwise streams to the terminal.
-    .PARAMETER AllowFailure
+    .PARAMETER AllowFailure 
     Returns an unsuccessful query or reboot code for the caller to classify.
-    .PARAMETER TimeoutSeconds
-    Owned-process deadline.
-    #>
+    .PARAMETER TimeoutSeconds 
+    Owned-process deadline in seconds (default 1800 / 30 minutes).
+    #> 
     param([string]$FilePath,[string[]]$Arguments=@(),[string]$WorkingDirectory=$PWD.Path,[switch]$Capture,[switch]$AllowFailure,[int]$TimeoutSeconds=1800)
     $state=@{Lines=[Collections.Generic.List[string]]::new();Tail=[Collections.Generic.Queue[string]]::new();Chars=0;Capture=[bool]$Capture}
     $result=Invoke-CiProcess -FilePath $FilePath -ArgumentList $Arguments -WorkingDirectory $WorkingDirectory -TimeoutSeconds $TimeoutSeconds -State $state -OnOutput {
@@ -403,10 +404,12 @@ function Get-DevelopmentActions {
 
 function Get-DevelopmentArchive {
     <#
-    .SYNOPSIS
-    Downloads or verifies one checksum-locked archive before it can be extracted or executed.
-    .PARAMETER Url
-    Official HTTPS artifact URL.
+    .SYNOPSIS Downloads or verifies one checksum-locked archive before it can be extracted or executed.
+    .DESCRIPTION 
+    Retrieves an official HTTPS artifact, verifies its SHA-256 or SHA-512 digest, and caches it for later use. 
+    Supports .NET SDKs, Zig compilers, Git for Windows, wrkflw workflows, and Vagrant installers.
+    .PARAMETER Url 
+    Official HTTPS artifact URL to download or verify.
     .PARAMETER Digest
     Expected SHA-256 or SHA-512.
     .PARAMETER Destination
@@ -449,10 +452,15 @@ function Install-DevelopmentPackages {
 
 function Expand-DevelopmentArchive {
     <#
-    .SYNOPSIS
-    Extracts a verified official archive into an owned tool directory.
-    .PARAMETER Archive
-    Verified ZIP or tar archive.
+    .SYNOPSIS Extracts a verified official archive into an owned tool directory.
+    .DESCRIPTION 
+    Extracts a verified ZIP or tar archive into an owned tool directory. Supports both .zip and .tar.gz formats with optional strip-components to remove enclosing directories.
+    .PARAMETER Archive 
+    Verified ZIP or tar archive to extract.
+    .PARAMETER Destination 
+    Isolated destination directory where the archive will be extracted.
+    .PARAMETER StripComponents 
+    Number of enclosing directory levels to remove from the extracted path (default 0).
     .PARAMETER Destination
     Isolated destination.
     .PARAMETER StripComponents

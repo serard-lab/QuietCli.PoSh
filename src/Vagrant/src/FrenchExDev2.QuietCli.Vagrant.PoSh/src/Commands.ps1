@@ -1,30 +1,55 @@
 function ConvertFrom-QuietVagrantMachineReadableLine {
     <#
     .SYNOPSIS
-    Parses one --machine-readable line into its timestamp/target/type/data envelope, undoing Vagrant's comma/newline escaping.
+    Parses one --machine-readable line into its timestamp/target/type/data envelope.
     .DESCRIPTION
-    Vagrant's --machine-readable format is one event per line: timestamp,target,type,data... The 'data' part may
-    itself contain escaped commas (%!(VAGRANT_COMMA)) and escaped newline/carriage-return literals (\n/\r), which
-    this function undoes. Never throws on an unexpected shape (missing fields, non-numeric timestamp, a line
-    truncated at a chunk boundary) -- it returns $null instead, treating a cast failure the same way as a
-    missing field, since the format is documented by HashiCorp as partially stabilized.
-    .PARAMETER Line
-    One raw line already decoded from the native stdout stream, without its trailing newline.
-    .OUTPUTS
-    A [pscustomobject] with Timestamp/Machine/Type/Fields, or $null when the line could not be parsed.
+    Vagrant's escaped-comma token contains a literal comma, so data fields must be scanned
+    token-first rather than split on every comma. Escaped newline and carriage-return
+    sequences are decoded only after field boundaries have been identified.
     #>
     param([Parameter(Mandatory)][AllowNull()][AllowEmptyString()][string]$Line)
     try {
-        $parts = $Line.Split(',', 4)   # timestamp,target,type,data... -- at most 4 pieces; 'data' itself may still hold escaped commas
-        if ($parts.Count -lt 3) { return $null }
-        if (!$parts[2]) { return $null }
-        $unescape = { param($text) $text.Replace('%!(VAGRANT_COMMA)', ',').Replace('\n', "`n").Replace('\r', "`r") }
-        $fields = if ($parts.Count -eq 4) { $parts[3].Split(',') | ForEach-Object { & $unescape $_ } } else { @() }
+        $first = $Line.IndexOf(',')
+        if ($first -lt 1) { return $null }
+        $second = $Line.IndexOf(',', $first + 1)
+        if ($second -lt 0) { return $null }
+        $third = $Line.IndexOf(',', $second + 1)
+        if ($third -lt 0) { return $null }
+
+        $timestampText = $Line.Substring(0, $first)
+        $machineText = $Line.Substring($first + 1, $second - $first - 1)
+        $type = $Line.Substring($second + 1, $third - $second - 1)
+        if ([string]::IsNullOrEmpty($type)) { return $null }
+
+        $fields = [Collections.Generic.List[string]]::new()
+        $field = [Text.StringBuilder]::new()
+        $data = $Line.Substring($third + 1)
+        $escapedComma = '%!(VAGRANT_COMMA)'
+        for ($index = 0; $index -lt $data.Length;) {
+            if ($data.IndexOf($escapedComma, $index, [StringComparison]::Ordinal) -eq $index) {
+                [void]$field.Append(',')
+                $index += $escapedComma.Length
+                continue
+            }
+            $character = $data[$index]
+            if ($character -ceq ',') {
+                $fields.Add($field.ToString())
+                [void]$field.Clear()
+            } else {
+                [void]$field.Append($character)
+            }
+            $index++
+        }
+        if ($data.Length -gt 0) { $fields.Add($field.ToString()) }
+
+        for ($index = 0; $index -lt $fields.Count; $index++) {
+            $fields[$index] = $fields[$index].Replace('\n', "`n").Replace('\r', "`r")
+        }
         [pscustomobject]@{
-            Timestamp = [DateTimeOffset]::FromUnixTimeSeconds([long]$parts[0])
-            Machine   = if ($parts[1]) { $parts[1] } else { $null }
-            Type      = $parts[2]
-            Fields    = @($fields)
+            Timestamp = [DateTimeOffset]::FromUnixTimeSeconds([long]$timestampText)
+            Machine   = if ($machineText) { $machineText } else { $null }
+            Type      = $type
+            Fields    = @($fields.ToArray())
         }
     } catch {
         return $null
@@ -99,17 +124,21 @@ function New-QuietVagrantMachineReadablePlan {
     $arguments = @($Runtime.Request.ArgumentList) + '--machine-readable'
     $parseLine = Get-Command ConvertFrom-QuietVagrantMachineReadableLine -CommandType Function
     $getProvisioner = Get-Command Get-QuietVagrantProvisionerName -CommandType Function
+    # Capture the caller runtime under a distinct local name before creating the callback's closure.
+    # The callback's second parameter is the nested runtime; keeping the outer instance explicit
+    # ensures UI writes always target the caller's dashboard rather than the child invocation.
+    $outerRuntime = $Runtime
     $output = {
             param($e, $r)
             if ($e.Stream -ne 'stdout') { return }
             $parsed = & $parseLine $e.Text.TrimEnd("`r")
             if ($null -eq $parsed) { return }   # malformed/unrecognized line -- forward-compatible: never throw on an unknown shape
             [void]$r.Data.Add($parsed)
-            $Runtime.Emit($parsed.Type,$parsed)   # outer runtime captured by closure, not $r (the nested call's own runtime)
+            $outerRuntime.Emit($parsed.Type,$parsed)   # outer runtime captured by closure, not $r (the nested call's own runtime)
 
             # Lane model: each machine gets its own lane, keyed by name. Writing to a lane never disturbs any
             # other machine's lane, so interleaved output from several machines never blends onto one line.
-            if ($Runtime.Ui -and $parsed.Machine) {
+            if ($outerRuntime.Ui -and $parsed.Machine) {
                 $displayFields = @($parsed.Fields)
                 if ($parsed.Type -ceq 'ui' -and $parsed.Fields.Count -ge 2) {
                     $message = [string]$parsed.Fields[1]
@@ -125,8 +154,8 @@ function New-QuietVagrantMachineReadablePlan {
                     Type = $parsed.Type
                     Fields = $displayFields
                 }
-                $Runtime.Ui.Write($displayEvent, $parsed.Machine)
-                $Runtime.Ui.NewLine($parsed.Machine)
+                $outerRuntime.Ui.Write($displayEvent, $parsed.Machine)
+                $outerRuntime.Ui.NewLine($parsed.Machine)
             }
 
             $provisionerName=& $getProvisioner $parsed
@@ -136,15 +165,15 @@ function New-QuietVagrantMachineReadablePlan {
                 # there is no `if (-not $noProvision)` here: the absence of this event IS how --no-provision
                 # shows up, with zero branching in this handler.
                 $provisioner = [pscustomobject]@{ Kind = 'ProvisionerStarted'; Machine = $parsed.Machine; Provisioner = $provisionerName; Timestamp = $parsed.Timestamp }
-                $Runtime.Emit('ProvisionerStarted',$provisioner)
-                if ($Runtime.Ui -and $parsed.Machine) {
-                    $Runtime.Ui.Write([pscustomobject]@{
+                $outerRuntime.Emit('ProvisionerStarted',$provisioner)
+                if ($outerRuntime.Ui -and $parsed.Machine) {
+                    $outerRuntime.Ui.Write([pscustomobject]@{
                         Timestamp = $parsed.Timestamp
                         Machine = $parsed.Machine
                         Type = 'provision'
                         Fields = @("Running provisioner: $provisionerName")
                     }, $parsed.Machine)
-                    $Runtime.Ui.NewLine($parsed.Machine)
+                    $outerRuntime.Ui.NewLine($parsed.Machine)
                 }
             }
     }.GetNewClosure()

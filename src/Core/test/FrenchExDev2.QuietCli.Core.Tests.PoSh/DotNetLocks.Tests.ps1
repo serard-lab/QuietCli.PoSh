@@ -153,6 +153,36 @@ try {
         [IO.File]::WriteAllText($project,('<Project><Broken'+$random.Next()),[Text.UTF8Encoding]::new($false))
         Assert-LockRejection {Get-DotNetRuntimeFrameworkPlan -WorkspaceRoot $root -Path $project -Version 11.0.0} "Generated malformed XML seed 110105 case $case."
     }
+    # Optional lock-update modes have distinct write scopes and preserve pinned bases by default.
+    $defaultBase=@($saved.Platforms|ForEach-Object Base)
+    $defaultPlan=@(Update-DotNetCiLock -WorkspaceRoot $root -AlpineRuntimeVersion '10.0.15' -PlanOnly -Confirm:$false)
+    $defaultData=$defaultPlan[0].Text|ConvertFrom-Json -AsHashtable
+    Assert-DotNetLocks ($defaultPlan.Count -eq 1 -and $defaultData.AlpineRuntime -eq '10.0.15' -and
+        (@($defaultData.Platforms|ForEach-Object Base) -join '|') -ceq ($defaultBase -join '|') -and
+        (Get-Content $devPath -Raw -Encoding utf8|ConvertFrom-Json -AsHashtable).SdkVersion -eq '11.0.100') 'Default plan changes only CI lock data, honors the explicit Alpine runtime pin, and leaves base digests/development lock untouched.'
+    Assert-LockRejection {Update-DotNetCiLock -WorkspaceRoot $root -AlpineRuntimeVersion '9.0.99' -PlanOnly -Confirm:$false} 'An Alpine runtime outside the supported .NET 10 line is rejected.'
+
+    # Runtime framework discovery, target containment and version policy boundaries.
+    $nested=Join-Path $root 'src/fixture';$null=[IO.Directory]::CreateDirectory($nested)
+    $discovered=Join-Path $nested 'Discovered.csproj'
+    $discoveredXml='<Project><PropertyGroup><TargetFramework>net11.0</TargetFramework><RuntimeFrameworkVersion>11.0.0-rc.3</RuntimeFrameworkVersion></PropertyGroup></Project>'
+    [IO.File]::WriteAllText($discovered,$discoveredXml,[Text.UTF8Encoding]::new($false))
+    $discovery=@(Get-DotNetRuntimeFrameworkPlan -WorkspaceRoot $root -Version 11.0.0)
+    Assert-DotNetLocks (@($discovery|Where-Object Path -CEQ $discovered).Count -eq 1 -and $discovery[0].Text -ceq $discoveredXml.Replace('>11.0.0-rc.3<','>11.0.0<')) 'Default discovery finds source projects and plans only the requested framework.'
+    $outside=Join-Path ([IO.Path]::GetTempPath()) ('outside-'+[guid]::NewGuid().ToString('N')+'.csproj')
+    [IO.File]::WriteAllText($outside,$discoveredXml,[Text.UTF8Encoding]::new($false))
+    try {
+        Assert-LockRejection {Get-DotNetRuntimeFrameworkPlan -WorkspaceRoot $root -Path $outside -Version 11.0.0} 'Explicit project paths outside the checkout are rejected.'
+    } finally {Remove-Item -LiteralPath $outside -Force}
+    Assert-LockRejection {Get-DotNetRuntimeFrameworkPlan -WorkspaceRoot $root -Path $discovered -Version 10.0.0} 'Runtime version/framework mismatch is rejected.'
+    Assert-LockRejection {Get-DotNetRuntimeFrameworkPlan -WorkspaceRoot $root -Path $discovered -Version 11.0.0-rc.4} 'Runtime prereleases require explicit opt-in.'
+    $previewRuntime=Get-DotNetRuntimeFrameworkPlan -WorkspaceRoot $root -Path $discovered -Version 11.0.0-rc.4 -Preleases
+    Assert-DotNetLocks ($previewRuntime.Edits.Count -eq 1 -and $previewRuntime.Text.Contains('11.0.0-rc.4')) 'Explicit prerelease opt-in permits a same-framework runtime plan.'
+    Assert-LockRejection {Get-DotNetRuntimeFrameworkPlan -WorkspaceRoot $root -Path $discovered -Version 11.0.0 -Framework 'net10.0'} 'Framework selectors outside the exact version line are rejected.'
+    $wrongExtension=Join-Path $root 'fixture.xml'
+    [IO.File]::WriteAllText($wrongExtension,$discoveredXml,[Text.UTF8Encoding]::new($false))
+    Assert-LockRejection {Get-DotNetRuntimeFrameworkPlan -WorkspaceRoot $root -Path $wrongExtension -Version 11.0.0} 'Non-project target extensions are rejected.'
+    $countsRuntime=($discovery.Count+$previewRuntime.Edits.Count)
     # A portable SDK must never become a source/build identity input.
     Import-Module (Join-Path $PSScriptRoot '../../../../scripts/lib/SourceIdentity.psm1') -DisableNameChecking -ErrorAction Stop
     $ignored=Join-Path $root '.dotnet';$null=[IO.Directory]::CreateDirectory($ignored)

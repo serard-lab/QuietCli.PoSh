@@ -226,12 +226,34 @@ function ConvertTo-QuietScriptsTestReport {
     if($outcome -notin @('Passed','Failed')){$incomplete=$true}
     if($passed+$failed+$skipped -eq 0){$incomplete=$true}
     $cases=[Collections.Generic.List[object]]::new()
+    $failures=[Collections.Generic.List[object]]::new()
     foreach($test in @(Get-QuietScriptsTestValue $Result 'Tests')){
         if($null -eq $test){continue}
         $name=Get-QuietScriptsTestValue $test 'ExpandedPath';if([string]::IsNullOrEmpty($name)){$name=Get-QuietScriptsTestValue $test 'Name'}
         $block=Get-QuietScriptsTestValue $test 'ScriptBlock'
         $duration=Get-QuietScriptsTestValue $test 'Duration'
-        $cases.Add([ordered]@{Name=[string]$name;Result=[string](Get-QuietScriptsTestValue $test 'Result');File=[string](Get-QuietScriptsTestValue $block 'File');DurationMs=$(if($duration -is [TimeSpan]){[Math]::Round($duration.TotalMilliseconds,1)})})
+        $testResult=[string](Get-QuietScriptsTestValue $test 'Result')
+        $file=[string](Get-QuietScriptsTestValue $block 'File')
+        $cases.Add([ordered]@{Name=[string]$name;Result=$testResult;File=$file;DurationMs=$(if($duration -is [TimeSpan]){[Math]::Round($duration.TotalMilliseconds,1)})})
+        if($testResult -cne 'Failed'){continue}
+        foreach($record in @(Get-QuietScriptsTestValue $test 'ErrorRecord')){
+            if($null -eq $record){continue}
+            $message=[string](Get-QuietScriptsTestValue $record 'DisplayErrorMessage')
+            if([string]::IsNullOrWhiteSpace($message)){$message=[string]$record}
+            $stack=[string](Get-QuietScriptsTestValue $record 'DisplayStackTrace')
+            $failures.Add([ordered]@{Name=[string]$name;File=$file;Message=$message;StackTrace=$stack})
+        }
+    }
+    foreach($owner in @(Get-QuietScriptsTestValue $Result 'Containers')){
+        foreach($record in @(Get-QuietScriptsTestValue $owner 'ErrorRecord')){
+            if($null -eq $record){continue}
+            $failures.Add([ordered]@{
+                Name=[string](Get-QuietScriptsTestValue $owner 'Name')
+                File=[string](Get-QuietScriptsTestValue $owner 'Path')
+                Message=[string](Get-QuietScriptsTestValue $record 'DisplayErrorMessage')
+                StackTrace=[string](Get-QuietScriptsTestValue $record 'DisplayStackTrace')
+            })
+        }
     }
     $coverage=$null
     if($null -ne $CoverageTarget){
@@ -246,7 +268,7 @@ function ConvertTo-QuietScriptsTestReport {
         Project='Scripts.Tests';Kind=[string](Get-QuietScriptsTestValue $Plan 'Kind');State=$(if($success){'Success'}else{'Failed'})
         Passed=$passed;Failed=$failed;Skipped=$skipped;NotRun=$counts.NotRunCount;Total=$passed+$failed+$skipped
         Partial=[bool](Get-QuietScriptsTestValue $Plan 'Partial');Incomplete=[bool]$incomplete;Seed=$Seed
-        Files=[string[]]@(Get-QuietScriptsTestValue $Plan 'Files');Coverage=$coverage;Cases=$cases.ToArray()
+        Files=[string[]]@(Get-QuietScriptsTestValue $Plan 'Files');Coverage=$coverage;Cases=$cases.ToArray();Failures=$failures.ToArray()
     }
 }
 

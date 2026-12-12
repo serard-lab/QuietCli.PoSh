@@ -105,7 +105,7 @@ function Test-QuietCiCompanions {
     $next=Get-QuietCiModuleImagePlan $WorkspaceRoot linux-x64 Second $fragment @{} $inputPaths -ParentPlan $changed
     if($second.Fingerprint -ceq $next.Fingerprint){throw 'IntermediateImageChangeDidNotInvalidateChild'}
     $imageSource=(Get-Command Get-QuietCiModuleImagePlan).ScriptBlock.ToString()
-    $anchor='$core=if($ParentPlan){$ParentPlan}else{Get-QuietCiImagePlan $WorkspaceRoot $RuntimeIdentifier}'
+    $anchor='$core=if($ParentPlan) {$ParentPlan}else {Get-QuietCiImagePlan $WorkspaceRoot $RuntimeIdentifier}'
     if(!$imageSource.Contains($anchor)){throw 'CompanionParentMutationAnchorChanged'}
     $mutant=[scriptblock]::Create($imageSource.Replace($anchor,'$core=Get-QuietCiImagePlan $WorkspaceRoot $RuntimeIdentifier'))
     $bad1=& $mutant $WorkspaceRoot linux-x64 Second $fragment @{} $inputPaths -ParentPlan $first
