@@ -63,7 +63,7 @@ Describe 'Start-CiProcess' {
         $script:ciProcessDisposed = $false
         $failure = [InvalidOperationException]::new('synthetic process start failure')
         Mock -ModuleName $ciProcessModule.Name Start-CiProcessInstance { throw $failure }
-        Mock -ModuleName $ciProcessModule.Name Dispose-CiProcessInstance { $script:ciProcessDisposed = $true }
+        Mock -ModuleName $ciProcessModule.Name Invoke-DisposeCiProcessInstance { $script:ciProcessDisposed = $true }
         { Start-CiProcess -FilePath ([Environment]::ProcessPath) } |
             Should -Throw -ExpectedMessage 'synthetic process start failure'
         $script:ciProcessDisposed | Should -BeTrue
