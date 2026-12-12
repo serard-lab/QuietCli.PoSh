@@ -77,7 +77,7 @@
         @{
             Name = 'CommitWorkflowDocumentation'
             Module = 'lib/Commit-Workspace.psm1'
-            Functions = @('Test-QuietCommitWorkflowChanges')
+            Functions = @('Test-QuietCommitWorkflowChanges', 'Invoke-WorkspaceChecksForCommit')
             UnitTestFiles = @('unit/lib/Commit-Workspace.Tests.ps1')
             Break = 100
         }
