@@ -26,7 +26,7 @@ function ConvertFrom-QuietVagrantMachineReadableLine {
         $data = $Line.Substring($third + 1)
         $escapedComma = '%!(VAGRANT_COMMA)'
         for ($index = 0; $index -lt $data.Length;) {
-            if ($data.StartsWith($escapedComma, $index, [StringComparison]::Ordinal)) {
+            if ($data.IndexOf($escapedComma, $index, [StringComparison]::Ordinal) -eq $index) {
                 [void]$field.Append(',')
                 $index += $escapedComma.Length
                 continue
