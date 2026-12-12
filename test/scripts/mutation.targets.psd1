@@ -212,6 +212,13 @@
             Break = 100
         }
         @{
+            Name = 'CiProcess'
+            Module = 'lib/Ci.Process.psm1'
+            Functions = @('ConvertTo-CiArgument','Start-CiProcess')
+            UnitTestFiles = @('unit/lib/Ci.Process.Tests.ps1')
+            Break = 100
+        }
+        @{
             Name = 'CiImpact'
             Module = 'lib/CiImpact.psm1'
             Functions = @('Get-QuietCiImpact','Get-QuietCiDependentSmokes','Get-QuietCiDispatchImpact','Test-QuietDevelopReceipt','Add-QuietCiPullRequestSelection')
