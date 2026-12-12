@@ -217,6 +217,9 @@
             Functions = @('ConvertTo-CiArgument','Start-CiProcess')
             UnitTestFiles = @('unit/lib/Ci.Process.Tests.ps1')
             Break = 100
+            Equivalent = @(
+                @{Function='Start-CiProcess';Mutator='StringLiteral';Original="'Start owned process with inherited output streams'";Replacement="''";Reason='The ShouldProcess action message is only shown to the host under -WhatIf or -Confirm; it does not affect the start decision, process creation, or returned result.'}
+            )
         }
         @{
             Name = 'CiImpact'
