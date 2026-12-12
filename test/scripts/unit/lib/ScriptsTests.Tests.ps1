@@ -489,6 +489,57 @@ Describe 'ConvertTo-QuietScriptsTestReport' {
             return $report.State -in @('Success','Failed')
         }
     }
+
+    It 'converts failed test error records and ignores records from non-failed tests' {
+        $failedRecord=[pscustomobject]@{DisplayErrorMessage='specific failure';DisplayStackTrace='failed stack'}
+        $blankMessage=[pscustomobject]@{DisplayErrorMessage=' ';DisplayStackTrace='fallback stack'}
+        $ignoredRecord=[pscustomobject]@{DisplayErrorMessage='must not leak';DisplayStackTrace='ignored stack'}
+        $value=& $result 1 1 0 0 0 'Failed'
+        $value.Tests=@(
+            [pscustomobject]@{
+                ExpandedPath='D.failed'
+                Result='Failed'
+                ScriptBlock=[pscustomobject]@{File='failed.Tests.ps1'}
+                ErrorRecord=@($null,$failedRecord,$blankMessage)
+            }
+            [pscustomobject]@{
+                ExpandedPath='D.passed'
+                Result='Passed'
+                ScriptBlock=[pscustomobject]@{File='passed.Tests.ps1'}
+                ErrorRecord=@($ignoredRecord)
+            }
+        )
+
+        $report=ConvertTo-QuietScriptsTestReport -Result $value -Plan $plan
+        $report.Cases.Count|Should -Be 2
+        $report.Failures.Count|Should -Be 2
+        $report.Failures[0].Name|Should -BeExactly 'D.failed'
+        $report.Failures[0].File|Should -BeExactly 'failed.Tests.ps1'
+        $report.Failures[0].Message|Should -BeExactly 'specific failure'
+        $report.Failures[0].StackTrace|Should -BeExactly 'failed stack'
+        $report.Failures[1].Name|Should -BeExactly 'D.failed'
+        $report.Failures[1].File|Should -BeExactly 'failed.Tests.ps1'
+        $report.Failures[1].Message|Should -Not -BeNullOrEmpty
+        $report.Failures[1].StackTrace|Should -BeExactly 'fallback stack'
+        ($report.Failures|Where-Object {$_.Message -eq 'must not leak'}).Count|Should -Be 0
+    }
+
+    It 'converts container error records and skips null records' {
+        $containerRecord=[pscustomobject]@{DisplayErrorMessage='container setup failed';DisplayStackTrace='container stack'}
+        $value=& $result 1 0 0 0 1 'Failed'
+        $value|Add-Member -NotePropertyName Containers -NotePropertyValue @(
+            [pscustomobject]@{Name='setup container';Path='setup.Tests.ps1';ErrorRecord=@($null,$containerRecord)}
+            [pscustomobject]@{Name='clean container';Path='clean.Tests.ps1';ErrorRecord=@()}
+        )
+
+        $report=ConvertTo-QuietScriptsTestReport -Result $value -Plan $plan
+        $report.Failures.Count|Should -Be 1
+        $report.Failures[0].Name|Should -BeExactly 'setup container'
+        $report.Failures[0].File|Should -BeExactly 'setup.Tests.ps1'
+        $report.Failures[0].Message|Should -BeExactly 'container setup failed'
+        $report.Failures[0].StackTrace|Should -BeExactly 'container stack'
+    }
+
 }
 
 Describe 'Scripts test status transitions' {
