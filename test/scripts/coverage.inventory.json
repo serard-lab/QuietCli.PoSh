@@ -1,7 +1,6 @@
 {
   "SchemaVersion": 1,
   "Untested": [
-    "lib/BinaryHeaders.psm1::Get-QuietPeMachine",
     "lib/Ci.Process.psm1::ConvertTo-CiArgument",
     "lib/Ci.Process.psm1::Start-CiProcess",
     "lib/CiCompanionWorkers.psm1::Invoke-QuietCiCompanionWorkers",
