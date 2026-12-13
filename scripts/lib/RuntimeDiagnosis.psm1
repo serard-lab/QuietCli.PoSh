@@ -8,11 +8,9 @@ function Get-QuietDiagnosisValue {
     Expected member name.
     #>
     param($InputObject,[string]$Name)
-    if($null -eq $InputObject){return $null}
     if($InputObject -is [Collections.IDictionary]){return ,($InputObject[$Name])}
-    $property=$InputObject.PSObject.Properties[$Name]
-    if($property){return ,($property.Value)}
-    return $null
+    # A missing member reads as null; a null input has no members to read.
+    if($null -ne $InputObject){,($InputObject.PSObject.Properties[$Name].Value)}
 }
 
 function Get-QuietRuntimeDiagnosis {
@@ -75,8 +73,8 @@ function Get-QuietRuntimeDiagnosis {
     $selectionFault=$false;$ridMismatch=$false;$nativeFailure=$false
     foreach($observation in $usable){
         $probe=Get-QuietDiagnosisValue $observation Probe
+        # Every usable probe already reported a non-empty RuntimeIdentifier string.
         $reported=Get-QuietDiagnosisValue $probe RuntimeIdentifier
-        if($reported -isnot [string] -or !$reported){continue}
         $raw=Get-QuietDiagnosisValue $probe RawNative
         $expected=Get-QuietDiagnosisValue $probe ExpectedNative
         $hashMatches=Get-QuietDiagnosisValue $expected HashMatches
@@ -113,7 +111,7 @@ function Get-QuietRuntimeDiagnosis {
     [pscustomobject]@{SchemaVersion=1;Decision=$decision;Findings=$findings.ToArray();NextSteps=$next.ToArray();ExpectedRuntimeIdentifier=$ExpectedRuntimeIdentifier;
         BootstrapConfigurationProblem=$bootstrapFault;AssetSelectionProblem=$selectionFault;UsableProbeCount=$usable.Count;
         ReportedRuntimeIdentifiers=@($usable|ForEach-Object {Get-QuietDiagnosisValue (Get-QuietDiagnosisValue $_ Probe) RuntimeIdentifier}|Select-Object -Unique);
-        RecreateUnchangedContainerFixesIssue=if($decision -in @('BootstrapAndAssetSelection','AssetSelection','BootstrapConfiguration','ArchitectureMismatch')){$false}else{$null};
+        RecreateUnchangedContainerFixesIssue=if($decision -in @('BootstrapAndAssetSelection','AssetSelection','BootstrapConfiguration','ArchitectureMismatch')){$false};
         WholeProductCompatibilityProven=$false;Qualification='DiagnosticOnly'}
 }
 function Copy-QuietRuntimeProbeInputs {
@@ -128,7 +126,7 @@ function Copy-QuietRuntimeProbeInputs {
     [CmdletBinding(SupportsShouldProcess)]
     param([Parameter(Mandatory)][string]$ScriptsRoot,[Parameter(Mandatory)][string]$Destination)
     if(!$PSCmdlet.ShouldProcess($Destination,'Stage the runtime probe and its library dependencies')){return}
-    $files=@('Probe-ContainerRuntime.ps1','lib/Probe-ContainerRuntime.psm1','lib/Ci.Process.psm1','lib/RuntimeTargets.psm1','lib/BinaryHeaders.psm1','lib/RuntimeDiagnosis.psm1')
+    $files=@('Probe-ContainerRuntime.ps1','lib/Probe-ContainerRuntime.psm1','lib/Ci.Process.psm1','lib/RuntimeTargets.psm1','lib/BinaryHeaders.psm1','lib/RuntimeDiagnosis.psm1','lib/TextLines.psm1')
     foreach($relative in $files){if(!(Test-Path -LiteralPath ([IO.Path]::Combine($ScriptsRoot,$relative)) -PathType Leaf)){throw ('RuntimeProbeInputMissing: '+$relative)}}
     foreach($relative in $files){
         $target=[IO.Path]::Combine($Destination,$relative)

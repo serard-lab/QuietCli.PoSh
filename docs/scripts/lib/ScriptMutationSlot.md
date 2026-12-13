@@ -46,7 +46,7 @@ Reusing a process is only sound if every run starts from the same state. Environ
 Tests:
 
 - `test/scripts/unit/lib/ScriptMutationSlot.Tests.ps1` (39 tests): the job protocol and its rejections, including an empty phase, crash, timeout and corruption outcomes, the pinned-Pester check (none, another version, two copies), stop and kill, state restore and module unloading by root (a sibling sharing the prefix is not under the root);
-- `test/scripts/integration/lib/ScriptMutationSlot.Tests.ps1`: real workers running several jobs in one process, reloading an edited library, bail, phases that add up, bail across phases, a phase that selects nothing, a crash that keeps the worker serving, corruption after Pester is unloaded, a deadline kill, a clean stop, and recovery from an exclusive Windows lock on a job file.
+- `test/scripts/integration/lib/ScriptMutationSlot.Tests.ps1`: real workers running several jobs in one process, reloading an edited library, bail, phases that add up, bail across phases, a phase that selects nothing, a crash that keeps the worker serving, a deadline kill, a clean stop, and recovery from an exclusive Windows lock on a job file.
 
 The library is itself a mutation target.
 

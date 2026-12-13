@@ -142,6 +142,16 @@ See the [layout and selective-CI contract](
 ).
 <!-- grouped-layout-review:end -->
 
+## Mutation gate repair (2026-12-12)
+
+The `CommitWorkflowDocumentation` mutation gate failed in CI because its baseline crashed: the commit checks were nested inside `Invoke-QuietScriptCommitWorkspace`, so `Invoke-WorkspaceChecksForCommit` did not exist at module scope and the unit mocks could not find it. The helpers now live at module scope after the main function, and the main body is otherwise unchanged. The earlier restoration review above is historical evidence and no longer describes the file byte-for-byte.
+
+- Child-process command quoting uses `[Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent` instead of hand-written doubled quotes.
+- The in-process registry call moved behind `Invoke-QuietWorkspaceRegistry`, a seam that the unit tests mock and that also has a direct test against a fake registry script.
+- Unit tests cover the child command, skip escaping, checks and errors from child output, and the in-process sync decision (`test/scripts/unit/lib/Commit-Workspace.Tests.ps1`).
+- Evidence: unit file 15/15 passed; `Invoke-ScriptsMutation.ps1 -Target CommitWorkflowDocumentation` killed 73 of 73 mutants (100%, break 100%).
+- Verdict: accepted. The change restores the mutation baseline and gate without changing the commit contract.
+
 <!-- credits:begin -->
 ## Credits
 

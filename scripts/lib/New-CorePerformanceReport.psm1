@@ -1,3 +1,4 @@
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'TextLines.psm1')) -DisableNameChecking -ErrorAction Stop
 function Invoke-QuietScriptNewCorePerformanceReport {
 <#
 .SYNOPSIS
@@ -335,7 +336,7 @@ if($gaps.Count){foreach($gap in $gaps){[void]$text.AppendLine('- '+(ConvertTo-Re
 $markdown=[IO.Path]::Combine($OutputDirectory,'PERFORMANCES_RESULTS.md')
 $jsonPath=[IO.Path]::Combine($OutputDirectory,'PERFORMANCES_RESULTS.json')
 $htmlPath=[IO.Path]::Combine($OutputDirectory,'PERFORMANCES_RESULTS.html')
-$source=$text.ToString().Replace("`r`n","`n")
+$source=ConvertTo-QuietLfText $text.ToString()
 $slot=[regex]'<!--quiet-chart:(\d+)-->'
 $markdownText=$slot.Replace($source,{param($match)$charts[[int]$match.Groups[1].Value].Mermaid})
 [void][IO.File]::WriteAllTextAsync($markdown,$markdownText,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
@@ -358,7 +359,7 @@ details{margin:1rem 0}summary{cursor:pointer;font-weight:600;color:var(--title)}
 </style></head><body><main>
 '@
 $html+=$body+"`n</main></body></html>`n"
-[IO.File]::WriteAllText($htmlPath,$html.Replace("`r`n","`n"),[Text.UTF8Encoding]::new($false))
+[IO.File]::WriteAllText($htmlPath,(ConvertTo-QuietLfText $html),[Text.UTF8Encoding]::new($false))
 $workloadRecords=@(foreach($workloadRow in $workloads){
     $s=$workloadRow.Statistics
     [ordered]@{Host=$workloadRow.Host;Workload=$workloadRow.Workload;Measure=$workloadRow.Measure;Variant=$workloadRow.Variant;Phase=$workloadRow.Phase;Instrumented=$workloadRow.Instrumented;Source=$workloadRow.Source;Limits=$workloadRow.Limits;Count=$(if($s){$s.Count}else{0});Min=$(if($s){$s.Min});Q1=$(if($s){$s.Q1});Median=$(if($s){$s.Median});Q3=$(if($s){$s.Q3});Max=$(if($s){$s.Max});Iqr=$(if($s){$s.Iqr});P95=$(if($s){$s.P95});P95IsMax=$(if($s){$s.P95IsMax})}

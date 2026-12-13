@@ -199,6 +199,7 @@ $plan=& $env:PLAN_SCRIPT -Suite Core -RuntimeIdentifier linux-x64 -PlanOnly
         [void][IO.Directory]::CreateDirectory($lib)
         Copy-Item -LiteralPath ([IO.Path]::Combine($root,'scripts','Export-CiImageBundle.ps1')) -Destination $scripts
         Copy-Item -LiteralPath ([IO.Path]::Combine($root,'scripts','lib','WorkspaceJson.psm1')) -Destination ([IO.Path]::Combine($lib,'Common.psm1'))
+        Copy-Item -LiteralPath ([IO.Path]::Combine($root,'scripts','lib','TextLines.psm1')) -Destination $lib
         $null=New-QuietTestFile ([IO.Path]::Combine($lib,'CiCompanions.psm1')) @'
 function Read-QuietCiCompanions { param($WorkspaceRoot) @{} }
 function Invoke-QuietCiSuiteImages {
@@ -482,7 +483,12 @@ Describe 'Shared PR build artifact' {
         @($build).Count|Should -Be 1
         $build['if']|Should -BeExactly "steps.build_cache.outputs.cache-hit != 'true'"
         $cache=$steps|Where-Object {$_['id'] -ceq 'build_cache'}
-        $cache['with']['key']|Should -Match 'github\.sha'
+        # Content-addressed key: reused across commits and PRs until build inputs change, never per SHA or run.
+        $key=[string]$cache['with']['key']
+        $key|Should -Match '^quietcli-pr-build-v\d+-'
+        $key|Should -Match 'hashFiles\('
+        $key|Should -Not -Match 'github\.(sha|run_id|run_number|run_attempt)'
+        $key|Should -Match '-products-\$\{\{ needs\.plan\.outputs\.run_products \}\}-baseline-\$\{\{ needs\.plan\.outputs\.run_readytorun \}\}$'
         $cache['with'].ContainsKey('restore-keys')|Should -BeFalse
         $job['outputs']['artifact']|Should -BeExactly '${{ steps.upload.outputs.artifact-id }}'
         $verify=& $stepIndex $job {param($step)$step['run'] -match 'Sync-CiBuildArtifact.ps1 -Mode Verify'}
@@ -556,6 +562,7 @@ $plan=& $env:PLAN_SCRIPT -Suite Core -RuntimeIdentifier linux-x64 -PlanOnly
         [void][IO.Directory]::CreateDirectory($lib)
         Copy-Item -LiteralPath ([IO.Path]::Combine($root,'scripts','Export-CiImageBundle.ps1')) -Destination $scripts
         Copy-Item -LiteralPath ([IO.Path]::Combine($root,'scripts','lib','WorkspaceJson.psm1')) -Destination ([IO.Path]::Combine($lib,'Common.psm1'))
+        Copy-Item -LiteralPath ([IO.Path]::Combine($root,'scripts','lib','TextLines.psm1')) -Destination $lib
         $null=New-QuietTestFile ([IO.Path]::Combine($lib,'CiCompanions.psm1')) @'
 function Read-QuietCiCompanions { param($WorkspaceRoot) @{} }
 function Invoke-QuietCiSuiteImages {
@@ -839,7 +846,12 @@ Describe 'Shared PR build artifact' {
         @($build).Count|Should -Be 1
         $build['if']|Should -BeExactly "steps.build_cache.outputs.cache-hit != 'true'"
         $cache=$steps|Where-Object {$_['id'] -ceq 'build_cache'}
-        $cache['with']['key']|Should -Match 'github\.sha'
+        # Content-addressed key: reused across commits and PRs until build inputs change, never per SHA or run.
+        $key=[string]$cache['with']['key']
+        $key|Should -Match '^quietcli-pr-build-v\d+-'
+        $key|Should -Match 'hashFiles\('
+        $key|Should -Not -Match 'github\.(sha|run_id|run_number|run_attempt)'
+        $key|Should -Match '-products-\$\{\{ needs\.plan\.outputs\.run_products \}\}-baseline-\$\{\{ needs\.plan\.outputs\.run_readytorun \}\}$'
         $cache['with'].ContainsKey('restore-keys')|Should -BeFalse
         $job['outputs']['artifact']|Should -BeExactly '${{ steps.upload.outputs.artifact-id }}'
         $verify=& $stepIndex $job {param($step)$step['run'] -match 'Sync-CiBuildArtifact.ps1 -Mode Verify'}

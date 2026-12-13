@@ -24,7 +24,7 @@ function Get-ModuleWorkstationStatus {
     $cache=[IO.Path]::Combine((Get-ModuleWorkstationCacheRoot),$Name)
     $preferred=if($Name -eq 'Git'){
         [IO.Path]::Combine($cache,$(if($Target.Id -eq 'windows'){'git/cmd/git.exe'}else{'git/bin/git'}))
-    }elseif($Target.Id -eq 'windows'){'C:/HashiCorp/Vagrant/bin/vagrant.exe'}else{$null}
+    }elseif($Target.Id -eq 'windows'){'C:/HashiCorp/Vagrant/bin/vagrant.exe'}
     $application=Find-DevelopmentApplication $Name.ToLowerInvariant() $preferred
     $version=$null;$toolReady=$false
     if($application){
@@ -83,6 +83,13 @@ function Save-ModuleWorkstationDownload {
     & $development {param($artifact,$destination) Get-DevelopmentArchive $artifact.Url $artifact.SHA256 $destination} $artifact $destination
 }
 
+function Get-ModuleWorkstationUserName {
+    <# .SYNOPSIS
+    Returns the account running the installation; a seam so root and non-root installs are both testable.
+    #>
+    [Environment]::UserName
+}
+
 function Install-ModuleWorkstationTool {
     <#
     .SYNOPSIS
@@ -107,7 +114,7 @@ function Install-ModuleWorkstationTool {
     }
     $tool=$Target.Manager
     $arguments=if($tool -eq 'apt-get'){@('install','-y','--no-install-recommends',$archive)}else{@('install','-y',$archive)}
-    if([Environment]::UserName -cne 'root'){$arguments=@('-n',$tool)+$arguments;$tool='sudo'}
+    if((Get-ModuleWorkstationUserName) -cne 'root'){$arguments=@('-n',$tool)+$arguments;$tool='sudo'}
     $null=Invoke-DevelopmentCommand $tool $arguments
     $false
 }

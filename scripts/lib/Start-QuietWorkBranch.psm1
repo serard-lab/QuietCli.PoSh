@@ -38,7 +38,7 @@ function Invoke-QuietScriptStartQuietWorkBranch {
         [Parameter(Mandatory,ParameterSetName='Kind')][string]$Name,
         [string]$WorkspaceRoot=([IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot,'..','..'))),
         [string]$BaseBranch='develop',
-        [ValidatePattern('^[A-Za-z0-9._-]+$')][string]$Remote='origin',
+        [ValidatePattern('\A[A-Za-z0-9._-]+\z')][string]$Remote='origin',
         [string]$ShelfName
     )
     $ErrorActionPreference='Stop'
@@ -57,7 +57,7 @@ function Invoke-QuietScriptStartQuietWorkBranch {
             if($loaded -and $loaded.Path -cne $expected){throw ('WorkBranchModulePathMismatch: '+$module+'; start a fresh session.')}
             $scope=if($module -eq 'Core'){'Global'}else{'Local'}
             if(!$loaded -or $module -eq 'Core'){Import-Module $manifest -Scope $scope -ErrorAction Stop -DisableNameChecking}
-            if((Get-Module "FrenchExDev2.QuietCli.$module.PoSh").Path -cne $expected){throw 'WorkBranchModulePathMismatch'}
+            if((Get-Module "FrenchExDev2.QuietCli.$module.PoSh").Path -cne $expected){throw ('WorkBranchModulePathMismatch: '+$module)}
         }
     }finally{$WhatIfPreference=$savedWhatIf;$ConfirmPreference=$savedConfirm}
 
@@ -73,7 +73,8 @@ function Invoke-QuietScriptStartQuietWorkBranch {
             param($record,$runtime)
             if($record.Stream -ne 'stdout'){return}
             if($runtime.Data.Length+$record.Text.Length -gt 65536){throw 'WorkBranchMetadataTooLarge'}
-            [void]$runtime.Data.AppendLine($record.Text)
+            # An explicit LF keeps the bound and the returned text identical on every platform.
+            [void]$runtime.Data.Append($record.Text).Append("`n")
         } -Complete {param($runtime) $runtime.Data.ToString().TrimEnd()} -FilePath git -ArgumentList $Arguments
         if($result.Outcome -ne 'Success' -or !$result.Completeness.Source -or !$result.Completeness.Analysis -or $result.Error.Count){throw ('WorkBranchGitFailed: '+$Arguments[0])}
         return [string]$result.Data
@@ -97,7 +98,7 @@ function Invoke-QuietScriptStartQuietWorkBranch {
         param([AllowEmptyCollection()][object[]]$Entries=@())
         @(foreach($entry in $Entries){
             $path=(Resolve-QuietWorkspacePath -WorkspaceRoot $WorkspaceRoot -RelativePath $entry.Path)
-            [pscustomobject]@{Path=$entry.Path;Status=$entry.Status;Hash=if(Test-Path -LiteralPath $path -PathType Leaf){(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash}else{$null}}
+            [pscustomobject]@{Path=$entry.Path;Status=$entry.Status;Hash=if(Test-Path -LiteralPath $path -PathType Leaf){(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash}}
         })
     }
 
@@ -115,7 +116,7 @@ function Invoke-QuietScriptStartQuietWorkBranch {
     $originalBranch=$status.Branch
     $files=@(Get-QuietWorkBranchFileStates -Entries @($status.Entries))
     $shelf=$null
-    $created=$false
+    # Every step that can fail runs before the branch is created, so the recovery never leaves a half-created branch.
     try{
         if($files.Count){
             if(!$ShelfName){$ShelfName='quietcli-shelf-before-'+$Branch+'-'+[DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss')}
@@ -132,10 +133,8 @@ function Invoke-QuietScriptStartQuietWorkBranch {
         $remoteCommit=$null
         if(!$remoteHeads.TryGetValue('refs/heads/'+$BaseBranch,[ref]$remoteCommit) -or $remoteCommit -cne $baseCommit){throw ('WorkBranchBaseDiffersFromRemote: '+$BaseBranch+' '+$baseCommit+' vs '+$Remote+' '+$remoteCommit)}
         $null=Invoke-QuietWorkBranchGit @('switch','--no-track','-c',$Branch,$BaseBranch)
-        $created=$true
     }catch{
         $failure=$_.Exception.Message
-        if($created){throw}
         $recovery=try{
             $null=Invoke-QuietWorkBranchGit @('switch',$originalBranch)
             if($shelf){
@@ -147,7 +146,10 @@ function Invoke-QuietScriptStartQuietWorkBranch {
         }
         throw ($failure+' | '+$recovery)
     }
-    if($shelf){$null=Invoke-QuietWorkBranchGit @('stash','apply','--index',$shelf)}
+    if($shelf){
+        try{$null=Invoke-QuietWorkBranchGit @('stash','apply','--index',$shelf)}
+        catch{throw ($_.Exception.Message+' | '+$Branch+' created; pending work kept in shelf '+$shelf+' ('+$ShelfName+'); restore it with git stash apply --index '+$shelf)}
+    }
     $restored=Get-QuietWorkBranchStatus
     if($restored.Branch -cne $Branch -or $restored.Counts.Conflicted){throw ('WorkBranchRestoreFailed: shelf '+$shelf+' retained')}
     $changed=@(Compare-QuietWorkBranchShelf -Before $files -After @(Get-QuietWorkBranchFileStates -Entries @($restored.Entries)))

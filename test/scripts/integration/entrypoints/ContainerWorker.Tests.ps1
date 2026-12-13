@@ -13,7 +13,7 @@ BeforeAll {
     $fixtureLib = [IO.Path]::Combine($fixtureScripts,'lib')
     [void][IO.Directory]::CreateDirectory($fixtureLib)
     Copy-Item -LiteralPath ([IO.Path]::Combine($scripts,'Invoke-ContainerWorker.ps1')) -Destination $fixtureScripts
-    foreach ($name in 'CiCompanions','WorkspaceJson','WorkspaceLayout','WorkspaceProjects') {
+    foreach ($name in 'CiCompanions','TextLines','WorkspaceJson','WorkspaceLayout','WorkspaceProjects') {
         Copy-Item -LiteralPath ([IO.Path]::Combine($scripts,'lib',"$name.psm1")) -Destination $fixtureLib
     }
     $support = [IO.Path]::Combine($PSScriptRoot,'..','..','support','ContainerWorker.Fixture.psm1')

@@ -1,5 +1,6 @@
 #Objective: Export and synchronize an explicit extension inventory through the selected editor CLI.
 #requires -Version 7.6
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'TextLines.psm1')) -DisableNameChecking -ErrorAction Stop
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'Ci.Process.psm1')) -DisableNameChecking -ErrorAction Stop
 
 function Resolve-DevelopmentEditorCli {
@@ -146,7 +147,7 @@ function Export-EditorExtensionManifest {
     }
     $version=Invoke-DevelopmentEditorCli $Cli @('--version')
     $document=[ordered]@{SchemaVersion=1;SourceEditor=$Cli.Channel;SourceEditorVersion=($version.Lines|Select-Object -First 1);ExportedUtc=[DateTimeOffset]::UtcNow.ToString('o');Extensions=$entries}
-    $text=($document|ConvertTo-Json -Depth 6).Replace("`r`n","`n")+"`n"
+    $text=(ConvertTo-QuietLfText ($document|ConvertTo-Json -Depth 6))+"`n"
     [void][IO.Directory]::CreateDirectory((Split-Path ([IO.Path]::GetFullPath($Path)) -Parent))
     $temporary=$Path+'.'+[guid]::NewGuid().ToString('N')+'.tmp'
     try{[void][IO.File]::WriteAllTextAsync($temporary,$text,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult();[IO.File]::Move($temporary,$Path,$true)}finally{if(Test-Path -LiteralPath $temporary){Remove-Item -LiteralPath $temporary}}

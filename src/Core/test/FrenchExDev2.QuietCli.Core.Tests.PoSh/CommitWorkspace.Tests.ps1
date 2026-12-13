@@ -78,7 +78,7 @@ function Invoke-QuietCoreTests {
     Copy-Item -LiteralPath (Join-Path (Split-Path $RealScriptsPath -Parent) 'docs/scripts/Sync-ScriptsReadme.md') -Destination $docsScriptsDirectory
     [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($scriptsDirectory,'lib'))
     [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($docsScriptsDirectory,'lib'))
-    Copy-Item -LiteralPath ([IO.Path]::Combine($RealScriptsPath,'lib/Sync-ScriptsReadme.psm1')) -Destination ([IO.Path]::Combine($scriptsDirectory,'lib'))
+    foreach ($name in 'lib/Sync-ScriptsReadme.psm1','lib/TextLines.psm1') { Copy-Item -LiteralPath ([IO.Path]::Combine($RealScriptsPath,$name)) -Destination ([IO.Path]::Combine($scriptsDirectory,'lib')) }
     Copy-Item -LiteralPath ([IO.Path]::Combine([IO.Path]::GetDirectoryName($RealScriptsPath),'docs/scripts/lib/Sync-ScriptsReadme.md')) -Destination ([IO.Path]::Combine($docsScriptsDirectory,'lib'))
     [void][IO.Directory]::CreateDirectory((Join-Path $path build))
     Write-WorkspaceJson (Join-Path $path build/script-shouldprocess.json) @{SchemaVersion=1;LegacyPaths=@();ReadOnlyExceptions=@()}
@@ -107,35 +107,6 @@ function Get-QuietCommitWorkspaceHeadRevision {
     #>
     param([Parameter(Mandatory)][string]$Path)
     (& git -C $Path rev-parse HEAD).Trim()
-}
-
-function Test-QuietByteCountParsing {
-    <#
-    .SYNOPSIS
-    Checks Common.ps1's ConvertTo-QuietByteCount against decimal and binary units, a bare integer
-    and invalid input, independently of any fixture repository.
-    #>
-    foreach ($case in @(
-        @{ Size = '750'; Expected = 750L },
-        @{ Size = '500KB'; Expected = 500000L },
-        @{ Size = '1 MiB'; Expected = 1048576L },
-        @{ Size = '2GiB'; Expected = 2147483648L },
-        @{ Size = '1TB'; Expected = 1000000000000L },
-        @{ Size = '0'; Expected = 0L }
-    )) {
-        $actual = ConvertTo-QuietByteCount $case.Size
-        if ($actual -ne $case.Expected) { throw ("ByteCountParseFailed: size=$($case.Size) expected=$($case.Expected) actual=$actual") }
-    }
-    foreach ($invalid in @('abc', '-5', '5XB')) {
-        $threw = $false
-        try { $null = ConvertTo-QuietByteCount $invalid } catch { $threw = $_.Exception.Message -ceq ('QuietByteCountInvalid: ' + $invalid) }
-        if (!$threw) { throw ("ByteCountParseAcceptedInvalidInput: $invalid") }
-    }
-    # An empty string never reaches the function body - PowerShell's own Mandatory binding rejects
-    # it first, with a locale-dependent message, so only presence of a failure is asserted here.
-    $threw = $false
-    try { $null = ConvertTo-QuietByteCount '' } catch { $threw = $true }
-    if (!$threw) { throw 'ByteCountParseAcceptedEmptyString' }
 }
 
 function Test-QuietCommitWorkspace {
@@ -380,8 +351,6 @@ function Test-QuietCommitWorkspace {
             if (!$expectWarning -and $matching.Count) { throw ("CommitFileSnifferPropertyFalsePositive: seed=260779 round=$round size=$size") }
         }
     }
-
-    Test-QuietByteCountParsing
 
     if($CandidatePath){
         $null=& $verify $CandidatePath $fixtureRoot $realScripts $utf8

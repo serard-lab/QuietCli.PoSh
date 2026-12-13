@@ -1,5 +1,6 @@
 
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'WorkspaceLayout.psm1')) -DisableNameChecking -ErrorAction Stop
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'ReleaseGit.psm1')) -DisableNameChecking -ErrorAction Stop
 function Invoke-QuietScriptInvokeQuietRelease {
 #requires -Version 7.6
 <#
@@ -74,30 +75,12 @@ $scriptDirectory=[IO.Path]::GetDirectoryName($PSScriptRoot)
 function Invoke-QuietReleaseGit {
     <#
     .SYNOPSIS
-    Runs one explicit Git operation, retaining bounded metadata lines, first value and output presence.
+    Runs one explicit Git operation of the release flow through the shared bounded release Git runner.
     .PARAMETER Arguments
     Exact native arguments; no shell expansion or implicit retries.
     #>
     param([string[]]$Arguments)
-    $result=quiet -AsObject -C release-flow -WorkingDirectory $WorkspaceRoot -RecordDelimiter "`n" `
-        -Data @{Value='';HasOutput=$false;Lines=[Collections.Generic.List[string]]::new();Bytes=0L} -Output {
-            param($processEvent,$runtime)
-            if($processEvent.Stream -ne 'stdout'){return}
-            $line=$processEvent.Text.TrimEnd([char[]]"`r`n")
-            if(!$line.Length){return}
-            $runtime.Data.Bytes+=[Text.Encoding]::UTF8.GetByteCount($line)
-            if($runtime.Data.Lines.Count -ge 50000 -or $runtime.Data.Bytes -gt 4MB){throw 'ReleaseGitMetadataLimitExceeded'}
-            $runtime.Data.Lines.Add($line)
-            if(!$runtime.Data.HasOutput){
-                if($line.Length -gt 4096){throw 'ReleaseGitValueTooLong'}
-                $runtime.Data.Value=$line
-            }
-            $runtime.Data.HasOutput=$true
-        } -Complete {param($runtime) $runtime.Data} -FilePath git -ArgumentList $Arguments
-    if($result.Outcome -ne 'Success' -or $result.Execution.Native.ExitCode -ne 0 -or !$result.Completeness.Source -or !$result.Completeness.Analysis -or @($result.Error).Count){
-        throw "ReleaseFlowGitFailed: $($Arguments[0]); $($result.Outcome). No retry was attempted."
-    }
-    return $result.Data
+    Invoke-QuietReleaseGitOperation -WorkspaceRoot $WorkspaceRoot -Label 'release-flow' -FailureCode 'ReleaseFlowGitFailed' -Arguments $Arguments
 }
 
 $repository=(Invoke-QuietReleaseGit @('rev-parse','--show-toplevel')).Value
@@ -107,10 +90,7 @@ $options=@{WorkspaceRoot=$WorkspaceRoot;Merge=$Merge;PollSeconds=$PollSeconds;Ti
     GitCommand={param($arguments) Invoke-QuietReleaseGit -Arguments $arguments}
     CommitCommand={
         param($root,$message,$paths)
-        $allowed=@($paths)
-        $changed=@((Invoke-QuietReleaseGit @('diff','--name-only','HEAD')).Lines)
-        if(@($changed|Where-Object {$_ -cnotin $allowed}).Count){throw 'ReleaseUnrelatedChangesBeforeCommit'}
-        $null=Invoke-QuietReleaseGit (@('add','--')+$allowed)
+        Add-QuietReleaseCommitPaths -GitCommand {param($arguments) Invoke-QuietReleaseGit -Arguments $arguments} -Paths $paths
         & ([IO.Path]::Combine($scriptDirectory,'Commit-Workspace.ps1')) -WorkspaceRoot $root -NoAll -Message $message -Confirm:$false|Out-Null
     }
     PushBranchCommand={

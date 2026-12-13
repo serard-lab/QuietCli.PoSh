@@ -118,6 +118,35 @@ Example:
   phase-two "replacement race" re-validation specifically (i.e. mutating a file on disk between phase
   one and phase two of a single run) — that TOCTOU-mitigation code path appears to rely on manual
   review rather than an automated regression test.
+- Unit tests (2026-12-12): `test/scripts/unit/lib/Test-WorkspacePackage.Tests.ps1` builds package
+  sets in TestDrive with a `Get-QuietWorkspaceProjects` double. It covers:
+  - every named refusal of phase one;
+  - the unsafe-path corpus and the names close to reserved ones;
+  - patched end-of-directory fields, including a forged record inside the archive comment;
+  - the exact file, size and count limits;
+  - the phase-two replacement race: a `Get-Content` double replaces the first module's archive while
+    the second manifest is read, after the first was validated;
+  - `-TestImport` with `Import-Module`/`Get-QuietHandler` doubles, including restoring `PSModulePath`
+    on failure;
+  - the release of every archive handle: after a run, each archive opens with exclusive access
+    (a sharing violation on Windows, the .NET shared file lock on Linux, if a handle leaked);
+  - an entry whose decompressed data exceeds its directory size is refused and nothing is extracted.
+    Depending on the .NET runtime patch, the reader's CRC check or the library's own hash check
+    refuses it first; the test accepts either.
+
+  The `WorkspacePackageVerification` mutation target holds the command to `Break = 100`. Fixes made
+  while writing them:
+  - The file hash pattern `^[A-F0-9]{64}$` accepted a trailing newline; it is now anchored with
+    `\A...\z`. The later hash comparison already rejected such a file, so this was lax rather than
+    exploitable.
+  - A path segment longer than 255 characters passed validation, then failed extraction with a raw
+    IOException after part of the set was already written. Such a segment is now `ArchiveUnsafePath`,
+    rejected before anything is extracted.
+  - `ImportedModules` was `$null` instead of an empty array without `-TestImport`.
+- Known behavior: a failure during phase two (for example `ArchiveChangedAfterValidation`) leaves the
+  partially populated `ExtractionDirectory` in place. A rerun then requires a new destination
+  (`ExtractionDirectoryAlreadyExists`). The 512-character path limit applies to the archive entry
+  name, module folder included, so the effective limit for a declared path is shorter.
 - No other security concerns beyond the above: the comment "Hashes alone do not authenticate their
   author" (doc comment, `PackageDirectory`) correctly sets expectations that this script verifies
   integrity, not provenance/signing — consistent with the `Authenticated=$false` field always present
@@ -126,10 +155,9 @@ Example:
 ## Verdict
 
 This is the strongest-designed script in this review batch — careful, defense-in-depth path and
-size validation with genuine fuzz-test coverage for its core security job. The one gap worth closing
-is a regression test for the phase-two "replacement race" re-validation path (mutate a file between
-phase one and two in a test) and for the `-TestImport` code path, since both currently rely on manual
-review rather than automated tests.
+size validation with genuine fuzz-test coverage for its core security job. The phase-two
+replacement race and `-TestImport` now have unit regressions. The remaining gap is cleaning up, or
+explicitly retaining as evidence, a partial extraction after a phase-two failure.
 
 <!-- script-contract:begin -->
 ## Execution contract

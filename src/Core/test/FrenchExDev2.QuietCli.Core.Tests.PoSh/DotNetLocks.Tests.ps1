@@ -203,7 +203,7 @@ try {
             if(!$source.Contains($mutation[1])){throw "Invalid lock mutation anchor: $($mutation[0])"}
             $mutantRoot=Join-Path $root ('mutant-'+$mutation[0]);$null=[IO.Directory]::CreateDirectory($mutantRoot)
             $mutant=Join-Path $mutantRoot 'DotNetLocks.psm1'
-            Copy-Item -LiteralPath (Join-Path (Split-Path $ModulePath -Parent) 'DotNetReadiness.psm1') -Destination $mutantRoot
+            foreach($dependency in 'DotNetReadiness.psm1','TextLines.psm1'){Copy-Item -LiteralPath ([IO.Path]::Combine((Split-Path $ModulePath -Parent),$dependency)) -Destination $mutantRoot}
             [IO.File]::WriteAllText($mutant,$source.Replace($mutation[1],$mutation[2]),[Text.UTF8Encoding]::new($false))
             $detected=$false
             try{$null=& $PSCommandPath -ModulePath $mutant -NoMutations -Confirm:$false}catch{

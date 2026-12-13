@@ -58,6 +58,10 @@ export of staged sources and documents; unstaged files are outside that snapshot
 The generator is documented and indexed by the same rule it enforces. Check and apply modes keep
 their existing side-effect boundary; working-tree and staged-snapshot checks use one script set.
 
+## Line endings
+
+Line endings are normalized through [`ConvertTo-QuietLfText`](TextLines.md) from [TextLines](TextLines.md), the repository's shared line-ending rule, instead of a local copy of the same CRLF and lone-CR replacement.
+
 <!-- script-contract:begin -->
 ## Execution contract
 

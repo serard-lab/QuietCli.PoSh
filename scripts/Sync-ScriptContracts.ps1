@@ -10,6 +10,7 @@ Removes objective headers/announcements, applies missing guards and regenerates 
 [CmdletBinding(SupportsShouldProcess)]
 param([string]$WorkspaceRoot=(Split-Path $PSScriptRoot -Parent),[switch]$Apply)
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/WorkspaceLayout.psm1')) -DisableNameChecking -ErrorAction Stop
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/TextLines.psm1')) -DisableNameChecking -ErrorAction Stop
 
 $ErrorActionPreference='Stop'
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/ScriptReview.psm1')) -DisableNameChecking -ErrorAction Stop
@@ -19,7 +20,7 @@ $changes=0
 foreach($entry in $entries){
     $path=(Resolve-QuietWorkspacePath -WorkspaceRoot $WorkspaceRoot -RelativePath $entry.Path)
     $before=[IO.File]::ReadAllTextAsync($path,[Text.Encoding]::UTF8).GetAwaiter().GetResult()
-    $text=$before.Replace("`r`n","`n");$name=[IO.Path]::GetFileNameWithoutExtension($path)
+    $text=ConvertTo-QuietLfText $before;$name=[IO.Path]::GetFileNameWithoutExtension($path)
     if([IO.Path]::GetExtension($path) -eq '.ps1'){
         $text=[regex]::Replace($text,'(?im)^#\s*Objecti(?:f|ve)\s*:[^\r\n]*(?:\n|$)','')
         $text=[regex]::Replace($text,"(?m)^[ \t]*Write-Host '#Objective: (?:''|[^'\r\n])*'[ \t]*\n",'')
@@ -56,7 +57,7 @@ $creditsStartPattern = [regex]::new('^<!-- credits:begin -->', 'Multiline, Right
 foreach($entry in $reviewed){
     $document=[IO.Path]::Combine($WorkspaceRoot,('docs/'+($entry.Path -replace '\.ps(?:m)?1$','.md')))
     if(!(Test-Path -LiteralPath $document)){throw ('ScriptContractDocMissing: '+$entry.Path)}
-    $text=[IO.File]::ReadAllTextAsync($document,[Text.Encoding]::UTF8).GetAwaiter().GetResult().Replace("`r`n","`n")
+    $text=ConvertTo-QuietLfText ([IO.File]::ReadAllTextAsync($document,[Text.Encoding]::UTF8).GetAwaiter().GetResult())
     $block=@('<!-- script-contract:begin -->','## Execution contract','',('Purpose: '+$entry.Purpose),'',('Boundary: **'+$entry.Mode+'**. Preview API: **'+$entry.PreviewContract+'**. Guarded functions: '+$entry.GuardedFunctions+'.'),'','See [the complete review](~/preview-support.md) for orchestration guards, delegated effects and static-analysis limits.','<!-- script-contract:end -->') -join "`n"
     $relative=[IO.Path]::GetRelativePath((Split-Path $document -Parent),([IO.Path]::Combine($WorkspaceRoot,'docs/scripts/preview-support.md'))).Replace('\','/')
     $block=$block.Replace('~/preview-support.md',$relative)

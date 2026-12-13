@@ -23,9 +23,11 @@ failure; invalid or oversized JSON throws without producing outputs.
 
 The result job may itself be unavailable after cancellation or runner failure. The
 calling gate rejects absent outputs and independently checks overall workflow success.
-The existing Tooling release-gate case tests 750 result combinations: 625 over the
-run-profile jobs and 125 over the script jobs. It also covers malformed input, no-write
-preview, four targeted mutants and independent gate rejection/receipts.
+`test/scripts/unit/lib/ToolingResults.Tests.ps1` tests 750 result combinations: 625 over
+the run-profile jobs and 125 over the script jobs. It also covers malformed and oversized
+input, and the `ToolingResults` mutation target checks those assertions.
+`test/scripts/integration/entrypoints/QualificationGate.Tests.ps1` runs this script for
+its no-write preview and closed output, and the gate for its rejections and receipts.
 Local fixtures do not qualify GitHub's hosted output propagation after cancellation.
 
 <!-- script-contract:begin -->

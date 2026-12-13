@@ -15,6 +15,7 @@ QuietCli checkout receiving missing files; defaults to this checkout.
 param([Parameter(Mandatory)][string]$SourceWorkspace,
     [string]$DestinationRoot=(Split-Path $PSScriptRoot -Parent))
 $ErrorActionPreference='Stop'
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/TextLines.psm1')) -DisableNameChecking -ErrorAction Stop
 $source=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($SourceWorkspace)
 $destination=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($DestinationRoot)
 $mapping=[ordered]@{
@@ -51,6 +52,6 @@ foreach($entry in $mapping.GetEnumerator()) {
         $text=$text.Replace("'../DotNetReadiness.psm1'","'../scripts/lib/DotNetReadiness.psm1'").Replace("'../DotNetProvisioning.psm1'","'../scripts/lib/DotNetProvisioning.psm1'")
     }
     $null=[IO.Directory]::CreateDirectory((Split-Path $target -Parent))
-    $null=[IO.File]::WriteAllTextAsync($target,$text.Replace("`r`n","`n"),[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+    $null=[IO.File]::WriteAllTextAsync($target,(ConvertTo-QuietLfText $text),[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
     [pscustomobject]@{Path=$target;Status='Copied'}
 }

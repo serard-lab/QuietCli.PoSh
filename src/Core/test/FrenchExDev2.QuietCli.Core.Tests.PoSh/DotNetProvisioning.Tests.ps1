@@ -250,7 +250,7 @@ try {
             $mutantRoot=Join-Path $root ('mutant-'+$mutation[0])
             $null=[IO.Directory]::CreateDirectory($mutantRoot)
             $mutantPath=Join-Path $mutantRoot 'DotNetProvisioning.psm1'
-            Copy-Item -LiteralPath (Join-Path (Split-Path $ModulePath -Parent) 'DotNetReadiness.psm1') -Destination (Join-Path $mutantRoot 'DotNetReadiness.psm1')
+            foreach($dependency in 'DotNetReadiness.psm1','TextLines.psm1'){Copy-Item -LiteralPath ([IO.Path]::Combine((Split-Path $ModulePath -Parent),$dependency)) -Destination ([IO.Path]::Combine($mutantRoot,$dependency))}
             [IO.File]::WriteAllText($mutantPath,$source.Replace($mutation[1],$mutation[2]),[Text.UTF8Encoding]::new($false))
             $detected=$false
             try{$null=& $PSCommandPath -ModulePath $mutantPath -NoMutations}catch{

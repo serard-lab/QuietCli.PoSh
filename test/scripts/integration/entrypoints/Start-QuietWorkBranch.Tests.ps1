@@ -223,6 +223,7 @@ Describe 'New-QuietCompanion.ps1' {
                 "$core/resources/yaml/YamlDotNet.dll",
                 "$core/resources/dependencies.lock.json",
                 'scripts/Invoke-Quiet.ps1',
+                'scripts/lib/TextLines.psm1',
                 'scripts/lib/WorkspaceLayout.psm1',
                 'scripts/lib/WorkspaceProjects.psm1',
                 'scripts/lib/CompanionWorkflows.psm1',

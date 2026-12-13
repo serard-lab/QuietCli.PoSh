@@ -69,6 +69,23 @@ Direct invocation:
 - CONVENTION: this script does not open a dedicated Start-Process monitoring window as AGENTS.md's "Test runs" section requires for test/mutation campaigns ("Every test run started by an agent also gets a visible PowerShell Core (`pwsh`) monitoring window..."). This script is a performance *measurement* campaign, not a test run in the Pester sense, so it's arguably out of scope for that rule, but it does spawn potentially thousands of child processes over a long wall-clock duration with only textual `$logger.Info` progress lines (line 249) as visibility — an agent running this unattended for a large `-Runs` value has no bordered Unicode-box live table as the repo's UI conventions elsewhere mandate for long-running monitored work.
 - CONVENTION: table rendering (`Format-RunTable`, called at lines 301, 303, 306) is delegated to `RunFormat.psm1` (not reviewed in this pass) rather than built inline here — this is good separation of concerns, assuming that module itself honors the Unicode-box/`|`-separator/`Duration` column conventions; this file's own column headers (`'Duration (median)'`, `'Duration (CI low)'`, etc., lines 303/306) use parenthetical suffixes rather than the literal single-word `Duration` column-name convention from the user's memory note ("printed durations go in a column named Time... wait, this repo's own convention names it `Duration`" per AGENTS.md) — worth checking whether `Format-RunTable`'s renderer or the header text itself should be the exact literal word `Duration`.
 - No obvious unhandled error path: `$ErrorActionPreference = 'Stop'` (line 111) plus explicit `try/catch` around the per-pair execution (lines 232-246) and top-level manifest existence checks (line 207) cover the main failure surfaces; the `finally`-less `$client`-style pattern isn't used here since there's no unmanaged resource held across the whole script.
+- Fixed findings:
+  - **Relative manifests.** They were checked with `Test-Path`, which resolves against the PowerShell location, but recorded with `[IO.Path]::GetFullPath`, which resolves against the process directory. A relative path could therefore pass the check and then name another file. Both manifests, and `-OutputPath`, are now made absolute against the current location first.
+  - **Output directory.** `-OutputPath` in a missing directory failed only after the whole campaign, losing its samples. The directory is now created before writing.
+  - **`#requires`.** It stood inside the function body; it now heads the module.
+  - **Redundant `else { $null }`.** The package-size branches dropped their `else` arm, which an `if` already yields.
+- Tests: [`unit/lib/Measure-ColdStart.Tests.ps1`](../../../test/scripts/unit/lib/Measure-ColdStart.Tests.ps1) replaces the child launches (`Invoke-CiProcess`) and the footprint, hosted-path and package probes with doubles. It covers:
+  - the seeded pair order and the exact child argument vector and deadline;
+  - the JSON document: parameters, environment, footprint differences, verdicts, pairs and counters;
+  - the complete printed report (every table, header and line) and the complete Trace log of a seeded campaign, with timings normalised;
+  - the discard and abort log lines at the default Info level, the default child command and profile directory, and the five helper imports;
+  - leveled log lines and progress cadence;
+  - labels, package sizes and profiled imports;
+  - whole-pair discard without retry, the exact abort threshold and too few measured pairs;
+  - every `ChildRunFailed` form;
+  - relative paths, validation and WhatIf.
+
+  One test runs the generated worker script in a real child `pwsh` against a stub module. It checks the invariant `RESULT` line, the named `COLDSTART-FAILURE` line with exit code 1, and the exception-type fallback for an invalid code. The `ColdStartMeasurement` mutation target (Break 100) runs against these tests.
 
 ## Dependency and regression contract
 

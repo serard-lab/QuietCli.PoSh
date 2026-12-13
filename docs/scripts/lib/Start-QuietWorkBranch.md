@@ -56,7 +56,19 @@ flowchart TD
 
 ## Critical review and verdict
 
-Native failures are not retried. The remote-base comparison is an observation, not a lock against later remote changes. Submodule worktree changes are not shelved recursively. The final comparison intentionally fails when an automatic merge changes the shelved work; the retained stash holds the original. A failure after the branch is created (the restore) is not rolled back, because switching away would lose the partly applied work; the error names the retained stash.
+Native failures are not retried. The remote-base comparison is an observation, not a lock against later remote changes. Submodule worktree changes are not shelved recursively. The final comparison intentionally fails when an automatic merge changes the shelved work; the retained stash holds the original. A failure after the branch is created (the restore) is not rolled back, because switching away would lose the partly applied work. The error names the new branch, the retained stash and the command that applies it again.
+
+Fixed findings:
+
+- **Metadata bound.** The 65536-character Git metadata bound counted `AppendLine`'s platform newline: two characters per line on Windows, one on Linux. Records are now joined with an explicit LF, so the bound and the returned text are identical on every platform (scripts/lib/Start-QuietWorkBranch.psm1:76).
+- **Dead branch.** A `$created` flag guarded a rethrow that could never run, because nothing after the branch creation lies inside the recovering `try`. Both were removed.
+- **Shelf in the error.** A failed `stash apply` on the new branch reported only `WorkBranchGitFailed: stash`. It now names the branch and the shelf.
+- **Remote validation.** `-Remote` was validated with `^…$`, which accepts a trailing newline. It now uses `\A…\z`.
+- **Module in the error.** The post-import path mismatch now names the module.
+
+Remaining finding: a shelf identity that fails validation is still used by the recovery's `stash apply`. Git never prints such an identity, and the recovery error names it.
+
+Verdict: sound. Every refusal precedes the shelf, and recovery is explicit.
 
 ## Tests
 
@@ -71,6 +83,20 @@ Native failures are not retried. The remote-base comparison is an observation, n
 - WhatIf changes nothing but still validates the name;
 - a diverged develop puts the work back on the original branch;
 - every name the policy accepts is accepted by `git check-ref-format`.
+
+[`unit/lib/Start-QuietWorkBranch.Tests.ps1`](../../../test/scripts/unit/lib/Start-QuietWorkBranch.Tests.ps1) drives the library function with a `quiet` double that simulates the repository state, without Git. It checks:
+
+- the exact Git sequence and the result fields;
+- validation before any effect, also under WhatIf, and the WhatIf target and message;
+- the Core and Git import scopes and refusal of foreign module paths;
+- each refusal before shelving, and status and Git failure signals;
+- shelf identity validation;
+- every recovery message: restored, back on the branch, recovery failed with and without a shelf;
+- base and remote divergence;
+- restore failures and the path-by-path shelf comparison;
+- the exact metadata boundary.
+
+The `WorkBranchStart` mutation target (Break 100) runs against these tests.
 
 <!-- script-contract:begin -->
 ## Execution contract

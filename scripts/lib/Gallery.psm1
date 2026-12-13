@@ -1,3 +1,4 @@
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'TextLines.psm1')) -DisableNameChecking -ErrorAction Stop
 function Get-QuietGalleryModuleIdentity {
     <#
     .SYNOPSIS
@@ -95,7 +96,7 @@ function Set-QuietGalleryStagedPrerelease {
     $before=Import-PowerShellDataFile -LiteralPath $Path
     Update-ModuleManifest -Path $Path -Prerelease $Prerelease -ErrorAction Stop
     $text=[IO.File]::ReadAllTextAsync($Path,[Text.Encoding]::UTF8).GetAwaiter().GetResult()
-    [void][IO.File]::WriteAllTextAsync($Path,$text.Replace("`r`n","`n").Replace("`r","`n"),[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+    [void][IO.File]::WriteAllTextAsync($Path,(ConvertTo-QuietLfText $text),[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
     $after=Import-PowerShellDataFile -LiteralPath $Path
     if([string]$before.ModuleVersion -cne [string]$after.ModuleVersion -or [string]$before.GUID -cne [string]$after.GUID -or (Get-QuietGalleryModuleVersion $after) -cne ([string]$before.ModuleVersion+'-'+$Prerelease)){throw 'GalleryStagedIdentityChanged'}
 }

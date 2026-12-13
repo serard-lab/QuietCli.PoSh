@@ -40,7 +40,7 @@ The report job always runs `./scripts/Update-Packages.ps1 -WhatIf` (plus `-Inclu
 
 ## Validation and limits
 
-The report job succeeds even when some rows show `eval error`, `fetch error` or `lookup error`; read the log or the summary. Only nuget.org is consulted, so private feeds are not covered. The apply job recomputes the proposals on its own checkout, so a package published between the two jobs can be applied without having been shown in the report. The restore check covers restore compatibility, not a build or tests: run the CI workflow on the pushed commit. A no-change dispatch creates no commit.
+The report job fails with `PackageCheckIncomplete` when any row could not be checked (`eval error`, `fetch error`, `lookup error`, `not literal`, `no tfm`, `ambiguous`), after printing the table and an `Incomplete check` line in the summary; the apply job then does not run, and an apply run in that state writes nothing. Only nuget.org is consulted, so private feeds are not covered. The apply job recomputes the proposals on its own checkout, so a package published between the two jobs can be applied without having been shown in the report. The restore check covers restore compatibility, not a build or tests: run the CI workflow on the pushed commit. A no-change dispatch creates no commit.
 
 <!-- credits:begin -->
 ## Credits

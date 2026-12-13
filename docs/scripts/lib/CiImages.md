@@ -58,6 +58,8 @@ The shared GitHub cache action exports its Docker setup socket with `set-host: t
 
 `scripts/CiImages.psm1:214` owns registry identity checks, `:286`/`:314` the cache/build policy and `:333` effectful preparation. The function library intentionally requires Common to be loaded by its entry-point caller. Adapter/recipe properties and targeted mutations cover cache-only misses, verified final reuse, parent defaults/provenance, argument vectors and credential handoff. Hosted GHCR/BuildKit transfers and ARM execution need actual runner evidence; local tests do not establish speedup. See [Linux images](../../ci/linux-images.md).
 
+`ConvertTo-QuietCiRegistryDiagnostic` has a 128-case seeded property: a generated token and its Base64 and `actor:token` forms are all redacted, and the surrounding Unicode text is kept. Malformed inputs (control characters, 10000 characters, an unknown GitHub token) stay on one printable line of at most 2048 characters.
+
 
 
 <!-- script-contract:begin -->

@@ -31,6 +31,14 @@ Describe 'Assert-PtyQualification' {
         @{Case='an invalid mutant';Edit={param($s)$s.Mutation.Invalid=1}}
         @{Case='a timed-out mutant';Edit={param($s)$s.Mutation.Timeout=1}}
         @{Case='a mutation error';Edit={param($s)$s.Mutation.Error=1}}
+        @{Case='baseline not run';Edit={param($s)$s.Baseline.State='NotRun'}}
+        @{Case='fuzz not requested';Edit={param($s)$s.Fuzz.State='NotRequested'}}
+        @{Case='fuzz timeout';Edit={param($s)$s.Fuzz.State='Timeout'}}
+        @{Case='no fuzz execution count';Edit={param($s)$s.Fuzz.ExecutedRuns=$null}}
+        @{Case='a complete but reduced fuzz budget';Edit={param($s)$s.Fuzz.RequestedRuns=1000;$s.Fuzz.ExecutedRuns=1000}}
+        @{Case='no selected mutant';Edit={param($s)$s.Mutation.Selected=0;$s.Mutation.Killed=0}}
+        @{Case='a complete but reduced mutation catalogue';Edit={param($s)$s.Mutation.Selected=30;$s.Mutation.Killed=30}}
+        @{Case='a survivor counted in place of a kill';Edit={param($s)$s.Mutation.Killed=30;$s.Mutation.Survived=1}}
     ) {
         $summary=ConvertFrom-Json -AsHashtable -InputObject (ConvertTo-Json -InputObject $validSummary -Depth 8)
         & $Edit $summary

@@ -18,7 +18,7 @@ function Get-QuietToolingResults {
     $results=@{}
     foreach($name in @('core-independence','tooling','script-tests','run-profiles-mutation','script-mutation','mutation-complete','script-mutation-complete')){
         $entry=$needs[$name]
-        $value=if($entry -is [Collections.IDictionary]){$entry['result']}else{$null}
+        $value=if($entry -is [Collections.IDictionary]){$entry['result']}
         $results[$name]=if($value -is [string] -and $value -cin @('success','failure','cancelled','skipped')){$value}else{'failure'}
     }
     $worst={param([string[]]$Members)

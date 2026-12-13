@@ -30,7 +30,7 @@ function Get-RunQuantile {
     .PARAMETER Probability
     Quantile in the closed range 0..1.
     #>
-    param([Parameter(Mandatory)][AllowEmptyCollection()][double[]]$Values, [Parameter(Mandatory)][ValidateRange(0, 1)][double]$Probability)
+    param([Parameter(Mandatory)][AllowEmptyCollection()][double[]]$Values, [Parameter(Mandatory)][ValidateRange(0.0, 1.0)][double]$Probability)
     if ($Values.Length -eq 0) { throw 'RunStatisticsEmptySample' }
     $sorted = [double[]]$Values.Clone()
     [Array]::Sort($sorted)

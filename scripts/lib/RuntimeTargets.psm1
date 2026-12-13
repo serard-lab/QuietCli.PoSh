@@ -9,7 +9,7 @@ function Get-QuietRuntimeTargets {
     QuietCli2 workspace.
     #>
     param([string]$WorkspaceRoot)
-    $catalogue=Get-Content -LiteralPath ([IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/runtime-targets.json')) -Encoding utf8 -Raw|ConvertFrom-Json
+    $catalogue=Get-Content -LiteralPath ([IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/runtime-targets.json')) -Encoding utf8 -Raw -ErrorAction Stop|ConvertFrom-Json
     return $catalogue.Targets
 }
 function Get-QuietElfHeader {

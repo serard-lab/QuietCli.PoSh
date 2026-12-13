@@ -1,5 +1,6 @@
 #requires -Version 7.6
 Set-StrictMode -Version Latest
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'TextLines.psm1')) -DisableNameChecking -ErrorAction Stop
 
 function ConvertTo-QuietChartText {
     <#
@@ -111,7 +112,7 @@ function ConvertTo-QuietPerformanceMermaidChart {
     [void]$text.AppendLine('    y-axis "Median ms" 0 --> '+(Format-QuietChartNumber $top '0'))
     [void]$text.AppendLine('    bar ['+($values -join ', ')+']')
     [void]$text.Append('```')
-    $text.ToString().Replace("`r`n","`n")
+    ConvertTo-QuietLfText $text.ToString()
 }
 
 function Get-QuietPerformanceChartCaption {
@@ -181,7 +182,7 @@ function ConvertTo-QuietPerformanceSvgChart {
         $index++
     }
     [void]$svg.Append('</svg>')
-    $svg.ToString().Replace("`r`n","`n")
+    ConvertTo-QuietLfText $svg.ToString()
 }
 
 function Get-QuietPerformanceWorkloadCoverage {
@@ -253,7 +254,7 @@ function ConvertTo-QuietPerformanceMermaidOverview {
     [void]$text.AppendLine('    U -. "same workloads, separate processes" .-> P')
     [void]$text.AppendLine('    classDef gap stroke-dasharray: 4 3')
     [void]$text.Append('```')
-    $text.ToString().Replace("`r`n","`n")
+    ConvertTo-QuietLfText $text.ToString()
 }
 
 function ConvertTo-QuietPerformanceSvgOverview {
@@ -290,7 +291,7 @@ function ConvertTo-QuietPerformanceSvgOverview {
         $laneIndex++
     }
     [void]$svg.Append('</svg>')
-    $svg.ToString().Replace("`r`n","`n")
+    ConvertTo-QuietLfText $svg.ToString()
 }
 
 Export-ModuleMember -Function 'ConvertTo-QuietChartText','ConvertTo-QuietChartXml','Get-QuietPerformanceChartSeries','Get-QuietPerformanceChartTitle','ConvertTo-QuietPerformanceMermaidChart','Get-QuietPerformanceChartCaption','ConvertTo-QuietPerformanceSvgChart','Get-QuietPerformanceWorkloadCoverage','ConvertTo-QuietPerformanceMermaidOverview','ConvertTo-QuietPerformanceSvgOverview'

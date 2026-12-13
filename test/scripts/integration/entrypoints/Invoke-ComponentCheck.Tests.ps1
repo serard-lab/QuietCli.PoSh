@@ -19,7 +19,7 @@ if ($Suite -cne 'Git' -or !$SkipBuild -or !$SkipTty -or $MaxConcurrency -lt 1 -o
 if ($env:QUIETCLI_COMPONENT_FIXTURE_FAIL -ceq 'true') { throw 'Fixture test failed' }
 Start-Sleep -Milliseconds 5
 '@
-    Copy-Item -LiteralPath ([IO.Path]::Combine($scripts,'lib','WorkspaceJson.psm1')) -Destination ([IO.Path]::Combine($root,'lib'))
+    foreach($name in 'TextLines','WorkspaceJson'){Copy-Item -LiteralPath ([IO.Path]::Combine($scripts,'lib',$name+'.psm1')) -Destination ([IO.Path]::Combine($root,'lib'))}
     $entry=[IO.Path]::Combine($root,'Invoke-ComponentCheck.ps1')
     Copy-Item -LiteralPath ([IO.Path]::Combine($scripts,'Invoke-ComponentCheck.ps1')) -Destination $entry
 }

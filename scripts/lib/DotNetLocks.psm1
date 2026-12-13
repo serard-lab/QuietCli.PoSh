@@ -1,5 +1,6 @@
 #requires -Version 7.6
 Set-StrictMode -Version Latest
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'TextLines.psm1')) -DisableNameChecking -ErrorAction Stop
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'DotNetReadiness.psm1')) -ErrorAction Stop -DisableNameChecking
 
 function Invoke-DotNetRegistryHttp {
@@ -117,7 +118,7 @@ function Write-DotNetLockPlans {
         $temporary=$plan.Path+'.writing-'+[guid]::NewGuid().ToString('N')
         try{
             [IO.File]::Copy($plan.Path,$backup,$false)
-            $null=[IO.File]::WriteAllTextAsync($temporary,$plan.Text.Replace("`r`n","`n"),[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+            $null=[IO.File]::WriteAllTextAsync($temporary,(ConvertTo-QuietLfText $plan.Text),[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
             if((Get-FileHash -LiteralPath $plan.Path -Algorithm SHA256).Hash -cne $plan.Hash){throw 'Source changed before replacement.'}
             [IO.File]::Move($temporary,$plan.Path,$true)
             [pscustomobject]@{Path=$plan.Path;Status='Updated';BackupPath=$backup}

@@ -39,6 +39,12 @@ WhatIf on orchestration returns before HTTP/import/writes; PlanOnly queries but 
 
 `scripts/lib/PowerShellReleases.psm1:1` separates transport, native package inventory, pure policy and writes. Offline tests cover malformed evidence, independent matrix cross-products, preserved pins, explicit lag, no-effect previews and guard mutants. Live inventory confirms resource availability; local GA execution and hosted cross-platform qualification remain separate evidence. No absent preview hash or musl ARM64 archive is fabricated.
 
+These assertions live in `test/scripts/unit/lib/PowerShellReleases.Tests.ps1`, which also checks that a generated host lock is accepted by [`Get-GitHubCiWindowsMatrix`](GitHubCi.md) with preview still opt-in. They moved there from the former Core.Tests case `CI requires GA native hosts and explicitly optional next-version preview`.
+
+## Line endings
+
+Its JSON output is normalized to LF through [`ConvertTo-QuietLfText`](TextLines.md) from [TextLines](TextLines.md), the repository's shared line-ending rule, instead of a local `Replace` chain. `ConvertTo-Json` escapes CR inside strings, so the written bytes are unchanged.
+
 <!-- script-contract:begin -->
 ## Execution contract
 

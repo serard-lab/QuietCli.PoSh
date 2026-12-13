@@ -40,6 +40,10 @@ The id leaves out the line number but includes offsets. An edit after the functi
 
 The library is itself a mutation target.
 
+## Line endings
+
+Fixed finding: line endings were normalized by replacing CRLF only, so a lone CR survived in LF-only output. They now go through [`ConvertTo-QuietLfText`](TextLines.md) from [TextLines](TextLines.md), the repository's shared line-ending rule, which also converts a lone CR and keeps every other character.
+
 <!-- script-contract:begin -->
 ## Execution contract
 

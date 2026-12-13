@@ -53,7 +53,7 @@ Rules, enforced by `Assert-RunProfile` and `Read-RunProfile`:
 - **Data only.** The file is parsed with `[scriptblock]::Create(text).CheckRestrictedLanguage(...)` with no allowed
   commands and only `true`/`false`/`null` as variables, so a profile can never execute code. A file containing a
   command, a variable or a subexpression is rejected before anything runs.
-- **Value types.** Strings, integers, longs, doubles, booleans and arrays of them. `NaN` and infinities are refused.
+- **Value types.** Strings, integers, longs, doubles, booleans and flat arrays of them. `NaN`, infinities and nested arrays are refused.
   Doubles keep their type when rendered (`0.95`, and `1.0` rather than `1`).
 - **Names.** `^[a-z0-9][a-z0-9-]{0,63}\z` (`\z`, not `$`, which would accept a trailing newline). The file name
   must match the `Name` field.

@@ -35,6 +35,12 @@ Develop reuse separately checks identical-tree successful PR evidence. Publicati
 
 `scripts/Assert-QualificationGate.ps1:43` derives requirements from declarations rather than a Git-specific branch. Property/malformed-result regressions vary platforms, profiling, tooling, mutations and TTY exclusion. Unknown suites fail before receipt emission. This gate trusts supplied authoritative job results; its generated receipt is not an independent authentication of arbitrary caller-provided success values. See [workflow wiring](../ci/github/script-ci.md).
 
+Tests: `test/scripts/integration/entrypoints/QualificationGate.Tests.ps1` runs the gate in a child process. It covers
+every value of each required job for All, Core and Git, with and without TTY. Only complete success writes
+`qualified_sha`. The receipt states which evidence is required, and a rejection says `QualificationRejected`. An empty
+mandatory result is refused at parameter binding, before any receipt exists. With `-RequireTooling`, each tooling
+result must be exactly `success`, and the receipt keeps the value received.
+
 
 
 <!-- script-library-boundary:begin -->

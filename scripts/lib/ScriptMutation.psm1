@@ -1,5 +1,6 @@
 #Objective: Pure mutation-testing model for scripts/lib: targets, mutants, classification, score and report.
 #requires -Version 7.6
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'TextLines.psm1')) -DisableNameChecking -ErrorAction Stop
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'ScriptMutators.psm1')) -DisableNameChecking -ErrorAction Stop
 
 function Get-QuietScriptMutants {
@@ -253,7 +254,7 @@ function Select-QuietScriptMutationEquivalents {
     Target name, for the stale error.
     #>
     param([AllowEmptyCollection()][object[]]$Mutants=@(),[AllowEmptyCollection()][object[]]$Equivalent=@(),[Parameter(Mandatory)][ValidateSet('Windows','Linux','MacOS')][string]$Platform,[Parameter(Mandatory)][string]$Target)
-    $lf={param($Value)([string]$Value).Replace("`r`n","`n")}
+    $lf={param($Value)ConvertTo-QuietLfText ([string]$Value)}
     $entries=@($Equivalent|Where-Object {$null -ne $_ -and (!$_.Platform -or $_.Platform -ceq $Platform)})
     $used=[bool[]]::new($entries.Count)
     $run=[Collections.Generic.List[object]]::new();$covered=[Collections.Generic.List[object]]::new()

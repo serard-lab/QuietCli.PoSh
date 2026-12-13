@@ -61,4 +61,33 @@ Describe 'Get-QuietReportRoot' {
         {Get-QuietReportRoot -WorkspaceRoot $workspace -Category $Category -ContinuousIntegration $true} |
             Should -Throw
     }
+
+    It 'isolates generated Unicode workspaces locally and keeps their CI artifact path' {
+        Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','Generators.psm1')) -Force -DisableNameChecking -ErrorAction Stop
+        Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','Property.psm1')) -Force -DisableNameChecking -ErrorAction Stop
+        $temp=[IO.Path]::GetFullPath([IO.Path]::GetTempPath())
+        $null=Invoke-QuietProperty -Name 'report-root-isolation' -Seed (Get-QuietTestSeed) -Count 200 -Generator {
+            param($random)
+            [IO.Path]::Combine($temp,'checkout-é-'+(New-QuietRandomString -Random $random -Alphabet 'abcé漢0123456789' -MinLength 1 -MaxLength 16))
+        } -Property {
+            param($root)
+            $local=Get-QuietReportRoot $root tests -ContinuousIntegration $false
+            $local.StartsWith([IO.Path]::Combine($temp,'QuietCli2')+[IO.Path]::DirectorySeparatorChar) -and
+                $local -cne (Get-QuietReportRoot $root tests -ContinuousIntegration $true) -and
+                (Get-QuietReportRoot $root tests -ContinuousIntegration $true) -ceq [IO.Path]::Combine($root,'artifacts','tests') -and
+                $local -ceq (Get-QuietReportRoot ($root+[IO.Path]::DirectorySeparatorChar) tests -ContinuousIntegration $false) -and
+                $local -cne (Get-QuietReportRoot ($root+'-other') tests -ContinuousIntegration $false) -and
+                $local -cne (Get-QuietReportRoot $root containers -ContinuousIntegration $false)
+        }
+    }
+
+    It 'rejects generated path-like and non-ASCII categories in both modes' {
+        $random=[Random]::new((Get-QuietTestSeed))
+        $bad=@('../escape','/root','a/b','a\b','..','测试')+@(1..100|ForEach-Object {'../'+$random.Next()})
+        foreach($category in $bad){
+            foreach($ci in @($true,$false)){
+                {Get-QuietReportRoot -WorkspaceRoot $workspace -Category $category -ContinuousIntegration $ci} | Should -Throw -Because "category '$category' must stay a single lowercase name"
+            }
+        }
+    }
 }

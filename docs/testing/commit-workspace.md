@@ -12,7 +12,6 @@ Core is a custom PowerShell case runner, not a Pester Describe/It suite. Core an
 
 | Case or helper | Boundary | Observable effects |
 | --- | --- | --- |
-| Test-QuietByteCountParsing | Unit | Parses sizes and rejects malformed values; no file/process operations in the test body |
 | New-QuietCommitWorkspaceFixture | Integration setup | Creates a physical temporary directory, runs git init/config/add/commit and generates source/documentation contracts |
 | Test-QuietCommitWorkspace | Integration plus properties/mutation | Exercises the real commit script, staged indexes, HEAD, file content, warnings and WhatIf against disposable repositories |
 | Test-QuietAutomationCommitChecks | Integration | Checks staged workflow/preview policy and unstaged repair rejection using real Git indexes |

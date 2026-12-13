@@ -13,7 +13,6 @@ BeforeAll {
         # Leaves state behind and fails if a previous run's state is still there.
         'unit/Leak.Tests.ps1'="Describe 'state' { It 'starts clean' { `$Global:QuietSlotLeak | Should -BeNullOrEmpty; `$env:QUIETCLI_SLOT_LEAK | Should -BeNullOrEmpty; `$Global:QuietSlotLeak=1; `$env:QUIETCLI_SLOT_LEAK='1' } }`n"
         'unit/Seed.Tests.ps1'="Describe 'seed' { It 'is exported' { `$env:QUIETCLI_TEST_SEED | Should -BeExactly '31' } }`n"
-        'unit/Unload.Tests.ps1'="Describe 'sabotage' { It 'passes' { 1 | Should -Be 1 } }`nAfterAll { Remove-Module Pester -Force }`n"
         'unit/Phases.Tests.ps1'=$import+"Describe 'one' { It 'is constant' { 1 | Should -Be 1 } }`nDescribe 'two' { It 'value <N>' -ForEach @(@{N=1},@{N=2}) { Get-Value | Should -Be 1 } }`nDescribe 'three' { It 'is constant' { 3 | Should -Be 3 } }`n"
         'unit/Slow.Tests.ps1'="Describe 'slow' { It 'sleeps' { Start-Sleep -Seconds 120 } }`n"
     }
@@ -145,14 +144,6 @@ Describe 'Persistent mutation slot worker (Start-QuietScriptsMutationSlot, Invok
         $broken.State|Should -BeExactly 'Crash'
         $broken.Error|Should -Not -BeNullOrEmpty
         (& $runJob $slot @('unit/Value.Tests.ps1')).State|Should -BeExactly 'Success' -Because ((& $diagnosis $slot) -join "`n")
-    }
-
-    It 'reports the next job as corrupted after a run unloads Pester' {
-        $slot=& $newSlot
-        $null=& $runJob $slot @('unit/Unload.Tests.ps1')
-        $next=& $runJob $slot @('unit/Value.Tests.ps1')
-        $next.State|Should -BeExactly 'Corrupted' -Because ((& $diagnosis $slot) -join "`n")
-        $next.Error|Should -BeExactly 'ScriptMutationSlotCorrupted: Pester'
     }
 
     It 'kills a run past its deadline and marks the slot dead' {

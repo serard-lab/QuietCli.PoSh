@@ -65,6 +65,10 @@ Verdict: readable charts with numbers, safe under the strict policy. The tables 
   - golden renderings, reviewed by hand, of one Mermaid chart, one SVG chart, both overviews and a caption. They pin every coordinate, so a geometry change must update them on purpose.
 - Mutation target `PerformanceCharts`, `Break` 80.
 
+## Line endings
+
+Fixed finding: line endings were normalized by replacing CRLF only, so a lone CR survived in LF-only output. They now go through [`ConvertTo-QuietLfText`](TextLines.md) from [TextLines](TextLines.md), the repository's shared line-ending rule, which also converts a lone CR and keeps every other character.
+
 <!-- script-contract:begin -->
 ## Execution contract
 

@@ -14,6 +14,10 @@ The new `companions` entry in `build/companions.yaml` includes its source and te
 
 Installation checks each destination and replaces files from temporary siblings. If installation fails, it restores the previous shared file bytes and removes the files and empty directories it created. The result reports the chosen branch, executable, parser variant and affected paths.
 
+## Line endings
+
+Fixed finding: line endings were normalized by replacing CRLF only, so a lone CR survived in LF-only output. They now go through [`ConvertTo-QuietLfText`](TextLines.md) from [TextLines](TextLines.md), the repository's shared line-ending rule, which also converts a lone CR and keeps every other character.
+
 <!-- script-contract:begin -->
 ## Execution contract
 

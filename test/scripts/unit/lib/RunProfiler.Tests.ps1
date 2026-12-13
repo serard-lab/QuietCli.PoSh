@@ -53,3 +53,52 @@ Describe 'Invoke-QuietProfiledTestCommand' {
         $env:QUIETCLI_TEST_CASE_WORKER|Should -Be $before
     }
 }
+
+Describe 'Resolve-RunProfilerModule' {
+    BeforeAll {
+        $newManifest={param([string]$Version)
+            New-QuietTestFile ([IO.Path]::Combine($TestDrive,'profiler-'+[guid]::NewGuid().ToString('N'),'Profiler','Profiler.psd1')) "@{ ModuleVersion = '$Version'; RootModule = 'Profiler.psm1' }"
+        }
+    }
+    BeforeEach {
+        $saved=$env:QUIETCLI_PROFILER_MODULE
+        $env:QUIETCLI_PROFILER_MODULE=$null
+    }
+    AfterEach {
+        $env:QUIETCLI_PROFILER_MODULE=$saved
+    }
+
+    It 'accepts an explicit pinned manifest and returns its full path' {
+        $path=& $newManifest '4.3.0'
+        $relative=[IO.Path]::GetRelativePath((Get-Location).ProviderPath,$path)
+        Resolve-RunProfilerModule -Path $relative|Should -BeExactly $path
+    }
+
+    It 'rejects another Profiler version' {
+        $path=& $newManifest '4.2.0'
+        {Resolve-RunProfilerModule -Path $path}|Should -Throw -ExpectedMessage 'RunProfilerVersionMismatch: expected 4.3.0, found 4.2.0'
+    }
+
+    It 'uses QUIETCLI_PROFILER_MODULE when no path is given' {
+        $env:QUIETCLI_PROFILER_MODULE=& $newManifest '4.3.0'
+        Resolve-RunProfilerModule|Should -BeExactly $env:QUIETCLI_PROFILER_MODULE
+    }
+
+    It 'prefers an explicit path over the environment' {
+        $env:QUIETCLI_PROFILER_MODULE=& $newManifest '4.2.0'
+        $explicit=& $newManifest '4.3.0'
+        Resolve-RunProfilerModule -Path $explicit|Should -BeExactly $explicit
+    }
+
+    It 'explains how to install the profiler when the selected manifest is missing' {
+        {Resolve-RunProfilerModule -Path ([IO.Path]::Combine($TestDrive,'missing','Profiler.psd1'))}|Should -Throw -ExpectedMessage 'RunProfilerNotFound: run scripts/Initialize-Profilers.ps1*'
+        $env:QUIETCLI_PROFILER_MODULE=[IO.Path]::Combine($TestDrive,'also-missing.psd1')
+        {Resolve-RunProfilerModule}|Should -Throw -ExpectedMessage 'RunProfilerNotFound*'
+    }
+
+    It 'does not accept a directory as the manifest' {
+        $directory=[IO.Path]::Combine($TestDrive,'not-a-file-'+[guid]::NewGuid().ToString('N'))
+        [void][IO.Directory]::CreateDirectory($directory)
+        {Resolve-RunProfilerModule -Path $directory}|Should -Throw -ExpectedMessage 'RunProfilerNotFound*'
+    }
+}

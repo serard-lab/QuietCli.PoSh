@@ -51,7 +51,7 @@ function Get-LatestColdStartReport {
     return $candidate.FullName
 }
 
-$reportPath = if ($Path) { [IO.Path]::GetFullPath($Path) } else { Get-LatestColdStartReport -Directory $ArtifactsDirectory -Pattern $Pattern }
+$reportPath = if ($Path) { [IO.Path]::GetFullPath($Path, $PWD.Path) } else { Get-LatestColdStartReport -Directory $ArtifactsDirectory -Pattern $Pattern }
 $report = Read-RunTextFile -Path $reportPath | ConvertFrom-Json
 
 $baselineLabel = $report.Parameters.BaselineLabel

@@ -9,6 +9,7 @@ QuietCli2 workspace.
 #>
 [CmdletBinding(SupportsShouldProcess)]param([Parameter(Mandatory)][string]$ReferenceRoot,[string]$WorkspaceRoot=(Split-Path $PSScriptRoot -Parent))
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/WorkspaceLayout.psm1')) -DisableNameChecking -ErrorAction Stop
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/TextLines.psm1')) -DisableNameChecking -ErrorAction Stop
 
 if(!$PSCmdlet.ShouldProcess($PSCommandPath,'Execute automation: Update-QuietDependencies')){return}
 $ErrorActionPreference='Stop';Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/Common.psm1')) -DisableNameChecking -ErrorAction Stop
@@ -40,7 +41,7 @@ foreach($file in Get-ChildItem ([IO.Path]::Combine($moduleRoot,'resources')) -Re
         $licenseDestination=[IO.Path]::Combine($moduleRoot,('third_party/'+$package))
         [void][IO.Directory]::CreateDirectory($licenseDestination)
         foreach($license in Get-ChildItem -LiteralPath $licenseSource -File){
-            $text=[IO.File]::ReadAllTextAsync($license.FullName,[Text.Encoding]::UTF8).GetAwaiter().GetResult().Replace("`r`n","`n").Replace("`r","`n")
+            $text=ConvertTo-QuietLfText ([IO.File]::ReadAllTextAsync($license.FullName,[Text.Encoding]::UTF8).GetAwaiter().GetResult())
             [void][IO.File]::WriteAllTextAsync(([IO.Path]::Combine($licenseDestination,$license.Name)),$text,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
         }
         $licenseFiles=@(Get-ChildItem -LiteralPath $licenseDestination -File|ForEach-Object{

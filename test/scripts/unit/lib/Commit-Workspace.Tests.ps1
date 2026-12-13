@@ -73,8 +73,8 @@ Describe 'Invoke-QuietScriptCommitWorkspace' {
         } $script:commitWorkspace
 
         @($script:commitOperations | Where-Object {$_ -like 'git *'}).Count | Should -BeGreaterThan 0
-        ($script:commitOperations -join "`n") | Should -Match 'git add --all --'
-        ($script:commitOperations -join "`n") | Should -Match 'git commit -m test commit'
+        ($script:commitOperations -join "`n") | Should -Match 'git -C \S+ add --all --'
+        ($script:commitOperations -join "`n") | Should -Match 'git -C \S+ commit -m test commit'
     }
 
     It 'runs validation but neither stages nor commits under WhatIf' {
@@ -83,9 +83,7 @@ Describe 'Invoke-QuietScriptCommitWorkspace' {
         } $script:commitWorkspace
 
         @($script:commitOperations).Count | Should -Be 0
-        Should -Invoke Invoke-CiProcess -ModuleName 'Commit-Workspace' -AtLeast 1 -ParameterFilter {
-            $FilePath -eq 'pwsh'
-        }
+        Should -Invoke Invoke-WorkspaceChecksForCommit -ModuleName 'Commit-Workspace' -Exactly 1
     }
 
     It 'refuses Watch when the post-commit CI plan could not be produced' {
@@ -97,7 +95,7 @@ Describe 'Invoke-QuietScriptCommitWorkspace' {
             } $script:commitWorkspace
         } | Should -Throw '*CommitWorkspacePullRequestPlanUnavailable*'
 
-        ($script:commitOperations -join "`n") | Should -Match 'git commit -m watch requires a plan'
+        ($script:commitOperations -join "`n") | Should -Match 'git -C \S+ commit -m watch requires a plan'
         ($script:commitOperations -join "`n") | Should -Not -Match 'push'
     }
 
@@ -118,5 +116,145 @@ Describe 'Invoke-QuietScriptCommitWorkspace' {
         } | Should -Throw '*CommitWorkspaceNothingStaged*'
 
         @($script:commitOperations).Count | Should -Be 0
+    }
+}
+
+Describe 'Invoke-WorkspaceChecksForCommit' {
+    BeforeEach {
+        $script:checkWorkspace = [IO.Path]::Combine($TestDrive,'workspace-' + [guid]::NewGuid().ToString('N'))
+        $script:checkTree = [IO.Path]::Combine($TestDrive,'tree-' + [guid]::NewGuid().ToString('N'))
+        [void][IO.Directory]::CreateDirectory($script:checkWorkspace)
+        [void][IO.Directory]::CreateDirectory($script:checkTree)
+        $script:checkCall = $null
+        $script:checkOutput = @()
+        $script:checkOutcome = 'Success'
+        Mock Invoke-CiProcess -ModuleName 'Commit-Workspace' {
+            $script:checkCall = [pscustomobject]@{
+                FilePath = $FilePath
+                ArgumentList = @($ArgumentList)
+                WorkingDirectory = $WorkingDirectory
+                TimeoutSeconds = $TimeoutSeconds
+            }
+            foreach ($line in $script:checkOutput) { & $OnOutput @{Stream='stdout';Text=$line} $State }
+            @{Outcome=$script:checkOutcome;ExitCode=0}
+        }
+    }
+
+    It 'runs the trusted registry in a child pwsh over the selected tree with the escaped skip list' {
+        & $commitModule { param($root,$wsRoot,$skips) $WorkspaceRoot=$wsRoot; Invoke-WorkspaceChecksForCommit -Root $root -Skipped $skips } $script:checkTree $script:checkWorkspace @('Credits',"Owner's")
+
+        $script:checkCall.WorkingDirectory | Should -BeExactly $script:checkWorkspace
+        $script:checkCall.TimeoutSeconds | Should -Be 600
+        ($script:checkCall.ArgumentList[0..3] -join '|') | Should -BeExactly '-NonInteractive|-OutputFormat|Text|-EncodedCommand'
+        $code = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($script:checkCall.ArgumentList[4]))
+        $scriptsRoot = [IO.Path]::GetDirectoryName([IO.Path]::GetDirectoryName($commitModule.Path))
+        $registry = [IO.Path]::Combine($scriptsRoot,'Invoke-WorkspaceChecks.ps1')
+        $code | Should -Match ([regex]::Escape("& '$registry' -WorkspaceRoot '$($script:checkTree)' -SkipCheck @('Credits','Owner''s')"))
+        $code | Should -Match ([regex]::Escape('$ErrorActionPreference=''Stop'''))
+        $code | Should -Match 'QUIET_INDEX_CHECK:'
+        $code | Should -Match 'QUIET_INDEX_ERROR:'
+    }
+
+    It 'decodes registry checks from the child output and forwards every other line' {
+        $script:checkOutput = @('QUIET_INDEX_CHECK:{"Name":"Alpha","Status":"Passed"}','plain child line')
+
+        $result = & $commitModule { param($root,$wsRoot) $WorkspaceRoot=$wsRoot; Invoke-WorkspaceChecksForCommit -Root $root -Skipped @() } $script:checkTree $script:checkWorkspace 6>&1
+        $checks = @($result | Where-Object { $_ -isnot [Management.Automation.InformationRecord] })
+        $forwarded = @($result | Where-Object { $_ -is [Management.Automation.InformationRecord] } | ForEach-Object { "$($_.MessageData)" })
+
+        $checks.Count | Should -Be 1
+        $checks[0].Name | Should -BeExactly 'Alpha'
+        $checks[0].Status | Should -BeExactly 'Passed'
+        $forwarded | Should -Contain 'plain child line'
+    }
+
+    It 'throws the child error record when the registry reports a failure' {
+        $script:checkOutput = @('QUIET_INDEX_ERROR:"ContractDrift"')
+        $script:checkOutcome = 'Failed'
+
+        { & $commitModule { param($root,$wsRoot) $WorkspaceRoot=$wsRoot; Invoke-WorkspaceChecksForCommit -Root $root -Skipped @() } $script:checkTree $script:checkWorkspace } |
+            Should -Throw '*ContractDrift*'
+    }
+
+    It 'throws the generic index failure when the child fails without an error record' {
+        $script:checkOutcome = 'Failed'
+
+        { & $commitModule { param($root,$wsRoot) $WorkspaceRoot=$wsRoot; Invoke-WorkspaceChecksForCommit -Root $root -Skipped @() } $script:checkTree $script:checkWorkspace } |
+            Should -Throw '*CommitWorkspaceIndexChecksFailed*'
+    }
+
+    It 'accepts a successful silent child and returns no checks' {
+        $result = @(& $commitModule { param($root,$wsRoot) $WorkspaceRoot=$wsRoot; Invoke-WorkspaceChecksForCommit -Root $root -Skipped @() } $script:checkTree $script:checkWorkspace)
+
+        $result.Count | Should -Be 0
+        $script:checkCall | Should -Not -BeNullOrEmpty
+    }
+}
+
+Describe 'Invoke-WorkspaceChecksForCommit in-process registry' {
+    BeforeEach {
+        $script:wsRoot = [IO.Path]::Combine($TestDrive,'root-' + [guid]::NewGuid().ToString('N'))
+        [void][IO.Directory]::CreateDirectory($script:wsRoot)
+        $script:registryCall = $null
+        $script:workflowChanges = $false
+        Mock Invoke-QuietWorkspaceRegistry -ModuleName 'Commit-Workspace' {
+            $script:registryCall = [pscustomobject]@{
+                RegistryPath = $RegistryPath
+                WorkspaceRoot = $WorkspaceRoot
+                Skipped = @($Skipped)
+                Sync = [bool]$SyncGitHubWorkflowDocs
+                Preview = [bool]$Preview
+            }
+        }
+        Mock Test-QuietCommitWorkflowChanges -ModuleName 'Commit-Workspace' { $script:workflowChanges }
+        Mock Invoke-CiProcess -ModuleName 'Commit-Workspace' { throw 'the child process must not run for the workspace root' }
+    }
+
+    It 'runs the registry in process for the workspace root and requests workflow sync when workflow inputs changed' {
+        $script:workflowChanges = $true
+
+        & $commitModule { param($wsRoot) $WorkspaceRoot=$wsRoot; $WhatIfPreference=$true; Invoke-WorkspaceChecksForCommit -Root $wsRoot -Skipped @('Credits') } $script:wsRoot
+
+        $script:registryCall.WorkspaceRoot | Should -BeExactly $script:wsRoot
+        $script:registryCall.Sync | Should -BeTrue
+        $script:registryCall.Preview | Should -BeTrue
+        $script:registryCall.Skipped | Should -Be @('Credits')
+        $script:registryCall.RegistryPath | Should -Match 'Invoke-WorkspaceChecks\.ps1$'
+        Should -Invoke Invoke-CiProcess -ModuleName 'Commit-Workspace' -Times 0
+    }
+
+    It 'does not request workflow sync when GitHubWorkflowDocs is skipped or no workflow input changed' {
+        $script:workflowChanges = $true
+        & $commitModule { param($wsRoot) $WorkspaceRoot=$wsRoot; Invoke-WorkspaceChecksForCommit -Root $wsRoot -Skipped @('GitHubWorkflowDocs') } $script:wsRoot
+        $script:registryCall.Sync | Should -BeFalse
+
+        $script:workflowChanges = $false
+        & $commitModule { param($wsRoot) $WorkspaceRoot=$wsRoot; Invoke-WorkspaceChecksForCommit -Root $wsRoot -Skipped @() } $script:wsRoot
+        $script:registryCall.Sync | Should -BeFalse
+        $script:registryCall.Preview | Should -BeFalse
+    }
+}
+
+Describe 'Invoke-QuietWorkspaceRegistry' {
+    BeforeAll {
+        $script:wsRoot = [IO.Path]::Combine($TestDrive,'seam-root')
+    }
+    It 'forwards the registry path, skips, sync request and preview flag through the seam to the script' {
+        $fakeRegistry = [IO.Path]::Combine($TestDrive,'fake-registry.ps1')
+        Set-Content -LiteralPath $fakeRegistry -Encoding utf8 -Value @'
+[CmdletBinding(SupportsShouldProcess)]
+param([string]$WorkspaceRoot,[string[]]$SkipCheck,[switch]$SyncGitHubWorkflowDocs)
+[pscustomobject]@{Root=$WorkspaceRoot;Skip=@($SkipCheck);Sync=[bool]$SyncGitHubWorkflowDocs;Preview=[bool]$WhatIfPreference}
+'@
+
+        $live = & $commitModule { param($registry,$root) Invoke-QuietWorkspaceRegistry -RegistryPath $registry -WorkspaceRoot $root -Skipped @('A','B') -SyncGitHubWorkflowDocs -Preview:$false } $fakeRegistry $script:wsRoot
+        $preview = & $commitModule { param($registry,$root) Invoke-QuietWorkspaceRegistry -RegistryPath $registry -WorkspaceRoot $root -Skipped @() -Preview } $fakeRegistry $script:wsRoot
+
+        $live.Root | Should -BeExactly $script:wsRoot
+        ($live.Skip -join ',') | Should -BeExactly 'A,B'
+        $live.Sync | Should -BeTrue
+        $live.Preview | Should -BeFalse
+        $preview.Sync | Should -BeFalse
+        $preview.Preview | Should -BeTrue
     }
 }

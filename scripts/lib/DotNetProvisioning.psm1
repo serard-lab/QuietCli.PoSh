@@ -1,4 +1,5 @@
 
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'TextLines.psm1')) -DisableNameChecking -ErrorAction Stop
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'WorkspaceLayout.psm1')) -DisableNameChecking -ErrorAction Stop
 #Requires -Version 7.6
 Set-StrictMode -Version Latest
@@ -101,7 +102,7 @@ function Get-DotNetGlobalJsonPlan {
         }
         $after=$data|ConvertTo-Json -Depth 64 -Compress
         [pscustomobject]@{Path=$target;Version=$Version;PreviousVersion=$previous;Changed=(!$exists -or $before -cne $after);
-            Exists=$exists;OriginalHash=$originalHash;Json=($data|ConvertTo-Json -Depth 64).Replace("`r`n","`n")+"`n"}
+            Exists=$exists;OriginalHash=$originalHash;Json=(ConvertTo-QuietLfText ($data|ConvertTo-Json -Depth 64))+"`n"}
     }
 }
 
@@ -331,7 +332,7 @@ function Install-DotNetEnvironment {
             Expand-DotNetSdkArchive -Archive $archive -Destination $payload
             Assert-DotNetInstalledPayload -DotNetPath ([IO.Path]::Combine($payload,$hostName)) -Version $Version -RuntimeVersion $release.RuntimeVersion -QuietCliRoot $QuietCliRoot
             $receipt=@{SdkVersion=$Version;RuntimeVersion=$release.RuntimeVersion;Rid=$rid;ArchiveUrl=$archiveInfo.url;Sha512=$archiveInfo.hash;InstalledUtc=[DateTimeOffset]::UtcNow.ToString('O')}
-            $null=[IO.File]::WriteAllTextAsync(([IO.Path]::Combine($payload,'frenchexdev-install.json')),($receipt|ConvertTo-Json).Replace("`r`n","`n")+"`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+            $null=[IO.File]::WriteAllTextAsync(([IO.Path]::Combine($payload,'frenchexdev-install.json')),(ConvertTo-QuietLfText ($receipt|ConvertTo-Json))+"`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
             [IO.Directory]::Move($payload,$target)
             $installationState='Installed'
         }

@@ -49,6 +49,10 @@ backed-up pins or activate this process. No persistent profile/PATH mutation occ
 Keep this script dependency under scripts/lib with explicit exports. Its distinct pin and
 installation responsibilities remain visible candidates for separate modules as usage grows.
 
+## Line endings
+
+Its JSON output is normalized to LF through [`ConvertTo-QuietLfText`](TextLines.md) from [TextLines](TextLines.md), the repository's shared line-ending rule, instead of a local `Replace` chain. `ConvertTo-Json` escapes CR inside strings, so the written bytes are unchanged.
+
 <!-- script-contract:begin -->
 ## Execution contract
 

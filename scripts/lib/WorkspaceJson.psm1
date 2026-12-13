@@ -1,4 +1,5 @@
 #requires -Version 7.6
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'TextLines.psm1')) -DisableNameChecking -ErrorAction Stop
 function Write-WorkspaceJson {
     <#
 .SYNOPSIS
@@ -11,7 +12,7 @@ Publishes UTF-8 JSON atomically, creating missing destination directories for re
     param([string]$Path,$Value)
     $Path=[IO.Path]::GetFullPath($Path,$PWD.Path)
     $temporary=$Path+'.'+[guid]::NewGuid().ToString('N')+'.tmp'
-    $json=(ConvertTo-Json -InputObject $Value -Depth 32).Replace("`r`n","`n").Replace("`r","`n")
+    $json=ConvertTo-QuietLfText (ConvertTo-Json -InputObject $Value -Depth 32)
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Path))
     try{
         [void][IO.File]::WriteAllTextAsync($temporary,$json,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()

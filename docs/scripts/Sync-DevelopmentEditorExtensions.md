@@ -101,12 +101,7 @@ Examples (from the doc comment):
   developer-supplied on a trusted local machine, not attacker input, but note it is strictly weaker
   than the path-safety checks applied elsewhere in this scripts folder (e.g.
   `Test-WorkspacePackage.ps1`'s `Assert-PackageRelativePath`).
-- Testability: `FrenchExDev2.QuietCli.Core.Tests.PoSh\EditorExtensions.Tests.ps1` exists and exercises
-  the `lib/EditorExtensions.psm1` functions (`ConvertFrom-EditorExtensionList`,
-  `Read-EditorExtensionManifest`, etc. — confirmed by grep match). This gives reasonable unit coverage
-  of the manifest parsing/validation logic. However, `Sync-DevelopmentEditorExtensions.ps1` itself (the
-  top-level script, its parameter sets, and its `-WhatIf` short-circuit) has no dedicated test —
-  coverage stops at the library module boundary.
+- Tests: [`unit/lib/EditorExtensions.Tests.ps1`](../../test/scripts/unit/lib/EditorExtensions.Tests.ps1) covers the library functions, including a seeded property over 250 generated records with injected arguments, line breaks and paths. [`integration/entrypoints/Sync-DevelopmentEditorExtensions.Tests.ps1`](../../test/scripts/integration/entrypoints/Sync-DevelopmentEditorExtensions.Tests.ps1) runs the entry point in a child process: an `-Update -WhatIf` preview plans the whole saved inventory without an installed editor, an `-Export -WhatIf` preview writes no file, and neither changes the saved inventory or the editor environment variables. Both moved from the Tooling companion.
 
 ## Verdict
 

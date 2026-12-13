@@ -1,3 +1,4 @@
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'TextLines.psm1')) -DisableNameChecking -ErrorAction Stop
 function Read-QuietEnvText {
     <#
     .SYNOPSIS
@@ -20,7 +21,7 @@ function Read-QuietEnvText {
         $text=[Text.UTF8Encoding]::new($false,$true).GetString($buffer,0,$count)
         if($Raw){return $text}
         if($text.Length -and $text[0] -eq [char]0xfeff){$text=$text.Substring(1)}
-        return $text.Replace("`r`n","`n").Replace("`r","`n")
+        return ConvertTo-QuietLfText $text
     }finally{$stream.Dispose()}
 }
 function ConvertFrom-QuietEnvLiteral {
@@ -92,7 +93,7 @@ function Set-QuietEnvValue {
     if($null -ne $before -and $before.Length){
         $content=$before
         if($content[0] -eq [char]0xfeff){$content=$content.Substring(1)}
-        $content=$content.Replace("`r`n","`n").Replace("`r","`n")
+        $content=ConvertTo-QuietLfText $content
         if($content.EndsWith("`n")){$content=$content.Substring(0,$content.Length-1)}
         foreach($line in $content.Split("`n")){$lines.Add($line)}
     }

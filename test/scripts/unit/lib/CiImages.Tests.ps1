@@ -1,6 +1,8 @@
 #requires -Version 7.6
 BeforeAll {
   Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','TestWorkspace.psm1')) -DisableNameChecking -ErrorAction Stop
+  Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','Generators.psm1')) -DisableNameChecking -ErrorAction Stop
+  Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','Property.psm1')) -DisableNameChecking -ErrorAction Stop
   $null=Import-QuietTestLibrary -Name CiImages
 }
 
@@ -383,6 +385,29 @@ Describe 'CI Containerfile stage references' {
 }
 
 Describe 'ConvertTo-QuietCiRegistryDiagnostic' {
+  It 'redacts a token and its Base64 forms while keeping the surrounding text' {
+    $null=Invoke-QuietProperty -Name 'registry-redaction' -Seed (Get-QuietTestSeed) -Count 128 -Generator {param($random)
+      'synthetic-'+[Convert]::ToHexString([byte[]]@(1..24|ForEach-Object {$random.Next(0,256)}))
+    } -Property {param($token)
+      $encoded=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($token))
+      $basic=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('fixture:'+$token))
+      $redacted=ConvertTo-QuietCiRegistryDiagnostic -Text "denied é漢 $token $encoded $basic" -Token $token -Actor 'fixture'
+      $redacted -ceq 'denied é漢 [REDACTED] [REDACTED] [REDACTED]'
+    }
+  }
+
+  It 'bounds malformed text to one printable line of at most 2048 characters' -ForEach @(
+    @{Text="`0`n`r$([char]0x1B)[31mdenied"}
+    @{Text=('x'*10000)}
+    @{Text='ghs_syntheticToken123456789'}
+    @{Text=("é`u{7F}"*3000)}
+  ) {
+    $observed=ConvertTo-QuietCiRegistryDiagnostic -Text $Text
+    $observed.Length|Should -BeLessOrEqual 2048
+    $observed|Should -Not -Match '[\x00-\x1F\x7F]'
+    $observed|Should -Not -Match 'ghs_synthetic'
+  }
+
   It 'redacts a raw GitHub token' {
     ConvertTo-QuietCiRegistryDiagnostic -Text 'token=ghp_abcdef1234567890' -Token 'ghp_abcdef1234567890' -Actor 'user' | Should -BeExactly 'token=[REDACTED]'
   }
@@ -434,7 +459,7 @@ Describe 'Get-QuietCiBuildCommand' {
 
 Describe 'Get-QuietCiImagePlan' {
   It 'throws when Core contract is missing' {
-    { Get-QuietCiImagePlan -WorkspaceRoot $TestDrive -RuntimeIdentifier linux-x64 } | Should -Throw 'CiCoreContractMissing'
+    { Get-QuietCiImagePlan -WorkspaceRoot $TestDrive -RuntimeIdentifier linux-x64 } | Should -Throw '*CiCoreContractMissing*'
   }
 }
 
@@ -459,7 +484,7 @@ Describe 'Get-QuietCiLocalImageArchitecture' {
 Describe 'Get-QuietCiModuleImagePlan' {
   It 'throws when Core contract is missing' {
     $fragment=@{Platform='debian';Objective='test';Stages=@(@{Name='runtime';From='debian:bookworm-slim'})}
-    { Get-QuietCiModuleImagePlan -WorkspaceRoot $TestDrive -RuntimeIdentifier linux-x64 -Module test -ContainerfileFragment $fragment -ModuleArguments @{} -ModuleInputPaths @() } | Should -Throw 'CiCoreContractMissing'
+    { Get-QuietCiModuleImagePlan -WorkspaceRoot $TestDrive -RuntimeIdentifier linux-x64 -Module test -ContainerfileFragment $fragment -ModuleArguments @{} -ModuleInputPaths @('scripts/Fetch-Test.ps1') } | Should -Throw '*CiCoreContractMissing*'
   }
 }
 

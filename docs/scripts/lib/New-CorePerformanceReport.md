@@ -68,6 +68,10 @@ Core reports require the FreshProcessStartup campaign and seven first-call / 21 
 
 Review: missing timer series are checked independently of the success flag in the supplied summary. Tests supply deterministic complete/missing/nonfinite fixtures and verify Markdown/Mermaid, HTML/SVG, JSON and no-write WhatIf. Verdict: complete supplied timing evidence does not establish a causal performance improvement; that requires a matched before/after campaign.
 
+## Line endings
+
+Fixed finding: line endings were normalized by replacing CRLF only, so a lone CR survived in LF-only output. They now go through [`ConvertTo-QuietLfText`](TextLines.md) from [TextLines](TextLines.md), the repository's shared line-ending rule, which also converts a lone CR and keeps every other character.
+
 <!-- script-contract:begin -->
 ## Execution contract
 

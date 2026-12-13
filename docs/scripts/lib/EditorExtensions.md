@@ -45,12 +45,16 @@ Export-EditorExtensionManifest -Cli $cli -Path ./extensions.json -ShouldApply { 
 - No bug found after reviewing the regex-based `id@version` parsing (line 91), the Windows `.cmd`-wrapper regex fallback for locating `cli.js` (lines 39–41, which also validates the resolved path stays under the editor's own base directory before trusting it — a good defense against path traversal via a tampered wrapper script), and the atomic-write pattern in `Export-EditorExtensionManifest` — all are careful and defensively written.
 - DESIGN: `Sync-EditorExtensionManifest`'s per-extension install loop (lines 183–200) calls `$ShouldApply` once per extension with a composite key `$Cli.Channel+'/'+$entry.Id` (line 187) — reasonable for fine-grained confirmation, but for a workstation with dozens of extensions this means dozens of individual confirmation prompts if the caller's `$ShouldApply` is wired to an interactive `ShouldProcess`; no batch/"confirm once for all" option exists. Not a bug, but a usability smell for the common "sync everything" case.
 - CONVENTION: Line 38, `[IO.File]::ReadAllTextAsync($wrapper,[Text.Encoding]::UTF8).GetAwaiter().GetResult()` — correctly follows the async-then-block convention. The rest of the module's file I/O (`Get-Content -Raw -Encoding utf8` at lines 108, 138) uses the synchronous cmdlet instead, which is a minor inconsistency against the "always prefer async" rule, though `Get-Content` has no async PowerShell-native equivalent, so this is a soft violation at best.
-- Testability: `EditorExtensions.Tests.ps1` exists under `FrenchExDev2.QuietCli.Core.Tests.PoSh/`, so dedicated test coverage exists for this module.
+- Tests: [`unit/lib/EditorExtensions.Tests.ps1`](../../../test/scripts/unit/lib/EditorExtensions.Tests.ps1), with a seeded record property and preview checks; the entry point's previews are covered by [`integration/entrypoints/Sync-DevelopmentEditorExtensions.Tests.ps1`](../../../test/scripts/integration/entrypoints/Sync-DevelopmentEditorExtensions.Tests.ps1). Both moved from the Tooling companion.
 - Security: extension IDs/versions are strictly regex-validated before being used in any command argument (lines 91, 177), and the Windows CLI-path resolution validates the candidate path is contained within the editor's own directory (line 40) before trusting it — no injection surface found.
 
 ## Verdict
 
 A well-defended, single-responsibility module with existing test coverage and no bugs found on close reading; the only real improvement opportunity is usability (batching per-extension confirmations) rather than correctness, so no urgent fix is required.
+
+## Line endings
+
+Its JSON output is normalized to LF through [`ConvertTo-QuietLfText`](TextLines.md) from [TextLines](TextLines.md), the repository's shared line-ending rule, instead of a local `Replace` chain. `ConvertTo-Json` escapes CR inside strings, so the written bytes are unchanged.
 
 <!-- script-contract:begin -->
 ## Execution contract

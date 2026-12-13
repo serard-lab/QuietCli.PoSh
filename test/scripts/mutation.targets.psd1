@@ -77,7 +77,7 @@
         @{
             Name = 'CommitWorkflowDocumentation'
             Module = 'lib/Commit-Workspace.psm1'
-            Functions = @('Test-QuietCommitWorkflowChanges', 'Invoke-WorkspaceChecksForCommit')
+            Functions = @('Test-QuietCommitWorkflowChanges', 'Invoke-QuietWorkspaceRegistry', 'Invoke-WorkspaceChecksForCommit')
             UnitTestFiles = @('unit/lib/Commit-Workspace.Tests.ps1')
             Break = 100
         }
@@ -363,6 +363,306 @@
             Functions = @('Get-QuietReleaseManifestText')
             UnitTestFiles = @('unit/lib/ReleaseTags.Tests.ps1')
             Break = 100
+        }
+        @{
+            Name = 'ReleaseTagDelivery'
+            Module = 'lib/ReleaseTags.psm1'
+            Functions = @('Read-QuietReleaseManifest','Get-QuietNextPreviewNumber','Assert-QuietReleaseTagSet','Assert-QuietReleaseDelivery','Push-QuietReleaseTags','Get-QuietModuleReleaseSelection','Invoke-QuietModuleRelease')
+            UnitTestFiles = @('unit/lib/ReleaseTags.Tests.ps1')
+            Break = 100
+        }
+        @{
+            Name = 'WorkstationResources'
+            Module = 'lib/WorkstationResources.psm1'
+            Functions = @('Write-WorkstationOwnership','Register-WorkstationRun','Add-WorkstationResource','Test-WorkstationOwnerActive','Test-WorkstationDirectoryBoundary','Get-WorkstationCleanupDecision','Get-WorkstationPodmanIdentity','Test-WorkstationPodmanIdentity','Remove-WorkstationOwnedResource','Complete-WorkstationRun')
+            UnitTestFiles = @('unit/lib/WorkstationResources.Tests.ps1')
+            Break = 100
+            Equivalent = @(
+                @{Function = 'Write-WorkstationOwnership'; Mutator = 'StringLiteral'; Original = "'.'"; Replacement = "''"; Reason = 'The separator only shapes the private temporary name; the GUID keeps it unique and the file is moved onto ownership.json.'}
+                @{Function = 'Write-WorkstationOwnership'; Mutator = 'StringLiteral'; Original = "'N'"; Replacement = "''"; Reason = 'Guid.ToString with an empty format uses its default D format; the temporary name stays unique and is moved onto ownership.json.'}
+                @{Function = 'Test-WorkstationOwnerActive'; Mutator = 'ConditionalExpression'; Original = '$Owner.ProcessStartedUtc -is [DateTime]'; Replacement = '$true'; Reason = 'PowerShell converts a recorded ISO string to DateTime for the DateTimeOffset(DateTime) overload, which designates the same instant as DateTimeOffset.Parse; an unparseable string fails both ways and stays protected.'}
+                @{Function = 'Test-WorkstationDirectoryBoundary'; Mutator = 'ConditionalExpression'; Original = '$IsWindows'; Replacement = '$true'; Reason = 'On Windows $IsWindows is already true, so forcing it changes nothing.'; Platform = 'Windows'}
+                @{Function = 'Test-WorkstationDirectoryBoundary'; Mutator = 'BlockStatement'; Original = '{[StringComparison]::Ordinal}'; Replacement = '{}'; Reason = 'On Windows the case-sensitive branch is never taken.'; Platform = 'Windows'}
+                @{Function = 'Test-WorkstationDirectoryBoundary'; Mutator = 'ConditionalExpression'; Original = '$IsWindows'; Replacement = '$false'; Reason = 'Off Windows $IsWindows is already false, so forcing it changes nothing.'; Platform = 'Linux'}
+                @{Function = 'Test-WorkstationDirectoryBoundary'; Mutator = 'BlockStatement'; Original = '{[StringComparison]::OrdinalIgnoreCase}'; Replacement = '{}'; Reason = 'Off Windows the case-insensitive branch is never taken.'; Platform = 'Linux'}
+            )
+        }
+        @{
+            Name = 'TagRemoval'
+            Module = 'lib/Remove-QuietTags.psm1'
+            Functions = @('Invoke-QuietScriptRemoveQuietTags')
+            UnitTestFiles = @('unit/lib/Remove-QuietTags.Tests.ps1')
+            Break = 100
+            Equivalent = @(
+                @{Function = 'Invoke-QuietScriptRemoveQuietTags'; Mutator = 'StringLiteral'; Original = "'Stop'"; Replacement = "''"; Reason = 'Every failure path is already terminating: explicit throws, Import-Module -ErrorAction Stop and .NET exceptions; no cmdlet in the function emits a non-terminating error that the preference would promote.'}
+            )
+        }
+        @{
+            Name = 'ColdStartReportView'
+            Module = 'lib/Show-ColdStartReport.psm1'
+            Functions = @('Invoke-QuietScriptShowColdStartReport')
+            UnitTestFiles = @('unit/lib/Show-ColdStartReport.Tests.ps1')
+            Break = 100
+            Equivalent = @(
+                @{Function = 'Invoke-QuietScriptShowColdStartReport'; Mutator = 'StringLiteral'; Original = "'Stop'"; Replacement = "''"; Reason = 'Every failure path is already terminating: the named ColdStartReportNotFound throw, Import-Module -ErrorAction Stop, .NET file reads and ConvertFrom-Json; the report search silences its own errors explicitly.'}
+            )
+        }
+        @{
+            Name = 'ColdStartMatrixReportView'
+            Module = 'lib/Show-ColdStartMatrixReport.psm1'
+            Functions = @('Invoke-QuietScriptShowColdStartMatrixReport')
+            UnitTestFiles = @('unit/lib/Show-ColdStartMatrixReport.Tests.ps1')
+            Break = 100
+            Equivalent = @(
+                @{Function = 'Invoke-QuietScriptShowColdStartMatrixReport'; Mutator = 'StringLiteral'; Original = "'Stop'"; Replacement = "''"; Reason = 'Every failure path is already terminating: Import-Module -ErrorAction Stop, .NET file reads and ConvertFrom-Json inside the per-report catch; the searches silence their own errors explicitly.'}
+            )
+        }
+        @{
+            Name = 'WorkspacePackageVerification'
+            Module = 'lib/Test-WorkspacePackage.psm1'
+            Functions = @('Invoke-QuietScriptTestWorkspacePackage')
+            UnitTestFiles = @('unit/lib/Test-WorkspacePackage.Tests.ps1')
+            Break = 100
+            Equivalent = @(
+                @{Function = 'Invoke-QuietScriptTestWorkspacePackage'; Mutator = 'StringLiteral'; Original = "'Stop'"; Replacement = "''"; Reason = 'Every failure path is already terminating: named throws, Import-Module -ErrorAction Stop and .NET exceptions; the package listings emit no non-terminating error for the preference to promote.'}
+                @{Function = 'Invoke-QuietScriptTestWorkspacePackage'; Mutator = 'ConditionalExpression'; Original = '$total -gt $ExpectedBytes'; Replacement = '$false'; Reason = 'The .NET ZIP reader never returns more than the central-directory size of an entry, so decompressed data never exceeds the validated length; the bound is defense in depth.'}
+                @{Function = 'Invoke-QuietScriptTestWorkspacePackage'; Mutator = 'BlockStatement'; Original = "{throw 'ArchiveActualSizeLimit'}"; Replacement = '{}'; Reason = 'Unreachable with the .NET ZIP reader, which stops at the central-directory size; defense in depth.'}
+                @{Function = 'Invoke-QuietScriptTestWorkspacePackage'; Mutator = 'BlockStatement'; Original = "throw 'ArchiveActualSizeLimit'"; Replacement = ''; Reason = 'Unreachable with the .NET ZIP reader, which stops at the central-directory size; defense in depth.'}
+                @{Function = 'Invoke-QuietScriptTestWorkspacePackage'; Mutator = 'StringLiteral'; Original = "'ArchiveActualSizeLimit'"; Replacement = "''"; Reason = 'Unreachable with the .NET ZIP reader, which stops at the central-directory size; defense in depth.'}
+                @{Function = 'Invoke-QuietScriptTestWorkspacePackage'; Mutator = 'BlockStatement'; Original = '{$hash.Dispose()}'; Replacement = '{}'; Reason = 'Releasing the incremental hash only frees native resources earlier; the computed digest is already returned.'}
+                @{Function = 'Invoke-QuietScriptTestWorkspacePackage'; Mutator = 'BlockStatement'; Original = '{$entryStream.Dispose()}'; Replacement = '{}'; Reason = 'Disposing the read-only archive in the enclosing finally releases the file; the entry stream holds no other resource.'}
+                @{Function = 'Invoke-QuietScriptTestWorkspacePackage'; Mutator = 'StringLiteral'; Original = "'.verify-'"; Replacement = "''"; Reason = 'The infix only labels the private staging sibling; the GUID keeps it unique and it is moved onto the destination.'}
+                @{Function = 'Invoke-QuietScriptTestWorkspacePackage'; Mutator = 'StringLiteral'; Original = "'N'"; Replacement = "''"; Reason = 'Guid.ToString with an empty format uses its default D format; the staging name stays unique.'}
+                @{Function = 'Invoke-QuietScriptTestWorkspacePackage'; Mutator = 'ConditionalExpression'; Original = '$IsWindows'; Replacement = '$true'; Reason = 'On Windows $IsWindows is already true.'; Platform = 'Windows'}
+                @{Function = 'Invoke-QuietScriptTestWorkspacePackage'; Mutator = 'BlockStatement'; Original = '{[void][IO.Directory]::CreateDirectory($ownedDirectory,([IO.UnixFileMode]::UserRead -bor [IO.UnixFileMode]::UserWrite -bor [IO.UnixFileMode]::UserExecute))}'; Replacement = '{}'; Reason = 'On Windows the Unix-mode branch is never taken.'; Platform = 'Windows'}
+                @{Function = 'Invoke-QuietScriptTestWorkspacePackage'; Mutator = 'ConditionalExpression'; Original = '$IsWindows'; Replacement = '$false'; Reason = 'Off Windows $IsWindows is already false.'; Platform = 'Linux'}
+                @{Function = 'Invoke-QuietScriptTestWorkspacePackage'; Mutator = 'BlockStatement'; Original = '{[void][IO.Directory]::CreateDirectory($ownedDirectory)}'; Replacement = '{}'; Reason = 'Off Windows the Windows branch is never taken.'; Platform = 'Linux'}
+            )
+        }
+        @{
+            Name = 'SyncCredits'
+            Module = 'lib/Sync-Credits.psm1'
+            Functions = @('Invoke-QuietScriptSyncCredits')
+            UnitTestFiles = @('unit/lib/Sync-Credits.Tests.ps1')
+            Break = 100
+            Equivalent = @(
+                @{Function = 'Invoke-QuietScriptSyncCredits'; Mutator = 'StringLiteral'; Original = "'Stop'"; Replacement = "''"; Reason = 'Every failure path is already terminating: explicit throws, Import-Module -ErrorAction Stop and .NET file exceptions; Test-Path and Get-Content on a verified leaf emit no non-terminating error for the preference to promote.'}
+            )
+        }
+        @{
+            Name = 'ContainerRuntimeDiagnosisRun'
+            Module = 'lib/Invoke-ContainerRuntimeDiagnosis.psm1'
+            Functions = @('Assert-QuietDiagnosisRuntimeRoots','Start-QuietDiagnosisMonitor','Invoke-QuietScriptInvokeContainerRuntimeDiagnosis')
+            UnitTestFiles = @('unit/lib/Invoke-ContainerRuntimeDiagnosis.Tests.ps1')
+            Break = 100
+            Equivalent = @(
+                @{Function = 'Invoke-QuietScriptInvokeContainerRuntimeDiagnosis'; Mutator = 'StringLiteral'; Original = "'Stop'"; Replacement = "''"; Reason = 'Every failure path is already terminating: named throws, Import-Module -ErrorAction Stop and .NET exceptions; the worker body runs in a try/catch that records any error as Crash.'}
+                @{Function = 'Invoke-QuietScriptInvokeContainerRuntimeDiagnosis'; Mutator = 'BooleanLiteral'; Original = '!$Headless'; Replacement = '($Headless)'; Reason = 'On Windows !$IsWindows is false, so the local-launch guard never throws whatever $Headless is.'; Platform = 'Windows'}
+                @{Function = 'Invoke-QuietScriptInvokeContainerRuntimeDiagnosis'; Mutator = 'ConditionalExpression'; Original = '!$Headless -and !$IsWindows'; Replacement = '$false'; Reason = 'On Windows the local-launch guard is already false.'; Platform = 'Windows'}
+                @{Function = 'Invoke-QuietScriptInvokeContainerRuntimeDiagnosis'; Mutator = 'BlockStatement'; Original = "{throw 'Launch locally from Windows for the visible diagnostic monitor.'}"; Replacement = '{}'; Reason = 'On Windows the local-launch guard never throws.'; Platform = 'Windows'}
+                @{Function = 'Invoke-QuietScriptInvokeContainerRuntimeDiagnosis'; Mutator = 'BlockStatement'; Original = "throw 'Launch locally from Windows for the visible diagnostic monitor.'"; Replacement = ''; Reason = 'On Windows the local-launch guard never throws.'; Platform = 'Windows'}
+                @{Function = 'Invoke-QuietScriptInvokeContainerRuntimeDiagnosis'; Mutator = 'StringLiteral'; Original = "'Launch locally from Windows for the visible diagnostic monitor.'"; Replacement = "''"; Reason = 'On Windows the local-launch guard never throws.'; Platform = 'Windows'}
+                @{Function = 'Invoke-QuietScriptInvokeContainerRuntimeDiagnosis'; Mutator = 'ConditionalExpression'; Original = '$IsWindows'; Replacement = '$true'; Reason = 'On Windows $IsWindows is already true, so forcing it changes nothing.'; Platform = 'Windows'}
+                @{Function = 'Invoke-QuietScriptInvokeContainerRuntimeDiagnosis'; Mutator = 'BlockStatement'; Original = "{'pwsh'}"; Replacement = '{}'; Reason = 'On Windows the Unix runner name is never selected.'; Platform = 'Windows'}
+                @{Function = 'Invoke-QuietScriptInvokeContainerRuntimeDiagnosis'; Mutator = 'StringLiteral'; Original = "'pwsh'"; Replacement = "''"; Reason = 'On Windows the Unix runner name is never selected.'; Platform = 'Windows'}
+                @{Function = 'Invoke-QuietScriptInvokeContainerRuntimeDiagnosis'; Mutator = 'ConditionalExpression'; Original = '$IsWindows'; Replacement = '$false'; Reason = 'Off Windows $IsWindows is already false, so forcing it changes nothing.'; Platform = 'Linux'}
+                @{Function = 'Invoke-QuietScriptInvokeContainerRuntimeDiagnosis'; Mutator = 'BlockStatement'; Original = "{'pwsh.exe'}"; Replacement = '{}'; Reason = 'Off Windows the Windows runner name is never selected.'; Platform = 'Linux'}
+                @{Function = 'Invoke-QuietScriptInvokeContainerRuntimeDiagnosis'; Mutator = 'StringLiteral'; Original = "'pwsh.exe'"; Replacement = "''"; Reason = 'Off Windows the Windows runner name is never selected.'; Platform = 'Linux'}
+                @{Function = 'Invoke-QuietScriptInvokeContainerRuntimeDiagnosis'; Mutator = 'BlockStatement'; Original = "{`$options.WindowStyle='Hidden'}"; Replacement = '{}'; Reason = 'Off Windows the hidden worker window style is never applied.'; Platform = 'Linux'}
+                @{Function = 'Invoke-QuietScriptInvokeContainerRuntimeDiagnosis'; Mutator = 'StringLiteral'; Original = "'Hidden'"; Replacement = "''"; Reason = 'Off Windows the hidden worker window style is never applied.'; Platform = 'Linux'}
+                # Off Windows a local (non-headless) launch is refused before the monitor call, so that call only runs on Windows; Start-QuietDiagnosisMonitor itself is tested on every platform.
+                @{Function = 'Invoke-QuietScriptInvokeContainerRuntimeDiagnosis'; Mutator = 'ConditionalExpression'; Original = '!$Headless'; Replacement = '$false'; Reason = 'Off Windows the monitor call is unreachable: a non-headless launch is refused first.'; Platform = 'Linux'}
+                @{Function = 'Invoke-QuietScriptInvokeContainerRuntimeDiagnosis'; Mutator = 'BlockStatement'; Original = '{$opened=Start-QuietDiagnosisMonitor $runner ([IO.Path]::GetDirectoryName($PSScriptRoot)) $RunDirectory;$monitor=$opened.Process;$opened.Command}'; Replacement = '{}'; Reason = 'Off Windows the monitor call is unreachable: a non-headless launch is refused first.'; Platform = 'Linux'}
+            )
+        }
+        @{
+            Name = 'SdkReadiness'
+            Module = 'lib/Test-SdkReadiness.psm1'
+            Functions = @('Get-QuietPinnedSdk','Invoke-QuietDotnetQuery','Get-QuietInstalledSdks','Get-QuietInstalledRuntimes','Get-QuietLocalRuntimeVersion','Get-QuietChannelLatestSdk','Get-QuietCrossgen2Versions','Test-QuietCrossgen2Match','Write-QuietReadinessTable','Write-QuietReadinessProposals','Test-QuietReadinessInteractive','Invoke-QuietScriptTestSdkReadiness')
+            UnitTestFiles = @('unit/lib/Test-SdkReadiness.Tests.ps1')
+            Break = 100
+            Equivalent = @(
+                @{Function = 'Invoke-QuietScriptTestSdkReadiness'; Mutator = 'StringLiteral'; Original = "'Stop'"; Replacement = "''"; Reason = 'Every failure path is already terminating: named throws, Import-Module -ErrorAction Stop and caught queries; no cmdlet in the function emits a non-terminating error for the preference to promote.'}
+            )
+        }
+        @{
+            Name = 'ColdStartMeasurement'
+            Module = 'lib/Measure-ColdStart.psm1'
+            Functions = @('Invoke-QuietScriptMeasureColdStart')
+            UnitTestFiles = @('unit/lib/Measure-ColdStart.Tests.ps1')
+            Break = 100
+            Equivalent = @(
+                @{Function = 'Invoke-QuietScriptMeasureColdStart'; Mutator = 'StringLiteral'; Original = "'Stop'"; Replacement = "''"; Reason = 'Every failure path is already terminating: named throws, Import-Module -ErrorAction Stop, Invoke-CiProcess failures rethrown as ChildRunFailed and .NET file exceptions.'}
+                @{Function = 'Invoke-QuietScriptMeasureColdStart'; Mutator = 'ConditionalExpression'; Original = '$IsWindows'; Replacement = '$true'; Reason = 'On Windows $IsWindows is already true, so forcing it changes nothing.'; Platform = 'Windows'}
+                @{Function = 'Invoke-QuietScriptMeasureColdStart'; Mutator = 'BlockStatement'; Original = "{ @('true') }"; Replacement = '{}'; Reason = 'On Windows the Unix default child command is never selected.'; Platform = 'Windows'}
+                @{Function = 'Invoke-QuietScriptMeasureColdStart'; Mutator = 'ArrayDeclaration'; Original = "@('true')"; Replacement = '@()'; Reason = 'On Windows the Unix default child command is never selected.'; Platform = 'Windows'}
+                @{Function = 'Invoke-QuietScriptMeasureColdStart'; Mutator = 'StringLiteral'; Original = "'true'"; Replacement = "''"; Reason = 'On Windows the Unix default child command is never selected.'; Platform = 'Windows'}
+                @{Function = 'Invoke-QuietScriptMeasureColdStart'; Mutator = 'BlockStatement'; Original = "'true'"; Replacement = '{}'; Reason = 'On Windows the Unix default child command is never selected.'; Platform = 'Windows'}
+                @{Function = 'Invoke-QuietScriptMeasureColdStart'; Mutator = 'BlockStatement'; Original = "{ 'pwsh' }"; Replacement = '{}'; Reason = 'On Windows the Unix PowerShell executable name is never selected.'; Platform = 'Windows'}
+                @{Function = 'Invoke-QuietScriptMeasureColdStart'; Mutator = 'StringLiteral'; Original = "'pwsh'"; Replacement = "''"; Reason = 'On Windows the Unix PowerShell executable name is never selected.'; Platform = 'Windows'}
+                @{Function = 'Invoke-QuietScriptMeasureColdStart'; Mutator = 'ConditionalExpression'; Original = '$IsWindows'; Replacement = '$false'; Reason = 'Off Windows $IsWindows is already false, so forcing it changes nothing.'; Platform = 'Linux'}
+                @{Function = 'Invoke-QuietScriptMeasureColdStart'; Mutator = 'BlockStatement'; Original = "{ @([IO.Path]::Combine([Environment]::SystemDirectory, 'cmd.exe'), '/d', '/c', 'exit', '0') }"; Replacement = '{}'; Reason = 'Off Windows the Windows default child command is never selected.'; Platform = 'Linux'}
+                @{Function = 'Invoke-QuietScriptMeasureColdStart'; Mutator = 'ArrayDeclaration'; Original = "@([IO.Path]::Combine([Environment]::SystemDirectory, 'cmd.exe'), '/d', '/c', 'exit', '0')"; Replacement = '@()'; Reason = 'Off Windows the Windows default child command is never selected.'; Platform = 'Linux'}
+                @{Function = 'Invoke-QuietScriptMeasureColdStart'; Mutator = 'BlockStatement'; Original = "[IO.Path]::Combine([Environment]::SystemDirectory, 'cmd.exe'), '/d', '/c', 'exit', '0'"; Replacement = '{}'; Reason = 'Off Windows the Windows default child command is never selected.'; Platform = 'Linux'}
+                @{Function = 'Invoke-QuietScriptMeasureColdStart'; Mutator = 'StringLiteral'; Original = "'cmd.exe'"; Replacement = "''"; Reason = 'Off Windows the Windows default child command is never selected.'; Platform = 'Linux'}
+                @{Function = 'Invoke-QuietScriptMeasureColdStart'; Mutator = 'StringLiteral'; Original = "'/d'"; Replacement = "''"; Reason = 'Off Windows the Windows default child command is never selected.'; Platform = 'Linux'}
+                @{Function = 'Invoke-QuietScriptMeasureColdStart'; Mutator = 'StringLiteral'; Original = "'/c'"; Replacement = "''"; Reason = 'Off Windows the Windows default child command is never selected.'; Platform = 'Linux'}
+                @{Function = 'Invoke-QuietScriptMeasureColdStart'; Mutator = 'StringLiteral'; Original = "'exit'"; Replacement = "''"; Reason = 'Off Windows the Windows default child command is never selected.'; Platform = 'Linux'}
+                @{Function = 'Invoke-QuietScriptMeasureColdStart'; Mutator = 'StringLiteral'; Original = "'0'"; Replacement = "''"; Reason = 'Off Windows the Windows default child command is never selected.'; Platform = 'Linux'}
+                @{Function = 'Invoke-QuietScriptMeasureColdStart'; Mutator = 'BlockStatement'; Original = "{ 'pwsh.exe' }"; Replacement = '{}'; Reason = 'Off Windows the Windows PowerShell executable name is never selected.'; Platform = 'Linux'}
+                @{Function = 'Invoke-QuietScriptMeasureColdStart'; Mutator = 'StringLiteral'; Original = "'pwsh.exe'"; Replacement = "''"; Reason = 'Off Windows the Windows PowerShell executable name is never selected.'; Platform = 'Linux'}
+            )
+        }
+        @{
+            Name = 'PackageUpdates'
+            Module = 'lib/Update-Packages.psm1'
+            Functions = @('Get-QuietPackageVersionElementPattern','ConvertTo-QuietTfm','Test-QuietTfmCompatible','Test-QuietPackageCompatible','Compare-QuietSemVer','Test-QuietPackageVersionLiteral','Invoke-QuietPackageParallel','Resolve-QuietDotNet','Get-QuietCsprojFiles','Get-QuietPackageInventory','Read-QuietProjectPins','Read-QuietPackageVersionElement','Get-QuietPackageVersionElements','Set-QuietPackageVersion','Read-QuietPackageTfms','Get-QuietPackageTfmKey','Get-QuietPackageTfms','Add-QuietPackageTfmsParallel','Read-QuietNuGetVersions','Get-QuietNuGetVersions','Write-QuietPackageRow','Invoke-QuietScriptUpdatePackages')
+            UnitTestFiles = @('unit/lib/Update-Packages.Tests.ps1')
+            Break = 100
+            Equivalent = @(
+                @{Function = 'Resolve-QuietDotNet'; Mutator = 'ConditionalExpression'; Original = '$IsWindows'; Replacement = '$true'; Reason = 'On Windows $IsWindows is already true, so forcing it changes nothing.'; Platform = 'Windows'}
+                @{Function = 'Resolve-QuietDotNet'; Mutator = 'BlockStatement'; Original = "{ 'dotnet' }"; Replacement = '{}'; Reason = 'On Windows the Unix executable name is never selected.'; Platform = 'Windows'}
+                @{Function = 'Resolve-QuietDotNet'; Mutator = 'StringLiteral'; Original = "'dotnet'"; Replacement = "''"; Reason = 'On Windows the Unix executable name is never selected.'; Platform = 'Windows'}
+                @{Function = 'Read-QuietProjectPins'; Mutator = 'ConditionalExpression'; Original = '$IsWindows'; Replacement = '$true'; Reason = 'On Windows $IsWindows is already true, so forcing it changes nothing.'; Platform = 'Windows'}
+                @{Function = 'Read-QuietProjectPins'; Mutator = 'BlockStatement'; Original = '{ [StringComparison]::Ordinal }'; Replacement = '{}'; Reason = 'On Windows the case-sensitive path comparison is never selected.'; Platform = 'Windows'}
+                @{Function = 'Resolve-QuietDotNet'; Mutator = 'ConditionalExpression'; Original = '$IsWindows'; Replacement = '$false'; Reason = 'Off Windows $IsWindows is already false, so forcing it changes nothing.'; Platform = 'Linux'}
+                @{Function = 'Resolve-QuietDotNet'; Mutator = 'BlockStatement'; Original = "{ 'dotnet.exe' }"; Replacement = '{}'; Reason = 'Off Windows the Windows executable name is never selected.'; Platform = 'Linux'}
+                @{Function = 'Resolve-QuietDotNet'; Mutator = 'StringLiteral'; Original = "'dotnet.exe'"; Replacement = "''"; Reason = 'Off Windows the Windows executable name is never selected.'; Platform = 'Linux'}
+                @{Function = 'Read-QuietProjectPins'; Mutator = 'ConditionalExpression'; Original = '$IsWindows'; Replacement = '$false'; Reason = 'Off Windows $IsWindows is already false, so forcing it changes nothing.'; Platform = 'Linux'}
+                @{Function = 'Read-QuietProjectPins'; Mutator = 'BlockStatement'; Original = '{ [StringComparison]::OrdinalIgnoreCase }'; Replacement = '{}'; Reason = 'Off Windows the case-insensitive path comparison is never selected.'; Platform = 'Linux'}
+            )
+        }
+        @{
+            Name = 'PreviewTagCreation'
+            Module = 'lib/New-QuietPreviewTag.psm1'
+            Functions = @('Invoke-QuietScriptNewQuietPreviewTag')
+            UnitTestFiles = @('unit/lib/New-QuietPreviewTag.Tests.ps1')
+            Break = 100
+            Equivalent = @(
+                @{Function = 'Invoke-QuietScriptNewQuietPreviewTag'; Mutator = 'StringLiteral'; Original = "'Stop'"; Replacement = "''"; Reason = 'Every failure path is already terminating: named throws, Import-Module -ErrorAction Stop and .NET exceptions; no cmdlet in the function emits a non-terminating error for the preference to promote.'}
+                @{Function = 'Invoke-QuietScriptNewQuietPreviewTag'; Mutator = 'ConditionalExpression'; Original = '$IsWindows'; Replacement = '$true'; Reason = 'On Windows $IsWindows is already true, so forcing it changes nothing.'; Platform = 'Windows'}
+                @{Function = 'Invoke-QuietScriptNewQuietPreviewTag'; Mutator = 'BlockStatement'; Original = '{ [StringComparison]::Ordinal }'; Replacement = '{}'; Reason = 'On Windows the ordinal branch is never taken.'; Platform = 'Windows'}
+                @{Function = 'Invoke-QuietScriptNewQuietPreviewTag'; Mutator = 'ConditionalExpression'; Original = '$IsWindows'; Replacement = '$false'; Reason = 'Off Windows $IsWindows is already false, so forcing it changes nothing.'; Platform = 'Linux'}
+                @{Function = 'Invoke-QuietScriptNewQuietPreviewTag'; Mutator = 'BlockStatement'; Original = '{ [StringComparison]::OrdinalIgnoreCase }'; Replacement = '{}'; Reason = 'Off Windows the case-insensitive branch is never taken.'; Platform = 'Linux'}
+            )
+        }
+        @{
+            Name = 'ReleaseFlow'
+            Module = 'lib/ReleaseFlow.psm1'
+            Functions = @('Get-QuietReleaseCheckState', 'Get-QuietReleasePullRequestDecision', 'Wait-QuietReleaseInterval', 'Write-QuietReleaseFlowState', 'Read-QuietReleaseFlowState', 'Get-QuietReleaseFlowPhaseNames', 'Invoke-QuietReleaseFlow')
+            UnitTestFiles = @('unit/lib/ReleaseFlow.Tests.ps1')
+            Break = 100
+            Equivalent = @(
+                @{Function='Read-QuietReleaseFlowState';Mutator='BooleanLiteral';Original='$false';Replacement='$true';Reason='The first UTF8Encoding argument only controls whether a byte-order mark is emitted when writing; ReadAllText detects and strips a mark either way, so reading is unchanged.'}
+                @{Function='Invoke-QuietReleaseFlow';Mutator='ConditionalExpression';Original='$IsWindows';Replacement='$true';Platform='Windows';Reason='On Windows $IsWindows is already true, so forcing it selects the same case-insensitive path comparison.'}
+                @{Function='Invoke-QuietReleaseFlow';Mutator='ConditionalExpression';Original='$IsWindows';Replacement='$false';Platform='Linux';Reason='On Linux $IsWindows is already false, so forcing it selects the same case-sensitive path comparison.'}
+                @{Function='Invoke-QuietReleaseFlow';Mutator='ConditionalExpression';Original='$IsWindows';Replacement='$false';Platform='MacOS';Reason='On macOS $IsWindows is already false, so forcing it selects the same case-sensitive path comparison.'}
+                @{Function='Invoke-QuietReleaseFlow';Mutator='BlockStatement';Original='{[StringComparison]::Ordinal}';Replacement='{}';Platform='Windows';Reason='The non-Windows branch never runs on Windows, so emptying it cannot change a Windows run.'}
+                @{Function='Invoke-QuietReleaseFlow';Mutator='BlockStatement';Original='{[StringComparison]::OrdinalIgnoreCase}';Replacement='{}';Platform='Linux';Reason='The Windows branch never runs on Linux, so emptying it cannot change a Linux run.'}
+                @{Function='Invoke-QuietReleaseFlow';Mutator='BlockStatement';Original='{[StringComparison]::OrdinalIgnoreCase}';Replacement='{}';Platform='MacOS';Reason='The Windows branch never runs on macOS, so emptying it cannot change a macOS run.'}
+                @{Function='Invoke-QuietReleaseFlow';Mutator='EqualityOperator';Original='-ge';Replacement='-gt';Reason='The deadline is compared with a fresh UtcNow read after at least one GitHub round trip; the 100 ns system clock has always advanced past a deadline computed earlier, so equal instants never occur and both operators time out on the same poll.'}
+            )
+        }
+        @{
+            Name = 'PullRequestUpdates'
+            Module = 'lib/PullRequestUpdates.psm1'
+            Functions = @('Invoke-QuietPullRequestTool', 'Send-QuietPullRequestUpdate')
+            UnitTestFiles = @('unit/lib/PullRequestUpdates.Tests.ps1')
+            Break = 100
+            Equivalent = @(
+                @{Function='Send-QuietPullRequestUpdate';Mutator='ConditionalExpression';Original='[IO.File]::Exists($descriptionPath)';Replacement='$true';Reason='The path is a file name in the existing temporary directory; File.Delete of an absent file there returns without error, so deleting unconditionally has the same effect.'}
+                @{Function='Send-QuietPullRequestUpdate';Mutator='ConditionalExpression';Original='[IO.File]::Exists($temporary)';Replacement='$true';Reason='The path is a file name in the existing temporary directory; File.Delete of an absent file there returns without error, so deleting unconditionally has the same effect.'}
+            )
+        }
+        @{
+            Name = 'RunStatistics'
+            Module = 'lib/RunStatistics.psm1'
+            Functions = @('Get-SortedQuantile', 'Get-RunQuantile', 'Get-RunSummary', 'Get-PairedBootstrapInterval', 'Get-RunVerdict')
+            UnitTestFiles = @('unit/lib/RunStatistics.Tests.ps1')
+            Break = 100
+            Equivalent = @(
+                @{Function='Get-PairedBootstrapInterval';Mutator='ConditionalExpression';Original='$n -eq 0';Replacement='$false';Reason='Without the guard an empty sample still fails with RunStatisticsEmptySample, raised by Get-RunQuantile when it computes the median of the empty sample.'}
+                @{Function='Get-PairedBootstrapInterval';Mutator='BlockStatement';Original="throw 'RunStatisticsEmptySample'";Replacement='';Reason='Without the guard an empty sample still fails with RunStatisticsEmptySample, raised by Get-RunQuantile when it computes the median of the empty sample.'}
+                @{Function='Get-PairedBootstrapInterval';Mutator='BlockStatement';Original="{ throw 'RunStatisticsEmptySample' }";Replacement='{}';Reason='Without the guard an empty sample still fails with RunStatisticsEmptySample, raised by Get-RunQuantile when it computes the median of the empty sample.'}
+            )
+        }
+        @{
+            Name = 'RunProfileStore'
+            Module = 'lib/RunProfileStore.psm1'
+            Functions = @('Get-RunProfileDirectory', 'Get-RunScriptDirectory', 'Test-RunProfileName', 'Get-RunProfilePath', 'Get-RunProfileNames', 'Test-RunProfileScalar', 'Test-RunProfileValue', 'Assert-RunProfile', 'Read-RunProfile', 'ConvertTo-RunProfileLiteral', 'ConvertTo-RunProfileScalarLiteral', 'ConvertTo-RunProfileSource', 'Write-RunProfile', 'Merge-RunProfileArguments', 'Resolve-RunProfileTarget', 'Assert-RunTargetParameters')
+            UnitTestFiles = @('unit/lib/RunProfileStore.Tests.ps1')
+            Break = 100
+            Equivalent = @(
+                @{Function='Get-RunProfileNames';Mutator='BlockStatement';Original='return @()';Replacement='return';Reason='Returning an empty array writes nothing to the pipeline, exactly like a bare return; callers see the same empty result.'}
+                @{Function='ConvertTo-RunProfileScalarLiteral';Mutator='StringLiteral';Original="'R'";Replacement="''";Reason='On .NET Core 3.0 and later the default double format is already the shortest round-trippable text, identical to R.'}
+            )
+        }
+        @{
+            Name = 'ToolingResults'
+            Module = 'lib/ToolingResults.psm1'
+            Functions = @('Get-QuietToolingResults')
+            UnitTestFiles = @('unit/lib/ToolingResults.Tests.ps1')
+            Break = 100
+        }
+        @{
+            Name = 'WorkspaceLayout'
+            Module = 'lib/WorkspaceLayout.psm1'
+            Functions = @('Resolve-QuietWorkspacePath', 'Move-QuietWorkspaceProjects', 'Repair-QuietWorkspaceReferences')
+            UnitTestFiles = @('unit/lib/WorkspaceLayout.Tests.ps1')
+            Break = 100
+            Equivalent = @(
+                @{Function='Move-QuietWorkspaceProjects';Mutator='BlockStatement';Original='break';Replacement='';Reason='A file path or link target lies under at most one moved module directory: no destination is inside another source directory, so later moves never match once one has.'}
+                @{Function='Move-QuietWorkspaceProjects';Mutator='ConditionalExpression';Original='$move.Project.Path -cne $name';Replacement='$true';Reason='When the previous path is the bare module name, this replacement is the same lookbehind rewrite applied unconditionally below, and the intermediate parent-relative rewrites match only text that it never touches.'}
+            )
+        }
+        @{
+            Name = 'RuntimeTargets'
+            Module = 'lib/RuntimeTargets.psm1'
+            Functions = @('Get-QuietRuntimeTargets', 'Get-QuietElfHeader', 'Test-QuietReadyToRunImage', 'Assert-QuietRuntimePublication', 'Assert-QuietPtyPublications')
+            UnitTestFiles = @('unit/lib/RuntimeTargets.Tests.ps1')
+            Break = 100
+        }
+        @{
+            Name = 'ModuleWorkstation'
+            Module = 'lib/ModuleWorkstation.psm1'
+            Functions = @('Get-ModuleWorkstationCacheRoot', 'Get-ModuleWorkstationStatus', 'Get-ModuleWorkstationArtifact', 'Save-ModuleWorkstationDownload', 'Install-ModuleWorkstationTool')
+            UnitTestFiles = @('unit/lib/ModuleWorkstation.Tests.ps1')
+            Break = 100
+            Equivalent = @(
+                @{Function='Get-ModuleWorkstationCacheRoot';Mutator='ConditionalExpression';Original='$IsWindows';Replacement='$true';Platform='Windows';Reason='On Windows $IsWindows is already true, so forcing it selects the same LOCALAPPDATA cache root.'}
+                @{Function='Get-ModuleWorkstationCacheRoot';Mutator='StringLiteral';Original="'.local/share/QuietCli2/modules'";Replacement="''";Platform='Windows';Reason='The non-Windows cache root is never computed on Windows, so emptying its relative path cannot change a Windows run.'}
+            )
+        }
+        @{
+            Name = 'RuntimeDiagnosis'
+            Module = 'lib/RuntimeDiagnosis.psm1'
+            Functions = @('Get-QuietDiagnosisValue', 'Get-QuietRuntimeDiagnosis', 'Copy-QuietRuntimeProbeInputs')
+            UnitTestFiles = @('unit/lib/RuntimeDiagnosis.Tests.ps1')
+            Break = 100
+        }
+        @{
+            Name = 'TextLines'
+            Module = 'lib/TextLines.psm1'
+            Functions = @('ConvertTo-QuietLfText')
+            UnitTestFiles = @('unit/lib/TextLines.Tests.ps1')
+            Break = 100
+        }
+        @{
+            Name = 'ReleaseGit'
+            Module = 'lib/ReleaseGit.psm1'
+            Functions = @('Invoke-QuietReleaseGitOperation', 'Add-QuietReleaseCommitPaths')
+            UnitTestFiles = @('unit/lib/ReleaseGit.Tests.ps1')
+            Break = 100
+        }
+        @{
+            Name = 'WorkBranchStart'
+            Module = 'lib/Start-QuietWorkBranch.psm1'
+            Functions = @('Invoke-QuietScriptStartQuietWorkBranch')
+            UnitTestFiles = @('unit/lib/Start-QuietWorkBranch.Tests.ps1')
+            Break = 100
+            Equivalent = @(
+                @{Function = 'Invoke-QuietScriptStartQuietWorkBranch'; Mutator = 'StringLiteral'; Original = "'Stop'"; Replacement = "''"; Reason = 'Every failure path is already terminating: named throws, Import-Module -ErrorAction Stop and Get-FileHash on a verified leaf; no cmdlet emits a non-terminating error for the preference to promote.'}
+            )
         }
         @{
             Name = 'WorkBranch'

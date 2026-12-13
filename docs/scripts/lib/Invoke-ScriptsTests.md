@@ -36,7 +36,9 @@ The worker command is passed as `-EncodedCommand` by ScriptsWorker, so paths wit
 
 Pester runs the test files in its caller's session state. Called from this module, the trusted `ScriptsTests.psm1` imported here would shadow the copy the tests import from `QUIETCLI_SCRIPTS_ROOT`, and every mutant of that library would survive. The empty dynamic module's command lookup falls through to the global scope, so the tests see what they import. Pester is imported globally so that `Describe` in that scope resolves to the pinned instance instead of autoloading another Pester from `PSModulePath`, which would start a second, nested run. The integration test asserts both points: the copy is resolved and exactly one Pester is loaded.
 
-The integration test drives the real entry point in a child process against fixture suites, so this library is covered end to end rather than by line coverage.
+The integration test drives the real entry point in a child process against fixture suites. `test/scripts/unit/lib/Invoke-ScriptsTests.Tests.ps1` also tests both exports directly. The orchestrator runs with a supervisor double and covers the scripts root, existing run directories, the request and supervisor arguments, partial and incomplete runs, the generated seed, the default report directory, coverage and the monitor platform rule. The worker runs in its own pwsh with the pinned Pester for a green run, a failing run with structured failure details, and a crash on a Pester version mismatch.
+
+Design note: `Initialize-QuietTestTools` runs before the run-directory collision check, so a rejected run directory can still trigger a tool download.
 
 <!-- script-contract:begin -->
 ## Execution contract

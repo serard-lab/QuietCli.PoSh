@@ -1,3 +1,4 @@
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'TextLines.psm1')) -DisableNameChecking -ErrorAction Stop
 function Invoke-QuietScriptProbeContainerRuntime {
 #requires -Version 7.6
 <#
@@ -22,7 +23,7 @@ function Save-RuntimeProbe {
     <# .SYNOPSIS
     Saves each phase before a native load, retaining evidence even if the child crashes.
     #>
-    [void][IO.File]::WriteAllTextAsync($OutputPath,($report|ConvertTo-Json -Depth 12).Replace("`r`n","`n")+"`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+    [void][IO.File]::WriteAllTextAsync($OutputPath,(ConvertTo-QuietLfText ($report|ConvertTo-Json -Depth 12))+"`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
 }
 function Invoke-RuntimeNativeProbe {
     <# .SYNOPSIS

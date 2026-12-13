@@ -33,8 +33,18 @@ atomic replacement. Existing unrelated values are not printed. `-WhatIf` creates
 
 Use [Update-EnvFile.psm1](../Update-EnvFile.md) for command-line access and
 [Initialize-CiEnvironment.ps1](../Initialize-CiEnvironment.md) for deterministic Local/GitHub presets.
-The companion's dotenv campaign covers Unicode round trips, idempotence, comments, malformed
-assignments, previews and both presets. Availability/precedence properties live in AutomationContracts.
+[`unit/lib/EnvFile.Tests.ps1`](../../../test/scripts/unit/lib/EnvFile.Tests.ps1) covers reading, decoding,
+writing and previews, plus a seeded Unicode round-trip property (idempotent, other lines and secrets
+untouched and unexposed), literal read examples, malformed assignments, CR/NUL rejection, duplicate repair and
+BOM/CRLF normalization that WhatIf leaves untouched.
+[`integration/entrypoints/EnvFileEntryPoints.Tests.ps1`](../../../test/scripts/integration/entrypoints/EnvFileEntryPoints.Tests.ps1)
+runs `Initialize-CiEnvironment.ps1` (both presets: preview, write, idempotence) and `Update-EnvFile.ps1` in a
+child process. These moved from the Tooling companion's dotenv campaign. Availability/precedence properties
+live in AutomationContracts.
+
+## Line endings
+
+Line endings are normalized through [`ConvertTo-QuietLfText`](TextLines.md) from [TextLines](TextLines.md), the repository's shared line-ending rule, instead of a local copy of the same CRLF and lone-CR replacement.
 
 <!-- script-contract:begin -->
 ## Execution contract

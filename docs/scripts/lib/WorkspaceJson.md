@@ -26,6 +26,10 @@ no native execution, network access or automatic business-output capture. Its JS
 The Tooling companion checks missing parents, Unicode, relative paths and a blocked-parent
 counterexample. Atomic replacement does not promise durable storage after a machine crash.
 
+## Line endings
+
+Its JSON output is normalized to LF through [`ConvertTo-QuietLfText`](TextLines.md) from [TextLines](TextLines.md), the repository's shared line-ending rule, instead of a local `Replace` chain. `ConvertTo-Json` escapes CR inside strings, so the written bytes are unchanged.
+
 <!-- script-contract:begin -->
 ## Execution contract
 

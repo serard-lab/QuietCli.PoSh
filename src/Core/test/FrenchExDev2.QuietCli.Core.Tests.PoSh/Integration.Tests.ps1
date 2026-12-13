@@ -1,6 +1,5 @@
 . (Join-Path $PSScriptRoot 'Import.Tests.ps1')
 . (Join-Path $PSScriptRoot 'Status.Controlled.Tests.ps1')
-. (Join-Path $PSScriptRoot 'Integration.Gate.Tests.ps1')
 . (Join-Path $PSScriptRoot 'Evidence.Tests.ps1')
 function Invoke-QuietCoreIntegrationTests {
     <#
@@ -15,7 +14,6 @@ function Invoke-QuietCoreIntegrationTests {
     #>
     param([string]$WorkspaceRoot,[string]$RunDirectory,[scriptblock]$OnProgress)
     $evidenceValidation=Test-QuietEvidenceBundle -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory
-    $gateValidation=Test-QuietCoreIntegrationGate -WorkspaceRoot $WorkspaceRoot
     if($OnProgress){& $OnProgress 'Owned complex Git states with Core callbacks only' Running 0 0}
     $controlled=Invoke-QuietControlledStatusIntegration -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory -OnProgress {
         param($name)
@@ -26,7 +24,7 @@ function Invoke-QuietCoreIntegrationTests {
     if($OnProgress){& $OnProgress 'Import diagnostics' Running 2 0}
     $diagnostics=Invoke-QuietImportDiagnostics -WorkspaceRoot $WorkspaceRoot
     $startup=Invoke-QuietStartupIntegration -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory
-    $summary=[pscustomobject]@{Project='FrenchExDev2.QuietCli.Core.PoSh';Passed=3;Failed=0;Performance=@($import,$diagnostics,$startup);Integration=@($controlled);GateValidation=$gateValidation;EvidenceValidation=$evidenceValidation}
+    $summary=[pscustomobject]@{Project='FrenchExDev2.QuietCli.Core.PoSh';Passed=3;Failed=0;Performance=@($import,$diagnostics,$startup);Integration=@($controlled);EvidenceValidation=$evidenceValidation}
     & (Join-Path $WorkspaceRoot 'scripts/Assert-CoreIntegrationEvidence.ps1') -Summary $summary
     if($OnProgress){& $OnProgress 'Mandatory Core integration evidence verified' Passed 3 0}
     return $summary

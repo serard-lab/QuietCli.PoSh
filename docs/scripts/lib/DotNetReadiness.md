@@ -47,6 +47,10 @@ A cohesive automation library with explicit exports and dependency boundaries. O
 HTTP/record/native-adapter assertions cover its delivered scope; actual registry pulls
 and all operating systems remain separate qualification work.
 
+## Line endings
+
+Its JSON output is normalized to LF through [`ConvertTo-QuietLfText`](TextLines.md) from [TextLines](TextLines.md), the repository's shared line-ending rule, instead of a local `Replace` chain. `ConvertTo-Json` escapes CR inside strings, so the written bytes are unchanged.
+
 <!-- script-contract:begin -->
 ## Execution contract
 

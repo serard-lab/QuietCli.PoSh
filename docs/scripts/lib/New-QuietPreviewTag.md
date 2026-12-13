@@ -49,13 +49,31 @@ Execution requires clean sources. Only selected manifests enter Commit-Workspace
 
 ## Dependencies and legacy mode
 
-Uses exact local Core/Git modules for operator Git calls and [ReleaseTags](../lib/ReleaseTags.md) for policy/orchestration. No dependency installation, build or direct Gallery publication occurs. Tag pushes request qualified CI publication. Git requires a compatible Core dependency to be available; Core is imported into the global scope before Git, also under `-WhatIf`, so Git's handler registers; simultaneous tags do not guarantee completion order of independent remote workflows.
+Uses exact local Core/Git modules for operator Git calls, through the shared [ReleaseGit](ReleaseGit.md) runner (label `preview-tag`, failure code `PreviewTagGitFailed`) that the release flow also uses, and [ReleaseTags](../lib/ReleaseTags.md) for policy/orchestration. No dependency installation, build or direct Gallery publication occurs. Tag pushes request qualified CI publication. Git requires a compatible Core dependency to be available; Core is imported into the global scope before Git, also under `-WhatIf`, so Git's handler registers; simultaneous tags do not guarantee completion order of independent remote workflows.
 
 Without Version, legacy local-only timestamp tagging and -Release remain available; they never commit/push. Timestamped Core markers stay outside publication filters.
 
 ## Review and validation
 
 Owned-repository tests cover seeded numeric counters, manifest-driven discovery, refusal of several modules or All without effects, version/GUID/dependency preservation, annotated tags, exact commit identities, local and remote collisions, a private bare remote, NoCommit, NoPush and WhatIf, refusal to commit on the delivery branch, refusal to tag or push an unmerged commit, partial-batch and missing-tag PushTag refusal, deferred PushTag delivery after a simulated merge, repeated-push refusal, and a delivery-guard mutant that must accept the unmerged counterexample. Hosted publication is separate evidence.
+
+The unit tests in `test/scripts/unit/lib/New-QuietPreviewTag.Tests.ps1` exercise the library function with a stateful `quiet` double, module-loading doubles and a grouped `src/<Group>/src/<Module>` checkout in TestDrive. They cover:
+
+- the one-module rule;
+- global Core and local Git imports, and refusal of foreign module paths;
+- the exact annotated tag arguments and message, and the result fields;
+- dirty-checkout handling, with and without WhatIf;
+- existing tags, revision validation and the repository-root check;
+- every Git failure signal, and the release identity;
+- PushTag and Version forwarding, with Confirm forwarded only when bound;
+- the release commit refusal;
+- the adapter's first-value, line and byte bounds, through the shared runner.
+
+Fixed finding: the Git adapter and the release-commit staging duplicated those of `Invoke-QuietRelease.psm1` line for line. Both now delegate to [ReleaseGit](ReleaseGit.md); the over-long first value is reported as `ReleaseGitValueTooLong` for both callers instead of the former `PreviewTagValueTooLong`.
+
+The `PreviewTagCreation` mutation target (Break 100) runs against these tests.
+
+Fixed finding: the legacy timestamp path composed `<root>/<Module>/<Module>.psd1`, which does not exist in the grouped layout. The manifest path is now resolved through `Resolve-QuietWorkspacePath`, and the Release identity is the `.psm1` next to that manifest.
 
 
 
@@ -68,7 +86,7 @@ Shared helper imports reuse loaded modules and preserve caller command visibilit
 <!-- script-contract:begin -->
 ## Execution contract
 
-Purpose: Creates a local annotated timestamp preview tag or an exact module release tag.
+Purpose: Commits the prepared index through the checked Commit-Workspace.ps1 pipeline, without staging anything else.
 
 Boundary: **Library**. Preview API: **Library**. Guarded functions: 1.
 

@@ -1,5 +1,6 @@
 #Requires -Version 7.6
 Set-StrictMode -Version Latest
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'TextLines.psm1')) -DisableNameChecking -ErrorAction Stop
 
 function Invoke-DotNetReadinessHttp {
     <#
@@ -306,7 +307,7 @@ function Get-DotNetReadiness {
         Checks = $checks.ToArray()
     }
     if ($ReportPath -and $PSCmdlet.ShouldProcess($ReportPath, 'Write readiness JSON report (replace existing file)')) {
-        $json = ($report | ConvertTo-Json -Depth 16).Replace("`r`n", "`n") + "`n"
+        $json = (ConvertTo-QuietLfText ($report | ConvertTo-Json -Depth 16)) + "`n"
         $null = [IO.File]::WriteAllTextAsync([IO.Path]::GetFullPath($ReportPath), $json, [Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
     }
     $report

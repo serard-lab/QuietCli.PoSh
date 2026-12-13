@@ -24,6 +24,10 @@ Remote lookups accept only currently publishable discovered packages and disting
 
 GalleryPreview tests validate malformed manifests, unchanged identities/bytes, selected staging mutations, Core/Git preparation, isolated installation and a real Git handler call. Publication fixtures use aliases and a non-secret placeholder. Local results do not establish hosted qualification or public availability of a compatible dependency version. Source, generated resource inventory and mirrored workflow contracts are checked together.
 
+## Line endings
+
+Line endings are normalized through [`ConvertTo-QuietLfText`](TextLines.md) from [TextLines](TextLines.md), the repository's shared line-ending rule, instead of a local copy of the same CRLF and lone-CR replacement.
+
 <!-- script-contract:begin -->
 ## Execution contract
 

@@ -1,4 +1,5 @@
 Set-StrictMode -Version Latest
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'TextLines.psm1')) -DisableNameChecking -ErrorAction Stop
 
 function Invoke-QuietPowerShellReleaseHttp {
     <# .SYNOPSIS Reads bounded official release evidence without retries or certificate bypasses.
@@ -171,7 +172,7 @@ function Update-QuietPowerShellCiLock {
     if($PlanOnly){return $plan}
     foreach($item in @(@{Path=$hostPath;Data=$plan.HostLock},@{Path=$imagePath;Data=$plan.ImageLock})){
         $original=[IO.File]::ReadAllBytes($item.Path)
-        $text=($item.Data|ConvertTo-Json -Depth 20).Replace("`r`n","`n")+"`n"
+        $text=(ConvertTo-QuietLfText ($item.Data|ConvertTo-Json -Depth 20))+"`n"
         $bytes=[Text.UTF8Encoding]::new($false).GetBytes($text)
         if([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($original)) -ceq [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))){continue}
         $backup=$item.Path+'.bak-'+[DateTimeOffset]::UtcNow.ToString('yyyyMMddHHmmssfff')

@@ -1,6 +1,8 @@
 #requires -Version 7.6
 BeforeAll {
     Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','TestWorkspace.psm1')) -DisableNameChecking -ErrorAction Stop
+    Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','Generators.psm1')) -DisableNameChecking -ErrorAction Stop
+    Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','Property.psm1')) -DisableNameChecking -ErrorAction Stop
     $ciModule = Import-QuietTestLibrary -Name GitHubCi
 }
 
@@ -28,5 +30,147 @@ Describe 'Assert-GitHubCiImagePreparationContext' {
                 } $context
             } | Should -Throw '*CiImagesOnlyRequiresUpstreamDevelopDispatch*'
         }
+    }
+}
+
+Describe 'Get-GitHubCiExecutionMatrix' {
+    BeforeAll {
+        $newImages={
+            param([bool]$WithReferences=$true)
+            foreach($rid in 'linux-musl-arm64','linux-x64','linux-musl-x64','linux-arm64'){
+                [pscustomobject]@{
+                    Rid=$rid
+                    Platform=$(if($rid.Contains('-musl-')){'alpine'}else{'debian'})
+                    Runner=$(if($rid.EndsWith('arm64')){'ubuntu-24.04-arm'}else{'ubuntu-latest'})
+                    Reference=$(if($WithReferences){'ghcr.io/frenchexdev2/quietcli2-ci-'+$rid+'@sha256:'+('a'*64)})
+                }
+            }
+        }
+    }
+
+    It 'runs verified images natively except Alpine ARM64, in a fixed target order' {
+        $matrix=Get-GitHubCiExecutionMatrix -Images @(& $newImages)
+        @($matrix.Container.include|ForEach-Object {$_.rid})|Should -Be @('linux-x64','linux-arm64','linux-musl-x64')
+        @($matrix.Container.include|ForEach-Object {$_.dotnet_root})|Should -Be @('/usr/share/dotnet','/usr/share/dotnet','/opt/pwsh-runtime')
+        $matrix.Container.include[1].runner|Should -BeExactly 'ubuntu-24.04-arm'
+        $matrix.Container.include[0].image|Should -BeExactly ('ghcr.io/frenchexdev2/quietcli2-ci-linux-x64@sha256:'+('a'*64))
+        $matrix.Fallback.include|Should -HaveCount 1
+        $matrix.Fallback.include[0].rid|Should -BeExactly 'linux-musl-arm64'
+        $matrix.Fallback.include[0].reason|Should -BeExactly 'GitHub JavaScript actions do not support Alpine ARM64'
+        $matrix.HasContainer|Should -BeTrue
+        $matrix.HasFallback|Should -BeTrue
+    }
+
+    It 'falls back to local builds when no verified image exists' {
+        $matrix=Get-GitHubCiExecutionMatrix -Images @(& $newImages $false)
+        $matrix.HasContainer|Should -BeFalse
+        @($matrix.Fallback.include|ForEach-Object {$_.reason}|Sort-Object -Unique)|Should -Be @('Verified image unavailable; build locally without publication')
+        @($matrix.Fallback.include|ForEach-Object {$_.rid})|Should -Be @('linux-x64','linux-arm64','linux-musl-x64','linux-musl-arm64')
+    }
+
+    It 'rejects <Label>' -ForEach @(
+        @{Label='a missing target';Change={param($i) @($i|Select-Object -Skip 1)};Error='GitHubCiMatrixTargetsInvalid'}
+        @{Label='a repeated target';Change={param($i) $i[1].Rid=$i[3].Rid;$i};Error='GitHubCiMatrixTargetsInvalid'}
+        @{Label='an unsupported target';Change={param($i) $i[1].Rid='linux-x86';$i};Error='GitHubCiMatrixTargetMissing'}
+        @{Label='a target in another case';Change={param($i) $i[1].Rid='Linux-x64';$i};Error='GitHubCiMatrixTargetMissing'}
+        @{Label='a wrong platform';Change={param($i) $i[1].Platform='alpine';$i};Error='GitHubCiNativeRunnerMismatch'}
+        @{Label='an emulated runner';Change={param($i) $i[3].Runner='ubuntu-latest';$i};Error='GitHubCiNativeRunnerMismatch'}
+        @{Label='a mutable image tag';Change={param($i) $i[1].Reference='ghcr.io/frenchexdev2/quietcli2-ci-linux-x64:latest';$i};Error='GitHubCiMutableImageRejected'}
+        @{Label='a foreign registry';Change={param($i) $i[1].Reference='docker.io/frenchexdev2/quietcli2-ci-x@sha256:'+('a'*64);$i};Error='GitHubCiMutableImageRejected'}
+        @{Label='an uppercase digest';Change={param($i) $i[1].Reference='ghcr.io/frenchexdev2/quietcli2-ci-x@sha256:'+('A'*64);$i};Error='GitHubCiMutableImageRejected'}
+    ) {
+        $images=& $Change @(& $newImages)
+        {Get-GitHubCiExecutionMatrix -Images $images}|Should -Throw -ExpectedMessage $Error
+    }
+}
+
+Describe 'Assert-GitHubCiLinuxResults' {
+    It 'accepts <Selection>/<Container>/<Fallback> for container=<HasContainer> fallback=<HasFallback>' -ForEach @(
+        @{Selection='success';Container='success';Fallback='success';HasContainer=$true;HasFallback=$true}
+        @{Selection='success';Container='success';Fallback='skipped';HasContainer=$true;HasFallback=$false}
+        @{Selection='success';Container='skipped';Fallback='success';HasContainer=$false;HasFallback=$true}
+    ) {
+        {Assert-GitHubCiLinuxResults -SelectionResult $Selection -ContainerResult $Container -FallbackResult $Fallback -HasContainer $HasContainer -HasFallback $HasFallback}|Should -Not -Throw
+    }
+
+    It 'rejects <Selection>/<Container>/<Fallback> for container=<HasContainer> fallback=<HasFallback>' -ForEach @(
+        @{Selection='failure';Container='success';Fallback='success';HasContainer=$true;HasFallback=$true;Error='GitHubCiLinuxSelectionFailed'}
+        @{Selection='Success';Container='success';Fallback='success';HasContainer=$true;HasFallback=$true;Error='GitHubCiLinuxSelectionFailed'}
+        @{Selection='success';Container='skipped';Fallback='skipped';HasContainer=$false;HasFallback=$false;Error='GitHubCiLinuxSelectionFailed'}
+        @{Selection='success';Container='skipped';Fallback='success';HasContainer=$true;HasFallback=$true;Error='GitHubCiLinuxMatrixFailed'}
+        @{Selection='success';Container='success';Fallback='cancelled';HasContainer=$true;HasFallback=$true;Error='GitHubCiLinuxMatrixFailed'}
+        @{Selection='success';Container='success';Fallback='success';HasContainer=$true;HasFallback=$false;Error='GitHubCiLinuxMatrixFailed'}
+        @{Selection='success';Container='failure';Fallback='success';HasContainer=$false;HasFallback=$true;Error='GitHubCiLinuxMatrixFailed'}
+    ) {
+        {Assert-GitHubCiLinuxResults -SelectionResult $Selection -ContainerResult $Container -FallbackResult $Fallback -HasContainer $HasContainer -HasFallback $HasFallback}|Should -Throw -ExpectedMessage $Error
+    }
+}
+
+Describe 'Get-GitHubCiWindowsMatrix' {
+    BeforeEach {
+        $lock=[pscustomobject]@{
+            SchemaVersion=1;StableVersion='7.6.9'
+            Preview=[pscustomobject]@{Available=$true;Version='7.7.0-preview.2'}
+            Hosts=@(
+                [pscustomobject]@{Channel='stable';Rid='win-x64';Version='7.6.9';SHA256=('A'*64);RuntimeMajor=10}
+                [pscustomobject]@{Channel='stable';Rid='win-arm64';Version='7.6.9';SHA256=('B'*64);RuntimeMajor=10}
+                [pscustomobject]@{Channel='preview';Rid='win-x64';Version='7.7.0-preview.2';SHA256=('C'*64);RuntimeMajor=11}
+                [pscustomobject]@{Channel='preview';Rid='win-arm64';Version='7.7.0-preview.2';SHA256=('D'*64);RuntimeMajor=11}
+            )
+        }
+    }
+
+    It 'selects both stable hosting modes on native x64 and ARM64' {
+        $matrix=Get-GitHubCiWindowsMatrix -HostLock $lock
+        @($matrix.Matrix.include|ForEach-Object {$_.rid+'/'+$_.mode+'/'+$_.image})|Should -Be @('win-x64/Process/windows-latest','win-x64/InProcess/windows-latest','win-arm64/Process/windows-11-arm','win-arm64/InProcess/windows-11-arm')
+        $matrix.WindowsTargets|Should -Be 4
+        $matrix.ExpectedReports|Should -Be 8
+        $matrix.PreviewRequested|Should -BeFalse
+        @($matrix.Matrix.include|ForEach-Object {$_.host_version}|Sort-Object -Unique)|Should -Be @('7.6.9')
+    }
+
+    It 'adds only in-process preview rows when explicitly requested' {
+        $matrix=Get-GitHubCiWindowsMatrix -HostLock $lock -IncludePreview $true
+        $matrix.WindowsTargets|Should -Be 6
+        $matrix.ExpectedReports|Should -Be 10
+        $preview=@($matrix.Matrix.include|Where-Object {$_.channel -ceq 'preview'})
+        @($preview|ForEach-Object {$_.rid+'/'+$_.mode+'/'+$_.runtime_major})|Should -Be @('win-x64/InProcess/11','win-arm64/InProcess/11')
+    }
+
+    It 'selects the same rows whatever the lock order, adding preview only on request' {
+        $null=Invoke-QuietProperty -Name 'windows-matrix-order' -Seed (Get-QuietTestSeed) -Count 64 -Generator {param($random)
+            [pscustomobject]@{Hosts=@($lock.Hosts|Sort-Object {$random.Next()});Include=($random.Next(2) -eq 1)}
+        } -Property {param($case)
+            $shuffled=$lock|ConvertTo-Json -Depth 5|ConvertFrom-Json
+            $shuffled.Hosts=@($case.Hosts)
+            $matrix=Get-GitHubCiWindowsMatrix -HostLock $shuffled -IncludePreview $case.Include
+            $expected=@('win-x64:stable:Process','win-x64:stable:InProcess','win-arm64:stable:Process','win-arm64:stable:InProcess')
+            if($case.Include){$expected+=@('win-x64:preview:InProcess','win-arm64:preview:InProcess')}
+            $observed=@($matrix.Matrix.include|ForEach-Object {$_.rid+':'+$_.channel+':'+$_.mode})
+            (($observed|Sort-Object) -join '|') -ceq (($expected|Sort-Object) -join '|') -and $matrix.WindowsTargets -eq $expected.Count -and $matrix.ExpectedReports -eq ($expected.Count+4)
+        }
+    }
+
+    It 'ignores an unpublished preview that is not requested' {
+        $lock.Preview.Available=$false
+        (Get-GitHubCiWindowsMatrix -HostLock $lock).WindowsTargets|Should -Be 4
+        {Get-GitHubCiWindowsMatrix -HostLock $lock -IncludePreview $true}|Should -Throw -ExpectedMessage 'PowerShellPreviewNotPublished: 7.7.0-preview.2'
+    }
+
+    It 'rejects <Label>' -ForEach @(
+        @{Label='another schema';Preview=$false;Change={param($l) $l.SchemaVersion=2};Error='PowerShellCiHostLockInvalid'}
+        @{Label='a partial stable version';Preview=$false;Change={param($l) $l.StableVersion='7.6'};Error='PowerShellCiHostLockInvalid'}
+        @{Label='a stable prerelease';Preview=$false;Change={param($l) $l.StableVersion='7.6.9-rc.1'};Error='PowerShellCiHostLockInvalid'}
+        @{Label='a lowercase archive hash';Preview=$false;Change={param($l) $l.Hosts[0].SHA256='a'*64};Error='PowerShellCiHostIdentityInvalid'}
+        @{Label='a missing ARM64 host';Preview=$false;Change={param($l) $l.Hosts=@($l.Hosts|Where-Object {$_.Rid -cne 'win-arm64' -or $_.Channel -cne 'stable'})};Error='PowerShellCiHostIdentityInvalid'}
+        @{Label='a duplicate host';Preview=$false;Change={param($l) $l.Hosts=@($l.Hosts)+@($l.Hosts[0])};Error='PowerShellCiHostIdentityInvalid'}
+        @{Label='an old runtime';Preview=$false;Change={param($l) $l.Hosts[1].RuntimeMajor=9};Error='PowerShellCiHostIdentityInvalid'}
+        @{Label='a stable host of another version';Preview=$false;Change={param($l) $l.Hosts[1].Version='7.6.8'};Error='PowerShellCiStableVersionMismatch'}
+        @{Label='a preview host of another version';Preview=$true;Change={param($l) $l.Hosts[2].Version='7.7.0-preview.1'};Error='PowerShellCiPreviewVersionInvalid'}
+        @{Label='a beta preview';Preview=$true;Change={param($l) foreach($h in $l.Hosts[2..3]){$h.Version='7.7.0-beta.1'};$l.Preview.Version='7.7.0-beta.1'};Error='PowerShellCiPreviewVersionInvalid'}
+        @{Label='a preview older than stable';Preview=$true;Change={param($l) foreach($h in $l.Hosts[2..3]){$h.Version='7.6.9-rc.1'};$l.Preview.Version='7.6.9-rc.1'};Error='PowerShellCiPreviewVersionInvalid'}
+    ) {
+        & $Change $lock
+        {Get-GitHubCiWindowsMatrix -HostLock $lock -IncludePreview $Preview}|Should -Throw -ExpectedMessage $Error
     }
 }

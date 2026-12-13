@@ -46,6 +46,8 @@ None beyond throwing on failure.
 - Unlike `Assert-CoreIntegrationEvidence.ps1`, this file sets neither `$ErrorActionPreference` nor `Set-StrictMode` itself — it relies entirely on the caller's environment. Under default (non-strict) mode, a missing property on `$Summary` (e.g. an absent `.State`) silently evaluates to `$null`, and `$null -cne 'Success'` is still `$true`, so the throw still fires — this is accidental safety from how the comparisons happen to be written, not a deliberate StrictMode guard.
 - Testability: exercised directly from `Probe-Independent.ps1:40` in both the live test tree and multiple packaged `artifacts/` snapshots, giving it reasonable functional coverage, though no isolated unit test asserts the behavior of each individual threshold in this file on its own.
 
+- Tests: `test/scripts/unit/lib/Assert-PtyQualification.Tests.ps1` rejects 22 damaged summaries. These include phases that were not run or not requested, a fuzz timeout, a missing execution count, and coherent but reduced fuzz budgets and mutation catalogues.
+
 ## Verdict
 
 Small and functionally adequate, but the single, generic throw message covering five ANDed magic-number conditions (lines 10-15) is the highest-priority fix — splitting it into a few named checks would let a failing caller see immediately whether the baseline, fuzz, or mutation requirement was the one not met.

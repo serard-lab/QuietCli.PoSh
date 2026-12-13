@@ -1,5 +1,6 @@
 #Objective: Track owned temporary workstations and release only their inactive resources.
 #requires -Version 7.6
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'TextLines.psm1')) -DisableNameChecking -ErrorAction Stop
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'Ci.Process.psm1')) -DisableNameChecking -ErrorAction Stop
 
 function Write-WorkstationOwnership {
@@ -13,7 +14,7 @@ function Write-WorkstationOwnership {
     #>
     param([string]$RunDirectory,$Receipt)
     $path=[IO.Path]::Combine($RunDirectory,'ownership.json');$temporary=$path+'.'+[guid]::NewGuid().ToString('N')
-    [void][IO.File]::WriteAllTextAsync($temporary,($Receipt|ConvertTo-Json -Depth 12)+"`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+    [void][IO.File]::WriteAllTextAsync($temporary,(ConvertTo-QuietLfText ($Receipt|ConvertTo-Json -Depth 12))+"`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
     [IO.File]::Move($temporary,$path,$true)
 }
 
@@ -48,7 +49,7 @@ function Add-WorkstationResource {
     #>
     param([string]$RunDirectory,[ValidateSet('Container','Image')][string]$Kind,[string]$Name)
     $receipt=Get-Content -LiteralPath ([IO.Path]::Combine($RunDirectory,'ownership.json')) -Raw -Encoding utf8|ConvertFrom-Json -AsHashtable -DateKind String
-    if($Name -cnotmatch '^(localhost/)?quietcli-workstation-[a-z0-9-]+$'){throw 'WorkstationResourceNameInvalid'}
+    if($Name -cnotmatch '\A(localhost/)?quietcli-workstation-[a-z0-9-]+\z'){throw 'WorkstationResourceNameInvalid'}
     $receipt.Resources+=@{Kind=$Kind;Name=$Name;Label=$receipt.RunId;State='Registered'}
     Write-WorkstationOwnership $RunDirectory $receipt
 }
@@ -85,10 +86,10 @@ function Test-WorkstationDirectoryBoundary {
     $pathFull=[IO.Path]::GetFullPath($Path)
     $comparison=if($IsWindows){[StringComparison]::OrdinalIgnoreCase}else{[StringComparison]::Ordinal}
     if(!$pathFull.StartsWith($rootFull+[IO.Path]::DirectorySeparatorChar,$comparison)){return $false}
-    $current=[IO.DirectoryInfo]::new($pathFull)
-    while($current){if($current.Attributes -band [IO.FileAttributes]::ReparsePoint){return $false};if($current.FullName -eq $rootFull){break};$current=$current.Parent}
-    $pending=[Collections.Generic.Stack[string]]::new();$pending.Push($pathFull)
-    while($pending.Count){foreach($entry in [IO.DirectoryInfo]::new($pending.Pop()).EnumerateFileSystemInfos()){
+    # The loops advance in their headers, so every walk ends even when its body does nothing.
+    for($current=[IO.DirectoryInfo]::new($pathFull);$current;$current=$current.Parent){if($current.Attributes -band [IO.FileAttributes]::ReparsePoint){return $false};if($current.FullName -eq $rootFull){break}}
+    $pending=[Collections.Generic.Stack[string]]::new();$pending.Push($pathFull);$directory=$null
+    while($pending.TryPop([ref]$directory)){foreach($entry in [IO.DirectoryInfo]::new($directory).EnumerateFileSystemInfos()){
         if($entry.Attributes -band [IO.FileAttributes]::ReparsePoint){return $false}
         if($entry -is [IO.DirectoryInfo]){$pending.Push($entry.FullName)}
     }}
@@ -163,7 +164,7 @@ function Remove-WorkstationOwnedResource {
     Reads metadata only; does not invoke removal.
     #>
     param($Resource,[switch]$Preview)
-    if($Resource.Kind -cnotin @('Container','Image') -or $Resource.Name -cnotmatch '^(localhost/)?quietcli-workstation-[a-z0-9-]+$' -or !$Resource.Label){return 'Unverified'}
+    if($Resource.Kind -cnotin @('Container','Image') -or $Resource.Name -cnotmatch '\A(localhost/)?quietcli-workstation-[a-z0-9-]+\z' -or !$Resource.Label){return 'Unverified'}
     $kind=$Resource.Kind.ToLowerInvariant()
     $exists=Invoke-WorkstationResourceCommand @($kind,'exists',$Resource.Name)
     if($exists.ExitCode -eq 1){return 'Absent'}
@@ -196,8 +197,10 @@ function Complete-WorkstationRun {
     #>
     param([string]$RunDirectory,[string]$State)
     $receipt=Get-Content -LiteralPath ([IO.Path]::Combine($RunDirectory,'ownership.json')) -Raw -Encoding utf8|ConvertFrom-Json -AsHashtable -DateKind String
-    $sameEngine=if($receipt.Resources.Count){Test-WorkstationPodmanIdentity $receipt.PodmanIdentity}else{$true}
-    foreach($resource in @($receipt.Resources|Sort-Object Kind)){
+    $resources=@($receipt.Resources|Sort-Object Kind)
+    # The engine is queried only when there is something to release.
+    $sameEngine=$resources.Count -and (Test-WorkstationPodmanIdentity $receipt.PodmanIdentity)
+    foreach($resource in $resources){
         try{$resource.State=if($sameEngine){Remove-WorkstationOwnedResource $resource}else{'UnverifiedEngine'}}catch{$resource.State='Unverified';$resource.Error=$_.Exception.Message}
     }
     $receipt.State=$State;$receipt.FinishedUtc=[DateTimeOffset]::UtcNow.ToString('o')

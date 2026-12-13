@@ -33,6 +33,8 @@ Imports [GalleryRelease](../lib/GalleryRelease.md), which reads only the selecte
 
 Shared helper imports reuse loaded modules and preserve caller command visibility across repeated invocations.
 
+`test/scripts/unit/lib/Get-QuietReleasePlan.Tests.ps1` tests the export directly, offline. It doubles the GalleryRelease resolvers, and the Git process runner feeds the real output callback. It covers the plain plan, appended UTF-8/LF outputs and relative output paths, a preview without writes or Git access, revision validation, the exact `for-each-ref` and `ls-remote` vectors, leader outputs, peeled-tag preference, missing or misplaced batch members, Git failure and the 64 KiB metadata limit.
+
 <!-- script-contract:begin -->
 ## Execution contract
 

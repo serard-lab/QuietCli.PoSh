@@ -38,7 +38,10 @@ Imports ScriptMutation, ScriptMutationCache, ScriptMutationSlot, RunToolCache, W
 
 ## Critical review and verdict
 
-A slot runs one mutant at a time, and the original bytes are written back before the slot is reused, so two mutants never share a source. The engine fingerprint in every cache key includes Pester, PowerShell, the platform and the hashes of `ScriptMutationSlot.psm1` and `ScriptsTests.psm1`, so a change to how tests run invalidates the whole cache. An exception in the worker becomes a `Crash` status with the message and an incomplete report of the finished targets, and the slots are still stopped and deleted. The integration test drives the real entry point on a fixture library, so this library is covered end to end rather than by line coverage.
+A slot runs one mutant at a time, and the original bytes are written back before the slot is reused, so two mutants never share a source. The engine fingerprint in every cache key includes Pester, PowerShell, the platform and the hashes of `ScriptMutationSlot.psm1` and `ScriptsTests.psm1`, so a change to how tests run invalidates the whole cache. An exception in the worker becomes a `Crash` status with the message and an incomplete report of the finished targets, and the slots are still stopped and deleted. The integration test drives the real entry point on a fixture library. `test/scripts/unit/lib/Invoke-ScriptsMutation.Tests.ps1` also tests the exports directly:
+- `Copy-QuietScriptsMutationTree`: nested and empty directories, skipped links, and a refused overwrite.
+- The orchestrator, with a supervisor double: cache option conflicts, missing roots, unknown targets, stale equivalents, existing run directories, the request content, cache on/off/prune, target selection, failed, missing and incomplete reports.
+- One real headless campaign, which runs the worker on a strongly tested fixture target.
 
 <!-- script-contract:begin -->
 ## Execution contract

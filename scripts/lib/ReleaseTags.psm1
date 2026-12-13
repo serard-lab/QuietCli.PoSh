@@ -1,4 +1,5 @@
 #requires -Version 7.6
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'TextLines.psm1')) -DisableNameChecking -ErrorAction Stop
 function Get-QuietNextPreviewNumber {
     <#
     .SYNOPSIS
@@ -85,7 +86,7 @@ function Get-QuietReleaseManifestText {
         }
     }
     foreach($edit in $edits|Sort-Object Start -Descending){$Text=$Text.Substring(0,$edit.Start)+$edit.Value+$Text.Substring($edit.End)}
-    $Text.Replace("`r`n","`n").Replace("`r","`n")
+    ConvertTo-QuietLfText $Text
 }
 
 function Assert-QuietReleaseTagSet {
@@ -170,11 +171,12 @@ function Push-QuietReleaseTags {
     if(!$PSCmdlet.ShouldProcess(($Remote+' @ '+$revision),('Push release tags '+(@($Tag) -join ', ')+' after checking '+$Remote+'/'+$DeliveryBranch))){return $result}
     $null=Assert-QuietReleaseDelivery -Tag $Tag -Revision $revision -Remote $Remote -DeliveryBranch $DeliveryBranch -GitCommand $GitCommand
     $result.DeliveryChecked=$true
-    $result.TagPushState='Pending'
     try{
         $null=& $GitCommand (@('push','--atomic',$Remote)+@($Tag|ForEach-Object {'refs/tags/'+$_+':refs/tags/'+$_}))
     }catch{
+        # A client failure does not prove the server rejected the push: the caller receives the Unknown state.
         $result.TagPushState='Unknown'
+        $_.Exception.Data['ReleaseTagPush']=$result
         Write-Warning 'Tag push failed or its outcome is unknown; inspect remote tags before any retry.'
         throw
     }
@@ -183,6 +185,16 @@ function Push-QuietReleaseTags {
     $result
 }
 
+function Read-QuietReleaseManifest {
+    <#
+    .SYNOPSIS
+    Reads a module manifest as strict UTF-8: malformed bytes throw instead of becoming replacement characters.
+    .PARAMETER Path
+    Manifest file to read.
+    #>
+    param([Parameter(Mandatory)][string]$Path)
+    [IO.File]::ReadAllText($Path,[Text.Encoding]::GetEncoding('utf-8',[Text.EncoderFallback]::ExceptionFallback,[Text.DecoderFallback]::ExceptionFallback))
+}
 function Get-QuietModuleReleaseSelection {
     <#
     .SYNOPSIS
@@ -226,7 +238,7 @@ function Get-QuietModuleReleaseSelection {
         $tag=$target.Module+'/v'+$selectedVersion
         if($tag -cin $known){throw ('ReleaseTagAlreadyExists: '+$tag)}
         if($NoCommit -and $target.Version -cne $selectedVersion){throw 'ReleaseNoCommitRequiresCommittedVersions'}
-        $text=[IO.File]::ReadAllText($target.ManifestPath,[Text.UTF8Encoding]::new($false,$true))
+        $text=Read-QuietReleaseManifest $target.ManifestPath
         $updated=Get-QuietReleaseManifestText -Text $text -Version $selectedVersion
         $releases.Add([pscustomobject]@{Module=$target.Module;Component=$target.Component;Version=$selectedVersion;Preview=$number;Tag=$tag;ManifestPath=$target.ManifestPath;OriginalText=$text;UpdatedText=$updated;VersionChanged=($target.Version -cne $selectedVersion)})
     }
@@ -299,11 +311,11 @@ function Invoke-QuietModuleRelease {
     try{
         if($mode -ceq 'Commit'){
             foreach($release in $changed){
-                if([IO.File]::ReadAllText($release.ManifestPath,[Text.UTF8Encoding]::new($false,$true)) -cne $release.OriginalText){throw 'ReleaseManifestChangedDuringPlanning'}
+                if((Read-QuietReleaseManifest $release.ManifestPath) -cne $release.OriginalText){throw 'ReleaseManifestChangedDuringPlanning'}
                 [IO.File]::WriteAllText($release.ManifestPath,$release.UpdatedText,[Text.UTF8Encoding]::new($false))
             }
             if(!$Message){$Message='Release '+(($result.Releases|ForEach-Object {$_.Module+' '+$_.Version}) -join ', ')}
-            $paths=@($changed|ForEach-Object {[IO.Path]::GetRelativePath($WorkspaceRoot,$_.ManifestPath).Replace('\','/')})
+            $paths=@($changed|ForEach-Object {[IO.Path]::GetRelativePath($WorkspaceRoot,$_.ManifestPath).Replace([string][IO.Path]::DirectorySeparatorChar,'/')})
             $null=& $CommitCommand $WorkspaceRoot $Message $paths
             $result.Committed=$true
             $revision=(& $GitCommand @('rev-parse','--verify','HEAD^{commit}')).Value
@@ -325,7 +337,8 @@ function Invoke-QuietModuleRelease {
             $result.Created+=@($release.Tag)
         }
         if(!$NoPush){
-            if((Assert-QuietReleaseTagSet -Tag $result.Created -GitCommand $GitCommand) -cne $revision){throw 'ReleaseTagRevisionMismatch'}
+            # Every created tag records $revision in its batch, so the set check also rejects a tag that points elsewhere.
+            $null=Assert-QuietReleaseTagSet -Tag $result.Created -GitCommand $GitCommand
             $result.TagPushState='Pending'
             $null=& $GitCommand (@('push','--atomic',$Remote)+@($result.Created|ForEach-Object {'refs/tags/'+$_+':refs/tags/'+$_}))
             $result.Pushed=$true
@@ -338,7 +351,7 @@ function Invoke-QuietModuleRelease {
         Write-Warning ('Release stopped; retained local changes/tags and receipt: '+$result.Receipt)
         throw
     }finally{
-        $json=$result|ConvertTo-Json -Depth 8
+        $json=ConvertTo-QuietLfText ($result|ConvertTo-Json -Depth 8)
         [IO.File]::WriteAllText($result.Receipt,$json+"`n",[Text.UTF8Encoding]::new($false))
     }
 }

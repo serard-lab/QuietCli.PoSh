@@ -1,0 +1,227 @@
+#requires -Version 7.6
+BeforeAll {
+    Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','TestWorkspace.psm1')) -DisableNameChecking -ErrorAction Stop
+    $envModule = Import-QuietTestLibrary -Name 'EnvFile'
+    $script:newFile = {
+        param([string]$Text,[switch]$Bytes)
+        $path = [IO.Path]::Combine($TestDrive,'env-'+[guid]::NewGuid().ToString('N')+'.env')
+        if ($Bytes) { [IO.File]::WriteAllBytes($path,$Text) } else { [IO.File]::WriteAllText($path,$Text,[Text.UTF8Encoding]::new($false)) }
+        $path
+    }
+}
+
+Describe 'Read-QuietEnvText' {
+    It 'returns null for an absent file' {
+        (& $envModule { param($p) Read-QuietEnvText $p } ([IO.Path]::Combine($TestDrive,'missing.env'))) | Should -BeNullOrEmpty
+    }
+
+    It 'strips a BOM and normalizes CR and CRLF line endings by default' {
+        $path = & $script:newFile ("`u{FEFF}A=1`r`nB=2`rC=3`n")
+        (& $envModule { param($p) Read-QuietEnvText $p } $path) | Should -BeExactly "A=1`nB=2`nC=3`n"
+    }
+
+    It 'keeps the BOM and original line endings with -Raw' {
+        $path = & $script:newFile ("`u{FEFF}A=1`r`n")
+        $raw = & $envModule { param($p) Read-QuietEnvText $p -Raw } $path
+        $raw | Should -BeExactly ("`u{FEFF}A=1`r`n")
+    }
+
+    It 'rejects bytes that are not valid UTF-8' {
+        $path = [IO.Path]::Combine($TestDrive,'invalid-utf8.env')
+        [IO.File]::WriteAllBytes($path,[byte[]](0x41,0x3D,0xFF,0xFE))
+        { & $envModule { param($p) Read-QuietEnvText $p } $path } | Should -Throw
+    }
+
+    It 'accepts exactly one MiB and rejects one byte more' {
+        $exact = [IO.Path]::Combine($TestDrive,'exact.env')
+        [IO.File]::WriteAllBytes($exact,[Text.Encoding]::ASCII.GetBytes('A='+('x'*(1048576-3))+"`n"))
+        ([IO.FileInfo]::new($exact)).Length | Should -Be 1048576
+        (& $envModule { param($p) Read-QuietEnvText $p } $exact).Length | Should -BeGreaterThan 1000000
+
+        $oversized = [IO.Path]::Combine($TestDrive,'oversized.env')
+        [IO.File]::WriteAllBytes($oversized,[byte[]]::new(1048577))
+        { & $envModule { param($p) Read-QuietEnvText $p } $oversized } | Should -Throw '*EnvFileSizeLimit*'
+    }
+}
+
+Describe 'ConvertFrom-QuietEnvLiteral' {
+    It 'returns an empty value for blank input and full-line comments' {
+        (& $envModule { ConvertFrom-QuietEnvLiteral '' }) | Should -BeExactly ''
+        (& $envModule { ConvertFrom-QuietEnvLiteral '   ' }) | Should -BeExactly ''
+        (& $envModule { ConvertFrom-QuietEnvLiteral '# note' }) | Should -BeExactly ''
+    }
+
+    It 'strips a trailing comment from an unquoted value without evaluating it' {
+        (& $envModule { ConvertFrom-QuietEnvLiteral 'podman   # preferred' }) | Should -BeExactly 'podman'
+        (& $envModule { ConvertFrom-QuietEnvLiteral '$(Get-Date) # text' }) | Should -BeExactly '$(Get-Date)'
+    }
+
+    It 'decodes escaped quotes and backslashes inside double quotes' {
+        (& $envModule { ConvertFrom-QuietEnvLiteral '"a\"b\\c"' }) | Should -BeExactly 'a"b\c'
+        (& $envModule { ConvertFrom-QuietEnvLiteral '"keep\n"' }) | Should -BeExactly 'keep\n'
+    }
+
+    It 'keeps every character of a single-quoted value literally' {
+        (& $envModule { ConvertFrom-QuietEnvLiteral '''a\\b"c''' }) | Should -BeExactly 'a\\b"c'
+    }
+
+    It 'allows a trailing comment after a closing quote' {
+        (& $envModule { ConvertFrom-QuietEnvLiteral '"x"  # note' }) | Should -BeExactly 'x'
+    }
+
+    It 'rejects <Reason>' -ForEach @(
+        @{Reason='trailing content after a closing quote'; Text='"x" y'; Error='EnvValueTrailingContent'}
+        @{Reason='an unclosed double quote'; Text='"abc'; Error='EnvValueUnclosedQuote'}
+        @{Reason='an unclosed single quote'; Text="'abc"; Error='EnvValueUnclosedQuote'}
+    ) {
+        { & $envModule { param($t) ConvertFrom-QuietEnvLiteral $t } $Text } | Should -Throw "*$Error*"
+    }
+}
+
+Describe 'Get-QuietEnvValue' {
+    It 'returns null for an absent file or key, distinct from an assigned empty value' {
+        $path = & $script:newFile "EMPTY=`"`"`nOTHER=1`n"
+        (& $envModule { param($p) Get-QuietEnvValue $p 'EMPTY' } $path) | Should -BeExactly ''
+        (& $envModule { param($p) Get-QuietEnvValue $p 'ABSENT' } $path) | Should -BeNullOrEmpty
+        (& $envModule { param($p) Get-QuietEnvValue $p 'ABSENT' } ([IO.Path]::Combine($TestDrive,'none.env'))) | Should -BeNullOrEmpty
+    }
+
+    It 'reads an exported assignment and matches the key case-sensitively' {
+        $path = & $script:newFile "export QUIET_CONTAINER_RUNTIME=podman`nquiet_container_runtime=docker`n"
+        (& $envModule { param($p) Get-QuietEnvValue $p 'QUIET_CONTAINER_RUNTIME' } $path) | Should -BeExactly 'podman'
+        (& $envModule { param($p) Get-QuietEnvValue $p 'quiet_container_runtime' } $path) | Should -BeExactly 'docker'
+    }
+
+    It 'rejects a duplicate assignment of the requested key' {
+        $path = & $script:newFile "KEY=a`nKEY=b`n"
+        { & $envModule { param($p) Get-QuietEnvValue $p 'KEY' } $path } | Should -Throw '*EnvKeyDuplicate: KEY*'
+    }
+
+    It 'rejects an identifier that is not a plain name' {
+        $path = & $script:newFile "KEY=a`n"
+        { & $envModule { param($p) Get-QuietEnvValue $p 'BAD-NAME' } $path } | Should -Throw
+    }
+}
+
+Describe 'Set-QuietEnvValue' {
+    It 'creates a missing file as UTF-8 without BOM and LF line endings' {
+        $path = [IO.Path]::Combine($TestDrive,'new-'+[guid]::NewGuid().ToString('N')+'.env')
+        $result = & $envModule { param($p) Set-QuietEnvValue -Path $p -Key 'QUIET_CONTAINER_RUNTIME' -Value 'podman' -Confirm:$false } $path
+        $result.Changed | Should -BeTrue
+        $bytes = [IO.File]::ReadAllBytes($path)
+        $bytes[0] | Should -Not -Be 0xEF
+        [Text.Encoding]::UTF8.GetString($bytes) | Should -BeExactly "QUIET_CONTAINER_RUNTIME=`"podman`"`n"
+    }
+
+    It 'preserves unrelated lines and consolidates duplicates into the first position' {
+        $path = & $script:newFile "# keep me`nOTHER=1`nKEY=old`nTAIL=2`nKEY=older`n"
+        & $envModule { param($p) Set-QuietEnvValue -Path $p -Key 'KEY' -Value 'new' -Confirm:$false } $path | Out-Null
+        [IO.File]::ReadAllText($path) | Should -BeExactly "# keep me`nOTHER=1`nKEY=`"new`"`nTAIL=2`n"
+    }
+
+    It 'round-trips quotes and backslashes through Get-QuietEnvValue' {
+        $path = & $script:newFile ''
+        $value = 'a"b\c $(not-evaluated) #hash'
+        & $envModule { param($p,$v) Set-QuietEnvValue -Path $p -Key 'VALUE' -Value $v -Confirm:$false } $path $value | Out-Null
+        (& $envModule { param($p) Get-QuietEnvValue $p 'VALUE' } $path) | Should -BeExactly $value
+    }
+
+    It 'reports no change and writes nothing when the value is already set' {
+        $path = & $script:newFile "KEY=`"same`"`n"
+        $before = [IO.File]::GetLastWriteTimeUtc($path)
+        $result = & $envModule { param($p) Set-QuietEnvValue -Path $p -Key 'KEY' -Value 'same' -Confirm:$false } $path
+        $result.Changed | Should -BeFalse
+        [IO.File]::ReadAllText($path) | Should -BeExactly "KEY=`"same`"`n"
+        [IO.File]::GetLastWriteTimeUtc($path) | Should -Be $before
+    }
+
+    It 'changes nothing under WhatIf' {
+        $path = & $script:newFile "KEY=`"old`"`n"
+        & $envModule { param($p) Set-QuietEnvValue -Path $p -Key 'KEY' -Value 'new' -WhatIf } $path | Out-Null
+        [IO.File]::ReadAllText($path) | Should -BeExactly "KEY=`"old`"`n"
+    }
+
+    It 'rejects a value that spans lines' {
+        $path = & $script:newFile ''
+        { & $envModule { param($p) Set-QuietEnvValue -Path $p -Key 'KEY' -Value "a`nb" -Confirm:$false } $path } | Should -Throw '*EnvValueMustBeSingleLine*'
+    }
+
+    It 'rejects an invalid key identifier before touching the file' {
+        $path = & $script:newFile "KEEP=1`n"
+        { & $envModule { param($p) Set-QuietEnvValue -Path $p -Key '1BAD' -Value 'x' -Confirm:$false } $path } | Should -Throw
+        [IO.File]::ReadAllText($path) | Should -BeExactly "KEEP=1`n"
+    }
+}
+
+Describe 'dotenv round trips' {
+    BeforeAll {
+        Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','Generators.psm1')) -Force -DisableNameChecking -ErrorAction Stop
+        Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','Property.psm1')) -Force -DisableNameChecking -ErrorAction Stop
+    }
+
+    It 'round-trips generated Unicode literals idempotently without touching or exposing other lines' {
+        $path = & $script:newFile "# retained comment`nSECRET=`"private-fixture-0123`"`nkey=`"case-sensitive`"`nKEY=old`n`n"
+        $null = Invoke-QuietProperty -Name 'dotenv-round-trip' -Seed (Get-QuietTestSeed) -Count 64 -Generator {
+            param($random)
+            -join @(for ($index = 0; $index -lt $random.Next(0, 40); $index++) { Get-QuietRandomItem $random @('a','é','漢','🙂',' ','#','$','\','"',"'",'=',':',';','(',')') })
+        } -Property {
+            param($value)
+            $result = & $envModule { param($p,$v) Set-QuietEnvValue -Path $p -Key 'KEY' -Value $v -Confirm:$false } $path $value
+            $text = [IO.File]::ReadAllText($path,[Text.UTF8Encoding]::new($false,$true))
+            $hash = (Get-FileHash $path).Hash
+            $again = & $envModule { param($p,$v) Set-QuietEnvValue -Path $p -Key 'KEY' -Value $v -Confirm:$false } $path $value
+            (& $envModule { param($p) Get-QuietEnvValue $p 'KEY' } $path) -ceq $value -and
+                (& $envModule { param($p) Get-QuietEnvValue $p 'key' } $path) -ceq 'case-sensitive' -and
+                $text.Contains('SECRET="private-fixture-0123"') -and $text.StartsWith('# retained comment') -and $text.EndsWith("`n`n") -and
+                !$text.Contains("`r") -and !($result | ConvertTo-Json -Compress).Contains('private-fixture-0123') -and
+                !$again.Changed -and (Get-FileHash $path).Hash -ceq $hash
+        }
+    }
+
+    It 'reads <Text> literally without evaluating it' -ForEach @(
+        @{ Text = 'KEY=podman # note'; Value = 'podman' }
+        @{ Text = 'export KEY = "docker" # note'; Value = 'docker' }
+        @{ Text = "KEY='é漢 # literal'"; Value = 'é漢 # literal' }
+        @{ Text = 'KEY="a\\b\"c"'; Value = 'a\b"c' }
+        @{ Text = 'KEY=$(throw "never execute")'; Value = '$(throw "never execute")' }
+        @{ Text = 'KEY=""'; Value = '' }
+    ) {
+        $path = & $script:newFile $Text
+        & $envModule { param($p) Get-QuietEnvValue $p 'KEY' } $path | Should -BeExactly $Value
+    }
+
+    It 'rejects the malformed assignment <Text>' -ForEach @(
+        @{ Text = 'KEY="unclosed' }
+        @{ Text = "KEY='unclosed" }
+        @{ Text = 'KEY="closed" unexpected' }
+        @{ Text = "KEY=a`nKEY=b" }
+    ) {
+        $path = & $script:newFile $Text
+        { & $envModule { param($p) Get-QuietEnvValue $p 'KEY' } $path } | Should -Throw
+    }
+
+    It 'rejects a carriage return or a NUL in a written value' -ForEach @(
+        @{ Value = "line`rnext" }
+        @{ Value = 'a' + [char]0 + 'b' }
+    ) {
+        $path = & $script:newFile ''
+        { & $envModule { param($p,$v) Set-QuietEnvValue $p 'KEY' $v -Confirm:$false } $path $Value } | Should -Throw '*EnvValueMustBeSingleLine*'
+    }
+
+    It 'repairs a duplicated key on write' {
+        $path = & $script:newFile "KEY=a`nKEY=b"
+        $null = & $envModule { param($p) Set-QuietEnvValue $p 'KEY' 'repaired' -Confirm:$false } $path
+        & $envModule { param($p) Get-QuietEnvValue $p 'KEY' } $path | Should -BeExactly 'repaired'
+    }
+
+    It 'normalizes a BOM and CRLF file once written, but not under WhatIf' {
+        $path = [IO.Path]::Combine($TestDrive,'bom-'+[guid]::NewGuid().ToString('N')+'.env')
+        [IO.File]::WriteAllText($path,"KEY=`"same`"`r`nOTHER=retained`r`n",[Text.UTF8Encoding]::new($true))
+        $hash = (Get-FileHash $path).Hash
+        $null = & $envModule { param($p) Set-QuietEnvValue $p 'KEY' 'same' -WhatIf } $path
+        (Get-FileHash $path).Hash | Should -BeExactly $hash
+        (& $envModule { param($p) Set-QuietEnvValue $p 'KEY' 'same' -Confirm:$false } $path).Changed | Should -BeTrue
+        [IO.File]::ReadAllBytes($path)[0] | Should -Not -Be 0xEF
+        [IO.File]::ReadAllText($path) | Should -BeExactly "KEY=`"same`"`nOTHER=retained`n"
+    }
+}

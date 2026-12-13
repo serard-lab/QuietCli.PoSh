@@ -1,8 +1,8 @@
+#requires -Version 7.6
 using module ./RunLog.psm1
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'Ci.Process.psm1')) -DisableNameChecking -ErrorAction Stop
 
 function Invoke-QuietScriptMeasureColdStart {
-#requires -Version 7.6
 <#
 .SYNOPSIS
 Compares the cold-start cost of two QuietCli Core module builds with interleaved, fresh-process, paired runs.
@@ -97,9 +97,7 @@ param(
     [ValidateNotNullOrEmpty()][string]$CandidateLabel = 'candidate',
     [ValidateRange(3, 100000)][int]$Runs = 30,
     [ValidateRange(0, 1000)][int]$Warmup = 2,
-    [ValidateNotNullOrEmpty()][string[]]$ChildCommand = $(if ($IsWindows) {
-        @([IO.Path]::Combine([Environment]::SystemDirectory, 'cmd.exe'), '/d', '/c', 'exit', '0')
-    } else { @('true') }),
+    [ValidateNotNullOrEmpty()][string[]]$ChildCommand = $(if ($IsWindows) { @([IO.Path]::Combine([Environment]::SystemDirectory, 'cmd.exe'), '/d', '/c', 'exit', '0') } else { @('true') }),
     [int]$Seed = 20261107,
     [ValidateRange(10, 3600)][int]$RunTimeoutSeconds = 120,
     [ValidateRange(0, 100000)][int]$MaxFailedPairs = 5,
@@ -239,17 +237,20 @@ function Invoke-ColdRun {
     return ConvertFrom-RunColdSample $fields
 }
 
+# Test-Path and .NET resolve relative paths differently (PowerShell location versus process directory): use one absolute path.
+$BaselineModule = [IO.Path]::GetFullPath($BaselineModule, $PWD.Path)
+$CandidateModule = [IO.Path]::GetFullPath($CandidateModule, $PWD.Path)
 foreach ($module in @($BaselineModule, $CandidateModule)) { if (-not (Test-Path -LiteralPath $module -PathType Leaf)) { throw "ModuleManifestNotFound: $module" } }
 
 $variants = @(
-    @{ Label = $BaselineLabel; Module = [IO.Path]::GetFullPath($BaselineModule) }
-    @{ Label = $CandidateLabel; Module = [IO.Path]::GetFullPath($CandidateModule) }
+    @{ Label = $BaselineLabel; Module = $BaselineModule }
+    @{ Label = $CandidateLabel; Module = $CandidateModule }
 )
 foreach ($variant in $variants) {
     $variant.Worker = Get-WorkerScript $variant.Module $ChildCommand
     $variant.FootprintBytes = Get-RunModuleFootprintBytes -ManifestPath $variant.Module
     $variant.HostedBytes = Get-RunModuleHostedPathBytes -ManifestPath $variant.Module
-    $variant.PackageBytes = if ($MeasurePackageSize) { $logger.Time("package.$($variant.Label)", { Get-RunModulePackageBytes -ManifestPath $variant.Module }) } else { $null }
+    $variant.PackageBytes = if ($MeasurePackageSize) { $logger.Time("package.$($variant.Label)", { Get-RunModulePackageBytes -ManifestPath $variant.Module }) }
 }
 $logger.Info("baseline '$BaselineLabel' = $($variants[0].Module) ($(Format-RunDataSize $variants[0].FootprintBytes) on disk$(if ($MeasurePackageSize) { ", $(Format-RunDataSize $variants[0].PackageBytes) packaged" }))")
 $logger.Info("candidate '$CandidateLabel' = $($variants[1].Module) ($(Format-RunDataSize $variants[1].FootprintBytes) on disk$(if ($MeasurePackageSize) { ", $(Format-RunDataSize $variants[1].PackageBytes) packaged" }))")
@@ -320,7 +321,7 @@ if ($ProfileImport) {
 
 $footprintDifferenceBytes = $variants[1].FootprintBytes - $variants[0].FootprintBytes
 $hostedDifferenceBytes = $variants[1].HostedBytes - $variants[0].HostedBytes
-$packageDifferenceBytes = if ($MeasurePackageSize) { $variants[1].PackageBytes - $variants[0].PackageBytes } else { $null }
+$packageDifferenceBytes = if ($MeasurePackageSize) { $variants[1].PackageBytes - $variants[0].PackageBytes }
 $footprintRows = @(
     , @($BaselineLabel, (Format-RunDataSize $variants[0].FootprintBytes), (Format-RunDataSize $variants[0].HostedBytes), (Format-RunDataSize $variants[0].PackageBytes))
     , @($CandidateLabel, (Format-RunDataSize $variants[1].FootprintBytes), (Format-RunDataSize $variants[1].HostedBytes), (Format-RunDataSize $variants[1].PackageBytes))
@@ -351,8 +352,11 @@ if ($OutputPath) {
         Pairs       = $pairs
         Profiles    = $profileReports
     }
-    Write-RunTextFile -Path ([IO.Path]::GetFullPath($OutputPath)) -Text ((ConvertTo-Json -InputObject $document -Depth 8) + "`n")
-    $logger.Info("samples written to $([IO.Path]::GetFullPath($OutputPath))")
+    $outputFile = [IO.Path]::GetFullPath($OutputPath, $PWD.Path)
+    # Created here, so a campaign is never lost to a missing output directory.
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($outputFile))
+    Write-RunTextFile -Path $outputFile -Text ((ConvertTo-Json -InputObject $document -Depth 8) + "`n")
+    $logger.Info("samples written to $outputFile")
 }
 $logger.Add('total.ms', [long]$clock.ElapsedMilliseconds)
 foreach ($line in (Format-RunCounters $logger.Snapshot())) { $logger.Info($line) }
