@@ -28,6 +28,44 @@ Export-ModuleMember -Function Get-Sign
     }
 }
 
+Describe 'Write-QuietScriptsMutantSource' {
+    BeforeEach {
+        $script:path = [IO.Path]::Combine($TestDrive, 'slot-' + [guid]::NewGuid().ToString('N') + '.psm1')
+        [IO.File]::WriteAllText($script:path, "original`n")
+        $script:waits = 0
+    }
+
+    It 'writes the exact bytes without waiting' {
+        Mock Wait-QuietScriptsMutantWriteRetry -ModuleName $script:mutationModule.Name { $script:waits++ }
+        & $script:mutationModule { param($p) Write-QuietScriptsMutantSource -Path $p -Bytes ([byte[]](0xC3, 0xA9, 0x0A)) } $script:path
+        [IO.File]::ReadAllBytes($script:path) | Should -Be @(0xC3, 0xA9, 0x0A)
+        $script:waits | Should -Be 0
+    }
+
+    It 'retries a file another process holds until it is released' -Skip:(!$IsWindows) {
+        $script:hold = [IO.File]::Open($script:path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+        Mock Wait-QuietScriptsMutantWriteRetry -ModuleName $script:mutationModule.Name { $script:waits++; if ($script:waits -eq 2) { $script:hold.Dispose() } }
+        try { & $script:mutationModule { param($p) Write-QuietScriptsMutantSource -Path $p -Bytes ([byte[]](0x6D, 0x0A)) } $script:path } finally { $script:hold.Dispose() }
+        $script:waits | Should -Be 2
+        [IO.File]::ReadAllText($script:path) | Should -BeExactly "m`n"
+    }
+
+    It 'raises the last failure after nine waits on a file that stays held' -Skip:(!$IsWindows) {
+        Mock Wait-QuietScriptsMutantWriteRetry -ModuleName $script:mutationModule.Name { $script:waits++ }
+        $hold = [IO.File]::Open($script:path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+        try { { & $script:mutationModule { param($p) Write-QuietScriptsMutantSource -Path $p -Bytes ([byte[]](0x6D)) } $script:path } | Should -Throw '*being used by another process*' } finally { $hold.Dispose() }
+        $script:waits | Should -Be 9
+        [IO.File]::ReadAllText($script:path) | Should -BeExactly "original`n"
+    }
+
+    It 'raises a failure that is not a held file without waiting' {
+        Mock Wait-QuietScriptsMutantWriteRetry -ModuleName $script:mutationModule.Name { $script:waits++ }
+        $missing = [IO.Path]::Combine($TestDrive, [guid]::NewGuid().ToString('N'), 'absent.psm1')
+        { & $script:mutationModule { param($p) Write-QuietScriptsMutantSource -Path $p -Bytes ([byte[]](0x6D)) } $missing } | Should -Throw
+        $script:waits | Should -Be 0
+    }
+}
+
 Describe 'Copy-QuietScriptsMutationTree' {
     It 'copies files and nested directories and returns the copy root' {
         $source = [IO.Path]::Combine($TestDrive, [guid]::NewGuid().ToString('N'))

@@ -141,7 +141,7 @@
         @{
             Name = 'CommitWorkflowDocumentation'
             Module = 'lib/Commit-Workspace.psm1'
-            Functions = @('Test-QuietCommitWorkflowChanges', 'Invoke-QuietWorkspaceRegistry', 'Invoke-WorkspaceChecksForCommit')
+            Functions = @('Test-QuietCommitWorkflowChanges', 'Invoke-QuietWorkspaceRegistry', 'Invoke-WorkspaceChecksForCommit', 'Remove-QuietCommitSnapshot')
             UnitTestFiles = @('unit/lib/Commit-Workspace.Tests.ps1')
             Break = 100
         }
@@ -714,7 +714,7 @@
         @{
             Name = 'EnvFileEditor'
             Module = 'lib/EnvFile.psm1'
-            Functions = @('ConvertFrom-QuietEnvLiteral', 'Get-QuietEnvEncoding', 'Get-QuietEnvValue', 'Read-QuietEnvText', 'Set-QuietEnvValue')
+            Functions = @('ConvertFrom-QuietEnvLiteral', 'Get-QuietEnvEncoding', 'Get-QuietEnvValue', 'Publish-QuietEnvFile', 'Read-QuietEnvText', 'Set-QuietEnvValue')
             UnitTestFiles = @('unit/lib/EnvFile.Tests.ps1')
             Break = 100
             Equivalent = @(

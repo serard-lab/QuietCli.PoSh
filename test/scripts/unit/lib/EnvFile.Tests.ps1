@@ -321,6 +321,39 @@ Describe 'dotenv edits at their boundaries' {
         @([IO.Directory]::GetFiles($directory) | ForEach-Object { [IO.Path]::GetFileName($_) }) | Should -Be @('settings.env')
     }
 
+    It 'replaces a destination another process holds once it is released, waiting between attempts' {
+        $path = & $script:newFile "KEY=`"old`"`nOTHER=1`n"
+        $script:hold = [IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+        $script:waits = 0
+        Mock Wait-QuietEnvPublishRetry -ModuleName $envModule.Name { $script:waits++; if ($script:waits -eq 2) { $script:hold.Dispose() } }
+        try { $result = & $script:set $path 'KEY' 'new' } finally { $script:hold.Dispose() }
+        $result.Changed | Should -BeTrue
+        [IO.File]::ReadAllText($path) | Should -BeExactly "KEY=`"new`"`nOTHER=1`n"
+        $script:waits | Should -Be $(if ($IsWindows) { 2 } else { 0 })
+        @([IO.Directory]::GetFiles([IO.Path]::GetDirectoryName($path),[IO.Path]::GetFileName($path)+'.*.tmp')) | Should -HaveCount 0
+    }
+
+    It 'gives up after nine waits on a destination that stays held, keeping its content and no temporary file' -Skip:(!$IsWindows) {
+        $path = & $script:newFile "KEY=`"old`"`n"
+        $script:waits = 0
+        Mock Wait-QuietEnvPublishRetry -ModuleName $envModule.Name { $script:waits++ }
+        $hold = [IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+        try { { & $script:set $path 'KEY' 'new' } | Should -Throw '*used by another process*' } finally { $hold.Dispose() }
+        $script:waits | Should -Be 9
+        [IO.File]::ReadAllText($path) | Should -BeExactly "KEY=`"old`"`n"
+        @([IO.Directory]::GetFiles([IO.Path]::GetDirectoryName($path),[IO.Path]::GetFileName($path)+'.*.tmp')) | Should -HaveCount 0
+    }
+
+    It 'raises a failure that is not a held file without waiting' {
+        $directory = [IO.Path]::Combine($TestDrive,'blocked-'+[guid]::NewGuid().ToString('N'))
+        $path = [IO.Path]::Combine($directory,'settings.env')
+        [void][IO.Directory]::CreateDirectory($path)
+        $script:waits = 0
+        Mock Wait-QuietEnvPublishRetry -ModuleName $envModule.Name { $script:waits++ }
+        { & $script:set $path 'KEY' 'v' } | Should -Throw
+        $script:waits | Should -Be 0
+    }
+
     It 'removes its temporary file when the destination cannot be created' {
         $directory = [IO.Path]::Combine($TestDrive,'blocked-'+[guid]::NewGuid().ToString('N'))
         $path = [IO.Path]::Combine($directory,'settings.env')

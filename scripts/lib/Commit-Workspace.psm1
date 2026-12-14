@@ -269,6 +269,36 @@ function Invoke-WorkspaceChecksForCommit {
     $state.Checks.ToArray()
 }
 
+function Wait-QuietCommitSnapshotRetry {
+    <#
+    .SYNOPSIS
+    Waits 100 ms before the next attempt to delete a snapshot another process still holds.
+    #>
+    [void][Threading.Tasks.Task]::Delay(100).GetAwaiter().GetResult()
+}
+
+function Remove-QuietCommitSnapshot {
+    <#
+    .SYNOPSIS
+    Deletes a temporary index snapshot, retrying files that a scanner or an exiting child process still holds.
+    .DESCRIPTION
+    A missing directory is a no-op. On Windows an I/O or access failure is retried up to 9 times, 100 ms apart,
+    each attempt deleting what is left; any other failure, and the last one, is raised unchanged.
+    .PARAMETER Path
+    Absolute snapshot directory, already checked against its dedicated temporary root by the caller.
+    #>
+    param([Parameter(Mandatory)][string]$Path)
+    for($attempt=0;$attempt -le 9;$attempt++){
+        if(![IO.Directory]::Exists($Path)){return}
+        try{Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false;return}
+        catch{
+            $cause=$_.Exception.GetBaseException()
+            if(!$IsWindows -or $attempt -ge 9 -or !($cause -is [IO.IOException] -or $cause -is [UnauthorizedAccessException])){throw}
+            Wait-QuietCommitSnapshotRetry
+        }
+    }
+}
+
 function Assert-QuietStagedWorkspaceChecks {
     <#
     .SYNOPSIS
@@ -291,7 +321,7 @@ function Assert-QuietStagedWorkspaceChecks {
         Assert-QuietCommitScriptAnalysisBaseline -WorkspaceRoot $WorkspaceRoot -BaselineRoot $snapshot -IndexOnly
     }finally{
         # The absolute, generated snapshot was checked against its dedicated temporary root above.
-        if(Test-Path -LiteralPath $snapshot){Remove-Item -LiteralPath $snapshot -Recurse -Force -WhatIf:$false -Confirm:$false}
+        Remove-QuietCommitSnapshot -Path $snapshot
     }
 }
 
@@ -483,7 +513,7 @@ function Write-QuietCommitCiPlan {
         Write-Host "CI plan for $Revision written to $planPath"
     } finally {
         if ([IO.File]::Exists($archive)) { [IO.File]::Delete($archive) }
-        Remove-Item -LiteralPath $snapshot -Recurse -Force -ErrorAction Stop
+        Remove-QuietCommitSnapshot -Path $snapshot
     }
 }
 

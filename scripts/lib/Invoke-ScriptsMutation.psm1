@@ -134,6 +134,38 @@ function Get-QuietScriptsMutationPlatform {
     if($IsWindows){'Windows'}elseif($IsMacOS){'MacOS'}else{'Linux'}
 }
 
+function Wait-QuietScriptsMutantWriteRetry {
+    <#
+    .SYNOPSIS
+    Waits 50 ms before the next attempt to write a slot source another process still holds.
+    #>
+    [void][Threading.Tasks.Task]::Delay(50).GetAwaiter().GetResult()
+}
+
+function Write-QuietScriptsMutantSource {
+    <#
+    .SYNOPSIS
+    Writes a mutant, or restores the original bytes, into a slot's copy of the scripts, retrying a file briefly held.
+    .DESCRIPTION
+    On Windows a scanner, an indexer or a slot worker still releasing an import can hold the file for a moment: a
+    sharing violation (32), a lock violation (33) or an access refusal (5) is retried up to 9 times, 50 ms apart; any
+    other failure, and the last one, is raised unchanged.
+    .PARAMETER Path
+    File of the slot copy.
+    .PARAMETER Bytes
+    Exact content to write: the mutant's UTF-8 text without BOM, or the original bytes.
+    #>
+    param([Parameter(Mandatory)][string]$Path,[Parameter(Mandatory)][byte[]]$Bytes)
+    for($attempt=0;$attempt -le 9;$attempt++){
+        try{[IO.File]::WriteAllBytes($Path,$Bytes);return}
+        catch{
+            $code=$_.Exception.GetBaseException().HResult -band 65535
+            if(!$IsWindows -or $attempt -ge 9 -or $code -notin @(5,32,33)){throw}
+            Wait-QuietScriptsMutantWriteRetry
+        }
+    }
+}
+
 function Copy-QuietScriptsMutationTree {
     <#
     .SYNOPSIS
@@ -343,7 +375,7 @@ function Invoke-QuietScriptsMutationWorker {
                     if($active.ContainsKey($slot)){continue}
                     if($null -eq $slots[$slot] -or !$slots[$slot].Alive -or $slots[$slot].Jobs -ge [int]$request.RecycleAfter){& $retireSlot $slot;& $startSlot $slot}
                     $item=$queue.Dequeue()
-                    [IO.File]::WriteAllText([IO.Path]::Combine($roots[$slot],$relative),$item.Text,[Text.UTF8Encoding]::new($false))
+                    Write-QuietScriptsMutantSource -Path ([IO.Path]::Combine($roots[$slot],$relative)) -Bytes ([Text.UTF8Encoding]::new($false).GetBytes($item.Text))
                     $phases=if($proven -ccontains $item.Mutant.Function){@($focus[$item.Mutant.Function].Focus,$focus[$item.Mutant.Function].Rest)}else{@()}
                     Submit-QuietScriptsMutationJob -Slot $slots[$slot] -Name $item.Mutant.Id -UnitTestFiles $files -Bail -Phases $phases -TimeoutSeconds $timeout
                     $active[$slot]=$item
@@ -352,7 +384,7 @@ function Invoke-QuietScriptsMutationWorker {
                     $outcome=Receive-QuietScriptsMutationJob -Slot $slots[$slot]
                     if($null -eq $outcome){continue}
                     $item=$active[$slot];$active.Remove($slot)
-                    [IO.File]::WriteAllBytes([IO.Path]::Combine($roots[$slot],$relative),$original)
+                    Write-QuietScriptsMutantSource -Path ([IO.Path]::Combine($roots[$slot],$relative)) -Bytes $original
                     # A crashed worker may hold broken state; a corrupted one was damaged by an earlier run, so its
                     # job is replayed on a fresh worker rather than counted against this mutant.
                     if($outcome.State -cin @('Crash','Corrupted')){$slots[$slot].Alive=$false}

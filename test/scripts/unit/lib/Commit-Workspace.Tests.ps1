@@ -4,6 +4,49 @@ BeforeAll {
     $commitModule = Import-QuietTestLibrary -Name 'Commit-Workspace'
 }
 
+Describe 'Remove-QuietCommitSnapshot' {
+    BeforeEach {
+        $script:snapshot = [IO.Path]::Combine($TestDrive,'snapshot-'+[guid]::NewGuid().ToString('N'))
+        $script:held = [IO.Path]::Combine($script:snapshot,'scripts','held.ps1')
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($script:held))
+        [IO.File]::WriteAllText($script:held,'x')
+        [IO.File]::WriteAllText([IO.Path]::Combine($script:snapshot,'free.txt'),'y')
+        $script:waits = 0
+    }
+
+    It 'deletes the whole snapshot and ignores a missing one' {
+        Mock Wait-QuietCommitSnapshotRetry -ModuleName 'Commit-Workspace' { $script:waits++ }
+        & $commitModule { param($p) Remove-QuietCommitSnapshot -Path $p } $script:snapshot
+        [IO.Directory]::Exists($script:snapshot) | Should -BeFalse
+        & $commitModule { param($p) Remove-QuietCommitSnapshot -Path $p } $script:snapshot
+        $script:waits | Should -Be 0
+    }
+
+    It 'retries a file another process holds until it is released' -Skip:(!$IsWindows) {
+        $script:hold = [IO.File]::Open($script:held,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+        Mock Wait-QuietCommitSnapshotRetry -ModuleName 'Commit-Workspace' { $script:waits++; if ($script:waits -eq 2) { $script:hold.Dispose() } }
+        try { & $commitModule { param($p) Remove-QuietCommitSnapshot -Path $p } $script:snapshot } finally { $script:hold.Dispose() }
+        $script:waits | Should -Be 2
+        [IO.Directory]::Exists($script:snapshot) | Should -BeFalse
+    }
+
+    It 'raises the last failure after nine waits on a file that stays held' -Skip:(!$IsWindows) {
+        Mock Wait-QuietCommitSnapshotRetry -ModuleName 'Commit-Workspace' { $script:waits++ }
+        $hold = [IO.File]::Open($script:held,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+        try { { & $commitModule { param($p) Remove-QuietCommitSnapshot -Path $p } $script:snapshot } | Should -Throw } finally { $hold.Dispose() }
+        $script:waits | Should -Be 9
+        [IO.File]::Exists($script:held) | Should -BeTrue
+    }
+
+    It 'raises a failure that is not an I/O or access failure without waiting' {
+        Mock Wait-QuietCommitSnapshotRetry -ModuleName 'Commit-Workspace' { $script:waits++ }
+        Mock Remove-Item -ModuleName 'Commit-Workspace' { throw [InvalidOperationException]::new('unexpected') }
+        { & $commitModule { param($p) Remove-QuietCommitSnapshot -Path $p } $script:snapshot } | Should -Throw 'unexpected'
+        $script:waits | Should -Be 0
+        Should -Invoke Remove-Item -ModuleName 'Commit-Workspace' -Times 1 -Exactly -ParameterFilter { $LiteralPath -ceq $script:snapshot -and $Recurse -and $Force }
+    }
+}
+
 Describe 'Test-QuietCommitWorkflowChanges' {
     It 'scopes status to scripts and workflows, including both sides of a rename' {
         Mock Invoke-CiProcess -ModuleName 'Commit-Workspace' {
