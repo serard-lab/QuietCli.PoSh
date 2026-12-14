@@ -2,7 +2,7 @@
 # Drives the orchestrator in-process against fixture checkouts, offline: releases come from a catalog.
 BeforeAll {
     Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','TestWorkspace.psm1')) -Force -DisableNameChecking -ErrorAction Stop
-    $null=Import-QuietTestLibrary -Name Update-GitHubActions
+    $script:library = Import-QuietTestLibrary -Name Update-GitHubActions
     $old='0057852bfaa89a56745cba8c7296529d2fc39830'
     $new='55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
     $checkout='3d3c42e5aac5ba805825da76410c181273ba90b1'
@@ -41,6 +41,22 @@ Describe 'Invoke-QuietScriptUpdateGitHubActions' {
         $result.Applied|Should -BeFalse
         & $hashOf $fixture.Workflow|Should -BeExactly $before
         Should -Invoke Write-Host -ModuleName Update-GitHubActions -ParameterFilter {"$Object" -like 'Nothing written: run with -Apply*'} -Times 1 -Exactly
+    }
+
+    It 'resolves releases without a catalog when none is given' {
+        $fixture=& $newCheckout
+        $script:knownReleases=& ($script:library) {param($p) Read-QuietGitHubActionReleaseCatalog -Path $p} $fixture.Catalog
+        Mock Resolve-QuietGitHubActionReleases -ModuleName Update-GitHubActions {$script:knownReleases}
+        (Invoke-QuietScriptUpdateGitHubActions -WorkspaceRoot $fixture.Root).Updates|Should -Be 2
+        Should -Invoke Resolve-QuietGitHubActionReleases -ModuleName Update-GitHubActions -Times 1 -Exactly -ParameterFilter {$null -eq $Catalog -and ($Actions -join ',') -ceq 'actions/cache,actions/checkout'}
+    }
+
+    It 'removes its temporary file when the replacement fails' {
+        $target=[IO.Path]::Combine($TestDrive,'replace-'+[guid]::NewGuid().ToString('N'))
+        [void][IO.Directory]::CreateDirectory($target)
+        Mock Assert-QuietGitHubActionSourceCurrent -ModuleName Update-GitHubActions {}
+        {& ($script:library) {param($p) Write-QuietGitHubActionSource -Source ([pscustomobject]@{FullPath=$p;Sha256='x'}) -Bytes ([byte[]](1,2))} $target}|Should -Throw
+        @([IO.Directory]::GetFiles([IO.Path]::GetDirectoryName($target),([IO.Path]::GetFileName($target)+'.*.tmp'))).Count|Should -Be 0
     }
 
     It 'reports one row per distinct reference, with the sub path and short commit ids' {
@@ -159,7 +175,7 @@ Describe 'Invoke-QuietScriptUpdateGitHubActions' {
     It 'checks a concurrently edited receipt before writing its workflow' {
         $fixture=& $newCheckout
         $before=& $hashOf $fixture.Workflow
-        $module=Get-Module Update-GitHubActions
+        $module=$script:library
         Mock Get-QuietGitHubActionReceiptText -ModuleName $module.Name {
             [IO.File]::AppendAllText($fixture.Document,"edited`n",[Text.UTF8Encoding]::new($false))
             $Text.Replace($PreviousSha256,$NewSha256)

@@ -147,6 +147,16 @@ Describe 'Assert-QuietMutationShards' {
         {Assert-QuietMutationShards -Reports $reports -Catalogue $catalogue -SourceSHA256 $script:sha -Revision 'HEAD'}|Should -Throw -ExpectedMessage 'MutationShardEvidenceMissing'
     }
 
+    It 'rejects <Label> even when each shard passes on its own' -ForEach @(
+        @{Label='a mutant reported by two shards';Change={param($r) $r[1].Results[0].Name=$r[0].Results[0].Name;,$r};Error='MutationShardOutcomeOrCoverageInvalid'}
+        @{Label='shards that miss part of the catalogue';Change={param($r) $r[1].Results=@($r[1].Results|Select-Object -Skip 1);,$r};Error='MutationCatalogueCoverageIncomplete'}
+    ) {
+        # The set-wide checks are a second line behind the per-shard assertion, which this double accepts.
+        Mock Assert-QuietMutationShard -ModuleName MutationShards {}
+        $selected=& $Change $reports
+        {Assert-QuietMutationShards -Reports $selected -Catalogue $catalogue -SourceSHA256 $script:sha -Revision $script:revision}|Should -Throw -ExpectedMessage $Error
+    }
+
     It 'accepts a single unsharded report' {
         (Assert-QuietMutationShards -Reports @(& $script:report $catalogue 0 1) -Catalogue $catalogue -SourceSHA256 $script:sha -Revision $script:revision -Count 1).Selected|Should -Be 5
     }

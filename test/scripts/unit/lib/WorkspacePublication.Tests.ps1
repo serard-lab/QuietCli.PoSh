@@ -83,6 +83,84 @@ Describe 'Invoke-WorkspacePublication' {
         Should -Invoke Invoke-WorkspaceNative -ModuleName WorkspacePublication -Exactly 0
     }
 
+    It 'refuses a published file below a linked directory of the output and restores the earlier files' {
+        $target=[IO.Path]::Combine($TestDrive,'runtimes-'+[guid]::NewGuid().ToString('N'))
+        [void][IO.Directory]::CreateDirectory($target)
+        $link=[IO.Path]::Combine($output,'runtimes')
+        if($IsWindows){$null=New-Item -ItemType Junction -Path $link -Target $target}else{$null=New-Item -ItemType SymbolicLink -Path $link -Target $target}
+        {Invoke-WorkspacePublication -Arguments (& $script:arguments) -WorkspaceRoot $root -Confirm:$false}|Should -Throw -ExpectedMessage 'WorkspacePublicationLinkedDirectory'
+        & $script:read 'Engine.dll'|Should -BeExactly 'old engine'
+        @([IO.Directory]::GetFileSystemEntries($target))|Should -HaveCount 0
+    }
+
+    It 'reports a rollback that cannot remove an installed file and keeps the backup' -Skip:(!$IsWindows) {
+        # A read-only installed file cannot be deleted on Windows, so the rollback after the failing move stops.
+        [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($output,'runtimes','linux-x64','native.so'))
+        $installed=[IO.Path]::Combine($output,'Engine.dll')
+        Mock Invoke-WorkspaceNative -ModuleName WorkspacePublication {
+            param($FilePath,$Arguments,$WorkingDirectory)
+            $staging=$Arguments[[Array]::IndexOf($Arguments,'-o')+1]
+            foreach($entry in $script:published.GetEnumerator()){
+                $path=[IO.Path]::Combine($staging,$entry.Key)
+                [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
+                [IO.File]::WriteAllText($path,$entry.Value)
+            }
+            [IO.File]::SetAttributes([IO.Path]::Combine($staging,'Engine.dll'),[IO.FileAttributes]::ReadOnly)
+            [pscustomobject]@{ExitCode=0}
+        }
+        try{
+            {Invoke-WorkspacePublication -Arguments (& $script:arguments) -WorkspaceRoot $root -Confirm:$false}|Should -Throw -ExpectedMessage 'WorkspacePublicationRollbackFailed: previous files retained at *'
+            $backup=@(Get-ChildItem -LiteralPath $output -Force -Directory|Where-Object Name -like '.quiet-previous-*')
+            $backup|Should -HaveCount 1
+            [IO.File]::ReadAllText([IO.Path]::Combine($backup[0].FullName,'Engine.dll'))|Should -BeExactly 'old engine'
+        }finally{[IO.File]::SetAttributes($installed,[IO.FileAttributes]::Normal)}
+    }
+
+    It 'warns and keeps the backup when a previous file cannot be removed after publishing' -Skip:(!$IsWindows) {
+        # A read-only previous file stands for an assembly still mapped by a running session.
+        $previous=[IO.Path]::Combine($output,'Engine.dll')
+        [IO.File]::SetAttributes($previous,[IO.FileAttributes]::ReadOnly)
+        try{
+            $null=Invoke-WorkspacePublication -Arguments (& $script:arguments) -WorkspaceRoot $root -Confirm:$false -WarningVariable warnings -WarningAction SilentlyContinue
+            & $script:read 'Engine.dll'|Should -BeExactly 'new engine'
+            @($warnings)|Should -HaveCount 1
+            [string]$warnings[0]|Should -BeLike 'Published distribution; previous files still in use are retained at *.quiet-previous-*'
+        }finally{
+            foreach($file in Get-ChildItem -LiteralPath $output -Force -Recurse -File){[IO.File]::SetAttributes($file.FullName,[IO.FileAttributes]::Normal)}
+        }
+    }
+
+    It 'warns with the restored state when a previous file cannot be removed after a rollback' -Skip:(!$IsWindows) {
+        # The rollback moves the read-only previous file back; a second read-only file stays in the backup.
+        [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($output,'runtimes','linux-x64','native.so'))
+        $null=New-QuietTestFile ([IO.Path]::Combine($output,'Engine.deps.json')) 'old deps'
+        Mock Invoke-WorkspaceNative -ModuleName WorkspacePublication {
+            param($FilePath,$Arguments,$WorkingDirectory)
+            $staging=$Arguments[[Array]::IndexOf($Arguments,'-o')+1]
+            foreach($entry in $script:published.GetEnumerator()){
+                $path=[IO.Path]::Combine($staging,$entry.Key)
+                [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
+                [IO.File]::WriteAllText($path,$entry.Value)
+            }
+            # A leftover the rollback does not own keeps the backup directory busy.
+            $backup=[IO.Path]::Combine([IO.Path]::GetDirectoryName($staging),'.quiet-previous-'+([IO.Path]::GetFileName($staging)).Substring(15))
+            $null=New-Item -ItemType Directory -Path $backup -Force
+            $held=[IO.Path]::Combine($backup,'held.txt');[IO.File]::WriteAllText($held,'held')
+            [IO.File]::SetAttributes($held,[IO.FileAttributes]::ReadOnly)
+            [pscustomobject]@{ExitCode=0}
+        }
+        try{
+            $failure=$null
+            try{$null=Invoke-WorkspacePublication -Arguments (& $script:arguments) -WorkspaceRoot $root -Confirm:$false -WarningVariable warnings -WarningAction SilentlyContinue}catch{$failure=$_}
+            $failure|Should -Not -BeNullOrEmpty
+            & $script:read 'Engine.dll'|Should -BeExactly 'old engine'
+            @($warnings)|Should -HaveCount 1
+            [string]$warnings[0]|Should -BeLike 'Restored distribution; previous files still in use are retained at *'
+        }finally{
+            foreach($file in Get-ChildItem -LiteralPath $output -Force -Recurse -File){[IO.File]::SetAttributes($file.FullName,[IO.FileAttributes]::Normal)}
+        }
+    }
+
     It 'publishes nothing under WhatIf' {
         Invoke-WorkspacePublication -Arguments (& $script:arguments) -WorkspaceRoot $root -WhatIf
         Should -Invoke Invoke-WorkspaceNative -ModuleName WorkspacePublication -Exactly 0

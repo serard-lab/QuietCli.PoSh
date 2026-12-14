@@ -187,14 +187,31 @@ function Update-DotNetGlobalJson {
 function Save-DotNetSdkArchive {
     <# .SYNOPSIS Streams a trusted SDK archive to a new file with a bounded download duration. #>
     param([uri]$Uri,[string]$Destination,[int]$TimeoutSeconds)
-    if($Uri.Scheme -ne 'https' -or $Uri.Host -notin @('builds.dotnet.microsoft.com','download.visualstudio.microsoft.com','dotnetcli.azureedge.net')){throw 'Untrusted SDK archive URL.'}
+    if(!(Test-DotNetSdkArchiveUri $Uri)){throw 'Untrusted SDK archive URL.'}
+    Receive-DotNetSdkArchive -Uri $Uri -Destination $Destination -TimeoutSeconds $TimeoutSeconds -AcceptFinalUri ${function:Test-DotNetSdkArchiveUri}
+}
+
+function Test-DotNetSdkArchiveUri {
+    <# .SYNOPSIS Tells whether a URL is an HTTPS address of an official SDK download host.
+    .PARAMETER Uri Requested or final download address. #>
+    param([uri]$Uri)
+    $Uri.Scheme -eq 'https' -and $Uri.Host -in @('builds.dotnet.microsoft.com','download.visualstudio.microsoft.com','dotnetcli.azureedge.net')
+}
+
+function Receive-DotNetSdkArchive {
+    <# .SYNOPSIS Streams an accepted archive address to a new file, refusing a redirect whose final address the caller does not accept.
+    .PARAMETER Uri Accepted download address.
+    .PARAMETER Destination New file; an existing file is never overwritten.
+    .PARAMETER TimeoutSeconds Bound of the whole download.
+    .PARAMETER AcceptFinalUri Predicate applied to the address that answered. #>
+    param([Parameter(Mandatory)][uri]$Uri,[Parameter(Mandatory)][string]$Destination,[Parameter(Mandatory)][int]$TimeoutSeconds,[Parameter(Mandatory)][scriptblock]$AcceptFinalUri)
     $client=[Net.Http.HttpClient]::new()
     $cancel=[Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds($TimeoutSeconds))
     $response=$null;$stream=$null;$file=$null
     try {
         $response=$client.GetAsync($Uri,[Net.Http.HttpCompletionOption]::ResponseHeadersRead,$cancel.Token).GetAwaiter().GetResult()
         $null=$response.EnsureSuccessStatusCode()
-        if($response.RequestMessage.RequestUri.Scheme -ne 'https' -or $response.RequestMessage.RequestUri.Host -notin @('builds.dotnet.microsoft.com','download.visualstudio.microsoft.com','dotnetcli.azureedge.net')){throw 'Untrusted SDK download redirect.'}
+        if(!(& $AcceptFinalUri $response.RequestMessage.RequestUri)){throw 'Untrusted SDK download redirect.'}
         $stream=$response.Content.ReadAsStreamAsync($cancel.Token).GetAwaiter().GetResult()
         $file=[IO.FileStream]::new($Destination,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None,81920,$true)
         $null=$stream.CopyToAsync($file,$cancel.Token).GetAwaiter().GetResult()

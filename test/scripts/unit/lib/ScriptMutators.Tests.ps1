@@ -126,6 +126,12 @@ Describe 'Test-QuietScriptMutableNode' {
         foreach($mutator in Get-QuietScriptMutatorCatalog){@(& $find $mutator $code).Count|Should -Be 0 -Because $mutator}
     }
 
+    It 'excludes every construct of a validation script from every mutator' {
+        $script="{ if(!`$_){ throw 'x' }; `$a=@(1); while(`$_ -gt 1 -and `$true){ break }; `$b=`$true ? 1 : 2; `$c=`$_.Trim(); return (`$_ -match 'a') }"
+        $code="param([ValidateScript($script)][string]`$Value)"
+        foreach($mutator in Get-QuietScriptMutatorCatalog){@(& $find $mutator $code).Count|Should -Be 0 -Because $mutator}
+    }
+
     It 'keeps parameter default values mutable' {
         @((& $find 'StringLiteral' "param([string]`$Value='x')")|ForEach-Object Replacement)|Should -Be @("''")
     }

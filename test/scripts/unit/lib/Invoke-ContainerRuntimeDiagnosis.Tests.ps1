@@ -208,6 +208,18 @@ Describe 'Invoke-QuietScriptInvokeContainerRuntimeDiagnosis' {
             $waited.Monitor | Should -Not -BeNullOrEmpty
         }
 
+        It 'refuses a local run on a Unix host and starts a headless worker there without a window style' {
+            Invoke-QuietTestAsPlatform -Module $diagnosisModule -Platform Linux -ScriptBlock {
+                Get-DiagnosisFailure { Invoke-QuietScriptInvokeContainerRuntimeDiagnosis -Image 'x' -ExpectedRuntimeIdentifier linux-x64 -WorkspaceRoot $workspace -RunDirectory $run -Confirm:$false } | Should -BeExactly 'Launch locally from Windows for the visible diagnostic monitor.'
+                Test-Path -LiteralPath $run | Should -BeFalse
+                $output = @(Invoke-QuietScriptInvokeContainerRuntimeDiagnosis -Image 'x' -ExpectedRuntimeIdentifier linux-x64 -WorkspaceRoot $workspace -RunDirectory $run -Headless -Confirm:$false)
+                $output[-1].State | Should -BeExactly 'Success'
+            }
+            $started.Count | Should -Be 1
+            $started[0].FilePath | Should -BeExactly ([IO.Path]::Combine($PSHOME, 'pwsh'))
+            $started[0].ContainsKey('WindowStyle') | Should -BeFalse
+        }
+
         It 'opens the monitor on the run and returns its reopening command' {
             $scripts = [IO.Path]::Combine($TestDrive, 'scripts root')
             $opened = & $diagnosisModule { param($Runner, $Scripts, $Run) Start-QuietDiagnosisMonitor $Runner $Scripts $Run } 'monitor-runner' $scripts $run

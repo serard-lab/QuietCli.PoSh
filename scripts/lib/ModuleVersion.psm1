@@ -109,9 +109,13 @@ function Invoke-QuietScriptNewVersion {
         [Parameter(Mandatory, ParameterSetName='Version')][string]$Version,
         [Parameter(Mandatory, ParameterSetName='Bump')][ValidateSet('major','minor','patch','preview')][string]$Bump,
         [ValidateNotNullOrEmpty()][string[]]$Module = @('All'),
-        [string]$WorkspaceRoot = $(if (![string]::IsNullOrWhiteSpace($env:QUIETCLI_WORKSPACE_ROOT)) { $env:QUIETCLI_WORKSPACE_ROOT } else { [IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot,'..','..')) })
+        [string]$WorkspaceRoot
     )
     $ErrorActionPreference = 'Stop'
+    # The default is set here rather than in param(), where coverage cannot observe it.
+    if (!$PSBoundParameters.ContainsKey('WorkspaceRoot')) {
+        $WorkspaceRoot = if (![string]::IsNullOrWhiteSpace($env:QUIETCLI_WORKSPACE_ROOT)) { $env:QUIETCLI_WORKSPACE_ROOT } else { [IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot,'..','..')) }
+    }
     $projects = @(Get-QuietWorkspaceProjects -WorkspaceRoot $WorkspaceRoot | Where-Object { !$_.IsTest })
     foreach ($name in $Module) {
         if ($name -ine 'All' -and $name -inotin $projects.Suite -and $name -inotin $projects.Name) {

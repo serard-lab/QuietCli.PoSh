@@ -69,32 +69,6 @@ function Assert-PackageDirectoryBounds {
         throw 'ArchiveDirectoryMissing'
     }finally{$stream.Dispose()}
 }
-function Copy-PackageEntryBounded {
-    <#
-    .SYNOPSIS
-    Hashes actual decompressed bytes while enforcing the declared size before writing excess data.
-    .PARAMETER InputStream
-    Open ZIP entry.
-    .PARAMETER ExpectedBytes
-    Validated uncompressed length.
-    .PARAMETER OutputStream
-    Optional destination; omitted during preflight verification.
-    #>
-    param([IO.Stream]$InputStream,[long]$ExpectedBytes,[IO.Stream]$OutputStream)
-    $hash=[Security.Cryptography.IncrementalHash]::CreateHash([Security.Cryptography.HashAlgorithmName]::SHA256)
-    $buffer=[byte[]]::new(32768);$total=0L
-    try{
-        # A zero-byte read ends the loop; the condition has no comparison, so no mutant can turn it into an endless loop.
-        while(($count=$InputStream.ReadAsync($buffer,0,$buffer.Length).GetAwaiter().GetResult())){
-            $total+=$count
-            if($total -gt $ExpectedBytes){throw 'ArchiveActualSizeLimit'}
-            $hash.AppendData($buffer,0,$count)
-            if($OutputStream){[void]$OutputStream.WriteAsync($buffer,0,$count).GetAwaiter().GetResult()}
-        }
-        if($total -ne $ExpectedBytes){throw 'ArchiveTruncatedFile'}
-        return [Convert]::ToHexString($hash.GetHashAndReset())
-    }finally{$hash.Dispose()}
-}
 if(Test-Path -LiteralPath $ExtractionDirectory){throw 'ExtractionDirectoryAlreadyExists'}
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'WorkspaceProjects.psm1')) -DisableNameChecking -ErrorAction Stop
 $projectCatalogue=@(Get-QuietWorkspaceProjects (Split-Path ([IO.Path]::GetDirectoryName($PSScriptRoot)) -Parent))
@@ -180,5 +154,31 @@ if($TestImport){
 }
 [pscustomobject]@{Verified=$true;Authenticated=$false;ImportTested=[bool]$TestImport;ExtractionDirectory=$ExtractionDirectory;Files=$fileCount;UncompressedBytes=$total;Handlers=$handlers;Modules=$expected;ImportedModules=@(if($TestImport){$projectCatalogue | Where-Object {!$_.IsTest} | ForEach-Object {$_.Name}})}
 
+}
+function Copy-PackageEntryBounded {
+    <#
+    .SYNOPSIS
+    Hashes actual decompressed bytes while enforcing the declared size before writing excess data.
+    .PARAMETER InputStream
+    Open ZIP entry.
+    .PARAMETER ExpectedBytes
+    Validated uncompressed length.
+    .PARAMETER OutputStream
+    Optional destination; omitted during preflight verification.
+    #>
+    param([IO.Stream]$InputStream,[long]$ExpectedBytes,[IO.Stream]$OutputStream)
+    $hash=[Security.Cryptography.IncrementalHash]::CreateHash([Security.Cryptography.HashAlgorithmName]::SHA256)
+    $buffer=[byte[]]::new(32768);$total=0L
+    try{
+        # A zero-byte read ends the loop; the condition has no comparison, so no mutant can turn it into an endless loop.
+        while(($count=$InputStream.ReadAsync($buffer,0,$buffer.Length).GetAwaiter().GetResult())){
+            $total+=$count
+            if($total -gt $ExpectedBytes){throw 'ArchiveActualSizeLimit'}
+            $hash.AppendData($buffer,0,$count)
+            if($OutputStream){[void]$OutputStream.WriteAsync($buffer,0,$count).GetAwaiter().GetResult()}
+        }
+        if($total -ne $ExpectedBytes){throw 'ArchiveTruncatedFile'}
+        return [Convert]::ToHexString($hash.GetHashAndReset())
+    }finally{$hash.Dispose()}
 }
 Export-ModuleMember -Function 'Invoke-QuietScriptTestWorkspacePackage'

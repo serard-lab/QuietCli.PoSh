@@ -17,6 +17,21 @@ function Invoke-DotNetReadinessHttp {
     param([Parameter(Mandatory)][uri]$Uri, [ValidateSet('GET','HEAD')][string]$Method = 'GET',
         [ValidateRange(1,120)][int]$TimeoutSeconds = 20)
     if ($Uri.Scheme -ne 'https') { throw 'Only HTTPS evidence is accepted.' }
+    Send-DotNetReadinessRequest -Uri $Uri -Method $Method -TimeoutSeconds $TimeoutSeconds
+}
+
+function Send-DotNetReadinessRequest {
+    <#
+    .SYNOPSIS
+    Sends one bounded request for evidence Invoke-DotNetReadinessHttp already accepted and returns its status, body and registry digest.
+    .PARAMETER Uri
+    Accepted absolute resource.
+    .PARAMETER Method
+    GET reads the body; HEAD reads only the status and headers.
+    .PARAMETER TimeoutSeconds
+    Maximum duration of the request.
+    #>
+    param([Parameter(Mandatory)][uri]$Uri, [Parameter(Mandatory)][ValidateSet('GET','HEAD')][string]$Method, [Parameter(Mandatory)][int]$TimeoutSeconds)
     $client = [Net.Http.HttpClient]::new()
     $client.Timeout = [TimeSpan]::FromSeconds($TimeoutSeconds)
     $client.MaxResponseContentBufferSize = 8MB

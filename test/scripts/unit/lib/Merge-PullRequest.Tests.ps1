@@ -6,6 +6,15 @@ BeforeAll {
     $null=Import-QuietTestLibrary -Name 'Merge-PullRequest'
 }
 
+Describe 'Invoke-QuietPullRequestScript' {
+    It 'runs the named entry point of the scripts directory with the given parameters' {
+        # A run id that is not a number stops Watch-GitHubRun.ps1 at parameter binding, before any effect.
+        $failure = { & (Get-Module Merge-PullRequest) { Invoke-QuietPullRequestScript -Name 'Watch-GitHubRun.ps1' -Arguments @{RunId = 'not-a-number'} } } | Should -Throw -PassThru
+        $failure.Exception.Message | Should -Match 'RunId'
+        $failure.InvocationInfo.ScriptName | Should -BeLike '*Merge-PullRequest.psm1'
+    }
+}
+
 Describe 'Workspace pull request delivery' {
     BeforeEach {
         $script:head='a'*40

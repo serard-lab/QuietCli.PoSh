@@ -452,6 +452,12 @@ Describe 'Update-Packages parallel runner' {
         @($results | ForEach-Object { $_.Family } | Sort-Object) | Should -BeExactly @('netcore', 'netfx', 'netstandard')
     }
 
+    It 'defines the copied function locally and calls it with one parameter set' {
+        $definition = (& (Get-Module Update-Packages) { Get-Command ConvertTo-QuietTfm -CommandType Function }).ScriptBlock.ToString()
+        $result = Invoke-Private 'Invoke-QuietPackageParallelItem' @{ Command = 'ConvertTo-QuietTfm'; Definition = $definition; Parameters = @{ Moniker = 'net472' } }
+        $result.Family | Should -BeExactly 'netfx'
+    }
+
     It 'does nothing for no input, even for an unknown command' {
         Invoke-Private 'Invoke-QuietPackageParallel' @{ Command = 'No-SuchFunction' } | Should -BeNullOrEmpty
         { Invoke-Private 'Invoke-QuietPackageParallel' @{ InputObject = @(@{ Id = 'x' }); Command = 'No-SuchFunction' } } | Should -Throw
@@ -513,6 +519,17 @@ Describe 'Update-Packages MSBuild inventory' {
         )
         Invoke-Private 'Read-QuietProjectPins' @{ DotNet = $tool.Path; Project = $project; PropsPath = $propsPath } | Should -BeNullOrEmpty
         (Get-FakeCalls $tool).Count | Should -Be 2
+    }
+
+    It 'compares the defining props path ordinally on a Unix host' {
+        $tool = New-FakeTool -Name 'dotnet' -Responses @(
+            @{ Match = 'TargetFrameworks\z'; Exit = 0; Text = '{"Properties":{"TargetFramework":"net10.0"}}' }
+            @{ Match = 'TargetFramework=net10\.0\z'; Exit = 0; Text = (& $items 'net10.0' @(@{ Identity = 'Alpha'; Version = '1.0.0'; DefiningProjectFullPath = $propsPath.ToUpperInvariant() }) @()) }
+        )
+        $pins = Invoke-QuietTestAsPlatform -Module $packagesModule -Platform Linux -ScriptBlock {
+            @(Invoke-Private 'Read-QuietProjectPins' @{ DotNet = $tool.Path; Project = $project; PropsPath = $propsPath })
+        }
+        @($pins).Count | Should -Be 0
     }
 
     It 'compares the defining props path with the platform file-system case rule' {
@@ -581,6 +598,13 @@ Describe 'Update-Packages tool discovery' {
         $script:pathDotNet = @([pscustomobject]@{ Source = 'first' }, [pscustomobject]@{ Source = 'second' })
         Invoke-Private 'Resolve-QuietDotNet' @{ WorkspaceRoot = $root } | Should -BeExactly 'first'
         $dotnetLookup | Should -Be 'Application'
+    }
+
+    It 'looks for the Unix SDK executable on a Unix host' {
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($root, 'global.json')) -Text '{"sdk":{"paths":[".dotnet"]}}'
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($root, '.dotnet', 'dotnet')) -Text 'x'
+        $resolved = Invoke-QuietTestAsPlatform -Module $packagesModule -Platform Linux -ScriptBlock { Invoke-Private 'Resolve-QuietDotNet' @{ WorkspaceRoot = $root } }
+        $resolved | Should -BeExactly ([IO.Path]::Combine($root, '.dotnet', 'dotnet'))
     }
 
     It 'fails without any dotnet' {

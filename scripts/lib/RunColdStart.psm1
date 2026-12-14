@@ -50,15 +50,18 @@ function Get-RunModuleHostedPathBytes {
     .PARAMETER RuntimeIdentifier
     RID used to select a matching ReadyToRun slot or the portable fallback for the actual CLR.
     Defaults to this process's own RID.
+    .PARAMETER ClrMajor
+    CLR major version that selects lib/engine (11 and later) or lib/inprocess when the module has no protocol.
+    Defaults to this process's own CLR.
     #>
-    param([Parameter(Mandatory)][string]$ManifestPath, [string]$RuntimeIdentifier = [Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier)
+    param([Parameter(Mandatory)][string]$ManifestPath, [string]$RuntimeIdentifier = [Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier, [ValidateRange(1,99)][int]$ClrMajor = [Environment]::Version.Major)
     $root = Split-Path -Parent ([IO.Path]::GetFullPath($ManifestPath))
     $protocol=[IO.Path]::Combine($root,'src/Protocol.ps1')
     if(Test-Path -LiteralPath $protocol){
         . $protocol
         $target=Resolve-QuietManagedTarget -ModuleRoot $root -RuntimeIdentifier $RuntimeIdentifier
         $hosted=(Resolve-QuietWorkspacePath -WorkspaceRoot $root -RelativePath $target.Directory)
-    }else{$hosted=[IO.Path]::Combine($root,$(if([Environment]::Version.Major -ge 11){'lib/engine'}else{'lib/inprocess'}))}
+    }else{$hosted=[IO.Path]::Combine($root,$(if($ClrMajor -ge 11){'lib/engine'}else{'lib/inprocess'}))}
     if (-not (Test-Path -LiteralPath $hosted -PathType Container)) { throw "RunModuleHostedPathMissing: $hosted" }
     $total = 0L
     foreach ($file in [IO.Directory]::EnumerateFiles($hosted, '*', [IO.SearchOption]::AllDirectories)) {

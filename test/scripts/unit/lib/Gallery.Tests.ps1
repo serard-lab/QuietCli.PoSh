@@ -630,3 +630,11 @@ Describe 'Test-QuietGalleryPackageSet' {
         {Test-QuietGalleryPackageSet -PackageDirectory $directory}|Should -Throw -ExpectedMessage 'GalleryPlanTooLarge'
     }
 }
+
+Describe 'Invoke-QuietGalleryHttpStatus' {
+    It 'returns the status code of one GET without reading the body' -ForEach @(@{ Status = 200 }, @{ Status = 404 }) {
+        $responder = Start-QuietTestHttpResponder -StatusCode $Status -Body ([Text.Encoding]::ASCII.GetBytes('ignored'))
+        try { & (Get-Module Gallery) { param($Uri) Invoke-QuietGalleryHttpStatus $Uri } ($responder.Uri + 'api') | Should -Be $Status }
+        finally { Stop-QuietTestHttpResponder $responder }
+    }
+}

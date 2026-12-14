@@ -127,6 +127,13 @@ Describe 'Test-WorkstationDirectoryBoundary' {
         Test-WorkstationDirectoryBoundary -Root $variant -Path ([IO.Path]::Combine($root, 'run-1')) | Should -Be ([bool]$IsWindows)
     }
 
+    It 'compares the root ordinally on a Unix host' {
+        $variant = [IO.Path]::Combine([IO.Path]::GetDirectoryName($root), 'REPORTS')
+        Invoke-QuietTestAsPlatform -Module (Get-Module WorkstationResources) -Platform Linux -ScriptBlock {
+            Test-WorkstationDirectoryBoundary -Root $variant -Path ([IO.Path]::Combine($root, 'run-1')) | Should -BeFalse
+        }
+    }
+
     It 'accepts a root that itself lives below a link' {
         $real = [IO.Path]::Combine($TestDrive, [guid]::NewGuid().ToString('N'))
         $null = [IO.Directory]::CreateDirectory([IO.Path]::Combine($real, 'reports', 'run-1'))
@@ -439,5 +446,33 @@ Describe 'Podman owned resources' {
             $saved.Resources[0].State | Should -BeExactly 'Unverified'
             $saved.Resources[0].Error | Should -BeExactly 'WorkstationResourceMetadataTooLarge'
         }
+    }
+}
+
+Describe 'Invoke-WorkstationResourceCommand' {
+    BeforeEach {
+        $script:podmanRecords = @()
+        Mock Invoke-CiProcess -ModuleName WorkstationResources {
+            $script:podmanCall = [pscustomobject]@{ FilePath = $FilePath; Arguments = @($ArgumentList); TimeoutSeconds = $TimeoutSeconds }
+            foreach ($record in $script:podmanRecords) { & $OnOutput $record $State }
+            [pscustomobject]@{ Outcome = 'Success'; ExitCode = 0 }
+        }
+        $script:invokePodman = { & (Get-Module WorkstationResources) { Invoke-WorkstationResourceCommand -Arguments @('info', '--format', 'json') } }
+    }
+
+    It 'runs Podman for 30 seconds and keeps only its standard output' {
+        $script:podmanRecords = @([pscustomobject]@{ Stream = 'stdout'; Text = '{' }, [pscustomobject]@{ Stream = 'stderr'; Text = 'warning' }, [pscustomobject]@{ Stream = 'stdout'; Text = '}' })
+        $result = & $invokePodman
+        $result.Outcome | Should -BeExactly 'Success'
+        $result.ExitCode | Should -Be 0
+        ($result.Text -replace "`r", '') | Should -BeExactly "{`n}`n"
+        $podmanCall.FilePath | Should -BeExactly 'podman'
+        $podmanCall.Arguments | Should -BeExactly @('info', '--format', 'json')
+        $podmanCall.TimeoutSeconds | Should -Be 30
+    }
+
+    It 'stops reading metadata past 1 MiB' {
+        $script:podmanRecords = @([pscustomobject]@{ Stream = 'stdout'; Text = ('x' * 1048000) }, [pscustomobject]@{ Stream = 'stdout'; Text = ('y' * 600) })
+        { & $invokePodman } | Should -Throw -ExpectedMessage 'WorkstationResourceMetadataTooLarge'
     }
 }

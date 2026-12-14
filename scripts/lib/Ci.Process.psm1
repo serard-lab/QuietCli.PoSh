@@ -45,6 +45,11 @@ function Invoke-DisposeCiProcessInstance {
     param([Parameter(Mandatory)][Diagnostics.Process]$Process)
     $Process.Dispose()
 }
+function Stop-CiProcessTree {
+    # Best-effort cleanup: a tree that cannot be killed must not hide the outcome or error already being returned.
+    param([Parameter(Mandatory)][Diagnostics.Process]$Process)
+    try{$Process.Kill($true)}catch{$null = $_.Exception.Message; Write-Verbose ('Ignored cleanup or optional metadata error: ' + $_.Exception.Message)}
+}
 function Start-CiProcess {
     <#
     .SYNOPSIS
@@ -154,7 +159,7 @@ function Invoke-CiProcess {
         if($process.HasExited){$exitCode=$process.ExitCode}
         if($exitCode -ne 0 -and $outcome -eq 'Success'){$outcome='Failed'}
         [pscustomobject]@{FilePath=$application.Source;Outcome=$outcome;ExitCode=$exitCode;ElapsedMs=$watch.Elapsed.TotalMilliseconds}
-    }finally{if($started -and !$process.HasExited){try{$process.Kill($true)}catch{$null = $_.Exception.Message; Write-Verbose ('Ignored cleanup or optional metadata error: ' + $_.Exception.Message)}};$process.Dispose()}
+    }finally{if($started -and !$process.HasExited){Stop-CiProcessTree -Process $process};$process.Dispose()}
 }
 
 Export-ModuleMember -Function 'ConvertTo-CiArgument','Start-CiProcess','Invoke-CiProcess'

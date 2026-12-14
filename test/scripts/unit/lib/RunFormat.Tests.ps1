@@ -103,6 +103,41 @@ Describe 'Format-RunTable' {
     }
 }
 
+Describe 'Format-RunTable console width' {
+    BeforeAll {
+        # Other libraries load their own RunFormat, so Mock -ModuleName would be ambiguous: the double replaces the probe
+        # inside the instance that Format-RunTable resolves to and is restored after each use.
+        $script:runFormat = (Get-Command Format-RunTable -CommandType Function).Module
+        $script:withWidth = { param([scriptblock]$Probe, [scriptblock]$Action)
+            & $script:runFormat { param($Double) $script:realWidth = ${function:script:Get-RunConsoleWidth}; ${function:script:Get-RunConsoleWidth} = $Double } $Probe
+            try { & $Action } finally { & $script:runFormat { ${function:script:Get-RunConsoleWidth} = $script:realWidth } }
+        }
+    }
+
+    It 'fits the console width when no width is given' {
+        $lines = & $script:withWidth { 30 } { Format-RunTable -Headers @('Name', 'Value') -Rows @(, @(('x' * 80), 'y')) }
+        @($lines | ForEach-Object { $_.Length } | Sort-Object -Unique) | Should -Be @(30)
+    }
+
+    It 'falls back to 110 columns when <Case>' -ForEach @(
+        @{ Case = 'the console reports no width'; Probe = { 0 } }
+        @{ Case = 'the console cannot be queried'; Probe = { throw [IO.IOException]::new('no console') } }
+    ) {
+        $lines = & $script:withWidth $Probe { Format-RunTable -Headers @('Name', 'Value') -Rows @(, @(('x' * 200), 'y')) }
+        @($lines | ForEach-Object { $_.Length } | Sort-Object -Unique) | Should -Be @(110)
+    }
+
+    It 'reports 0 when the output is redirected' {
+        & $script:runFormat { Get-RunConsoleWidth -Redirected $true } | Should -Be 0
+    }
+
+    It 'asks the console when the output is a terminal' {
+        # A test worker may have no console window: the query then fails, which Format-RunTable turns into 110.
+        $width = try { & $script:runFormat { Get-RunConsoleWidth -Redirected $false } } catch { $_.Exception.GetBaseException() | Should -BeOfType [IO.IOException]; -1 }
+        $width | Should -BeGreaterOrEqual -1
+    }
+}
+
 Describe 'Format-RunCounters' {
     It 'sorts counters and renders .ms values as durations' {
         $lines=Format-RunCounters -Counters @{'zeta.ms'=90000;'alpha'=3;'beta.count'=12} -Width 80

@@ -45,6 +45,7 @@ The default command runs the A/A control first.
   profile execution when enabled and the cache needs a refresh.
 - Reads/writes JSON artifacts under `-ArtifactsDirectory`.
 - No native tool (git/docker/dotnet) invoked directly in this file; relies entirely on `Invoke-RunProfile.ps1`.
+- The runner path comes from the private helper `Get-QuietColdStartRunProfileScript`; tests redefine it to run a fixture runner and restore it. The `-BaselineModule` and `-ArtifactsDirectory` defaults are computed in the body from the resolved workspace, before the `ShouldProcess` check, when the caller omits them.
 
 ## Side effects
 

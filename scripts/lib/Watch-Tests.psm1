@@ -56,17 +56,17 @@ Clips and pads a cell without splitting a Unicode text element.
     while($enumerator.MoveNext()){if((Get-DisplayWidth ($result+$enumerator.Current)) -gt $Width-1){break};$result+=$enumerator.Current}
     return $result+'…'+(' '*[Math]::Max(0,$Width-1-(Get-DisplayWidth $result)))
 }
-$interactive=![Console]::IsOutputRedirected
+$interactive=Test-QuietWatchInteractive
 $previousCursor=$true
 $streams=@(New-QuietReportStream ([IO.Path]::Combine($RunDirectory,'worker.stdout.log'));New-QuietReportStream ([IO.Path]::Combine($RunDirectory,'worker.stderr.log')))
 try{
-    if($interactive){$previousCursor=[Console]::CursorVisible;[Console]::CursorVisible=$false}
+    if($interactive){$previousCursor=Set-QuietWatchCursorVisible $false}
     do{
         foreach($stream in $streams){$null=Read-QuietReportStream $stream}
         $path=[IO.Path]::Combine($RunDirectory,'status.json')
         $state=if(Test-Path -LiteralPath $path){try{Read-RunState $path}catch{$null}}else{$null}
-        $width=if($interactive){[Math]::Max(20,[Console]::WindowWidth-1)}else{110}
-        $height=if($interactive){[Math]::Max(5,[Console]::WindowHeight-1)}else{20}
+        $size=if($interactive){Get-QuietWatchConsoleSize}else{[pscustomobject]@{Width=110;Height=20}}
+        $width=$size.Width;$height=$size.Height
         if($state){
             $duration=Get-QuietMonitorDuration -StartedUtc $state.StartedUtc -FinishedUtc $state.FinishedUtc
             $title="Projet : $($state.Project) | Tâche : $($state.Task)"
@@ -99,14 +99,64 @@ try{
                 }
                 if($stream.Pending -and $lines.Count -lt $height){$lines.Add((Format-Cell $stream.Pending $width))}
             }
-            if($interactive){[Console]::SetCursorPosition(0,0);for($row=0;$row -lt $height;$row++){[Console]::WriteLine($(if($row -lt $lines.Count){$lines[$row]}else{' '*$width}))}}else{$lines|ForEach-Object{[Console]::WriteLine($_)}}
+            if($interactive){Write-QuietWatchFrame -Lines $lines -Width $width -Height $height}else{$lines|ForEach-Object{[Console]::WriteLine($_)}}
             $terminal=$state.State -in @('Success','Failed','Crash','Timeout','Cancelled')
             if($terminal -and (Test-Path -LiteralPath ([IO.Path]::Combine($RunDirectory,'summary.json')))){break}
         }
         if(!$interactive){break}
         [void][Threading.Tasks.Task]::Delay(400).GetAwaiter().GetResult()
     }while($true)
-}finally{if($interactive){[Console]::CursorVisible=$previousCursor}}
+}finally{if($interactive){$null=Set-QuietWatchCursorVisible $previousCursor}}
 
+}
+
+# The interactive monitor's console operations. They fail on a redirected console, so a test replaces them there.
+function Test-QuietWatchInteractive {
+    <#
+    .SYNOPSIS
+    Tells whether the monitor owns an interactive console: redirected output gets one frame per call.
+    #>
+    ![Console]::IsOutputRedirected
+}
+
+function Set-QuietWatchCursorVisible {
+    <#
+    .SYNOPSIS
+    Shows or hides the console cursor and returns its previous visibility.
+    .PARAMETER Visible
+    Requested visibility.
+    .PARAMETER Console
+    Console type; tests pass a fake one, since a redirected console refuses these calls.
+    #>
+    param([bool]$Visible,[type]$Console=[Console])
+    $previous=$Console::CursorVisible
+    $Console::CursorVisible=$Visible
+    $previous
+}
+
+function Get-QuietWatchConsoleSize {
+    <#
+    .SYNOPSIS
+    Returns the usable frame size: one column and one row less than the window, at least 20 by 5.
+    #>
+    [pscustomobject]@{Width=[Math]::Max(20,[Console]::WindowWidth-1);Height=[Math]::Max(5,[Console]::WindowHeight-1)}
+}
+
+function Write-QuietWatchFrame {
+    <#
+    .SYNOPSIS
+    Redraws the whole frame from the top-left corner, blanking the rows below the last line.
+    .PARAMETER Lines
+    Formatted frame lines.
+    .PARAMETER Width
+    Frame width.
+    .PARAMETER Height
+    Frame height.
+    .PARAMETER Console
+    Console type; tests pass a fake one, since a redirected console refuses these calls.
+    #>
+    param([string[]]$Lines,[int]$Width,[int]$Height,[type]$Console=[Console])
+    $Console::SetCursorPosition(0,0)
+    for($row=0;$row -lt $Height;$row++){$Console::WriteLine($(if($row -lt $Lines.Count){$Lines[$row]}else{' '*$Width}))}
 }
 Export-ModuleMember -Function 'Invoke-QuietScriptWatchTests'

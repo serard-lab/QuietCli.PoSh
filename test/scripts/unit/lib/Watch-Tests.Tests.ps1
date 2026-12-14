@@ -144,3 +144,105 @@ Describe 'Invoke-QuietScriptWatchTests' {
         $frame[7] | Should -BeExactly (Format-Padded 'two lines')
     }
 }
+
+Describe 'Invoke-QuietScriptWatchTests in process' {
+    BeforeAll {
+        $script:watch = (Get-Command Invoke-QuietScriptWatchTests -CommandType Function).Module
+        # Captures what the monitor writes to the console; the doubles replace its console operations.
+        function Invoke-WatchInProcess([string]$Directory, [hashtable]$Doubles = @{}) {
+            $all = @{ 'Test-QuietWatchInteractive' = { $false } }
+            foreach ($key in $Doubles.Keys) { $all[$key] = $Doubles[$key] }
+            $writer = [IO.StringWriter]::new()
+            $saved = [Console]::Out
+            [Console]::SetOut($writer)
+            try {
+                Use-QuietTestFunctionDouble -Module $script:watch -Doubles $all -Action { Invoke-QuietScriptWatchTests -RunDirectory $Directory }
+            } finally { [Console]::SetOut($saved) }
+            @($writer.ToString() -split '\r?\n' | Where-Object { $_ -ne '' })
+        }
+    }
+
+    It 'renders the same <Name> frame as the monitor process' -ForEach @(
+        @{ Name = 'single' }, @{ Name = 'runs' }, @{ Name = 'container' }, @{ Name = 'wide' }, @{ Name = 'missing' }, @{ Name = 'malformed' }
+    ) {
+        $frame = Invoke-WatchInProcess ([IO.Path]::Combine($TestDrive, $Name))
+        $frame | Should -BeExactly (Get-Frame $Name)
+    }
+
+    It 'redraws a narrow interactive frame until the run saves its result, then restores the cursor' {
+        $directory = New-WatchRun ('interactive-' + [guid]::NewGuid().ToString('N')) ([ordered]@{
+                Project = 'FrenchExDev2.QuietCli.Core.Tests.PoSh'; Task = 'Tests Core'; Workspace = 'W'; ProjectDirectory = 'D'; Platform = 'win-x64'; State = 'Running'
+                StartedUtc = $started; FinishedUtc = $null; ProcessId = 9; Passed = 3; Failed = 0; Case = 'case'
+            }) 'one line'
+        $script:interactiveRun = $directory
+        $script:cursor = [Collections.Generic.List[bool]]::new()
+        $script:drawn = [Collections.Generic.List[object]]::new()
+        $doubles = @{
+            'Test-QuietWatchInteractive' = { $true }
+            'Set-QuietWatchCursorVisible' = { param($Visible) $script:cursor.Add($Visible); $true }
+            'Get-QuietWatchConsoleSize' = { [pscustomobject]@{ Width = 60; Height = 12 } }
+            'Write-QuietWatchFrame' = { param($Lines, $Width, $Height)
+                $script:drawn.Add([pscustomobject]@{ Lines = @($Lines); Width = $Width; Height = $Height })
+                if ($script:drawn.Count -eq 1) {
+                    $status = Get-Content -LiteralPath ([IO.Path]::Combine($script:interactiveRun, 'status.json')) -Raw | ConvertFrom-Json
+                    $status.State = 'Success'
+                    [IO.File]::WriteAllText([IO.Path]::Combine($script:interactiveRun, 'status.json'), ($status | ConvertTo-Json))
+                    [IO.File]::WriteAllText([IO.Path]::Combine($script:interactiveRun, 'summary.json'), '{}')
+                }
+            }
+        }
+        $savedTitle = if ($IsWindows) { [Console]::Title }
+        try { $printed = Invoke-WatchInProcess $directory $doubles } finally { if ($IsWindows) { [Console]::Title = $savedTitle } }
+        $printed | Should -BeNullOrEmpty
+        $script:drawn.Count | Should -Be 2
+        $script:drawn[0].Width, $script:drawn[0].Height | Should -Be @(60, 12)
+        $script:drawn[0].Lines[0] | Should -BeExactly 'P:Core.Tests | T:Tests'.PadRight(60)
+        $script:drawn[0].Lines[3] | Should -Match '^win-x64 \| Running \| .* \| PID 9 +$'
+        $script:drawn[0].Lines[4] | Should -BeExactly 'Passed 3 | Failed 0'.PadRight(60)
+        $script:drawn[1].Lines[3] | Should -Match '^win-x64 \| Success '
+        $script:cursor | Should -Be @($false, $true)
+    }
+
+    It 'reaches the real console in each console operation, which a redirected Windows console refuses' {
+        & $script:watch { Test-QuietWatchInteractive } | Should -Be (![Console]::IsOutputRedirected)
+        $writer = [IO.StringWriter]::new()
+        $saved = [Console]::Out
+        [Console]::SetOut($writer)
+        try {
+            foreach ($operation in @({ $null = Set-QuietWatchCursorVisible $true }, { $null = Get-QuietWatchConsoleSize }, { Write-QuietWatchFrame -Lines @('x') -Width 3 -Height 2 })) {
+                $failure = $null
+                try { & $script:watch $operation } catch { $failure = $_ }
+                if ($IsWindows -and [Console]::IsOutputRedirected) { $failure | Should -Not -BeNullOrEmpty }
+            }
+        } finally { [Console]::SetOut($saved) }
+    }
+}
+
+Describe 'Watch-Tests console helpers on a console type' {
+    BeforeAll {
+        $script:watch = (Get-Command Invoke-QuietScriptWatchTests -CommandType Function).Module
+        if (-not ('QuietTestWatchConsole' -as [type])) {
+            Add-Type -TypeDefinition @'
+using System.Collections.Generic;
+public static class QuietTestWatchConsole {
+    public static bool CursorVisible { get; set; }
+    public static readonly List<string> Calls = new List<string>();
+    public static void SetCursorPosition(int left, int top) { Calls.Add("at " + left + "," + top); }
+    public static void WriteLine(string text) { Calls.Add(text); }
+}
+'@
+        }
+    }
+
+    It 'swaps the cursor visibility and returns the previous one' {
+        [QuietTestWatchConsole]::CursorVisible = $true
+        & $script:watch { Set-QuietWatchCursorVisible $false -Console ([QuietTestWatchConsole]) } | Should -BeTrue
+        [QuietTestWatchConsole]::CursorVisible | Should -BeFalse
+    }
+
+    It 'redraws from the top-left corner and blanks the rows below the last line' {
+        [QuietTestWatchConsole]::Calls.Clear()
+        & $script:watch { Write-QuietWatchFrame -Lines @('one', 'two') -Width 3 -Height 3 -Console ([QuietTestWatchConsole]) }
+        @([QuietTestWatchConsole]::Calls) | Should -Be @('at 0,0', 'one', 'two', '   ')
+    }
+}

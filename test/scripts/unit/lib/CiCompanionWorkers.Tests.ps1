@@ -359,3 +359,49 @@ Describe 'Read-QuietCiCompanionProgress' {
         {& $progress $worker}|Should -Throw
     }
 }
+
+Describe 'Invoke-QuietCiCompanionWorkers in process' {
+    # The runs above go through a watchdog runspace, which coverage does not measure. These run the scheduler and its
+    # real adapters in the test process; the scheduler's own deadline bounds every case.
+    It 'runs the workers, reports progress and returns the summaries in selection order' {
+        $workspace=& $newWorkspace @{Git=@{Receipts=@(& $receipt 'c1' '{"Name":"one","State":"Passed"}');SleepMilliseconds=300};Vagrant=@{}}
+        $script:progress=[Collections.Generic.List[string]]::new()
+        $summaries=@(Invoke-QuietCiCompanionWorkers -WorkspaceRoot $workspace -RunDirectory ([IO.Path]::Combine($workspace,'run')) -Selections @([pscustomobject]@{Name='Git'},[pscustomobject]@{Name='Vagrant'}) -CoreSummary $validCore -WorkerPath $fakeWorker -SkipTty -ExpectedRuntimeIdentifier 'linux-x64' -TimeoutSeconds 120 -OnProgress {param($Passed,$Failed) $script:progress.Add("$Passed/$Failed")} -Confirm:$false)
+        $summaries|Should -HaveCount 2
+        @($summaries.State.State)|Should -Be @('Success','Success')
+        $script:progress[-1]|Should -BeExactly '2/0'
+        $invocation=Get-Content -LiteralPath ([IO.Path]::Combine($workspace,'run','companions','Git','invocation.json')) -Raw|ConvertFrom-Json
+        $invocation.Arguments|Should -Contain '-SkipTty'
+        $invocation.Arguments|Should -Contain 'linux-x64'
+    }
+
+    It 'stops a worker past its deadline and releases it' {
+        $workspace=& $newWorkspace @{Git=@{SleepMilliseconds=30000}}
+        {Invoke-QuietCiCompanionWorkers -WorkspaceRoot $workspace -RunDirectory ([IO.Path]::Combine($workspace,'run')) -Selections @([pscustomobject]@{Name='Git'}) -CoreSummary $validCore -WorkerPath $fakeWorker -TimeoutSeconds 2 -Confirm:$false}|Should -Throw -ExpectedMessage 'CompanionWorkerTimeout: Git'
+        $id=(Get-Content -LiteralPath ([IO.Path]::Combine($workspace,'run','companions','Git','invocation.json')) -Raw|ConvertFrom-Json).ProcessId
+        Get-Process -Id $id -ErrorAction SilentlyContinue|Should -BeNullOrEmpty
+    }
+
+    It 'fails a worker that <Case>' -ForEach @(
+        @{Case='exits with an error';Spec=@{Exit=3};Message='CompanionWorkerFailed: Git'}
+        @{Case='saves no summary';Spec=@{Summary=$null};Message='CompanionWorkerSummaryMissing: Git'}
+    ) {
+        $workspace=& $newWorkspace @{Git=$Spec}
+        {Invoke-QuietCiCompanionWorkers -WorkspaceRoot $workspace -RunDirectory ([IO.Path]::Combine($workspace,'run')) -Selections @([pscustomobject]@{Name='Git'}) -CoreSummary $validCore -WorkerPath $fakeWorker -TimeoutSeconds 120 -Confirm:$false}|Should -Throw -ExpectedMessage $Message
+    }
+
+    It 'refuses a worker directory that already exists' {
+        $workspace=& $newWorkspace @{Git=@{}}
+        [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($workspace,'run','companions','Git'))
+        {Invoke-QuietCiCompanionWorkers -WorkspaceRoot $workspace -RunDirectory ([IO.Path]::Combine($workspace,'run')) -Selections @([pscustomobject]@{Name='Git'}) -CoreSummary $validCore -WorkerPath $fakeWorker -TimeoutSeconds 120 -Confirm:$false}|Should -Throw -ExpectedMessage 'CompanionWorkerDirectoryExists'
+    }
+
+    It 'returns the PowerShell of this host as the runner' {
+        $expected=[IO.Path]::Combine($PSHOME,$(if($IsWindows){'pwsh.exe'}else{'pwsh'}))
+        & $workersModule {Get-QuietCiCompanionRunner}|Should -BeExactly $expected
+    }
+
+    It 'names the PowerShell executable of <Platform>' -ForEach @(@{Platform='Windows';Name='pwsh.exe'},@{Platform='Linux';Name='pwsh'}) {
+        Invoke-QuietTestAsPlatform -Module $workersModule -Platform $Platform -ScriptBlock {& $workersModule {Get-QuietCiCompanionRunner}}|Should -BeExactly ([IO.Path]::Combine($PSHOME,$Name))
+    }
+}

@@ -457,7 +457,7 @@ function Invoke-QuietScriptNewQuietCompanion {
 
     $root = $plan.Root
     $branch = $plan.Branch
-    $scriptRoot = [IO.Path]::GetDirectoryName($PSScriptRoot)
+    $scriptRoot = Get-QuietCompanionScriptRoot
     $lockKey = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($root.ToUpperInvariant())))
     $lockPath = [IO.Path]::Combine([IO.Path]::GetTempPath(), "quiet-companion-$lockKey.lock")
     $lock = [IO.FileStream]::new($lockPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None, 4096, [IO.FileOptions]::DeleteOnClose)
@@ -498,6 +498,14 @@ function Invoke-QuietScriptNewQuietCompanion {
             $lock.Dispose()
         }
     }
+}
+
+function Get-QuietCompanionScriptRoot {
+    <#
+    .SYNOPSIS
+    Returns the folder of the entry scripts the generator runs; a function so a test can run fixtures instead.
+    #>
+    [IO.Path]::GetDirectoryName($PSScriptRoot)
 }
 
 Export-ModuleMember -Function 'Get-QuietCompanionScaffoldPlan','Invoke-QuietScriptNewQuietCompanion'

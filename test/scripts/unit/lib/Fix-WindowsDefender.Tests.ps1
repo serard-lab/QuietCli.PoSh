@@ -466,3 +466,30 @@ Describe 'Invoke-QuietDefenderExclusionGuardian' -Skip:(!$IsWindows) {
         & $read 'defender-exclusion.ready' | Should -BeNullOrEmpty
     }
 }
+Describe 'Defender host probes and handle release' {
+    It 'tells whether the process runs on Windows' {
+        & $module { Test-QuietWindowsPlatform } | Should -Be $IsWindows
+    }
+
+    It 'tells whether the Windows process is elevated' -Skip:(!$IsWindows) {
+        & $module { Test-QuietProcessElevated } | Should -BeOfType ([bool])
+    }
+
+    It 'releases every handle newest first even when one release fails' {
+        $released = [Collections.Generic.List[string]]::new()
+        $first = [IO.MemoryStream]::new()
+        $failing = [ThrowingDefenderTestHandle]::new($released)
+        $handles = [Collections.Generic.List[IDisposable]]::new()
+        $handles.Add($first)
+        $handles.Add($failing)
+        & $module { param($List) Close-QuietHandles -Handles $List } $handles
+        @($released) | Should -BeExactly @('failing')
+        $first.CanRead | Should -BeFalse
+    }
+}
+
+class ThrowingDefenderTestHandle : IDisposable {
+    [Collections.Generic.List[string]]$Released
+    ThrowingDefenderTestHandle([Collections.Generic.List[string]]$released) { $this.Released = $released }
+    [void] Dispose() { $this.Released.Add('failing'); throw 'release refused' }
+}

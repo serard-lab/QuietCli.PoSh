@@ -61,6 +61,21 @@ function Format-RunCell {
     return $Text.PadRight($Width)
 }
 
+function Get-RunConsoleWidth {
+    <#
+    .SYNOPSIS
+    Returns the console width in columns, or 0 when output or errors are redirected or the console reports none.
+    .PARAMETER Redirected
+    Whether output or errors are redirected; defaults to the state of this process.
+    #>
+    [OutputType([int])]
+    param([bool]$Redirected)
+    # Computed here rather than as a parameter default, so that coverage measures it.
+    if (!$PSBoundParameters.ContainsKey('Redirected')) { $Redirected = [Console]::IsOutputRedirected -or [Console]::IsErrorRedirected }
+    if ($Redirected) { return 0 }
+    [Math]::Max(0, [Console]::WindowWidth)
+}
+
 function Format-RunTable {
     <#
     .SYNOPSIS
@@ -80,7 +95,8 @@ function Format-RunTable {
     if ($Width -le 0) {
         $Width = 110
         try {
-            if (-not [Console]::IsOutputRedirected -and -not [Console]::IsErrorRedirected -and [Console]::WindowWidth -gt 0) { $Width = [Console]::WindowWidth }
+            $console = Get-RunConsoleWidth
+            if ($console -gt 0) { $Width = $console }
         } catch { $Width = 110 }
     }
     $count = $Headers.Count

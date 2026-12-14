@@ -483,16 +483,12 @@
         @{
             Name = 'WorkspacePackageVerification'
             Module = 'lib/Test-WorkspacePackage.psm1'
-            Functions = @('Invoke-QuietScriptTestWorkspacePackage')
+            Functions = @('Invoke-QuietScriptTestWorkspacePackage', 'Copy-PackageEntryBounded')
             UnitTestFiles = @('unit/lib/Test-WorkspacePackage.Tests.ps1')
             Break = 100
             Equivalent = @(
                 @{Function = 'Invoke-QuietScriptTestWorkspacePackage'; Mutator = 'StringLiteral'; Original = "'Stop'"; Replacement = "''"; Reason = 'Every failure path is already terminating: named throws, Import-Module -ErrorAction Stop and .NET exceptions; the package listings emit no non-terminating error for the preference to promote.'}
-                @{Function = 'Invoke-QuietScriptTestWorkspacePackage'; Mutator = 'ConditionalExpression'; Original = '$total -gt $ExpectedBytes'; Replacement = '$false'; Reason = 'The .NET ZIP reader never returns more than the central-directory size of an entry, so decompressed data never exceeds the validated length; the bound is defense in depth.'}
-                @{Function = 'Invoke-QuietScriptTestWorkspacePackage'; Mutator = 'BlockStatement'; Original = "{throw 'ArchiveActualSizeLimit'}"; Replacement = '{}'; Reason = 'Unreachable with the .NET ZIP reader, which stops at the central-directory size; defense in depth.'}
-                @{Function = 'Invoke-QuietScriptTestWorkspacePackage'; Mutator = 'BlockStatement'; Original = "throw 'ArchiveActualSizeLimit'"; Replacement = ''; Reason = 'Unreachable with the .NET ZIP reader, which stops at the central-directory size; defense in depth.'}
-                @{Function = 'Invoke-QuietScriptTestWorkspacePackage'; Mutator = 'StringLiteral'; Original = "'ArchiveActualSizeLimit'"; Replacement = "''"; Reason = 'Unreachable with the .NET ZIP reader, which stops at the central-directory size; defense in depth.'}
-                @{Function = 'Invoke-QuietScriptTestWorkspacePackage'; Mutator = 'BlockStatement'; Original = '{$hash.Dispose()}'; Replacement = '{}'; Reason = 'Releasing the incremental hash only frees native resources earlier; the computed digest is already returned.'}
+                @{Function = 'Copy-PackageEntryBounded'; Mutator = 'BlockStatement'; Original = '{$hash.Dispose()}'; Replacement = '{}'; Reason = 'Releasing the incremental hash only frees native resources earlier; the computed digest is already returned.'}
                 @{Function = 'Invoke-QuietScriptTestWorkspacePackage'; Mutator = 'BlockStatement'; Original = '{$entryStream.Dispose()}'; Replacement = '{}'; Reason = 'Disposing the read-only archive in the enclosing finally releases the file; the entry stream holds no other resource.'}
                 @{Function = 'Invoke-QuietScriptTestWorkspacePackage'; Mutator = 'StringLiteral'; Original = "'.verify-'"; Replacement = "''"; Reason = 'The infix only labels the private staging sibling; the GUID keeps it unique and it is moved onto the destination.'}
                 @{Function = 'Invoke-QuietScriptTestWorkspacePackage'; Mutator = 'StringLiteral'; Original = "'N'"; Replacement = "''"; Reason = 'Guid.ToString with an empty format uses its default D format; the staging name stays unique.'}
@@ -579,7 +575,7 @@
         @{
             Name = 'PackageUpdates'
             Module = 'lib/Update-Packages.psm1'
-            Functions = @('Get-QuietPackageVersionElementPattern','ConvertTo-QuietTfm','Test-QuietTfmCompatible','Test-QuietPackageCompatible','Compare-QuietSemVer','Test-QuietPackageVersionLiteral','Invoke-QuietPackageParallel','Resolve-QuietDotNet','Get-QuietCsprojFiles','Get-QuietPackageInventory','Read-QuietProjectPins','Read-QuietPackageVersionElement','Get-QuietPackageVersionElements','Set-QuietPackageVersion','Read-QuietPackageTfms','Get-QuietPackageTfmKey','Get-QuietPackageTfms','Add-QuietPackageTfmsParallel','Read-QuietNuGetVersions','Get-QuietNuGetVersions','Write-QuietPackageRow','Invoke-QuietScriptUpdatePackages')
+            Functions = @('Get-QuietPackageVersionElementPattern','ConvertTo-QuietTfm','Test-QuietTfmCompatible','Test-QuietPackageCompatible','Compare-QuietSemVer','Test-QuietPackageVersionLiteral','Invoke-QuietPackageParallel','Invoke-QuietPackageParallelItem','Resolve-QuietDotNet','Get-QuietCsprojFiles','Get-QuietPackageInventory','Read-QuietProjectPins','Read-QuietPackageVersionElement','Get-QuietPackageVersionElements','Set-QuietPackageVersion','Read-QuietPackageTfms','Get-QuietPackageTfmKey','Get-QuietPackageTfms','Add-QuietPackageTfmsParallel','Read-QuietNuGetVersions','Get-QuietNuGetVersions','Write-QuietPackageRow','Invoke-QuietScriptUpdatePackages')
             UnitTestFiles = @('unit/lib/Update-Packages.Tests.ps1')
             Break = 100
             Equivalent = @(
@@ -612,7 +608,7 @@
         @{
             Name = 'ReleaseFlow'
             Module = 'lib/ReleaseFlow.psm1'
-            Functions = @('Get-QuietReleaseCheckState', 'Get-QuietReleasePullRequestDecision', 'Wait-QuietReleaseInterval', 'Write-QuietReleaseFlowState', 'Read-QuietReleaseFlowState', 'Get-QuietReleaseFlowPhaseNames', 'Invoke-QuietReleaseFlow')
+            Functions = @('Get-QuietReleaseCheckState', 'Get-QuietReleasePullRequestDecision', 'Wait-QuietReleaseInterval', 'Write-QuietReleaseFlowState', 'Read-QuietReleaseFlowState', 'Get-QuietReleaseFlowPhaseNames', 'Invoke-QuietReleaseFlow', 'Stop-QuietReleaseFlowRun')
             UnitTestFiles = @('unit/lib/ReleaseFlow.Tests.ps1')
             Break = 100
             Equivalent = @(
@@ -676,7 +672,7 @@
         @{
             Name = 'DotNetProvisioning'
             Module = 'lib/DotNetProvisioning.psm1'
-            Functions = @('Get-DotNetGlobalJsonPlan', 'Install-DotNetEnvironment', 'Remove-DotNetSdkStaging', 'Update-DotNetGlobalJson')
+            Functions = @('Get-DotNetGlobalJsonPlan', 'Install-DotNetEnvironment', 'Remove-DotNetSdkStaging', 'Update-DotNetGlobalJson', 'Save-DotNetSdkArchive', 'Test-DotNetSdkArchiveUri', 'Receive-DotNetSdkArchive')
             UnitTestFiles = @('unit/lib/DotNetProvisioning.Tests.ps1')
             Break = 100
             Equivalent = @(
@@ -697,7 +693,7 @@
         @{
             Name = 'DotNetReadiness'
             Module = 'lib/DotNetReadiness.psm1'
-            Functions = @('Get-DotNetInstallation', 'Get-DotNetReadiness', 'Get-DotNetRuntimeRelease', 'Get-DotNetSdkRelease', 'Invoke-DotNetContainerPull')
+            Functions = @('Get-DotNetInstallation', 'Get-DotNetReadiness', 'Get-DotNetRuntimeRelease', 'Get-DotNetSdkRelease', 'Invoke-DotNetContainerPull', 'Invoke-DotNetReadinessHttp', 'Send-DotNetReadinessRequest')
             UnitTestFiles = @('unit/lib/DotNetReadiness.Tests.ps1')
             Break = 100
         }
@@ -727,7 +723,7 @@
         @{
             Name = 'PowerShellReleases'
             Module = 'lib/PowerShellReleases.psm1'
-            Functions = @('Get-QuietAlpinePowerShellPackage', 'Get-QuietPowerShellReleaseResources', 'New-QuietPowerShellResourcePlan', 'Update-QuietPowerShellCiLock')
+            Functions = @('Get-QuietAlpinePowerShellPackage', 'Get-QuietPowerShellReleaseResources', 'New-QuietPowerShellResourcePlan', 'Update-QuietPowerShellCiLock', 'Invoke-QuietPowerShellReleaseHttp', 'Send-QuietPowerShellReleaseRequest')
             UnitTestFiles = @('unit/lib/PowerShellReleases.Tests.ps1')
             Break = 100
             Equivalent = @(

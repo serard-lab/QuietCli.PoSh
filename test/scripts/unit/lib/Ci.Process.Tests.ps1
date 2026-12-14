@@ -74,3 +74,69 @@ Describe 'Start-CiProcess' {
             Should -Throw
     }
 }
+
+Describe 'Stop-CiProcessTree' {
+    It 'reports a process it cannot kill only as verbose output' {
+        $verbose = & $ciProcessModule { Stop-CiProcessTree -Process ([Diagnostics.Process]::new()) -Verbose 4>&1 }
+        @($verbose) | Should -HaveCount 1
+        "$($verbose[0])" | Should -BeLike 'Ignored cleanup or optional metadata error: *'
+    }
+}
+
+Describe 'Invoke-DisposeCiProcessInstance' {
+    It 'disposes the process object' {
+        $process = [Diagnostics.Process]::new()
+        $disposed = [Diagnostics.Process].GetField('_disposed', [Reflection.BindingFlags]'NonPublic,Instance')
+        $disposed.GetValue($process) | Should -BeFalse
+        & $ciProcessModule { param($Value) Invoke-DisposeCiProcessInstance -Process $Value } $process
+        $disposed.GetValue($process) | Should -BeTrue
+    }
+}
+
+Describe 'Invoke-CiProcess' {
+    BeforeAll {
+        $script:pwsh = [Environment]::ProcessPath
+        $script:collect = { param($record, $state) $state.Add($record.Stream + ':' + $record.Text) }
+    }
+
+    It 'refuses standard input over 16 KiB before starting the tool' {
+        { Invoke-CiProcess -FilePath $pwsh -ArgumentList @('-NoProfile', '-Command', 'exit 0') -InputText ('x' * 16385) } | Should -Throw -ExpectedMessage 'CiInputTooLarge'
+    }
+
+    It 'writes each stream to the matching console stream without an observer' {
+        $out = [IO.StringWriter]::new(); $err = [IO.StringWriter]::new()
+        $savedOut = [Console]::Out; $savedErr = [Console]::Error
+        [Console]::SetOut($out); [Console]::SetError($err)
+        try { $result = Invoke-CiProcess -FilePath $pwsh -ArgumentList @('-NoProfile', '-Command', "[Console]::Out.WriteLine('ci-out'); [Console]::Error.WriteLine('ci-err')") -TimeoutSeconds 60 }
+        finally { [Console]::SetOut($savedOut); [Console]::SetError($savedErr) }
+        $result.Outcome | Should -BeExactly 'Success'
+        $out.ToString().Trim() | Should -BeExactly 'ci-out'
+        $err.ToString().Trim() | Should -BeExactly 'ci-err'
+    }
+
+    It 'refuses a record longer than the limit <Case>' -ForEach @(
+        @{ Case = 'before its line break'; Script = "[Console]::Out.Write(('x' * 2000) + [char]10)" }
+        @{ Case = 'without a line break'; Script = "[Console]::Out.Write('x' * 6000)" }
+    ) {
+        $lines = [Collections.Generic.List[string]]::new()
+        { Invoke-CiProcess -FilePath $pwsh -ArgumentList @('-NoProfile', '-Command', $Script) -TimeoutSeconds 60 -MaxRecordChars 1024 -OnOutput $collect -State $lines } | Should -Throw -ExpectedMessage 'CiRecordTooLarge'
+        $lines.Count | Should -Be 0
+    }
+
+    It 'fails when the tool closes its streams but does not exit within 3 seconds' {
+        # The tool closes both output handles and keeps running, so reading ends before the process does.
+        if ($IsWindows) {
+            $file = $pwsh
+            $arguments = @('-NoProfile', '-Command', 'Add-Type -Namespace W -Name K -MemberDefinition ''[System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern System.IntPtr GetStdHandle(int n); [System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern bool CloseHandle(System.IntPtr h);''; [void][W.K]::CloseHandle([W.K]::GetStdHandle(-11)); [void][W.K]::CloseHandle([W.K]::GetStdHandle(-12)); Start-Sleep 30')
+        }
+        else {
+            $file = 'sh'
+            $arguments = @('-c', 'exec >&- 2>&-; sleep 30')
+        }
+        $lines = [Collections.Generic.List[string]]::new()
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $failure = { Invoke-CiProcess -FilePath $file -ArgumentList $arguments -TimeoutSeconds 60 -OnOutput $collect -State $lines } | Should -Throw -PassThru
+        $failure.Exception.GetBaseException() | Should -BeOfType ([TimeoutException])
+        $clock.Elapsed.TotalSeconds | Should -BeLessThan 25
+    }
+}

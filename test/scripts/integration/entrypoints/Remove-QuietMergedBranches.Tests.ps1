@@ -165,3 +165,70 @@ Describe 'Remove-QuietMergedBranches.ps1' {
         & $branches $fixture|Should -BeExactly $all
     }
 }
+
+Describe 'Invoke-QuietScriptRemoveQuietMergedBranches in process' {
+    BeforeAll {
+        # The child runs above are not measured by coverage; these runs take the same paths inside the test process. The
+        # double of Invoke-CiProcess answers only what a test fakes (gh, the remote URL, a failing tool) and runs real git otherwise.
+        $script:mergedLibrary=(Get-Command Invoke-QuietScriptRemoveQuietMergedBranches -CommandType Function).Module
+        $script:realProcess=& $script:mergedLibrary {Get-Command Invoke-CiProcess -CommandType Function}
+        $script:shared=& $newFixture 'in-process'
+        $null=New-QuietTestFile ([IO.Path]::Combine($script:shared.Work,'sub','keep.txt')) "keep`n"
+        $script:githubRemote={param($FilePath,$ArgumentList)
+            if($FilePath -ceq 'gh'){return @{Text=[IO.File]::ReadAllText($script:shared.Prs)}}
+            if($ArgumentList[0] -ceq 'remote'){return @{Text='https://github.com/quiet/repo.git'}}
+        }
+    }
+
+    BeforeEach {
+        $script:fake=$null
+        Mock Invoke-CiProcess -ModuleName Remove-QuietMergedBranches {
+            $answer=if($script:fake){& $script:fake $FilePath $ArgumentList}
+            if($null -eq $answer){return & $script:realProcess @PesterBoundParameters}
+            if($answer['Text']){$null=& $OnOutput ([pscustomobject]@{Stream='stdout';Text=$answer['Text']}) $State}
+            [pscustomobject]@{Outcome='Success';ExitCode=[int]$answer['ExitCode']}
+        }
+    }
+
+    It 'deletes the merged and contained branches with their config' {
+        $fixture=& $newFixture 'in-process-delete'
+        $result=Invoke-QuietScriptRemoveQuietMergedBranches -WorkspaceRoot $fixture.Work -PullRequestsPath $fixture.Prs -IncludeContainedInBase -Confirm:$false 6>$null
+        @($result.Deleted|Sort-Object)|Should -BeExactly @('chore/in-base','feature/merged','fix/behind')
+        $result.Planned.Count|Should -Be 0
+        @($result.Branches|Where-Object Action -eq 'Delete'|ForEach-Object State|Sort-Object -Unique)|Should -BeExactly @('Deleted')
+        & $branches $fixture|Should -BeExactly @($all|Where-Object {$_ -notin 'feature/merged','fix/behind','chore/in-base'}|Sort-Object)
+        $null=& git -C $fixture.Work config --get-regexp '^branch\.feature/merged\.'
+        $LASTEXITCODE|Should -Be 1
+    }
+
+    It 'reads the merged pull requests of the github.com remote with gh and warns at the limit' {
+        $script:fake=$script:githubRemote
+        $warnings=$null
+        $result=Invoke-QuietScriptRemoveQuietMergedBranches -WorkspaceRoot $script:shared.Work -Limit 1 -PlanOnly -WarningVariable warnings -WarningAction SilentlyContinue
+        $result.Repository|Should -BeExactly 'quiet/repo'
+        $result.Source|Should -BeExactly 'gh pr list --repo quiet/repo'
+        $result.Planned|Should -BeExactly @('feature/merged','fix/behind')
+        "$($warnings[0])"|Should -BeLike 'MergedBranchLimitReached: 10 merged pull requests listed*'
+        Should -Invoke Invoke-CiProcess -ModuleName Remove-QuietMergedBranches -Exactly 1 -ParameterFilter {$FilePath -ceq 'gh' -and ($ArgumentList -join ' ') -clike 'pr list --repo quiet/repo --state merged --base develop --limit 1 *'}
+    }
+
+    It 'refuses <Case>' -ForEach @(
+        @{Case='an empty protected name';Expected='MergedBranchProtectedInvalid: empty name';Arguments=@{Protected=@('')};Fake=$null}
+        @{Case='a directory inside the checkout';Expected='MergedBranchCheckoutMismatch: *';Arguments=@{Sub=$true};Fake=$null}
+        @{Case='a missing pull request file';Expected='MergedBranchPullRequestsMissing: *';Arguments=@{PullRequestsPath='missing.json'};Fake=$null}
+        @{Case='a remote that is not on github.com';Expected='MergedBranchRemoteNotGitHub: origin';Arguments=@{};Fake={param($FilePath,$ArgumentList) if($ArgumentList[0] -ceq 'remote'){@{Text='file:///srv/origin.git'}}}}
+        @{Case='a remote of another repository';Expected='MergedBranchRemoteMismatch: origin is quiet/repo, not other/repo';Arguments=@{Repository='other/repo'};Fake='github'}
+        @{Case='a missing base with IncludeContainedInBase';Expected='MergedBranchBaseMissing: refs/remotes/upstream/develop';Arguments=@{Remote='upstream';IncludeContainedInBase=$true;PullRequestsPath='prs'};Fake=$null}
+        @{Case='a failing tool';Expected='MergedBranchToolFailed: git rev-parse --show-toplevel exited 1';Arguments=@{};Fake={param($FilePath,$ArgumentList) if($ArgumentList[0] -ceq 'rev-parse'){@{ExitCode=1}}}}
+        @{Case='oversized tool output';Expected='MergedBranchMetadataTooLarge: git rev-parse';Arguments=@{};Fake={param($FilePath,$ArgumentList) if($ArgumentList[0] -ceq 'rev-parse'){@{Text=('x'*8388609)}}}}
+    ) {
+        $script:fake=if($Fake -ceq 'github'){$script:githubRemote}else{$Fake}
+        $parameters=@{WorkspaceRoot=$script:shared.Work;PlanOnly=$true}
+        foreach($name in $Arguments.Keys){$parameters[$name]=$Arguments[$name]}
+        if($parameters.ContainsKey('Sub')){$parameters.Remove('Sub');$parameters.WorkspaceRoot=[IO.Path]::Combine($script:shared.Work,'sub');$parameters.PullRequestsPath=$script:shared.Prs}
+        if($parameters['PullRequestsPath'] -ceq 'missing.json'){$parameters.PullRequestsPath=[IO.Path]::Combine($script:shared.Root,'missing.json')}
+        if($parameters['PullRequestsPath'] -ceq 'prs'){$parameters.PullRequestsPath=$script:shared.Prs}
+        {Invoke-QuietScriptRemoveQuietMergedBranches @parameters}|Should -Throw -ExpectedMessage $Expected
+        & $branches $script:shared|Should -BeExactly $all
+    }
+}

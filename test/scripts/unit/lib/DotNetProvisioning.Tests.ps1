@@ -221,6 +221,14 @@ Describe 'Update-DotNetGlobalJson' {
         Should -Invoke Get-DotNetSdkRelease -ModuleName DotNetProvisioning -Exactly 0
     }
 
+    It 'refuses a pin that changes while its replacement is written, and removes the written copy' {
+        $plan=Get-DotNetGlobalJsonPlan -Path $path -Version '11.0.101'
+        $script:hashReads=0
+        Mock Get-FileHash -ModuleName DotNetProvisioning {$script:hashReads++;[pscustomobject]@{Hash=$(if($script:hashReads -eq 1){$plan.OriginalHash}else{'changed'})}}
+        {& $script:provisioning {param($p) Write-DotNetGlobalJsonPlan -Plan $p} $plan}|Should -Throw -ExpectedMessage 'global.json changed before replacement.'
+        @(Get-ChildItem -LiteralPath (Split-Path $path -Parent) -Filter '*.writing-*')|Should -HaveCount 0
+    }
+
     It 'refuses to replace a pin changed after planning, or created after planning' {
         $plan=Get-DotNetGlobalJsonPlan -Path $path -Version '11.0.101'
         [IO.File]::AppendAllText($path,' ')
@@ -272,6 +280,27 @@ Describe 'Install-DotNetEnvironment' {
         $bytes[0]|Should -Be 0x7B
         $bytes[-1]|Should -Be 0x0A
         [Text.Encoding]::UTF8.GetString($bytes)|Should -Match '"InstalledUtc": "\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{7}\+00:00"'
+    }
+
+    It 'installs the tar.gz archive and the dotnet host of a Unix host' {
+        $unix=[IO.Path]::Combine($TestDrive,'unix-'+[guid]::NewGuid().ToString('N'))
+        $null=New-QuietTestFile ([IO.Path]::Combine($unix,'dotnet')) 'host'
+        $null=New-QuietTestFile ([IO.Path]::Combine($unix,'sdk','11.0.101','marker.txt')) 'sdk'
+        $script:archive=[IO.Path]::Combine($TestDrive,'sdk-'+[guid]::NewGuid().ToString('N')+'.tar.gz')
+        $file=[IO.File]::Create($script:archive);$gzip=[IO.Compression.GZipStream]::new($file,[IO.Compression.CompressionLevel]::Fastest)
+        try{[System.Formats.Tar.TarFile]::CreateFromDirectory($unix,$gzip,$false)}finally{$gzip.Dispose();$file.Dispose()}
+        $hash=(Get-FileHash -LiteralPath $script:archive -Algorithm SHA512).Hash.ToLowerInvariant()
+        $script:release=[pscustomobject]@{Version='11.0.101';RuntimeVersion='11.0.1';Files=@(
+            [pscustomobject]@{rid=$rid;name="dotnet-sdk-$rid.tar.gz";url="https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.101/dotnet-sdk-11.0.101-$rid.tar.gz";hash=$hash}
+        )}
+        $script:installed=& $script:inventory -Runtime '11.0.1'
+        $script:installed.Runtime.Records=@($script:installed.Runtime.Records|Where-Object Name -ne 'Microsoft.WindowsDesktop.App')
+        Invoke-QuietTestAsPlatform -Module $script:provisioning -Platform Linux -ScriptBlock {
+            $null=Install-DotNetEnvironment -InstallRoot $root -QuietCliRoot $script:checkout -Confirm:$false
+        }
+        Should -Invoke Save-DotNetSdkArchive -ModuleName DotNetProvisioning -Exactly 1 -ParameterFilter {[IO.Path]::GetFileName($Destination) -ceq 'sdk.tar.gz'}
+        [IO.File]::ReadAllText([IO.Path]::Combine($target,'dotnet'))|Should -BeExactly 'host'
+        [IO.File]::ReadAllText([IO.Path]::Combine($target,'sdk','11.0.101','marker.txt'))|Should -BeExactly 'sdk'
     }
 
     It 'resolves no container runtime and leaves the session untouched by default' {
@@ -449,5 +478,58 @@ Describe 'Save-DotNetSdkArchive' {
     It 'refuses an untrusted download host before connecting' -ForEach @(@{Uri='https://example.com/sdk.zip'},@{Uri='http://builds.dotnet.microsoft.com/sdk.zip'}) {
         {& $script:provisioning {param($u,$d) Save-DotNetSdkArchive -Uri $u -Destination $d -TimeoutSeconds 5} $Uri ([IO.Path]::Combine($TestDrive,'never.zip'))}|Should -Throw -ExpectedMessage 'Untrusted SDK archive URL.'
         Test-Path -LiteralPath ([IO.Path]::Combine($TestDrive,'never.zip'))|Should -BeFalse
+    }
+
+    It 'trusts the official host <Name> over HTTPS only' -ForEach @(@{Name='builds.dotnet.microsoft.com'},@{Name='download.visualstudio.microsoft.com'},@{Name='dotnetcli.azureedge.net'}) {
+        & $script:provisioning {param($n) Test-DotNetSdkArchiveUri ([uri]"https://$n/sdk.zip")} $Name|Should -BeTrue
+        & $script:provisioning {param($n) Test-DotNetSdkArchiveUri ([uri]"http://$n/sdk.zip")} $Name|Should -BeFalse
+    }
+
+    It 'downloads a trusted address through the receiver with the host check as final predicate' {
+        Mock Receive-DotNetSdkArchive -ModuleName DotNetProvisioning {$script:received=[pscustomobject]@{Uri=[string]$Uri;Destination=$Destination;Timeout=$TimeoutSeconds;Accept=(& $AcceptFinalUri ([uri]'https://example.com/x'))}}
+        & $script:provisioning {Save-DotNetSdkArchive -Uri 'https://builds.dotnet.microsoft.com/sdk.zip' -Destination 'C:/sdk.zip' -TimeoutSeconds 9}
+        $received.Uri|Should -BeExactly 'https://builds.dotnet.microsoft.com/sdk.zip'
+        $received.Destination|Should -BeExactly 'C:/sdk.zip'
+        $received.Timeout|Should -Be 9
+        $received.Accept|Should -BeFalse
+    }
+}
+
+Describe 'Receive-DotNetSdkArchive' {
+    BeforeEach {
+        $script:destination=[IO.Path]::Combine($TestDrive,'download-'+[guid]::NewGuid().ToString('N')+'.zip')
+        $script:receive={param($Uri,[scriptblock]$Accept) & $script:provisioning {param($u,$d,$a) Receive-DotNetSdkArchive -Uri $u -Destination $d -TimeoutSeconds 30 -AcceptFinalUri $a} $Uri $script:destination $Accept}
+    }
+
+    It 'streams the answer of an accepted address to a new file' {
+        $responder=Start-QuietTestHttpResponder -Body ([Text.Encoding]::ASCII.GetBytes('archive bytes'))
+        try{& $receive ($responder.Uri+'sdk.zip') {$true}}finally{Stop-QuietTestHttpResponder $responder}
+        [IO.File]::ReadAllText($destination)|Should -BeExactly 'archive bytes'
+    }
+
+    It 'refuses an answer from an address the caller does not accept, before creating the file' {
+        $responder=Start-QuietTestHttpResponder -Body ([Text.Encoding]::ASCII.GetBytes('archive bytes'))
+        try{{& $receive ($responder.Uri+'sdk.zip') {param($final) $final.Host -ceq 'builds.dotnet.microsoft.com'}}|Should -Throw -ExpectedMessage 'Untrusted SDK download redirect.'}
+        finally{Stop-QuietTestHttpResponder $responder}
+        Test-Path -LiteralPath $destination|Should -BeFalse
+    }
+
+    It 'fails on an unsuccessful status without creating the file' {
+        $responder=Start-QuietTestHttpResponder -StatusCode 404
+        try{{& $receive ($responder.Uri+'sdk.zip') {$true}}|Should -Throw}finally{Stop-QuietTestHttpResponder $responder}
+        Test-Path -LiteralPath $destination|Should -BeFalse
+    }
+}
+
+Describe 'Resolve-DotNetContainerRuntime' {
+    BeforeAll {
+        & $script:provisioning {param($root) Import-Module ([IO.Path]::Combine($root,'scripts/lib/Common.psm1')) -DisableNameChecking -ErrorAction Stop} $script:checkout
+    }
+
+    It 'resolves an available engine through the checkout contract' {
+        Mock Resolve-QuietVirtEngine -ModuleName DotNetProvisioning {"$ContainerRuntime|$Available|$WorkspaceRoot"}
+        Push-Location -LiteralPath $script:checkout
+        try{$resolved=& $script:provisioning {Resolve-DotNetContainerRuntime -ContainerRuntime 'docker' -WorkspaceRoot '.'}}finally{Pop-Location}
+        $resolved|Should -BeExactly ('docker|True|'+$script:checkout)
     }
 }

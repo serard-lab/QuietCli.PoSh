@@ -97,7 +97,7 @@ param(
     [ValidateNotNullOrEmpty()][string]$CandidateLabel = 'candidate',
     [ValidateRange(3, 100000)][int]$Runs = 30,
     [ValidateRange(0, 1000)][int]$Warmup = 2,
-    [ValidateNotNullOrEmpty()][string[]]$ChildCommand = $(if ($IsWindows) { @([IO.Path]::Combine([Environment]::SystemDirectory, 'cmd.exe'), '/d', '/c', 'exit', '0') } else { @('true') }),
+    [ValidateNotNullOrEmpty()][string[]]$ChildCommand,
     [int]$Seed = 20261107,
     [ValidateRange(10, 3600)][int]$RunTimeoutSeconds = 120,
     [ValidateRange(0, 100000)][int]$MaxFailedPairs = 5,
@@ -114,6 +114,8 @@ param(
     $null = $ProfileDirectory
     $null = $ProfilerModulePath
     $null = $RunTimeoutSeconds
+# The platform default is set here rather than in param(), where coverage cannot observe it.
+if (!$PSBoundParameters.ContainsKey('ChildCommand')) { $ChildCommand = if ($IsWindows) { @([IO.Path]::Combine([Environment]::SystemDirectory, 'cmd.exe'), '/d', '/c', 'exit', '0') } else { @('true') } }
 if(!$PSCmdlet.ShouldProcess(([IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot,'../Measure-ColdStart.ps1'))),'Execute automation: Measure-ColdStart')){return}
 $ErrorActionPreference = 'Stop'
 foreach ($module in 'RunFormat', 'RunStatistics', 'RunProfiler', 'RunEncoding', 'RunColdStart') { Import-Module ([IO.Path]::Combine(([IO.Path]::GetDirectoryName($PSScriptRoot)),"lib/$module.psm1")) -DisableNameChecking -ErrorAction Stop }

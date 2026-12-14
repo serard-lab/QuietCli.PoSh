@@ -113,6 +113,15 @@ Describe 'Invoke-QuietScriptUnblockPowerShellHost' {
     }
 }
 
+Describe 'Test-QuietDownloadMark' {
+    It 'reports no mark off Windows, where alternate data streams do not exist' {
+        $file = New-QuietTestFile ([IO.Path]::Combine($TestDrive, 'mark-' + [guid]::NewGuid().ToString('N'), 'pwsh')) 'binary'
+        Invoke-QuietTestAsPlatform -Module $script:unblock -Platform Linux -ScriptBlock {
+            & $script:unblock { param($p) Test-QuietDownloadMark -Path $p } $file | Should -BeExactly $false
+        }
+    }
+}
+
 Describe 'Zone.Identifier streams' {
     It 'removes the mark of every file and keeps their content' -Skip:(!$IsWindows) {
         $root = & $script:newHost

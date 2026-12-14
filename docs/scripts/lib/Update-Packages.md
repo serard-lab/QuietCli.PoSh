@@ -150,7 +150,7 @@ Projects that fail evaluation are listed as `eval error <project>: <message>` af
 - The job summary converts the platform directory separator to `/` instead of a hard-coded `\`, so a Linux file name containing a backslash is no longer rewritten.
 - **Incomplete reports failed silently.** A run with `eval error`, `fetch error`, `lookup error`, `not literal`, `no tfm` or `ambiguous` rows still printed "All packages are up to date" and returned normally, so a dispatched `-WhatIf` job stayed green while some rows were never checked. Such a run now prints the table and errors, writes an `Incomplete check: N row(s) could not be checked and E project evaluation(s) failed` line to the job summary instead of "up to date", then throws `PackageCheckIncomplete` before any selection, so nothing is written and the job fails.
 - The interactive `none` answer no longer has its own exit: it selects nothing and ends through the shared `No updates selected.` exit.
-- Element parsing is shared by the inventory and the rewrite (`Read-QuietPackageVersionElement`), and parallel work goes through one runner (`Invoke-QuietPackageParallel`) that copies a self-contained module function into each runspace.
+- Element parsing is shared by the inventory and the rewrite (`Read-QuietPackageVersionElement`), and parallel work goes through one runner (`Invoke-QuietPackageParallel`) that copies a self-contained module function into each runspace. Each runspace runs the text of `Invoke-QuietPackageParallelItem`, which unit tests also call in process.
 
 ### Tests
 

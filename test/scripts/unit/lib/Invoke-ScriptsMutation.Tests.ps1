@@ -335,3 +335,209 @@ Describe 'Invoke-QuietScriptsMutationWorker campaign' {
         [IO.Directory]::Exists([IO.Path]::Combine($fixture.Run, 'tmp')) | Should -Be $false
     }
 }
+
+Describe 'Mutation helpers by platform' {
+    It 'names <Platform> as the Equivalent declarations do' -ForEach @(@{ Platform = 'Windows' }, @{ Platform = 'Linux' }, @{ Platform = 'MacOS' }) {
+        Invoke-QuietTestAsPlatform -Module $script:mutationModule -Platform $Platform -ScriptBlock { & $script:mutationModule { Get-QuietScriptsMutationPlatform } } | Should -BeExactly $Platform
+    }
+
+    It 'waits before the next write attempt' {
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        & $script:mutationModule { Wait-QuietScriptsMutantWriteRetry }
+        $watch.ElapsedMilliseconds | Should -BeGreaterOrEqual 40
+    }
+}
+
+Describe 'Invoke-QuietScriptInvokeScriptsMutation defaults' {
+    It 'generates a seed and places the run and the cache under the workspace' {
+        $fixture = New-MutationFixture
+        $script:supervised = $null
+        Use-QuietTestFunctionDouble -Module $script:mutationModule -Doubles @{
+            'Write-Host' = { param($Object) }
+            'Initialize-QuietTestTools' = { param($WorkspaceRoot, $Tool, [switch]$Offline) [pscustomobject]@{ PesterModulePath = 'C:/tools/Pester.psd1' } }
+            'Test-QuietScriptsMutationWindowsHost' = { $false }
+            'Get-QuietReportRoot' = { param($WorkspaceRoot, $Category) [IO.Path]::Combine($WorkspaceRoot, 'reports', $Category) }
+            'Invoke-QuietScriptsSupervisedWorker' = { param($ModulePath, $WorkerFunction, $RequestPath, $RunDirectory, $WorkspaceRoot, [switch]$Headless, $TimeoutSeconds)
+                $script:supervised = Get-Content -LiteralPath $RequestPath -Raw | ConvertFrom-Json
+                [pscustomobject]@{ State = [pscustomobject]@{ State = 'Failed' } } }
+        } -Action {
+            $result = Invoke-QuietScriptInvokeScriptsMutation -WorkspaceRoot $fixture.Root -ScriptsRoot $fixture.Scripts -TestsRoot $fixture.Tests -TargetsPath $fixture.Targets -Headless
+            $result.Seed | Should -BeGreaterThan 0
+            $result.RunDirectory.StartsWith($fixture.Root) | Should -BeTrue
+            $result.Incomplete | Should -BeTrue
+            $script:supervised.CacheDirectory | Should -BeExactly ([IO.Path]::Combine($fixture.Root, '.cache', 'script-mutation'))
+        }
+    }
+}
+
+Describe 'Invoke-QuietScriptsMutationWorker in process' {
+    BeforeAll {
+        $script:workspaceRoot = [IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot, '..', '..', '..', '..'))
+        $script:otherTest = "Describe 'Unrelated' { It 'passes' { 1 | Should -Be 1 } }`n"
+        $script:realMutantSource = & $script:mutationModule { Get-Command New-QuietScriptMutantSource -CommandType Function }
+        $script:mutants = @(& $script:mutationModule { param($Text) Get-QuietScriptMutants -Text $Text -Functions @('Get-Sign') -Module 'lib/Sign.psm1' } $script:signLibrary.Replace("`r`n", "`n"))
+        $first = $script:mutants[0]
+        $script:equivalent = @{ Function = $first.Function; Mutator = $first.Mutator; Original = $first.Original; Replacement = $first.Replacement; Reason = 'A fixture declaration covering the first mutant.' }
+        $script:lastMutantId = [string]$script:mutants[$script:mutants.Count - 1].Id
+        # One slot job's outcome: baselines and focus checks pass unless a test changes them; mutants follow the plan.
+        $script:policy = { param($Job)
+            $outcome = [ordered]@{ State = 'Success'; Passed = 4; Failed = 0; Seconds = 1; TimedOut = $false; Error = $null; Failures = @() }
+            $planned = switch ($Job.Name) {
+                'baseline' { $script:baselineOutcome }
+                'baseline-reuse' { $script:reuseOutcome }
+                { $_ -cin @('Get-Sign', 'Get-Parity') } { $script:focusOutcome }
+                default { $script:mutantCalls++; if ($script:mutantPlan.ContainsKey($script:mutantCalls)) { $script:mutantPlan[$script:mutantCalls] } else { $script:mutantDefault } }
+            }
+            foreach ($key in @($planned.Keys)) { $outcome[$key] = $planned[$key] }
+            [pscustomobject]$outcome
+        }
+        $script:slotDoubles = @{
+            'Write-Host' = { param($Object) $script:hostLines.Add([string]$Object) }
+            'Start-QuietScriptsMutationSlot' = { param($Index, $Directory, $ScriptsRoot, $TestsRoot, $WorkspaceRoot, $PesterModulePath, $Seed)
+                if ($script:startFails -contains $Index) { throw "slot $Index refused" }
+                [void][IO.Directory]::CreateDirectory($Directory)
+                [IO.File]::WriteAllText([IO.Path]::Combine($Directory, 'worker.stderr.log'), 'slot diagnostic')
+                [pscustomobject]@{ Index = $Index; Directory = $Directory; Alive = $true; Jobs = 0; Job = $null; Waited = $false } }
+            'Stop-QuietScriptsMutationSlot' = { param($Slot, $GraceMilliseconds)
+                if ($script:stopFails) { throw 'stop refused' }
+                if ($script:holdSlots -and !$script:held) {
+                    $slotsRoot = [IO.Path]::GetDirectoryName([IO.Path]::GetDirectoryName($Slot.Directory))
+                    if ($IsWindows) { $script:held = [IO.File]::Open([IO.Path]::Combine($slotsRoot, 'held.lock'), [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::None) }
+                    else { $script:held = [IO.Path]::GetDirectoryName($slotsRoot); [IO.File]::SetUnixFileMode($script:held, [IO.UnixFileMode]'UserRead, UserExecute') }
+                } }
+            'Submit-QuietScriptsMutationJob' = { param($Slot, $Name, $UnitTestFiles, [switch]$Bail, $Phases, $TimeoutSeconds)
+                $Slot.Job = [pscustomobject]@{ Name = $Name; Bail = [bool]$Bail; Phases = @($Phases) }
+                $script:submitted.Add($Name) }
+            'Receive-QuietScriptsMutationJob' = { param($Slot)
+                # The first poll of every job finds it still running.
+                if (!$Slot.Waited) { $Slot.Waited = $true; return }
+                $Slot.Waited = $false
+                $job = $Slot.Job; $Slot.Job = $null; $Slot.Jobs++
+                & $script:policy $job }
+            'Wait-QuietScriptsMutationJob' = { param($Slot)
+                $job = $Slot.Job; $Slot.Job = $null; $Slot.Jobs++
+                # A worker can exit right after saving its result: the next job then needs a fresh slot.
+                if ($script:dieAfter -ceq $job.Name) { $Slot.Alive = $false }
+                & $script:policy $job }
+            'New-QuietScriptMutantSource' = { param($Text, $Mutant)
+                if ([string]$Mutant.Id -ceq $script:brokenId) { return [pscustomobject]@{ Compiles = $false; Text = '' } }
+                & $script:realMutantSource -Text $Text -Mutant $Mutant }
+        }
+        function Invoke-WorkerFixture {
+            param($Fixture, [string]$Run, [switch]$NoCache, [switch]$NoInputCache, [switch]$PruneCache, [hashtable]$Extra = @{}, [string[]]$Functions = @('Get-Sign'), [string[]]$Files = @('unit/Sign.Tests.ps1', 'unit/Other.Tests.ps1'), [int]$Throttle = 2, [int]$Recycle = 3)
+            $request = [ordered]@{
+                WorkspaceRoot = $script:workspaceRoot; ScriptsRoot = $Fixture.Scripts; TestsRoot = $Fixture.Tests; RunDirectory = $Run; TempDirectory = [IO.Path]::Combine($Run, 'tmp')
+                Seed = 4242; ThrottleLimit = $Throttle; PesterModulePath = 'C:/tools/Pester.psd1'; CacheDirectory = $(if ($NoCache) { '' } else { $Fixture.Cache }); NoInputCache = [bool]$NoInputCache; PruneCache = [bool]$PruneCache; RecycleAfter = $Recycle
+                Targets = @([ordered]@{ Name = 'Sign'; Module = 'lib/Sign.psm1'; Functions = $Functions; UnitTestFiles = $Files; Break = 100; Inputs = [string[]]@(); Equivalent = @($script:equivalent) })
+            }
+            [void][IO.Directory]::CreateDirectory($Run)
+            $requestPath = [IO.Path]::Combine($Run, 'request.json')
+            [IO.File]::WriteAllText($requestPath, ($request | ConvertTo-Json -Depth 8))
+            $script:mutantCalls = 0; $script:submitted = [Collections.Generic.List[string]]::new(); $script:hostLines = [Collections.Generic.List[string]]::new()
+            $doubles = $script:slotDoubles.Clone(); foreach ($key in $Extra.Keys) { $doubles[$key] = $Extra[$key] }
+            Use-QuietTestFunctionDouble -Module $script:mutationModule -Doubles $doubles -Action { Invoke-QuietScriptsMutationWorker -RequestPath $requestPath }
+            [pscustomobject]@{
+                Status = Get-Content -LiteralPath ([IO.Path]::Combine($Run, 'status.json')) -Raw | ConvertFrom-Json
+                Report = $(if ([IO.File]::Exists([IO.Path]::Combine($Run, 'report.json'))) { Get-Content -LiteralPath ([IO.Path]::Combine($Run, 'report.json')) -Raw | ConvertFrom-Json })
+                Mutants = $(if ([IO.File]::Exists([IO.Path]::Combine($Run, 'mutants.json'))) { @((Get-Content -LiteralPath ([IO.Path]::Combine($Run, 'mutants.json')) -Raw | ConvertFrom-Json).Mutants) })
+            }
+        }
+    }
+
+    BeforeEach {
+        $script:savedTemporary = @{ TEMP = $env:TEMP; TMP = $env:TMP; TMPDIR = $env:TMPDIR; Rendering = $PSStyle.OutputRendering }
+        $script:baselineOutcome = @{}; $script:reuseOutcome = @{}; $script:focusOutcome = @{}; $script:mutantPlan = @{}; $script:mutantDefault = @{ State = 'Failed'; Passed = 0; Failed = 1 }
+        $script:startFails = @(); $script:stopFails = $false; $script:holdSlots = $false; $script:held = $null; $script:brokenId = ''; $script:dieAfter = ''
+        $script:fixture = New-MutationFixture
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($script:fixture.Tests, 'unit', 'Other.Tests.ps1')) -Text $script:otherTest
+    }
+
+    AfterEach {
+        $env:TEMP = $script:savedTemporary.TEMP; $env:TMP = $script:savedTemporary.TMP; $env:TMPDIR = $script:savedTemporary.TMPDIR
+        $PSStyle.OutputRendering = $script:savedTemporary.Rendering
+        if ($script:held -is [IO.Stream]) { $script:held.Dispose() } elseif ($script:held) { [IO.File]::SetUnixFileMode($script:held, [IO.UnixFileMode]'UserRead, UserWrite, UserExecute') }
+    }
+
+    It 'runs the baselines, recycles slots, replays a corrupted job and records every status, then reuses the cache' {
+        $script:brokenId = $script:lastMutantId
+        $script:mutantPlan = @{
+            1 = @{ State = 'Corrupted'; Error = 'damaged state' }
+            2 = @{ State = 'Crash'; Error = 'worker exited' }
+            3 = @{ State = 'Success'; Passed = 4 }
+            4 = @{ State = 'Timeout'; TimedOut = $true; Passed = 0 }
+        }
+        $first = Invoke-WorkerFixture $script:fixture ([IO.Path]::Combine($script:fixture.Root, 'run-1')) -PruneCache
+        $first.Status.State | Should -BeExactly 'Failed'
+        $statuses = @($first.Mutants | ForEach-Object Status)
+        foreach ($expected in 'Equivalent', 'CompileError', 'Survived', 'Timeout', 'Killed') { $statuses | Should -Contain $expected }
+        $script:submitted | Should -Contain 'baseline-reuse'
+        @($script:hostLines | Where-Object { $_ -like 'Cache: pruned * unused documents, kept * keys' }).Count | Should -Be 1
+        @($script:hostLines | Where-Object { $_ -like 'Progress: Replay Sign*' }).Count | Should -Be 1
+        [IO.Directory]::GetFiles([IO.Path]::Combine($script:fixture.Root, 'run-1', 'logs')).Count | Should -BeGreaterThan 0
+        [IO.Directory]::Exists([IO.Path]::Combine($script:fixture.Root, 'run-1', 'tmp', 'slots')) | Should -BeFalse
+        $env:TEMP | Should -BeExactly ([IO.Path]::Combine($script:fixture.Root, 'run-1', 'tmp'))
+
+        # The baseline and the killed and survived outcomes are reused; the timed-out mutant runs again.
+        $script:mutantPlan = @{}
+        $second = Invoke-WorkerFixture $script:fixture ([IO.Path]::Combine($script:fixture.Root, 'run-2'))
+        $script:submitted | Should -Not -Contain 'baseline'
+        @($script:hostLines | Where-Object { $_ -like 'Progress: Baseline Sign reused*' }).Count | Should -Be 1
+        @($second.Mutants | Where-Object Cached).Count | Should -BeGreaterThan 0
+
+        # Every outcome is cached now: nothing runs.
+        $null = Invoke-WorkerFixture $script:fixture ([IO.Path]::Combine($script:fixture.Root, 'run-3'))
+        @($script:hostLines | Where-Object { $_ -like 'Progress: Cached Sign*' }).Count | Should -Be 1
+        $script:submitted.Count | Should -Be 0
+    }
+
+    It 'drops a focus split that does not pass every baseline test and ignores saved outcomes with NoInputCache' {
+        # A library saved with a BOM, two functions with their own test blocks, one slot that dies after the baseline.
+        [IO.File]::WriteAllText([IO.Path]::Combine($script:fixture.Scripts, 'lib', 'Sign.psm1'), $script:signLibrary.Replace("Export-ModuleMember -Function Get-Sign", "function Get-Parity { param([int]`$Value) if(`$Value % 2){'odd'}else{'even'} }`nExport-ModuleMember -Function Get-Sign, Get-Parity"), [Text.UTF8Encoding]::new($true))
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($script:fixture.Tests, 'unit', 'Parity.Tests.ps1')) -Text "Describe 'Get-Parity' { It 'is even' { 1 | Should -Be 1 } }`n"
+        $script:focusOutcome = @{ State = 'Crash'; Passed = 0; Error = 'worker exited' }
+        $script:dieAfter = 'baseline'
+        $result = Invoke-WorkerFixture $script:fixture ([IO.Path]::Combine($script:fixture.Root, 'run')) -NoInputCache -Functions @('Get-Sign', 'Get-Parity') -Files @('unit/Sign.Tests.ps1', 'unit/Parity.Tests.ps1', 'unit/Other.Tests.ps1') -Throttle 1 -Recycle 2
+        $script:hostLines | Should -Contain 'Cache: skipping saved outcomes and baselines; writing fresh results.'
+        @($script:hostLines | Where-Object { $_ -like 'Progress: Focus dropped Sign | Get-Sign*' }).Count | Should -Be 1
+        $result.Status.State | Should -BeExactly 'Success'
+    }
+
+    It 'stops with a partial report when <Case>' -ForEach @(
+        @{ Case = 'the baseline fails a test'; Baseline = @{ State = 'Failed'; Passed = 3; Failed = 1; Failures = @(@{ Name = 'classifies'; File = 'unit/Sign.Tests.ps1'; Message = 'expected positive'; StackTrace = 'at line 1' }) }; Reuse = @{}; Plan = @{}; Expected = 'ScriptMutationBaselineFailed: Sign state=Failed*classifies (unit/Sign.Tests.ps1): expected positive*at line 1*' }
+        @{ Case = 'the baseline crashes'; Baseline = @{ State = 'Crash'; Passed = 0; Error = 'worker exited' }; Reuse = @{}; Plan = @{}; Expected = 'ScriptMutationBaselineFailed: Sign state=Crash passed=0 failed=0; worker exited*' }
+        @{ Case = 'the second baseline differs'; Baseline = @{}; Reuse = @{ Passed = 3 }; Plan = @{}; Expected = 'ScriptMutationSlotStateLeak: Sign first=4 second=3*' }
+        @{ Case = 'a replayed job is corrupted again'; Baseline = @{}; Reuse = @{}; Plan = @{}; Default = @{ State = 'Corrupted'; Error = 'damaged' }; Expected = 'ScriptMutationSlotCorrupted: Sign *' }
+    ) {
+        $script:baselineOutcome = $Baseline; $script:reuseOutcome = $Reuse; $script:mutantPlan = $Plan
+        if ($Default) { $script:mutantDefault = $Default }
+        $result = Invoke-WorkerFixture $script:fixture ([IO.Path]::Combine($script:fixture.Root, 'run')) -NoCache
+        $result.Status.State | Should -BeExactly 'Crash'
+        $result.Status.Error | Should -BeLike $Expected
+        $result.Status.Case | Should -BeExactly 'Mutation campaign stopped in Sign; 0 of 1 targets finished'
+        $result.Report.Crash.NotRun | Should -BeNullOrEmpty
+        $result.Report.Crash.Target | Should -BeExactly 'Sign'
+    }
+
+    It 'reports a slot that cannot start, a partial report it cannot write and slots it cannot stop or delete' {
+        $script:startFails = @(1); $script:stopFails = $true
+        $result = Invoke-WorkerFixture $script:fixture ([IO.Path]::Combine($script:fixture.Root, 'run')) -NoCache -Extra @{ 'New-QuietScriptMutationReport' = { param($Targets, $Results, $Seed, $Crash) throw 'report refused' } }
+        $result.Status.State | Should -BeExactly 'Crash'
+        $result.Status.Case | Should -BeExactly 'Mutation campaign stopped; 0 of 1 targets finished'
+        $result.Report | Should -BeNullOrEmpty
+        $script:hostLines | Should -Contain 'Partial report failed: report refused'
+        $script:hostLines | Should -Contain 'Slot stop failed: stop refused'
+
+        $script:startFails = @(); $script:stopFails = $false; $script:holdSlots = $true
+        $null = Invoke-WorkerFixture $script:fixture ([IO.Path]::Combine($script:fixture.Root, 'run-held')) -NoCache
+        @($script:hostLines | Where-Object { $_ -like 'Slot cleanup failed: *' }).Count | Should -Be 1
+    }
+
+    It 'keeps the complete report when pruning the cache fails' {
+        $result = Invoke-WorkerFixture $script:fixture ([IO.Path]::Combine($script:fixture.Root, 'run')) -PruneCache -Files @('unit/Sign.Tests.ps1') -Extra @{ 'Remove-QuietScriptMutantCacheUnused' = { param($Directory, $Keys) throw 'prune refused' } }
+        $result.Status.State | Should -BeExactly 'Crash'
+        $result.Status.Error | Should -BeLike 'prune refused*'
+        $result.Status.Case | Should -BeExactly 'Mutation campaign stopped; 1 of 1 targets finished'
+        $result.Report.Crash | Should -BeNullOrEmpty
+        @($result.Report.Targets).Count | Should -Be 1
+    }
+}

@@ -89,7 +89,7 @@ Describe 'Gallery release targets' {
         It 'rejects the malformed tag <Tag>' -ForEach @(
             @{Tag='FrenchExDev2.QuietCli.Core.PoSh/1.4.0'},@{Tag='FrenchExDev2.QuietCli.Core.PoSh/v01.4.0'},@{Tag='FrenchExDev2.QuietCli.Core.PoSh/v1.4'}
             @{Tag='FrenchExDev2.QuietCli.Core.PoSh/v1.4.0-rc.1'},@{Tag='FrenchExDev2.QuietCli.Core.PoSh/v1.4.0+build'},@{Tag='v1.4.0'},@{Tag='Core/v1.4.0/extra'}
-            @{Tag='FrenchExDev2.QuietCli.Core.PoSh/v1.4.0-1rc'}
+            @{Tag='FrenchExDev2.QuietCli.Core.PoSh/v1.4.0-1rc'},@{Tag='FrenchExDev2.QuietCli.Core.PoSh/v99999999999.0.0'}
         ) {
             {Resolve-QuietGalleryReleaseTag -WorkspaceRoot $root -Tag $Tag}|Should -Throw -ExpectedMessage 'GalleryReleaseTagInvalid'
         }

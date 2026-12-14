@@ -149,6 +149,22 @@ Describe 'Invoke-QuietScriptTestWorkspacePackage' {
             [IO.File]::GetUnixFileMode($extract) | Should -Be ([IO.UnixFileMode]::UserRead -bor [IO.UnixFileMode]::UserWrite -bor [IO.UnixFileMode]::UserExecute)
         }
 
+        It 'creates the owned destination with a Unix mode on a Unix host' {
+            Write-DefaultPackages
+            $failure = Invoke-QuietTestAsPlatform -Module $packageModule -Platform Linux -ScriptBlock {
+                try { $null = Invoke-PackageTest } catch { $_ }
+            }
+            if ($IsWindows) {
+                # Windows has no Unix file mode: the call reaches the Unix branch and the platform refuses it.
+                $failure.Exception.GetBaseException() | Should -BeOfType ([PlatformNotSupportedException])
+                [IO.Directory]::Exists($extract) | Should -BeFalse
+            }
+            else {
+                $failure | Should -BeNullOrEmpty
+                [IO.File]::GetUnixFileMode($extract) | Should -Be ([IO.UnixFileMode]::UserRead -bor [IO.UnixFileMode]::UserWrite -bor [IO.UnixFileMode]::UserExecute)
+            }
+        }
+
         It 'refuses an existing destination before reading packages' {
             Write-DefaultPackages
             $null = New-Item -ItemType Directory -Path $extract
@@ -543,5 +559,13 @@ Describe 'Invoke-QuietScriptTestWorkspacePackage' {
             { Invoke-PackageTest @{ TestImport = $true } } | Should -Throw -ExpectedMessage 'ImportBroken'
             $env:PSModulePath | Should -BeExactly $modulePath
         }
+    }
+}
+
+Describe 'Copy-PackageEntryBounded' {
+    It 'stops reading an entry that grows past its declared size' {
+        $stream = [IO.MemoryStream]::new([byte[]]::new(10))
+        try { { & $packageModule { param($Stream) Copy-PackageEntryBounded $Stream 5 } $stream } | Should -Throw -ExpectedMessage 'ArchiveActualSizeLimit' }
+        finally { $stream.Dispose() }
     }
 }

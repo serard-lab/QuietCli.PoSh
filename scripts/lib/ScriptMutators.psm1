@@ -146,7 +146,6 @@ function Find-QuietScriptMutantStringLiteral {
     },$true)){
         if(!(Test-QuietScriptMutableNode $node)){continue}
         if($node.Parent -is [Management.Automation.Language.HashtableAst] -and @($node.Parent.KeyValuePairs|Where-Object {[object]::ReferenceEquals($_.Item1,$node)}).Count){continue}
-        if($node.Parent -is [Management.Automation.Language.ExpandableStringExpressionAst]){continue}
         New-QuietScriptMutant 'StringLiteral' $node.Extent $(if([string]::IsNullOrEmpty($node.Value)){"'Stryker was here!'"}else{"''"})
     }
 }

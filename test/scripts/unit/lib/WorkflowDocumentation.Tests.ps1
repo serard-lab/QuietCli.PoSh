@@ -1,7 +1,7 @@
 #requires -Version 7.6
 BeforeAll {
     Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','TestWorkspace.psm1')) -DisableNameChecking -ErrorAction Stop
-    $null=Import-QuietTestLibrary -Name 'WorkflowDocumentation'
+    $script:library=Import-QuietTestLibrary -Name 'WorkflowDocumentation'
 }
 
 Describe 'Get-QuietWorkflowReadme' {
@@ -26,5 +26,66 @@ Describe 'Get-QuietWorkflowReadme' {
         $readme|Should -Match "\| --- \| --- \|`n`n\[Execution model\]"
         $readme.EndsWith(".md).`n")|Should -BeTrue
         $readme|Should -Not -Match "`r"
+    }
+}
+
+Describe 'Get-QuietWorkflowYamlParser' {
+    BeforeAll {
+        # The parser imports Resources.psm1 on first use; loading it the same way first lets the doubles bind in the module scope.
+        # The real function behind the Ensure-QuietResource alias is kept by reference: Resources is loaded inside the library, not where the double runs.
+        $script:realEnsure = & $script:library { (Import-Module ([IO.Path]::Combine((Split-Path $ExecutionContext.SessionState.Module.Path -Parent), 'Resources.psm1')) -DisableNameChecking -ErrorAction Stop -PassThru).ExportedFunctions['Assert-QuietResource'] }
+    }
+
+    It 'forwards an explicit confirmation to the resource preparation' {
+        Mock Ensure-QuietResource -ModuleName WorkflowDocumentation { $script:restore = $PesterBoundParameters.Clone(); & $script:realEnsure @PesterBoundParameters }
+        $parser = Get-QuietWorkflowYamlParser -ConfirmRestore $false
+        $parser | Should -Not -BeNullOrEmpty
+        $restore.Confirm | Should -BeFalse
+        $restore.WhatIf | Should -BeFalse
+    }
+
+    It 'refuses a parser resource that is not ready' {
+        Mock Ensure-QuietResource -ModuleName WorkflowDocumentation { [pscustomobject]@{ State = 'Missing' } }
+        { Get-QuietWorkflowYamlParser -Preview } | Should -Throw -ExpectedMessage 'WorkflowYamlResourceNotReady: preview cannot prepare the missing parser.'
+    }
+}
+
+Describe 'Get-QuietWorkflowDocumentation' {
+    BeforeEach {
+        $script:root = [IO.Path]::Combine($TestDrive, 'ws-' + [guid]::NewGuid().ToString('N'))
+        $script:writeWorkflow = { param([string]$Name, [string]$Text) $null = New-QuietTestFile ([IO.Path]::Combine($root, '.github', 'workflows', $Name)) $Text }
+    }
+
+    It 'renders container images and links only documented scripts' {
+        & $writeWorkflow 'build.yml' @'
+on: push
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    container: {image: 'mcr.microsoft.com/powershell:7'}
+    steps:
+      - run: ./scripts/Documented.ps1
+  plain:
+    runs-on: ubuntu-latest
+    container: alpine:3
+    steps:
+      - run: ./scripts/Undocumented.ps1
+'@
+        $null = New-QuietTestFile ([IO.Path]::Combine($root, 'docs', 'scripts', 'Documented.md')) '# Documented'
+        $generated = @(Get-QuietWorkflowDocumentation -WorkspaceRoot $root -Confirm:$false)[0].Generated
+        $generated | Should -Match ([regex]::Escape('| image | runner ubuntu-latest; container mcr.microsoft.com/powershell:7 |'))
+        $generated | Should -Match ([regex]::Escape('| plain | runner ubuntu-latest; container alpine:3 |'))
+        $generated | Should -Match ([regex]::Escape('[`./scripts/Documented.ps1`](../../scripts/Documented.md)'))
+        $generated | Should -Match ([regex]::Escape('`./scripts/Undocumented.ps1` |'))
+    }
+
+    It 'refuses <Case>' -ForEach @(
+        @{ Case = 'two workflows with one base name'; Files = @(@('a.yml', "on: push`njobs: {x: {runs-on: ubuntu-latest}}`n"), @('a.yaml', "on: push`njobs: {x: {runs-on: ubuntu-latest}}`n")); Code = 'WorkflowDocBasenameCollision' }
+        @{ Case = 'a workflow without jobs'; Files = @(, @('b.yml', "on: push`n")); Code = 'WorkflowStructureInvalid: b.yml' }
+        @{ Case = 'job names that share a diagram id'; Files = @(, @('c.yml', "on: push`njobs: {a-b: {runs-on: x}, a_b: {runs-on: x}}`n")); Code = 'WorkflowDiagramIdCollision' }
+        @{ Case = 'a dependency on an unknown job'; Files = @(, @('d.yml', "on: push`njobs: {a: {runs-on: x, needs: ghost}}`n")); Code = 'WorkflowDependencyMissing: a/ghost' }
+    ) {
+        foreach ($file in $Files) { & $writeWorkflow $file[0] $file[1] }
+        { Get-QuietWorkflowDocumentation -WorkspaceRoot $root -Confirm:$false } | Should -Throw -ExpectedMessage $Code
     }
 }

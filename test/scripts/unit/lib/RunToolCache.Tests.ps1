@@ -1,7 +1,7 @@
 #requires -Version 7.6
 BeforeAll {
     Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','TestWorkspace.psm1')) -Force -DisableNameChecking -ErrorAction Stop
-    $null=Import-QuietTestLibrary -Name RunToolCache
+    $script:library = Import-QuietTestLibrary -Name RunToolCache
     $newPackage={param([string]$Name,[string]$Entrypoint)
         $stage=[IO.Path]::Combine($TestDrive,'stage-'+[guid]::NewGuid().ToString('N'));$null=New-QuietTestFile ([IO.Path]::Combine($stage,$Entrypoint)) '@{}'
         $archive=$stage+'.zip';[IO.Compression.ZipFile]::CreateFromDirectory($stage,$archive)
@@ -174,7 +174,7 @@ Describe 'run tool cache lock' {
     It 'times out while another holder owns the cache lock and succeeds after release' {
         $directory=[IO.Path]::Combine($TestDrive,'locked-cache');[void][IO.Directory]::CreateDirectory($directory)
         $lockPath=[IO.Path]::Combine($directory,'tool-cache.lock')
-        $module=Get-Module RunToolCache
+        $module=$script:library
         $hold=[IO.File]::Open($lockPath,[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
         try{
             {& $module { param($path) Enter-QuietRunToolCacheLock -Path $path -TimeoutSeconds 1 } $lockPath}|Should -Throw -ExpectedMessage 'RunToolCacheLockTimeout:*'
@@ -208,5 +208,34 @@ Describe 'Initialize-QuietTestTools' {
         $tools.PesterModulePath|Should -BeLike '*Pester.psd1'
         $tools.ScriptAnalyzerModulePath|Should -BeNullOrEmpty
         (Import-PowerShellDataFile -LiteralPath $tools.PesterModulePath).ModuleVersion|Should -BeExactly '6.3.0'
+    }
+}
+
+Describe 'Initialize-RunToolCache defaults and layout' {
+    It 'downloads through its own HTTP client without a byte provider' {
+        $one = & $newPackage 'Delta' 'Delta.psd1'
+        $responder = Start-QuietTestHttpResponder -Body $one.Bytes
+        try {
+            $one.Package.Url = $responder.Uri + 'Delta'
+            $result = Initialize-RunToolCache -OutputDirectory ([IO.Path]::Combine($TestDrive, 'http')) -Packages @($one.Package)
+        }
+        finally { Stop-QuietTestHttpResponder $responder }
+        [IO.File]::Exists($result.Paths['Delta']) | Should -BeTrue
+    }
+
+    It 'refuses an archive without the declared entry point' {
+        $one = & $newPackage 'Epsilon' 'Other.psd1'
+        $one.Package.Entrypoint = 'Epsilon.psd1'
+        $provider = { param($url) , $one.Bytes }.GetNewClosure()
+        { Initialize-RunToolCache -OutputDirectory ([IO.Path]::Combine($TestDrive, 'layout')) -Packages @($one.Package) -DownloadBytes $provider } | Should -Throw -ExpectedMessage 'ProfilerPackageLayoutMismatch'
+    }
+
+    It 'lets a nested acquisition of a lock this process holds pass without a second stream' {
+        $directory = [IO.Path]::Combine($TestDrive, 'nested-lock'); [void][IO.Directory]::CreateDirectory($directory)
+        $lockPath = [IO.Path]::Combine($directory, 'tool-cache.lock')
+        $module = $script:library
+        $stream = & $module { param($path) Enter-QuietRunToolCacheLock -Path $path -TimeoutSeconds 5 } $lockPath
+        try { & $module { param($path) Enter-QuietRunToolCacheLock -Path $path -TimeoutSeconds 1 } $lockPath | Should -BeNullOrEmpty }
+        finally { & $module { param($path, $value) Exit-QuietRunToolCacheLock -Path $path -Stream $value } $lockPath $stream }
     }
 }

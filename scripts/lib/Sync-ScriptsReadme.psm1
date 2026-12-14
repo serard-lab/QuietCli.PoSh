@@ -228,7 +228,6 @@ foreach ($update in $docUpdates) {
 }
 
 if ($state -ne 'UpToDate' -and $Apply -and $PSCmdlet.ShouldProcess($readmePath, "Write scripts README ($state)")) {
-    if (-not (Test-Path -LiteralPath $DocsPath)) { New-Item -ItemType Directory -Path $DocsPath -Force | Out-Null }
     [void][IO.File]::WriteAllTextAsync($readmePath, $expectedContent, $utf8NoBom).GetAwaiter().GetResult()
     $state = "$state (Applied)"
 }

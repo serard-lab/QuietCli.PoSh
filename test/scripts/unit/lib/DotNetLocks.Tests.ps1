@@ -163,6 +163,68 @@ Describe 'Invoke-DotNetRegistryHttp' {
     ) {
         {& $script:locks {param($u) Invoke-DotNetRegistryHttp -Uri $u} $Uri}|Should -Throw -ExpectedMessage 'Untrusted registry metadata URL.'
     }
+
+    It 'forwards an official address and its bearer to the transport' {
+        Mock Send-DotNetRegistryRequest -ModuleName DotNetLocks {[pscustomobject]@{Body='{}'}}
+        (& $script:locks {Invoke-DotNetRegistryHttp -Uri 'https://registry-1.docker.io/v2/' -Bearer 'token'}).Body|Should -BeExactly '{}'
+        Should -Invoke Send-DotNetRegistryRequest -ModuleName DotNetLocks -Exactly 1 -ParameterFilter {$Uri.AbsoluteUri -ceq 'https://registry-1.docker.io/v2/' -and $Bearer -ceq 'token'}
+    }
+}
+
+Describe 'Send-DotNetRegistryRequest' {
+    It 'returns the body, its digest header and its hash from a loopback registry' {
+        $body=[Text.Encoding]::UTF8.GetBytes('{"a":1}')
+        $responder=Start-QuietTestHttpResponder -Body $body -Headers @{'Docker-Content-Digest'='sha256:'+('f'*64)}
+        try{$result=& $script:locks {param($u) Send-DotNetRegistryRequest -Uri $u -Bearer 'token'} $responder.Uri}finally{Stop-QuietTestHttpResponder $responder}
+        $result.Body|Should -BeExactly '{"a":1}'
+        $result.Digest|Should -BeExactly ('sha256:'+('f'*64))
+        $result.BodySha256|Should -BeExactly (& $script:bodyDigest '{"a":1}')
+    }
+
+    It 'returns no digest when the registry sends none' {
+        $responder=Start-QuietTestHttpResponder -Body ([Text.Encoding]::UTF8.GetBytes('{}'))
+        try{$result=& $script:locks {param($u) Send-DotNetRegistryRequest -Uri $u} $responder.Uri}finally{Stop-QuietTestHttpResponder $responder}
+        $result.Digest|Should -BeNullOrEmpty
+        $result.Body|Should -BeExactly '{}'
+    }
+
+    It 'refuses a redirect to another host' {
+        $final=Start-QuietTestHttpResponder -Body ([Text.Encoding]::UTF8.GetBytes('{}'))
+        try{
+            $first=Start-QuietTestHttpResponder -StatusCode 302 -Headers @{Location=$final.Uri.Replace('127.0.0.1','localhost')}
+            try{$failure=try{& $script:locks {param($u) Send-DotNetRegistryRequest -Uri $u} $first.Uri;$null}catch{$_}}finally{Stop-QuietTestHttpResponder $first}
+        }finally{Stop-QuietTestHttpResponder $final}
+        $failure.Exception.Message|Should -BeExactly 'Registry metadata redirected to a different host.'
+    }
+
+    It 'refuses a status other than 200' {
+        $responder=Start-QuietTestHttpResponder -StatusCode 404
+        try{$failure=try{& $script:locks {param($u) Send-DotNetRegistryRequest -Uri $u} $responder.Uri;$null}catch{$_}}finally{Stop-QuietTestHttpResponder $responder}
+        $failure.Exception.Message|Should -BeExactly 'Registry metadata returned HTTP 404 from 127.0.0.1.'
+    }
+}
+
+Describe 'DotNetLocks file guards' {
+    It 'refuses a lock file link' {
+        Mock Get-Item -ModuleName DotNetLocks {[pscustomobject]@{Attributes=[IO.FileAttributes]::ReparsePoint}}
+        {& $script:locks {Read-DotNetLockJson -Path 'C:/lock.json'}}|Should -Throw -ExpectedMessage 'Lock-file links are not followed.'
+    }
+
+    It 'refuses a lock document that is not a JSON object' {
+        $path=New-QuietTestFile ([IO.Path]::Combine($TestDrive,'array-'+[guid]::NewGuid().ToString('N')+'.json')) '[1]'
+        {& $script:locks {param($p) Read-DotNetLockJson -Path $p} $path}|Should -Throw -ExpectedMessage 'A lock document must be a JSON object.'
+    }
+
+    It 'refuses a source changed between the backup and the replacement and removes the temporary file' {
+        $path=New-QuietTestFile ([IO.Path]::Combine($TestDrive,'race-'+[guid]::NewGuid().ToString('N'),'lock.json')) '{}'
+        $script:raceHash=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+        $script:hashCalls=0
+        Mock Get-FileHash -ModuleName DotNetLocks {$script:hashCalls++;[pscustomobject]@{Hash=if($script:hashCalls -eq 1){$script:raceHash}else{'0'*64}}}
+        $plan=[pscustomobject]@{Path=$path;Hash=$script:raceHash;Changed=$true;Text="{`"a`":1}`n"}
+        {& $script:locks {param($p) Write-DotNetLockPlans -Plans @($p)} $plan}|Should -Throw -ExpectedMessage 'Source changed before replacement.'
+        [IO.File]::ReadAllText($path)|Should -BeExactly '{}'
+        @([IO.Directory]::GetFiles([IO.Path]::GetDirectoryName($path),'*.writing-*'))|Should -HaveCount 0
+    }
 }
 
 Describe 'Update-DotNetCiLock' {
@@ -339,6 +401,13 @@ Describe 'Get-DotNetRuntimeFrameworkPlan' {
     BeforeEach {
         $root=[IO.Path]::Combine($TestDrive,'rt-'+[guid]::NewGuid().ToString('N'))
         $script:project={param([string]$Relative,[string]$Xml) New-QuietTestFile ([IO.Path]::Combine($root,$Relative)) $Xml}
+    }
+
+    It 'compares an explicit target with the checkout ordinally on Linux' {
+        $path=& $script:project 'src/L/L.csproj' '<Project><PropertyGroup><TargetFramework>net11.0</TargetFramework><RuntimeFrameworkVersion>11.0.0</RuntimeFrameworkVersion></PropertyGroup></Project>'
+        $plan=Invoke-QuietTestAsPlatform -Module $script:locks -Platform Linux -ScriptBlock {@(Get-DotNetRuntimeFrameworkPlan -WorkspaceRoot $root -Version '11.0.2' -Path $path)}
+        @($plan)|Should -HaveCount 1
+        $plan[0].Path|Should -BeExactly $path
     }
 
     It 'updates the pin of a single-target project and keeps the surrounding XML' {

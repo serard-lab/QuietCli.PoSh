@@ -114,6 +114,12 @@ Describe 'Invoke-QuietScriptMeasureColdStart' {
             else { Get-ColdFailure { Invoke-QuietScriptMeasureColdStart @arguments } | Should -BeExactly "ModuleManifestNotFound: $expected" }
         }
 
+        It 'runs the Unix PowerShell host and the true child command on a Unix host' {
+            Invoke-QuietTestAsPlatform -Module $coldModule -Platform Linux -ScriptBlock { $null = Invoke-ColdStart @{ Runs = 3; Warmup = 0 } }
+            $children[0].FilePath | Should -BeExactly ([IO.Path]::Combine($PSHOME, 'pwsh'))
+            $children[0].Arguments[3] | Should -Match ([regex]::Escape('["true"]'))
+        }
+
         It 'rejects <Parameter> = <Value>' -ForEach @(
             @{ Parameter = 'Runs'; Value = 2 }
             @{ Parameter = 'Warmup'; Value = -1 }

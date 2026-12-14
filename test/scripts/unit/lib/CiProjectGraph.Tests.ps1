@@ -147,3 +147,133 @@ Describe 'Get-QuietEvaluatedProjectInputs' {
             Should -Throw '*CiEvaluationOutputBudget*'
     }
 }
+
+Describe 'Get-QuietCiProjectGraph' {
+    BeforeAll {
+        function Write-GraphFile {
+            param([string]$Root,[string]$Path,[string]$Text)
+            $full = [IO.Path]::Combine($Root,$Path)
+            [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($full))
+            [IO.File]::WriteAllText($full,$Text,[Text.UTF8Encoding]::new($false))
+        }
+        # Core owns Native, which inherits group build files; the test companion owns a plain Fixture project.
+        function New-GraphWorkspace {
+            $root = [IO.Path]::Combine($TestDrive,'graph-' + [guid]::NewGuid().ToString('N'))
+            $core = 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh'
+            $tests = 'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh'
+            Write-GraphFile $root "$core/FrenchExDev2.QuietCli.Core.PoSh.psd1" "@{ ModuleVersion = '1.0.0' }"
+            Write-GraphFile $root "$tests/FrenchExDev2.QuietCli.Core.Tests.PoSh.psd1" "@{ ModuleVersion = '1.0.0'; RequiredModules = @('FrenchExDev2.QuietCli.Core.PoSh') }"
+            Write-GraphFile $root "$core/Native/Native.csproj" @'
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFrameworks>net10.0;net8.0</TargetFrameworks></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Direct.Package" Version="2.0" Condition="'$(X)' == '1'" />
+    <PackageReference Update="Direct.Updated" VersionOverride="3.0" />
+    <ProjectReference Include="$(Root)/Other.csproj" />
+    <ProjectReference Include="../Helper/Helper.csproj" />
+  </ItemGroup>
+  <Import Project="local.props" />
+  <Import Project="$(Custom).props" />
+</Project>
+'@
+            Write-GraphFile $root "$core/Native/local.props" '<Project />'
+            Write-GraphFile $root "$core/Helper/Helper.csproj" '<Project />'
+            Write-GraphFile $root 'src/Core/src/Directory.Build.props' @'
+<Project>
+  <ItemGroup><PackageReference Include="Shared.Analyzer" /></ItemGroup>
+  <Import Project="../../../build/common.props" />
+  <Import Project="../../../build/missing.props" />
+</Project>
+'@
+            Write-GraphFile $root 'build/common.props' @'
+<Project>
+  <ItemGroup>
+    <ProjectReference Include="../src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/Helper/Helper.csproj" />
+    <ProjectReference Include="$(Shared)/Any.csproj" />
+  </ItemGroup>
+  <Import Project="deeper.targets" />
+  <Import Project="../src/Core/src/Directory.Build.props" />
+</Project>
+'@
+            Write-GraphFile $root 'build/deeper.targets' '<Project><ItemGroup><PackageReference Update="Deep.Package" Version="1.0" /></ItemGroup></Project>'
+            Write-GraphFile $root 'nuget.config' '<configuration />'
+            Write-GraphFile $root "$tests/Fixture/Fixture.csproj" '<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>'
+            $root
+        }
+    }
+
+    BeforeEach {
+        $script:graphRoot = New-GraphWorkspace
+    }
+
+    It 'reads direct and inherited packages, references and imports without evaluating' {
+        $records = @(& $graphModule { param($r) Get-QuietCiProjectGraph -WorkspaceRoot $r } $script:graphRoot)
+        $records.Count | Should -Be 3
+        $native = $records | Where-Object Path -Like '*Native.csproj'
+        $native.Module | Should -BeExactly 'FrenchExDev2.QuietCli.Core.PoSh'
+        $native.Group | Should -BeExactly 'Core'
+        $native.IsTest | Should -BeFalse
+        @($native.Packages.Name) | Should -Be @('Direct.Package','Direct.Updated','Shared.Analyzer','Deep.Package')
+        $native.Packages[0].Condition | Should -BeExactly "'`$(X)' == '1'"
+        $native.Packages[1].VersionOverride | Should -BeExactly '3.0'
+        $native.References | Should -Be @('src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/Helper/Helper.csproj')
+        # A case-insensitive file system also finds NuGet.Config under the name nuget.config.
+        @($native.Imports | Where-Object { $_ -cne 'NuGet.Config' }) | Should -Be @('build/common.props','build/deeper.targets','build/missing.props','nuget.config','src/Core/src/Directory.Build.props','src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/Native/local.props')
+        $native.Frameworks | Should -Be @('net10.0','net8.0')
+        $native.RequiresEvaluation | Should -BeTrue
+        $native.EvaluationFailure | Should -BeNullOrEmpty
+        $fixture = $records | Where-Object Path -Like '*Fixture.csproj'
+        $fixture.IsTest | Should -BeTrue
+        @($fixture.Imports | Where-Object { $_ -cne 'NuGet.Config' }) | Should -Be @('nuget.config')
+        $fixture.RequiresEvaluation | Should -BeFalse
+    }
+
+    It 'adds evaluated packages, references and workspace imports' {
+        $script:graphOutside = [IO.Path]::Combine($TestDrive,'sdk','Sdk.targets')
+        $doubles = @{ 'Get-QuietEvaluatedProjectInputs' = { param($WorkspaceRoot,$Project)
+            $script:evaluated += @($Project.Path)
+            @{ Items = @{ PackageReference = @(@{ Identity = 'Evaluated.Package'; Version = '4.0'; VersionOverride = '' },@{ Identity = '' }); ProjectReference = @(@{ Identity = '../Evaluated/Evaluated.csproj' }) }
+               Properties = @{ MSBuildAllProjects = ([IO.Path]::Combine($WorkspaceRoot,'build','evaluated.props') + ';' + $script:graphOutside) } }
+        } }
+        $script:evaluated = @()
+        Use-QuietTestFunctionDouble -Module $graphModule -Doubles $doubles -Action {
+            $script:records = @(& $graphModule { param($r) Get-QuietCiProjectGraph -WorkspaceRoot $r -Evaluate } $script:graphRoot)
+        }
+        $script:evaluated.Count | Should -Be 2
+        $native = $script:records | Where-Object Path -Like '*Native.csproj'
+        $native.EvaluationFailure | Should -BeNullOrEmpty
+        ($native.Packages | Where-Object Condition -EQ 'Evaluated').Name | Should -BeExactly 'Evaluated.Package'
+        $native.References | Should -Contain 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/Evaluated/Evaluated.csproj'
+        $native.Imports | Should -Contain 'build/evaluated.props'
+        $native.Imports | Should -Not -Contain ($script:graphOutside.Replace('\','/'))
+    }
+
+    It 'records an evaluation failure: <Name>' -ForEach @(
+        @{ Name = 'no evaluation'; Mode = 'empty'; Expected = 'CiProjectEvaluationEmpty' }
+        @{ Name = 'a reference outside the workspace'; Mode = 'outside'; Expected = 'CiProjectReferenceOutsideWorkspace' }
+    ) {
+        $script:evaluationMode = $Mode
+        $script:outsideReference = [IO.Path]::Combine($TestDrive,'outside','Outside.csproj')
+        $doubles = @{ 'Get-QuietEvaluatedProjectInputs' = { param($WorkspaceRoot,$Project)
+            if ($script:evaluationMode -ceq 'outside') { @{ Items = @{ ProjectReference = @(@{ Identity = $script:outsideReference }) }; Properties = @{} } }
+        } }
+        Use-QuietTestFunctionDouble -Module $graphModule -Doubles $doubles -Action {
+            $script:records = @(& $graphModule { param($r) Get-QuietCiProjectGraph -WorkspaceRoot $r -Evaluate } $script:graphRoot)
+        }
+        ($script:records | Where-Object Path -Like '*Native.csproj').EvaluationFailure | Should -BeExactly $Expected
+    }
+
+    It 'rejects an import outside the workspace from <Name>' -ForEach @(
+        @{ Name = 'the project'; File = 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/Native/local.props'; Project = $true }
+        @{ Name = 'an inherited file'; File = 'build/deeper.targets'; Project = $false }
+    ) {
+        $outside = [IO.Path]::Combine($TestDrive,'outside.props')
+        if ($Project) {
+            $native = [IO.Path]::Combine($script:graphRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/Native/Native.csproj')
+            [IO.File]::WriteAllText($native,"<Project><Import Project=`"$outside`" /></Project>")
+        } else {
+            [IO.File]::WriteAllText([IO.Path]::Combine($script:graphRoot,$File),"<Project><Import Project=`"$outside`" /></Project>")
+        }
+        { & $graphModule { param($r) Get-QuietCiProjectGraph -WorkspaceRoot $r } $script:graphRoot } | Should -Throw '*CiBuildImportOutsideWorkspace*'
+    }
+}

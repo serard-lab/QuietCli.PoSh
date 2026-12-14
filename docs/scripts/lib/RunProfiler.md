@@ -28,6 +28,7 @@ Invoke-RunProfiled -ScriptBlock { Import-Module ./FrenchExDev2.QuietCli.Core.PoS
 - Depends on the external `Profiler` PowerShell module (version pinned to 4.3.0, installed out-of-band by `scripts/Initialize-Profilers.ps1`), specifically its `Trace-Script` cmdlet and `Profiler.Trace` type.
 - Reads the environment variable `QUIETCLI_PROFILER_MODULE` and probes `[IO.Path]::GetTempPath()/QuietCli2` as a filesystem convention shared with `Initialize-Profilers.ps1`/`RunToolCache.psm1`.
 - `Import-PowerShellDataFile` is used to read the candidate manifest (safe, restricted-language parsing).
+- `Invoke-QuietProfiledTestCommand` runs `scripts/Initialize-Profilers.ps1` through the module variable `$script:ProfilerInitializer`, set once at import. Tests replace that variable with a fixture initializer and restore it.
 
 ## Side effects
 

@@ -13,4 +13,5 @@ Private status and report directory.
 #>
 [CmdletBinding(SupportsShouldProcess)]param([long]$RunId,[string]$Repository,[string]$WorkspaceRoot,[string]$RunDirectory)
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/Invoke-GitHubRunWorker.psm1')) -DisableNameChecking -ErrorAction Stop
-Invoke-QuietScriptInvokeGitHubRunWorker @PSBoundParameters
+$state=Invoke-QuietScriptInvokeGitHubRunWorker @PSBoundParameters
+if($state -and $state.State -ne 'Success'){exit 1}

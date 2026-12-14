@@ -423,6 +423,11 @@ Describe 'Get-QuietCiSuiteImagePlan' {
         (& $planOf Core $Rid|ConvertTo-Json -Depth 8)|Should -BeExactly ($core|ConvertTo-Json -Depth 8)
     }
 
+    It 'plans the base through the image entry point used to build it' {
+        $base=& (Get-Command Invoke-QuietCiSuiteImage -CommandType Function).Module {param($Root) Invoke-QuietCiImageScript 'New-CiImage.ps1' @{WorkspaceRoot=$Root;RuntimeIdentifier='linux-x64';PlanOnly=$true}} $workspace
+        $base.Fingerprint|Should -BeExactly $plans['Core|linux-x64'].Fingerprint
+    }
+
     It 'stacks the <Rid> Git overlay on exactly the base plan of the same identifier' -ForEach @(
         @{Rid='linux-x64'};@{Rid='linux-arm64'};@{Rid='linux-musl-x64'};@{Rid='linux-musl-arm64'}
     ) {
@@ -719,5 +724,85 @@ Describe 'Assert-QuietCiCompanionImages' {
         $rows.Count|Should -BeGreaterThan 1
         foreach($row in $rows|Where-Object Image -CEQ 'overlay'){$row.Contract|Should -BeTrue -Because $row.Companion}
         foreach($row in $rows|Where-Object Image -CEQ 'none'){($row.Contract -or $row.ContainerFiles.Count)|Should -BeFalse -Because $row.Companion}
+    }
+}
+
+Describe 'Invoke-QuietCiSuiteImage' {
+    BeforeAll {
+        $script:companionsLibrary=(Get-Command Invoke-QuietCiSuiteImage -CommandType Function).Module
+        $script:selection=[pscustomobject]@{Images=@('Core','Git')}
+        # Every double records its call; the image scripts return a plan under PlanOnly and an image otherwise.
+        $script:imageDoubles={param([AllowNull()]$Digest,[AllowNull()]$Cached)
+            $script:digest=$Digest;$script:cached=$Cached
+            @{
+                'Get-QuietCiSuiteImagePlan'={$script:calls.Add('plan');[pscustomobject]@{Fingerprint='final'}}
+                'Get-QuietCiRegistryDigest'={$script:calls.Add('digest '+$args[1]);$script:digest}
+                'Write-WorkspaceJson'={param($Path,$Value) $script:calls.Add('write '+[IO.Path]::GetFileName([IO.Path]::GetDirectoryName($Path)))}
+                'Invoke-QuietCiImageBuild'={$script:calls.Add('build '+$env:QUIETCLI_REGISTRY_TOKEN);$env:QUIETCLI_REGISTRY_TOKEN=$null;$script:cached}
+                'Invoke-QuietCiImageScript'={param($Name,$Parameters)
+                    $layer=if($Parameters.Contains('Module')){$Parameters.Module}else{'Core'}
+                    if($Parameters['PlanOnly']){$script:calls.Add("plan $layer");return [pscustomobject]@{Fingerprint="fp-$layer"}}
+                    $script:calls.Add("build $layer cache=$($Parameters.RegistryCache) publish=$($Parameters.PublishCache) parent=$($Parameters['ParentImage']) token=$env:QUIETCLI_REGISTRY_TOKEN")
+                    [pscustomobject]@{Image="image-$layer"}
+                }
+            }
+        }
+        $script:invokeImage={param([hashtable]$Doubles,[hashtable]$Parameters)
+            $script:calls=[Collections.Generic.List[string]]::new()
+            $saved=$env:QUIETCLI_REGISTRY_TOKEN
+            $env:QUIETCLI_REGISTRY_TOKEN='fixture-credential'
+            try{
+                $arguments=@{WorkspaceRoot=$TestDrive;Selection=$script:selection;RuntimeIdentifier='linux-x64';ContainerRuntime='docker';Confirm=$false}+$Parameters
+                $result=Use-QuietTestFunctionDouble -Module $script:companionsLibrary -Doubles $Doubles -Action {Invoke-QuietCiSuiteImage @arguments}
+                [pscustomobject]@{Result=$result;Token=$env:QUIETCLI_REGISTRY_TOKEN}
+            }finally{$env:QUIETCLI_REGISTRY_TOKEN=$saved}
+        }
+    }
+
+    It 'refuses <Case>' -ForEach @(
+        @{Case='a registry resolution without the cache';Parameters=@{ResolveOnly=$true};Expected='CiImageRegistryResolutionRequiresCache'}
+        @{Case='a probe without the cache';Parameters=@{ProbeOnly=$true};Expected='CiImageRegistryResolutionRequiresCache'}
+        @{Case='a probe that publishes';Parameters=@{ProbeOnly=$true;RegistryCache=$true;PublishCache=$true};Expected='CiImageProbeCannotPublish'}
+    ) {
+        {& $script:invokeImage (& $script:imageDoubles $null $null) $Parameters}|Should -Throw -ExpectedMessage $Expected
+    }
+
+    It 'returns and records the registry image a resolution finds' {
+        $run=& $script:invokeImage (& $script:imageDoubles ([pscustomobject]@{Reference='ghcr.io/x/final@sha256:1';Digest='sha256:1'}) $null) @{RegistryCache=$true;ResolveOnly=$true}
+        $run.Result.Image|Should -BeExactly 'ghcr.io/x/final@sha256:1'
+        $run.Result.CacheHit|Should -BeTrue
+        $run.Result.RegistryOnly|Should -BeTrue
+        $script:calls|Should -Be @('plan','digest fixture-credential','write resolved-linux-x64')
+        $run.Token|Should -BeNullOrEmpty -Because 'the credential never outlives the call'
+    }
+
+    It 'reports a registry miss under ProbeOnly without preparing any image' {
+        $run=& $script:invokeImage (& $script:imageDoubles $null $null) @{RegistryCache=$true;ProbeOnly=$true}
+        $run.Result.CacheHit|Should -BeFalse
+        $run.Result.Fingerprint|Should -BeExactly 'final'
+        $script:calls|Should -Be @('plan','digest fixture-credential')
+    }
+
+    It 'returns the cached final image and remembers it as prepared' {
+        $prepared=@{}
+        $run=& $script:invokeImage (& $script:imageDoubles $null ([pscustomobject]@{Image='cached-final'})) @{RegistryCache=$true;PreparedLayers=$prepared}
+        $run.Result.Image|Should -BeExactly 'cached-final'
+        $prepared['Git/final'].Image|Should -BeExactly 'cached-final'
+        $script:calls|Should -Be @('plan','build fixture-credential')
+    }
+
+    It 'builds the base and the overlay after a cache miss, reading the parent cache only and restoring the credential' {
+        $run=& $script:invokeImage (& $script:imageDoubles $null $null) @{RegistryCache=$true}
+        $run.Result.Image|Should -BeExactly 'image-Git'
+        $script:calls|Should -Be @('plan','build fixture-credential','plan Core','build Core cache=True publish=False parent= token=fixture-credential','plan Git','build Git cache=False publish=False parent=image-Core token=fixture-credential')
+    }
+
+    It 'reuses layers already prepared on the daemon' {
+        $prepared=@{}
+        $null=& $script:invokeImage (& $script:imageDoubles $null $null) @{PreparedLayers=$prepared}
+        $script:calls|Should -Be @('plan Core','build Core cache=False publish=False parent= token=fixture-credential','plan Git','build Git cache=False publish=False parent=image-Core token=fixture-credential')
+        $run=& $script:invokeImage (& $script:imageDoubles $null $null) @{PreparedLayers=$prepared}
+        $run.Result.Image|Should -BeExactly 'image-Git'
+        $script:calls|Should -Be @('plan Core','plan Git')
     }
 }

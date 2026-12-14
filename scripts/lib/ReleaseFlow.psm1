@@ -430,27 +430,46 @@ function Invoke-QuietReleaseFlow {
         throw
     }finally{
         # Ctrl+C skips catch but runs this block: record the stop, then restore the original branch when no Git effect is in flight.
-        if(!$state.Completed){
-            foreach($name in $phaseNames){if($state.Phases[$name] -ceq 'Pending'){$state.Phases[$name]='Unknown'}}
-            if(!$state.Failure){$state.Interrupted=$true}
-            Write-QuietReleaseFlowState $state
-            $restored=$false;$restoreError=$null
-            if((!$flight.Active -or $state.Failure) -and $state.OriginalBranch){
-                try{
-                    # A dirty checkout stays where it stopped and is reported as not restored.
-                    $dirty=(& $GitCommand @('status','--porcelain=v1','--untracked-files=normal')).HasOutput
-                    $restored=(& $GitCommand @('rev-parse','--abbrev-ref','HEAD')).Value -ceq $state.OriginalBranch
-                    if(!$restored -and !$dirty){
-                        $target=if($state.OriginalBranch -ceq 'HEAD'){@('--detach',$state.OriginalRevision)}else{@($state.OriginalBranch)}
-                        $null=& $GitCommand (@('switch')+$target)
-                        $restored=$true
-                    }
-                }catch{$restoreError=$_.Exception.Message}
-            }
-            $reason=if($state.Interrupted){'interrupted'}else{'stopped: '+$state.Failure}
-            Write-Host ('Release flow '+$reason+' during phase '+$state.Phase+'; original branch restored='+$restored+$(if($restoreError){' ('+$restoreError+')'})+'. Resume with: ./scripts/Invoke-QuietRelease.ps1 -Resume '''+$state.Receipt+'''')
-        }
+        if(!$state.Completed){Stop-QuietReleaseFlowRun -State $state -PhaseNames $phaseNames -GitEffectActive $flight.Active -GitCommand $GitCommand}
     }
+}
+
+function Stop-QuietReleaseFlowRun {
+    <#
+    .SYNOPSIS
+    Records an unfinished release flow in its receipt and restores the original branch when that is safe.
+    .DESCRIPTION
+    Pending phases become Unknown. Without a recorded failure the run was stopped by the operator (Ctrl+C, which
+    skips catch blocks) and is marked Interrupted. The original branch is switched back unless a Git effect was in
+    flight during an operator stop, or the checkout is dirty; the outcome and the resume command are printed.
+    .PARAMETER State
+    Release flow state, written back to its receipt.
+    .PARAMETER PhaseNames
+    Ordered phase names.
+    .PARAMETER GitEffectActive
+    Whether a Git or GitHub effect was running when the flow stopped.
+    .PARAMETER GitCommand
+    Git runner of the flow.
+    #>
+    param([Parameter(Mandatory)]$State,[Parameter(Mandatory)][string[]]$PhaseNames,[bool]$GitEffectActive,[Parameter(Mandatory)][scriptblock]$GitCommand)
+    foreach($name in $PhaseNames){if($State.Phases[$name] -ceq 'Pending'){$State.Phases[$name]='Unknown'}}
+    if(!$State.Failure){$State.Interrupted=$true}
+    Write-QuietReleaseFlowState $State
+    $restored=$false;$restoreError=$null
+    if((!$GitEffectActive -or $State.Failure) -and $State.OriginalBranch){
+        try{
+            # A dirty checkout stays where it stopped and is reported as not restored.
+            $dirty=(& $GitCommand @('status','--porcelain=v1','--untracked-files=normal')).HasOutput
+            $restored=(& $GitCommand @('rev-parse','--abbrev-ref','HEAD')).Value -ceq $State.OriginalBranch
+            if(!$restored -and !$dirty){
+                $target=if($State.OriginalBranch -ceq 'HEAD'){@('--detach',$State.OriginalRevision)}else{@($State.OriginalBranch)}
+                $null=& $GitCommand (@('switch')+$target)
+                $restored=$true
+            }
+        }catch{$restoreError=$_.Exception.Message}
+    }
+    $reason=if($State.Interrupted){'interrupted'}else{'stopped: '+$State.Failure}
+    Write-Host ('Release flow '+$reason+' during phase '+$State.Phase+'; original branch restored='+$restored+$(if($restoreError){' ('+$restoreError+')'})+'. Resume with: ./scripts/Invoke-QuietRelease.ps1 -Resume '''+$State.Receipt+'''')
 }
 
 Export-ModuleMember -Function Get-QuietReleaseCheckState,Get-QuietReleasePullRequestDecision,Wait-QuietReleaseInterval,Write-QuietReleaseFlowState,Read-QuietReleaseFlowState,Get-QuietReleaseFlowPhaseNames,Invoke-QuietReleaseFlow

@@ -66,6 +66,15 @@ Describe 'Get-QuietTestCaseInventory' {
         (Get-QuietTestCaseInventory -Path $path -RunnerName 'Invoke-QuietBoxTests' -CaseSources @($helper)).CaseNames|Should -Be @('alpha','helped')
     }
 
+    It 'keeps the guard of a helper registration' {
+        $path=& $script:runner (@(
+            'foreach($entry in $helper.GetEnumerator()){$cases[$entry.Key]=$entry.Value}'
+            "`$caseMetadata=@{helped=@{TestKind='Unit';Dependencies=@();EnabledWhen='QUIETCLI_BOX_HELPED=1'}}"
+        ) -join "`n")
+        $helper=New-QuietTestFile ([IO.Path]::Combine([IO.Path]::GetDirectoryName($path),'Cases.ps1')) "if(`$env:QUIETCLI_BOX_HELPED -eq '1'){`$cases['helped']={3}}"
+        (Get-QuietTestCaseInventory -Path $path -RunnerName 'Invoke-QuietBoxTests' -CaseSources @($helper)).Metadata.helped.EnabledWhen|Should -BeExactly 'QUIETCLI_BOX_HELPED=1'
+    }
+
     It 'rejects <Label>' -ForEach @(
         @{Label='a computed case name';Body="`$cases[`$name]={1}`n`$caseMetadata=@{}";Error='TestCaseMetadataRegistrationMustBeLiteral'}
         @{Label='an appended case';Body="`$cases['a']+={1}`n`$caseMetadata=@{}";Error='TestCaseMetadataRegistrationMustBeLiteral'}
@@ -126,6 +135,17 @@ Describe 'Get-QuietCompanionTestInventory' {
     ) {
         $manifest=& $writeManifest $Catalogue
         {Get-QuietCompanionTestInventory -ManifestPath $manifest}|Should -Throw -ExpectedMessage $Error
+    }
+
+    It 'rejects a manifest without QuietCli private data' {
+        $manifest=New-QuietTestFile ([IO.Path]::Combine($directory,'Box.Tests.psd1')) "@{ RootModule = 'Box.Tests.psm1' }"
+        {Get-QuietCompanionTestInventory -ManifestPath $manifest}|Should -Throw -ExpectedMessage 'TestCaseMetadataCatalogueDeclarationInvalid'
+    }
+
+    It 'rejects a linked source' {
+        $manifest=& $writeManifest "@{ Runner = 'Invoke-QuietBoxTests'; Sources = @('Cases.ps1') }"
+        Mock Get-Item -ModuleName TestCaseMetadata {if($LiteralPath -like '*Cases.ps1'){[pscustomobject]@{FullName=$LiteralPath;Attributes=[IO.FileAttributes]::ReparsePoint}}else{Microsoft.PowerShell.Management\Get-Item -LiteralPath $LiteralPath -Force}}
+        {Get-QuietCompanionTestInventory -ManifestPath $manifest}|Should -Throw -ExpectedMessage 'TestCaseMetadataSourceLinkRejected'
     }
 
     It 'requires a script module root' {

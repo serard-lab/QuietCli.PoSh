@@ -2,12 +2,21 @@ Set-StrictMode -Version Latest
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'TextLines.psm1')) -DisableNameChecking -ErrorAction Stop
 
 function Invoke-QuietPowerShellReleaseHttp {
-    <# .SYNOPSIS Reads bounded official release evidence without retries or certificate bypasses.
+    <# .SYNOPSIS Reads bounded official release evidence from trusted HTTPS hosts without retries or certificate bypasses.
     .PARAMETER Uri HTTPS GitHub, NuGet or Alpine resource.
     .PARAMETER Method GET metadata or HEAD availability probe.
     #>
     param([uri]$Uri,[ValidateSet('GET','HEAD')][string]$Method='GET')
     if($Uri.Scheme -cne 'https' -or $Uri.Host -cnotin @('api.github.com','github.com','raw.githubusercontent.com','api.nuget.org','dl-cdn.alpinelinux.org')){throw 'PowerShellReleaseSourceUntrusted'}
+    Send-QuietPowerShellReleaseRequest -Uri $Uri -Method $Method
+}
+
+function Send-QuietPowerShellReleaseRequest {
+    <# .SYNOPSIS Sends one bounded request to a source Invoke-QuietPowerShellReleaseHttp already trusted and returns its status, body and length.
+    .PARAMETER Uri Trusted absolute resource.
+    .PARAMETER Method GET reads the body; HEAD reads only the status and length.
+    #>
+    param([Parameter(Mandatory)][uri]$Uri,[Parameter(Mandatory)][ValidateSet('GET','HEAD')][string]$Method)
     $client=[Net.Http.HttpClient]::new();$client.Timeout=[TimeSpan]::FromSeconds(30);$client.MaxResponseContentBufferSize=16MB
     $request=[Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::new($Method),$Uri)
     [void]$request.Headers.TryAddWithoutValidation('User-Agent','QuietCli-PowerShell-Release-Readiness')

@@ -466,6 +466,13 @@ Describe 'Invoke-QuietReleaseFlow' {
         (& $resume $receipt).Completed|Should -BeTrue
     }
 
+    It 'resumes on Linux, where the workspace root comparison is ordinal' {
+        $script:selection[0].VersionChanged=$false
+        $script:world.Fail['tags']=@{When='Before';Error='TagsUnavailable'}
+        $receipt=(& $fail).Exception.Data['ReleaseFlowReceipt']
+        Invoke-QuietTestAsPlatform -Module (Get-Module ReleaseFlow) -Platform Linux -ScriptBlock {(& $resume $receipt).Completed|Should -BeTrue}
+    }
+
     It 'requires a clean checkout before writing a receipt' {
         $script:world.Dirty=$true
         {Invoke-QuietReleaseFlow @start @callbacks}|Should -Throw -ExpectedMessage 'ReleaseFlowRequiresCleanCheckout'
@@ -1104,5 +1111,87 @@ Describe 'Invoke-QuietReleaseFlow' {
             $script:world.Current|Should -BeExactly 'feature/work'
             $script:world.Snapshots[0]|Should -BeExactly 'Merge:CCCCCCN'
         }
+    }
+}
+
+Describe 'Stop-QuietReleaseFlowRun' {
+    BeforeEach {
+        $receipt=[IO.Path]::Combine($TestDrive,'s-'+[guid]::NewGuid().ToString('N'),'release-flow.json')
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($receipt))
+        $script:stopState=[ordered]@{SchemaVersion=1;Receipt=$receipt;Branch='release/core-1.2.3';Phase='Push';Phases=[ordered]@{};UpdatedUtc=$null
+            Failure=$null;Interrupted=$false;OriginalBranch='feature/work';OriginalRevision=('1'*40)}
+        $names=@(Get-QuietReleaseFlowPhaseNames)
+        foreach($name in $names){$stopState.Phases[$name]='Confirmed'}
+        $stopState.Phases[$names[-1]]='Pending'
+        $script:stopNames=$names
+        $script:stopGit=@{Current='release/core-1.2.3';Dirty=$false;SwitchError=$null;Calls=[Collections.Generic.List[string]]::new()}
+        $script:stopMessages=[Collections.Generic.List[string]]::new()
+        Mock Write-Host -ModuleName ReleaseFlow {$script:stopMessages.Add([string]$Object)}
+        $script:stopCommand={
+            param([string[]]$Arguments)
+            $text=$Arguments -join ' ';$script:stopGit.Calls.Add($text)
+            switch -CaseSensitive ($Arguments[0]){
+                'status'{[pscustomobject]@{HasOutput=$script:stopGit.Dirty;Value=$(if($script:stopGit.Dirty){' M file'}else{''})}}
+                'rev-parse'{[pscustomobject]@{HasOutput=$true;Value=$script:stopGit.Current}}
+                'switch'{if($script:stopGit.SwitchError){throw $script:stopGit.SwitchError};$script:stopGit.Current=$Arguments[-1];[pscustomobject]@{HasOutput=$false;Value=''}}
+            }
+        }
+        $script:invokeStop={param([bool]$Active=$false) & (Get-Module ReleaseFlow) {param($State,$Names,$Active,$Git) Stop-QuietReleaseFlowRun -State $State -PhaseNames $Names -GitEffectActive $Active -GitCommand $Git} $stopState $stopNames $Active $stopCommand}
+    }
+
+    It 'marks an operator stop as interrupted, pending phases as unknown, and restores a clean checkout' {
+        & $invokeStop
+        $saved=Read-QuietReleaseFlowState -Path $stopState.Receipt
+        $saved.Interrupted|Should -BeTrue
+        $saved.Phases[$stopNames[-1]]|Should -BeExactly 'Unknown'
+        $saved.Phases[$stopNames[0]]|Should -BeExactly 'Confirmed'
+        $stopGit.Calls[-1]|Should -BeExactly 'switch feature/work'
+        $stopMessages[-1]|Should -BeExactly ("Release flow interrupted during phase Push; original branch restored=True. Resume with: ./scripts/Invoke-QuietRelease.ps1 -Resume '"+$stopState.Receipt+"'")
+    }
+
+    It 'reports a recorded failure without marking the run interrupted' {
+        $stopState.Failure='CheckFailed'
+        & $invokeStop $true
+        (Read-QuietReleaseFlowState -Path $stopState.Receipt).Interrupted|Should -BeFalse
+        $stopGit.Calls[-1]|Should -BeExactly 'switch feature/work'
+        $stopMessages[-1]|Should -BeLike 'Release flow stopped: CheckFailed during phase Push; original branch restored=True.*'
+    }
+
+    It 'leaves the checkout alone during an operator stop while a Git effect runs' {
+        & $invokeStop $true
+        $stopGit.Calls.Count|Should -Be 0
+        $stopMessages[-1]|Should -BeLike '*original branch restored=False.*'
+    }
+
+    It 'leaves a dirty checkout where it stopped' {
+        $stopGit.Dirty=$true
+        & $invokeStop
+        $stopGit.Calls|Should -Not -Contain 'switch feature/work'
+        $stopMessages[-1]|Should -BeLike '*original branch restored=False.*'
+    }
+
+    It 'does not switch when the original branch is already current' {
+        $stopGit.Current='feature/work'
+        & $invokeStop
+        @($stopGit.Calls|Where-Object {$_ -like 'switch*'}).Count|Should -Be 0
+        $stopMessages[-1]|Should -BeLike '*original branch restored=True.*'
+    }
+
+    It 'restores a detached original checkout by revision' {
+        $stopState.OriginalBranch='HEAD'
+        & $invokeStop
+        $stopGit.Calls[-1]|Should -BeExactly ('switch --detach '+('1'*40))
+    }
+
+    It 'reports the restore error' {
+        $stopGit.SwitchError='switch refused'
+        & $invokeStop
+        $stopMessages[-1]|Should -BeLike '*original branch restored=False (switch refused). Resume with: *'
+    }
+
+    It 'skips the restore without an original branch' {
+        $stopState.OriginalBranch=$null
+        & $invokeStop
+        $stopGit.Calls.Count|Should -Be 0
     }
 }

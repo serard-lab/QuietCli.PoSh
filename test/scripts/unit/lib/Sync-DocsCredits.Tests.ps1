@@ -28,6 +28,25 @@ Describe 'Invoke-QuietScriptSyncDocsCredits' {
         (Invoke-QuietScriptSyncDocsCredits @arguments -Apply).State | Should -BeExactly 'UpToDate'
     }
 
+    It 'refuses a missing <Label>' -ForEach @(@{ Label = 'docs directory'; Key = 'DocsPath'; Code = 'DocsPathMissing' }, @{ Label = 'root'; Key = 'RootPath'; Code = 'RootPathMissing' }, @{ Label = 'credits file'; Key = 'CreditsPath'; Code = 'CreditsFileMissing' }) {
+        $missing = [IO.Path]::Combine($root, 'missing-' + $Key)
+        $arguments[$Key] = $missing
+        { Invoke-QuietScriptSyncDocsCredits @arguments } | Should -Throw -ExpectedMessage ($Code + ': ' + $missing)
+    }
+
+    It 'links a document beside the credits file by its name' {
+        $arguments.CreditsPath = New-QuietTestFile ([IO.Path]::Combine($docs, 'CREDITS.md')) '# Licenses'
+        $null = Invoke-QuietScriptSyncDocsCredits @arguments -Apply
+        [IO.File]::ReadAllText($document) | Should -BeLike '*(CREDITS.md)*'
+    }
+
+    It 'links the portable agent documents to the published credits' {
+        $agents = New-QuietTestFile ([IO.Path]::Combine($docs, 'agents', 'AGENTS.md')) '# Agents'
+        $null = Invoke-QuietScriptSyncDocsCredits @arguments -Apply
+        [IO.File]::ReadAllText($agents) | Should -BeLike '*https://github.com/FrenchExDev2/QuietCli.PoSh/blob/HEAD/CREDITS.md*'
+        [IO.File]::ReadAllText($document) | Should -BeLike '*../CREDITS.md*'
+    }
+
     It 'inserts a footer into an empty file and accepts trailing whitespace after it' {
         (Invoke-QuietScriptSyncDocsCredits @arguments -Apply).State | Should -BeExactly 'Missing (Applied)'
         [IO.File]::ReadAllText($document, [Text.Encoding]::UTF8) | Should -BeExactly "$footer`n"

@@ -59,6 +59,14 @@ Describe 'Run module sizes' {
         Get-RunModuleHostedPathBytes -ManifestPath $manifest|Should -Be $expected
     }
 
+    It 'measures lib/<Directory> for CLR <Clr> when no protocol exists' -ForEach @(
+        @{Clr=10;Directory='inprocess';Expected=3}
+        @{Clr=11;Directory='engine';Expected=6}
+    ) {
+        $manifest=& $script:newModule @{'lib/engine/e.dll'='1234';'lib/engine/runtimes/x.so'='12';'lib/inprocess/i.dll'='123';'lib/inprocess/win-arm64/r.dll'='1234567'}
+        Get-RunModuleHostedPathBytes -ManifestPath $manifest -ClrMajor $Clr|Should -Be $Expected
+    }
+
     It 'measures the directory selected by the module protocol for the requested RID' {
         $manifest=& $script:newModule @{
             'src/Protocol.ps1'='function Resolve-QuietManagedTarget { param($ModuleRoot,$RuntimeIdentifier) [pscustomobject]@{Directory=''lib/rid/''+$RuntimeIdentifier} }'

@@ -4,7 +4,7 @@
 Source file: [`lib/New-QuietCompanion.psm1`](../../../scripts/lib/New-QuietCompanion.psm1)
 <!-- script-source:end -->
 
-`Invoke-QuietScriptNewQuietCompanion` implements [New-QuietCompanion.ps1](../New-QuietCompanion.md). Importing the library loads only workspace helpers.
+`Invoke-QuietScriptNewQuietCompanion` implements [New-QuietCompanion.ps1](../New-QuietCompanion.md). Importing the library loads only workspace helpers. The `scripts/` directory holding the branch, credits and metadata entry scripts comes from the private helper `Get-QuietCompanionScriptRoot`; tests redefine it to run fixture scripts and restore it.
 
 Get-QuietCompanionScaffoldPlan validates the inputs and lists the branch and exact destination paths without writing.
 

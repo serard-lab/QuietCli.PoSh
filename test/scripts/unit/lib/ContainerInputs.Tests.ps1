@@ -151,6 +151,23 @@ Describe 'Copy-QuietContainerInputs' {
         { Copy-QuietContainerInputs -WorkspaceRoot $root -Destination $destination -Confirm:$false } | Should -Throw '*ContainerRestoredPackageMissing: gone/1.0.0*'
     }
 
+    It 'rejects a linked file inside a staged directory' {
+        Mock Get-ChildItem -ModuleName ContainerInputs { [pscustomobject]@{ FullName = [IO.Path]::Combine($LiteralPath, 'linked.ps1'); Attributes = [IO.FileAttributes]::ReparsePoint } } -ParameterFilter { $Recurse }
+        { Copy-QuietContainerInputs -WorkspaceRoot $root -Destination $destination -NativeOnly -Confirm:$false } | Should -Throw '*ContainerInputLinkRejected*'
+    }
+
+    It 'rejects a staged package whose extraction marker did not arrive' {
+        $cache = [IO.Path]::Combine($TestDrive, 'nuget-' + [guid]::NewGuid().ToString('N'))
+        $null = New-QuietTestFile ([IO.Path]::Combine($cache, 'lost/1.0.0/.nupkg.metadata')) '{}'
+        & $script:addAssets $root @{ 'Lost/1.0.0' = @{ type = 'package'; path = 'lost/1.0.0' } } $cache
+        # A copy that drops the hidden marker, as Linux Copy-Item does without Force.
+        Mock Copy-Item -ModuleName ContainerInputs {
+            if ($Recurse) { [void][IO.Directory]::CreateDirectory($Destination) }
+            else { Microsoft.PowerShell.Management\Copy-Item -LiteralPath $LiteralPath -Destination $Destination }
+        }
+        { Copy-QuietContainerInputs -WorkspaceRoot $root -Destination $destination -Confirm:$false } | Should -Throw '*ContainerStagedPackageMetadataMissing: lost/1.0.0*'
+    }
+
     It 'rejects a restored package without its extraction marker' {
         $cache = [IO.Path]::Combine($TestDrive, 'partial-' + [guid]::NewGuid().ToString('N'))
         $null = New-QuietTestFile ([IO.Path]::Combine($cache, 'half/1.0.0/lib/Half.dll')) 'dll'

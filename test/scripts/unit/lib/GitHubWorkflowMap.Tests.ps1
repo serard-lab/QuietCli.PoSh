@@ -65,3 +65,63 @@ Describe 'Format-QuietWorkflowLiteral' {
         (Format-QuietWorkflowLiteral "a  b`r`nc`rd`ne") | Should -BeExactly '<code>a  b c d e</code>'
     }
 }
+
+Describe 'GitHub workflow map helpers' {
+    It 'links a target on another volume by its absolute URI' -Skip:(!$IsWindows) {
+        (& $mapModule { Format-QuietWorkflowMapLink 'C:\reports' 'D:\checkout\README.md' }) | Should -BeExactly 'file:///D:/checkout/README.md'
+    }
+
+    It 'labels a local reference outside the catalogue' {
+        $catalogue = [Collections.Specialized.OrderedDictionary]::new([StringComparer]::Ordinal)
+        (& $mapModule { param($items) Format-QuietWorkflowMapReference './.github/actions/missing' $items } $catalogue) | Should -BeExactly './.github/actions/missing (local path outside the catalogue or missing)'
+    }
+
+    It 'links a script to its documentation, else to its source, and skips a missing one' {
+        $root = [IO.Path]::Combine($TestDrive, 'steps-' + [guid]::NewGuid().ToString('N'))
+        $null = New-QuietTestFile ([IO.Path]::Combine($root, 'docs', 'scripts', 'Doc.md')) '# Doc'
+        $null = New-QuietTestFile ([IO.Path]::Combine($root, 'scripts', 'Source.ps1')) '# Source'
+        $catalogue = [Collections.Specialized.OrderedDictionary]::new([StringComparer]::Ordinal)
+        $steps = @(@{ name = 'one'; run = './scripts/Doc.ps1; ./scripts/Source.ps1' }, @{ name = 'two'; run = './scripts/Missing.ps1' })
+        $rows = @(& $mapModule { param($s, $c, $r) Get-QuietWorkflowMapStepRows -Steps $s -Entries $c -Root $r -Directory $r } $steps $catalogue $root)
+        $rows[0] | Should -BeLike '| 1 | one | [[]scripts/Doc.ps1](docs/scripts/Doc.md), [[]scripts/Source.ps1](scripts/Source.ps1) |*'
+        $rows[1] | Should -BeLike '| 2 | two | ?run? |*'
+    }
+
+    It 'refuses a step that is not a mapping' {
+        $catalogue = [Collections.Specialized.OrderedDictionary]::new([StringComparer]::Ordinal)
+        { & $mapModule { param($c) Get-QuietWorkflowMapStepRows -Steps @('run: x') -Entries $c -Root $TestDrive -Directory $TestDrive } $catalogue } | Should -Throw -ExpectedMessage 'WorkflowMapInvalidStep'
+    }
+}
+
+Describe 'New-QuietGitHubWorkflowMap' {
+    BeforeEach {
+        $script:root = [IO.Path]::Combine($TestDrive, 'map-' + [guid]::NewGuid().ToString('N'))
+        $script:write = { param([string]$Relative, [string]$Text) $null = New-QuietTestFile ([IO.Path]::Combine($root, $Relative)) $Text }
+        $script:output = [IO.Path]::Combine($root, 'docs', 'map.md')
+        & $write '.github/workflows/ci.yml' "on: push`njobs:`n  build:`n    runs-on: ubuntu-latest`n    steps:`n      - uses: ./.github/actions/node`n"
+    }
+
+    It 'refuses a checkout without workflows' {
+        $empty = [IO.Path]::Combine($TestDrive, 'empty-' + [guid]::NewGuid().ToString('N'))
+        [void][IO.Directory]::CreateDirectory($empty)
+        { New-QuietGitHubWorkflowMap -WorkspaceRoot $empty -OutputPath ([IO.Path]::Combine($empty, 'map.md')) } | Should -Throw -ExpectedMessage 'WorkflowMapNoWorkflows'
+    }
+
+    It 'describes a non-composite action by its type and appends the credits link' {
+        & $write '.github/actions/node/action.yml' "name: node`nruns:`n  using: node20`n  main: index.js`n"
+        & $write 'CREDITS.md' '# Credits'
+        $markdown = (New-QuietGitHubWorkflowMap -WorkspaceRoot $root -OutputPath $output -Confirm:$false).Markdown
+        $markdown | Should -Match 'Type · node20'
+        $markdown | Should -Match ([regex]::Escape('../CREDITS.md'))
+    }
+
+    It 'refuses <Case>' -ForEach @(
+        @{ Case = 'two action files in one directory'; Files = @(@('.github/actions/node/action.yml', "runs:`n  using: composite`n  steps: []`n"), @('.github/actions/node/action.yaml', "runs:`n  using: composite`n  steps: []`n")); Code = 'WorkflowMapDuplicateLocalPath: .github/actions/node' }
+        @{ Case = 'a workflow without jobs'; Files = @(, @('.github/workflows/bad.yml', "on: push`n")); Code = 'WorkflowMapInvalidYaml: .github/workflows/bad.yml' }
+        @{ Case = 'a dependency on an unknown job'; Files = @(, @('.github/workflows/needs.yml', "on: push`njobs:`n  a:`n    runs-on: x`n    needs: ghost`n")); Code = 'WorkflowMapUnknownJob: needs.yml/a needs ghost' }
+        @{ Case = 'an action without runs'; Files = @(, @('.github/actions/node/action.yml', "name: node`n")); Code = 'WorkflowMapInvalidAction: node' }
+    ) {
+        foreach ($file in $Files) { & $write $file[0] $file[1] }
+        { New-QuietGitHubWorkflowMap -WorkspaceRoot $root -OutputPath $output -Confirm:$false } | Should -Throw -ExpectedMessage $Code
+    }
+}

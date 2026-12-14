@@ -94,7 +94,8 @@ Example:
   End-Of-Central-Directory record to bound entry count/size *before* `ZipArchive` ever materializes
   entries, specifically to avoid `ZipFile.OpenRead` itself being a zip-bomb vector — a genuinely careful
   design.
-- No bugs found in `Copy-PackageEntryBounded` (lines 70-94): it hashes actual decompressed bytes while
+- No bugs found in `Copy-PackageEntryBounded` (a module-level helper, so its unit test can feed it a stream longer than
+  the declared size, which the .NET ZIP reader never returns): it hashes actual decompressed bytes while
   enforcing the *declared* size strictly during the read loop (throwing `ArchiveActualSizeLimit` the
   moment actual bytes exceed the declared count), which defeats a manifest that under-declares a file's
   true size to sneak past per-file quotas.

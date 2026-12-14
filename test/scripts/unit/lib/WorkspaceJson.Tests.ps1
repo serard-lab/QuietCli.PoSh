@@ -4,8 +4,9 @@ BeforeAll {
     $script:module = Import-QuietTestLibrary -Name 'WorkspaceJson'
     # The mutation worker loads its own WorkspaceJson too, so Mock -ModuleName would be ambiguous: the double replaces the retry
     # adapter inside the imported module itself, counts its calls and is restored after the test.
-    $script:countWaits = { & $script:module { $script:waits = 0; $script:realWait = ${function:script:Wait-QuietWorkspaceJsonRetry}; ${function:script:Wait-QuietWorkspaceJsonRetry} = { $script:waits++ } } }
-    $script:restoreWaits = { & $script:module { ${function:script:Wait-QuietWorkspaceJsonRetry} = $script:realWait; $script:waits } }
+    # The double goes into the instance that Write-WorkspaceJson resolves to: a library imported meanwhile can load another.
+    $script:countWaits = { & (Get-Command Write-WorkspaceJson -CommandType Function).Module { $script:waits = 0; $script:realWait = ${function:script:Wait-QuietWorkspaceJsonRetry}; ${function:script:Wait-QuietWorkspaceJsonRetry} = { $script:waits++ } } }
+    $script:restoreWaits = { & (Get-Command Write-WorkspaceJson -CommandType Function).Module { ${function:script:Wait-QuietWorkspaceJsonRetry} = $script:realWait; $script:waits } }
     $script:read = { param([string]$Path) [IO.File]::ReadAllBytes($Path) }
     $script:leftovers = { param([string]$Directory) @([IO.Directory]::GetFiles($Directory, '*.tmp')) }
 }

@@ -61,6 +61,7 @@ pwsh -NoProfile -File ./scripts/Watch-Tests.ps1 -RunDirectory C:\...\artifacts\t
 ## Side effects
 
 - None on disk: this script only reads `status.json`/`summary.json`; it never writes any file.
+- Every `[Console]` call goes through four module helpers: `Test-QuietWatchInteractive`, `Set-QuietWatchCursorVisible`, `Get-QuietWatchConsoleSize` and `Write-QuietWatchFrame`. Tests replace them to drive the interactive loop without a console. `Set-QuietWatchCursorVisible` and `Write-QuietWatchFrame` also take a `-Console` type, `[Console]` by default, so a test can check them against a fake console.
 - Mutates console state: sets the window `[Console]::Title`, disables the cursor
   (`[Console]::CursorVisible=$false`, restored in a `finally` block at line 61/98), and repeatedly
   repositions the cursor to `(0,0)` and rewrites lines in place (line 91) — this is a genuine in-place

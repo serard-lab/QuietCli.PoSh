@@ -503,3 +503,66 @@ Describe 'Invoke-QuietTestCaseWorkers' {
         @(Get-ChildItem -LiteralPath $run)|Should -HaveCount 0
     }
 }
+
+Describe 'Invoke-QuietTestCaseWorkers in process' {
+    # The runs above go through a watchdog runspace, which coverage does not measure. These run the scheduler and its
+    # real adapters in the test process; every case has its own short timeout, so none can hang the run.
+    BeforeAll {
+        $script:runHere={param([string]$Workspace,[object[]]$Cases,[hashtable]$Options=@{})
+            $run=[IO.Path]::Combine($Workspace,'run')
+            [void][IO.Directory]::CreateDirectory($run)
+            $parameters=@{WorkspaceRoot=$Workspace;RunDirectory=$run;Cases=$Cases;WorkerPath=$worker;Confirm=$false}+$Options
+            Invoke-QuietTestCaseWorkers @parameters
+        }
+    }
+
+    It 'validates every terminal receipt and reports each case' {
+        $workspace=& $newWorkspace @{suites=@{Summary=(& $summaryText @{Suites=@()})};other=@{Summary=(& $summaryText @{'Suites.0.Cases.0.Name'='else'})};identity=@{Summary=(& $summaryText @{'State.ProcessId'=1})}}
+        $cases=@((& $script:case 'pass one' 0 30),(& $script:case 'fail two' 1 30),(& $script:case 'silent three' 2 30),(& $script:case 'liar four' 3 30),(& $script:case 'suites' 4 30),(& $script:case 'other' 5 30),(& $script:case 'identity' 6 30))
+        $script:caseEvents=[Collections.Generic.List[string]]::new()
+        $result=& $script:runHere $workspace $cases @{MaxConcurrency=3;SkipTty=$true;ExpectedRuntimeIdentifier='fixture-rid';OnCase={param($Name,$State,$Result) $script:caseEvents.Add("$Name|$State")}}
+        @($result.Cases.State)|Should -Be @('Passed','Failed','Failed','Failed','Failed','Failed','Failed')
+        @($result.Cases.Error)[2..6]|Should -Be @('TestCaseWorkerInfrastructure: TestCaseWorkerSummaryMissingOrOversized','TestCaseWorkerInfrastructure: TestCaseWorkerOutcomeMismatch','TestCaseWorkerInfrastructure: TestCaseWorkerSuiteCountInvalid','TestCaseWorkerInfrastructure: TestCaseWorkerSelectionMismatch','TestCaseWorkerInfrastructure: TestCaseWorkerIdentityMismatch')
+        @($script:caseEvents|Where-Object {$_ -like '*|Running'})|Should -HaveCount 7
+        [IO.File]::Exists([IO.Path]::Combine($result.Cases[0].RunDirectory,'case-result.json'))|Should -BeTrue
+    }
+
+    It 'stops admission after the first failure and reports the cases not started' {
+        $workspace=& $newWorkspace
+        $result=& $script:runHere $workspace @((& $script:case 'fail first' 0 30),(& $script:case 'pass later' 1 30)) @{MaxConcurrency=1;StopOnFirstFailure=$true}
+        @($result.Cases.Name)|Should -Be @('fail first')
+        @($result.NotStarted)|Should -Be @('pass later')
+    }
+
+    It 'kills a worker that exceeds its timeout' {
+        $workspace=& $newWorkspace
+        $result=& $script:runHere $workspace @(& $script:case 'slow one' 0 2)
+        $result.Cases[0].State|Should -BeExactly 'Failed'
+        $result.Cases[0].Error|Should -BeExactly 'TestCaseWorkerTimeout'
+        Get-Process -Id $result.Cases[0].WorkerProcessId -ErrorAction SilentlyContinue|Should -BeNullOrEmpty
+    }
+
+    It 'stops and releases a running worker when cancelled' {
+        $workspace=& $newWorkspace
+        $script:cancellation=[Threading.CancellationTokenSource]::new()
+        $script:startedWorker=0
+        try{
+            $failure=try{& $script:runHere $workspace @(& $script:case 'slow one' 0 60) @{CancellationToken=$script:cancellation.Token;OnCase={param($Name,$State,$Result) if($State -ceq 'Running'){$script:startedWorker=$Result.WorkerProcessId;$script:cancellation.Cancel()}}};$null}catch{$_}
+        }finally{$script:cancellation.Dispose()}
+        $failure.Exception.GetBaseException()|Should -BeOfType ([OperationCanceledException])
+        Get-Process -Id $script:startedWorker -ErrorAction SilentlyContinue|Should -BeNullOrEmpty
+    }
+
+    It 'refuses to reuse an existing case directory' {
+        $workspace=& $newWorkspace
+        $digest=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes('pass one'))).Substring(0,12).ToLowerInvariant()
+        [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($workspace,'run',"core-cases/0000-$digest"))
+        {& $script:runHere $workspace @(& $script:case 'pass one' 0 30)}|Should -Throw -ExpectedMessage 'TestCaseWorkerDirectoryExists'
+    }
+}
+
+Describe 'Get-QuietTestCaseRunner' {
+    It 'names the PowerShell executable of <Platform>' -ForEach @(@{ Platform = 'Windows'; Name = 'pwsh.exe' }, @{ Platform = 'Linux'; Name = 'pwsh' }) {
+        Invoke-QuietTestAsPlatform -Module $script:schedulingModule -Platform $Platform -ScriptBlock { & $script:schedulingModule { Get-QuietTestCaseRunner } } | Should -BeExactly ([IO.Path]::Combine($PSHOME, $Name))
+    }
+}

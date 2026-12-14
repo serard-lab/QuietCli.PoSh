@@ -115,6 +115,29 @@ Describe 'Set-QuietEnvValue' {
         [Text.Encoding]::UTF8.GetString($bytes) | Should -BeExactly "QUIET_CONTAINER_RUNTIME=`"podman`"`n"
     }
 
+    It 'restricts the published file to its owner on a Unix host' {
+        $path = [IO.Path]::Combine($TestDrive,'unix-'+[guid]::NewGuid().ToString('N')+'.env')
+        $failure = Invoke-QuietTestAsPlatform -Module $envModule -Platform Linux -ScriptBlock {
+            try { $null = & $envModule { param($p) Set-QuietEnvValue -Path $p -Key 'KEY' -Value 'v' -Confirm:$false } $path } catch { $_ }
+        }
+        if ($IsWindows) {
+            # Windows has no Unix file mode: the Unix branch runs and the platform refuses it before publishing.
+            $failure.Exception.GetBaseException() | Should -BeOfType ([PlatformNotSupportedException])
+            Test-Path -LiteralPath $path | Should -BeFalse
+        }
+        else {
+            $failure | Should -BeNullOrEmpty
+            [IO.File]::GetUnixFileMode($path) | Should -Be ([IO.UnixFileMode]::UserRead -bor [IO.UnixFileMode]::UserWrite)
+        }
+        @([IO.Directory]::GetFiles($TestDrive, ([IO.Path]::GetFileName($path) + '.*.tmp'))).Count | Should -Be 0
+    }
+
+    It 'waits 50 ms between publication attempts' {
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        & $envModule { Wait-QuietEnvPublishRetry }
+        $clock.ElapsedMilliseconds | Should -BeGreaterOrEqual 40
+    }
+
     It 'preserves unrelated lines and consolidates duplicates into the first position' {
         $path = & $script:newFile "# keep me`nOTHER=1`nKEY=old`nTAIL=2`nKEY=older`n"
         & $envModule { param($p) Set-QuietEnvValue -Path $p -Key 'KEY' -Value 'new' -Confirm:$false } $path | Out-Null

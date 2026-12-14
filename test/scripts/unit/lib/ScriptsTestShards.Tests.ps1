@@ -286,6 +286,15 @@ Describe 'Read-QuietScriptsTestShard' {
         $result.Error | Should -BeExactly 'report.json is unreadable'
     }
 
+    It 'keeps a readable report without a JUnit document when the JUnit file is unreadable' {
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($directory, 'report.json')) -Text '{"Passed":1}'
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($directory, 'results.junit.xml')) -Text '<broken'
+        $result = Read-QuietScriptsTestShard -Item (& $item 'f') -Directory $directory
+        $result.Report.Passed | Should -Be 1
+        $result.JUnit | Should -BeNullOrEmpty
+        $result.Error | Should -BeNullOrEmpty
+    }
+
     It 'takes the error the worker saved, or says no report was saved' {
         $null = New-QuietTestFile -Path ([IO.Path]::Combine($directory, 'status.json')) -Text '{"Error":"ScriptsTestPesterVersionMismatch"}'
         (Read-QuietScriptsTestShard -Item (& $item 'f') -Directory $directory).Error | Should -BeExactly 'ScriptsTestPesterVersionMismatch'
@@ -293,6 +302,50 @@ Describe 'Read-QuietScriptsTestShard' {
         (Read-QuietScriptsTestShard -Item (& $item 'f') -Directory $directory).Error | Should -BeExactly 'the worker saved no report'
         [IO.File]::Delete([IO.Path]::Combine($directory, 'status.json'))
         (Read-QuietScriptsTestShard -Item (& $item 'f') -Directory $directory).Error | Should -BeExactly 'the worker saved no report'
+    }
+}
+
+Describe 'Invoke-QuietScriptsTestShards' {
+    BeforeAll {
+        # Real short-lived processes stand in for workers: the scheduler waits on, reads and kills real handles.
+        $script:startChild = { param([string]$Command)
+            $info = [Diagnostics.ProcessStartInfo]::new([Environment]::ProcessPath)
+            foreach ($argument in '-NoProfile', '-NonInteractive', '-Command', $Command) { $info.ArgumentList.Add($argument) }
+            $info.UseShellExecute = $false
+            $info.CreateNoWindow = $true
+            [Diagnostics.Process]::Start($info)
+        }
+    }
+
+    BeforeEach {
+        $script:run = [IO.Path]::Combine($TestDrive, 'run-' + [guid]::NewGuid().ToString('N'))
+        $script:started = [Collections.Generic.List[int]]::new()
+        $script:runRequest = @{ WorkspaceRoot = 'w'; ScriptsRoot = 's'; RunDirectory = $script:run; Seed = 1; PesterModulePath = 'p'
+            Plan = @{ Kind = 'Unit'; TestsRoot = 't'; Files = @('a', 'b'); FullNameFilter = @(); Tag = @(); ExcludeTag = @(); Partial = $false } }
+        Mock Start-QuietScriptsWorkerProcess -ModuleName ScriptsTestShards {
+            $process = & $script:startChild $script:commands[$script:started.Count]
+            $script:started.Add($process.Id)
+            $process
+        }
+    }
+
+    It 'runs the items in order within the limit, saves each request and reports each finished item' {
+        $script:commands = @('exit 0', 'exit 0')
+        $script:seen = [Collections.Generic.List[string]]::new()
+        $results = Invoke-QuietScriptsTestShards -Request $script:runRequest -Items @((& $item 'a'), (& $item 'b')) -ThrottleLimit 1 -ModulePath 'm.psm1' -OnShard { param($Result, $Done, $Total) $script:seen.Add("$($Result.File) $Done/$Total") }
+        @($results).File | Should -Be @('a', 'b')
+        @($results).Error | Should -Be @('the worker saved no report', 'the worker saved no report')
+        @($results).Directory | Should -Be @([IO.Path]::Combine($script:run, 'shards', '0000'), [IO.Path]::Combine($script:run, 'shards', '0001'))
+        $script:seen | Should -Be @('a 1/2', 'b 2/2')
+        [IO.File]::Exists([IO.Path]::Combine($script:run, 'shards', '0001', 'request.json')) | Should -BeTrue
+        Should -Invoke Start-QuietScriptsWorkerProcess -ModuleName ScriptsTestShards -Exactly 2 -ParameterFilter { $WorkerFunction -ceq 'Invoke-QuietScriptsTestWorker' -and $ModulePath -ceq 'm.psm1' -and $StandardError.EndsWith('error.log') }
+    }
+
+    It 'kills the workers still running when the run stops' {
+        $script:commands = @('exit 0', 'Start-Sleep -Seconds 60')
+        { Invoke-QuietScriptsTestShards -Request $script:runRequest -Items @((& $item 'a'), (& $item 'b')) -ThrottleLimit 2 -ModulePath 'm.psm1' -OnShard { throw 'stop' } } | Should -Throw -ExpectedMessage 'stop'
+        $script:started | Should -HaveCount 2
+        Get-Process -Id $script:started[1] -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
     }
 }
 

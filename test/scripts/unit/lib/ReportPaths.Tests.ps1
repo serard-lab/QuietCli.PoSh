@@ -1,7 +1,7 @@
 #requires -Version 7.6
 BeforeAll {
     Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','TestWorkspace.psm1')) -Force -DisableNameChecking -ErrorAction Stop
-    $null=Import-QuietTestLibrary -Name ReportPaths
+    $script:library = Import-QuietTestLibrary -Name ReportPaths
     $workspace=[IO.Path]::Combine($TestDrive,'workspace')
     [void][IO.Directory]::CreateDirectory($workspace)
 }
@@ -19,6 +19,17 @@ Describe 'Get-QuietReportRoot' {
         $expected=[IO.Path]::Combine([IO.Path]::GetTempPath(),'QuietCli2',$hash,'mutation')
         Get-QuietReportRoot -WorkspaceRoot $workspace -Category 'mutation' -ContinuousIntegration $false |
             Should -BeExactly $expected
+    }
+
+    It 'folds the case of the workspace path on Windows only' {
+        $module=$script:library
+        $lower=[IO.Path]::Combine($TestDrive,'case','workspace')
+        $upper=[IO.Path]::Combine($TestDrive,'case','WORKSPACE')
+        $roots={@((Get-QuietReportRoot -WorkspaceRoot $lower -Category 'tests' -ContinuousIntegration $false),(Get-QuietReportRoot -WorkspaceRoot $upper -Category 'tests' -ContinuousIntegration $false))}
+        $windows=Invoke-QuietTestAsPlatform -Module $module -Platform Windows -ScriptBlock $roots
+        $windows[0]|Should -BeExactly $windows[1]
+        $linux=Invoke-QuietTestAsPlatform -Module $module -Platform Linux -ScriptBlock $roots
+        $linux[0]|Should -Not -BeExactly $linux[1]
     }
 
     It 'separates local report roots for distinct workspaces' {

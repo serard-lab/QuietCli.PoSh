@@ -221,6 +221,15 @@ Describe 'Export-EditorExtensionManifest' {
         $env:ELECTRON_RUN_AS_NODE|Should -BeNullOrEmpty
     }
 
+    It 'keeps only the last eight error lines of a failing CLI' {
+        Mock Invoke-CiProcess -ModuleName EditorExtensions {
+            foreach($index in 1..10){& $OnOutput ([pscustomobject]@{Stream='stderr';Text="error $index"}) $State}
+            [pscustomobject]@{Outcome='Failed';ExitCode=3}
+        }
+        $failure={Export-EditorExtensionManifest $script:cli $target {$true} -RegistryRoot $script:editorHome}|Should -Throw -PassThru
+        $failure.Exception.Message|Should -BeExactly ('EditorCliFailed: exit 3; '+((3..10|ForEach-Object {"error $_"}) -join ' | ')+'; ')
+    }
+
     It 'bounds the CLI output' {
         $script:listed=@(1..8193|ForEach-Object {"p.e$_@1.0.0"})
         {Export-EditorExtensionManifest $script:cli $target {$true} -RegistryRoot $script:editorHome}|Should -Throw -ExpectedMessage '*EditorCliOutputLimitExceeded*'

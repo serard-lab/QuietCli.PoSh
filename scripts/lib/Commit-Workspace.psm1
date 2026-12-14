@@ -312,7 +312,6 @@ function Assert-QuietStagedWorkspaceChecks {
     if($changes.ExitCode -ne 1 -or $changes.Outcome -ne 'Failed'){throw 'CommitWorkspaceIndexUnavailable'}
     $temporaryRoot=[IO.Path]::GetFullPath(([IO.Path]::Combine(([IO.Path]::GetTempPath()),'QuietCli2/commit-index')))
     $snapshot=[IO.Path]::GetFullPath(([IO.Path]::Combine($temporaryRoot,([guid]::NewGuid().ToString('N')))))
-    if(![IO.Path]::IsPathFullyQualified($snapshot) -or !($snapshot.StartsWith($temporaryRoot+[IO.Path]::DirectorySeparatorChar,[StringComparison]::Ordinal))){throw 'CommitWorkspaceSnapshotPathInvalid'}
     [void][IO.Directory]::CreateDirectory($snapshot)
     try{
         $null=Invoke-WorkspaceNative git @('-C',$WorkspaceRoot,'checkout-index','--all',('--prefix='+$snapshot.Replace('\','/')+'/')) $WorkspaceRoot
@@ -480,9 +479,6 @@ function Write-QuietCommitCiPlan {
 
     $temporaryRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
     $snapshot = [IO.Path]::GetFullPath(('quiet-commit-plan-'+[guid]::NewGuid().ToString('N')), $temporaryRoot)
-    if ([IO.Path]::GetDirectoryName($snapshot) -ne [IO.Path]::TrimEndingDirectorySeparator($temporaryRoot)) {
-        throw 'CommitWorkspacePlanSnapshotPathInvalid'
-    }
     $archive = $snapshot+'.tar'
     [void][IO.Directory]::CreateDirectory($snapshot)
     try {

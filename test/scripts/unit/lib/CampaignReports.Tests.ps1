@@ -1,7 +1,7 @@
 #requires -Version 7.6
 BeforeAll {
     Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','TestWorkspace.psm1')) -DisableNameChecking -ErrorAction Stop
-    $null=Import-QuietTestLibrary -Name CampaignReports
+    $script:library = Import-QuietTestLibrary -Name CampaignReports
 }
 
 Describe 'Write-QuietCampaignReport' {
@@ -31,6 +31,16 @@ Describe 'Write-QuietCampaignReport' {
         [IO.File]::ReadAllText($markdown,[Text.Encoding]::UTF8)|Should -BeExactly $text
     }
 
+    It 'leaves out a chart whose every measurement is negative' {
+        $directory=[IO.Path]::Combine($TestDrive,'negative')
+        $json='{"Passed":false,"Incomplete":false,"Seed":1,"Targets":[{"Name":"Broken","Module":"lib/Broken.psm1","Killed":-1,"Survived":-1,"Timeout":-1,"CompileError":-1,"Equivalent":-1,"Cached":-1,"Mutants":-1,"Score":0,"Break":100,"Passed":false},{"Name":"Sound","Module":"lib/Sound.psm1","Killed":2,"Survived":0,"Timeout":0,"CompileError":0,"Equivalent":0,"Cached":0,"Mutants":2,"Score":100,"Break":100,"Passed":true}]}'
+        $null=New-QuietTestFile ([IO.Path]::Combine($directory,'report.json')) $json
+        Write-QuietCampaignReport -Directory $directory -Kind ScriptMutation -Title 'Negative' -Outcome failure
+        $text=[IO.File]::ReadAllText([IO.Path]::Combine($directory,'report.md'),[Text.Encoding]::UTF8)
+        $text|Should -Not -Match '## Broken'
+        $text|Should -Match '## Sound'
+    }
+
     It 'reports a partial run-profile shard using observed outcomes' {
         $directory=[IO.Path]::Combine($TestDrive,'shard')
         $null=New-QuietTestFile ([IO.Path]::Combine($directory,'run-profiles-mutation.json')) '{"Partial":true,"ShardIndex":0,"ShardCount":2,"Results":[{"Outcome":"Killed"},{"Outcome":"Timeout"},{"Outcome":"Killed"}]}'
@@ -44,7 +54,7 @@ Describe 'Write-QuietCampaignReport' {
 
     It 'labels an unsharded Core campaign and omits a chart for absent evidence' {
         $directory=[IO.Path]::Combine($TestDrive,'core')
-        $module=Get-Module CampaignReports
+        $module=$script:library
         & $module {param($path) @(Get-QuietCampaignCharts -Directory $path -Kind Component).Count} $directory|Should -Be 0
         $null=New-QuietTestFile ([IO.Path]::Combine($directory,'run-profiles-mutation.json')) '{"Partial":false,"Results":[{"Outcome":"Killed"}]}'
         Write-QuietCampaignReport -Directory $directory -Kind Component -Title 'Core mutation' -Outcome success

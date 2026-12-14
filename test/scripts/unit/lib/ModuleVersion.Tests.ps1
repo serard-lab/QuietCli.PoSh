@@ -223,6 +223,16 @@ Describe 'Invoke-QuietScriptNewVersion' {
     }
   }
 
+  It 'uses the workspace environment variable as the default root' {
+    $oldWorkspaceRoot = $env:QUIETCLI_WORKSPACE_ROOT
+    try {
+      $env:QUIETCLI_WORKSPACE_ROOT = $root
+      (@(Invoke-QuietScriptNewVersion -Module Core -Bump patch -WhatIf)).Module | Should -BeExactly @('FrenchExDev2.QuietCli.Core.PoSh')
+    } finally {
+      if ($null -eq $oldWorkspaceRoot) { Remove-Item Env:QUIETCLI_WORKSPACE_ROOT -ErrorAction SilentlyContinue } else { $env:QUIETCLI_WORKSPACE_ROOT = $oldWorkspaceRoot }
+    }
+  }
+
   It 'returns the exact planned module names and versions in WhatIf mode' {
     $plan = @(Invoke-QuietScriptNewVersion -WorkspaceRoot $root -Bump patch -WhatIf)
     $plan.Module | Should -BeExactly @('FrenchExDev2.QuietCli.Core.PoSh','FrenchExDev2.QuietCli.Git.PoSh')
@@ -255,5 +265,45 @@ Describe 'Invoke-QuietScriptNewVersion' {
         -Bump patch `
         -WhatIf
     } | Should -Throw -ExpectedMessage '*ModuleVersionFilteringFailure*'
+  }
+}
+
+Describe 'Update-QuietModuleVersionFiles' {
+  BeforeEach {
+    $directory = [IO.Path]::Combine($TestDrive,'files-'+[guid]::NewGuid().ToString('N'))
+    $first = New-QuietTestFile -Path ([IO.Path]::Combine($directory,'First.psd1')) -Text 'X'
+    $second = New-QuietTestFile -Path ([IO.Path]::Combine($directory,'Second.psd1')) -Text 'S'
+    $encoding = [Text.UTF8Encoding]::new($false,$true)
+    $update = {param([object[]]$Changes) & $versionLibrary {param($c,$e) Update-QuietModuleVersionFiles -Changes $c -Encoding $e} $Changes $encoding}
+    $change = {param($Path,$Original,$Updated) [pscustomobject]@{ManifestPath=$Path;OriginalText=$Original;UpdatedText=$Updated}}
+  }
+
+  It 'refuses a manifest that no longer holds its planned original text' {
+    { & $update @((& $change $first 'other' 'Y')) } | Should -Throw -ExpectedMessage "ModuleVersionManifestChanged: $first"
+    [IO.File]::ReadAllText($first) | Should -BeExactly 'X'
+    @([IO.Directory]::GetFiles($directory)).Count | Should -Be 2
+  }
+
+  It 'keeps the original backup of a replaced manifest that changed again before the rollback' {
+    # The second change of First replaces the first one's text, so restoring the first change finds other bytes.
+    $failure = { & $update @((& $change $first 'X' 'Y'), (& $change $first 'Y' 'Z'), (& $change $second 'other' 'T')) } | Should -Throw -PassThru
+    $failure.Exception.Message | Should -BeLike "ModuleVersionRollbackIncomplete: ModuleVersionManifestChanged: $second | Original backups: *First.psd1.*.bak"
+    [IO.File]::ReadAllText($first) | Should -BeExactly 'Y'
+    [IO.File]::ReadAllText($second) | Should -BeExactly 'S'
+  }
+
+  It 'copies the manifest mode to the staged file on a Unix host' {
+    $failure = Invoke-QuietTestAsPlatform -Module $versionLibrary -Platform Linux -ScriptBlock {
+      try { & $update @((& $change $first 'X' 'Y')); $null } catch { $_ }
+    }
+    if ($IsWindows) {
+      $failure.Exception.GetBaseException() | Should -BeOfType ([PlatformNotSupportedException])
+      [IO.File]::ReadAllText($first) | Should -BeExactly 'X'
+      @([IO.Directory]::GetFiles($directory)).Count | Should -Be 2
+    }
+    else {
+      $failure | Should -BeNullOrEmpty
+      [IO.File]::ReadAllText($first) | Should -BeExactly 'Y'
+    }
   }
 }

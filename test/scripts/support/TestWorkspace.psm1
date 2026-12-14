@@ -101,4 +101,115 @@ function Invoke-QuietTestScript {
     }finally{$process.Dispose()}
 }
 
-Export-ModuleMember -Function Get-QuietTestScriptsRoot,Get-QuietTestWorkspaceRoot,Import-QuietTestLibrary,New-QuietTestFile,Copy-QuietTestDirectory,Invoke-QuietTestScript
+function Invoke-QuietTestAsPlatform {
+    <#
+    .SYNOPSIS
+    Runs a script block while one imported library sees another platform through $IsWindows, $IsLinux and $IsMacOS.
+    .DESCRIPTION
+    The three automatic variables are shadowed in the module's script scope only, then restored, even after a failure.
+    Other modules, Pester and the test itself keep the real platform. Real platform APIs keep their behaviour: a Unix
+    file mode call still fails on Windows, which a test can then observe.
+    .PARAMETER Module
+    Library module returned by Import-QuietTestLibrary.
+    .PARAMETER Platform
+    Platform the module sees.
+    .PARAMETER ScriptBlock
+    Test body; its output is returned.
+    #>
+    param([Parameter(Mandatory)][Management.Automation.PSModuleInfo]$Module,[Parameter(Mandatory)][ValidateSet('Windows','Linux','MacOS')][string]$Platform,[Parameter(Mandatory)][scriptblock]$ScriptBlock)
+    $set={param($Windows,$Linux,$MacOS)
+        Set-Variable -Name IsWindows -Value $Windows -Force -Scope Script
+        Set-Variable -Name IsLinux -Value $Linux -Force -Scope Script
+        Set-Variable -Name IsMacOS -Value $MacOS -Force -Scope Script
+    }
+    $real=@($IsWindows,$IsLinux,$IsMacOS)
+    & $Module $set ($Platform -ceq 'Windows') ($Platform -ceq 'Linux') ($Platform -ceq 'MacOS')
+    try{& $ScriptBlock}finally{& $Module $set $real[0] $real[1] $real[2]}
+}
+
+function Start-QuietTestHttpResponder {
+    <#
+    .SYNOPSIS
+    Answers a fixed number of HTTP requests on a loopback port with one status and body, so a real HTTP client runs offline.
+    .PARAMETER StatusCode
+    Status code of every answer.
+    .PARAMETER Body
+    Bytes of every answer body.
+    .PARAMETER Requests
+    Requests answered before the responder stops accepting.
+    .PARAMETER Headers
+    Additional response headers, one name and value each.
+    #>
+    param([int]$StatusCode = 200, [byte[]]$Body = [byte[]]::new(0), [ValidateRange(1, 100)][int]$Requests = 1, [hashtable]$Headers = @{})
+    $extra = -join @(foreach ($name in $Headers.Keys) { $name + ': ' + $Headers[$name] + "`r`n" })
+    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+    $listener.Start()
+    $shell = [powershell]::Create()
+    $null = $shell.AddScript({
+        param($Listener, [int]$Status, [byte[]]$Payload, [int]$Count, [string]$Extra)
+        for ($index = 0; $index -lt $Count; $index++) {
+            $client = $Listener.AcceptTcpClient()
+            try {
+                $stream = $client.GetStream()
+                $reader = [IO.StreamReader]::new($stream, [Text.Encoding]::ASCII, $false, 1024, $true)
+                while ($reader.ReadLine()) { }
+                $head = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 $Status Fixture`r`nContent-Length: $($Payload.Length)`r`nConnection: close`r`n$Extra`r`n")
+                $stream.Write($head, 0, $head.Length)
+                if ($Payload.Length) { $stream.Write($Payload, 0, $Payload.Length) }
+                $stream.Flush()
+            }
+            finally { $client.Dispose() }
+        }
+    }).AddArgument($listener).AddArgument($StatusCode).AddArgument($Body).AddArgument($Requests).AddArgument($extra)
+    $pending = $shell.BeginInvoke()
+    [pscustomobject]@{ Uri = 'http://127.0.0.1:' + $listener.LocalEndpoint.Port + '/'; Listener = $listener; Shell = $shell; Pending = $pending }
+}
+
+function Stop-QuietTestHttpResponder {
+    <#
+    .SYNOPSIS
+    Stops a responder from Start-QuietTestHttpResponder and releases its port and runspace.
+    .PARAMETER Responder
+    Object returned by Start-QuietTestHttpResponder.
+    #>
+    param([Parameter(Mandatory)]$Responder)
+    try { $Responder.Listener.Stop() }
+    finally {
+        try { $null = $Responder.Shell.Stop() } catch { Write-Verbose ('Responder already stopped: ' + $_.Exception.Message) }
+        $Responder.Shell.Dispose()
+    }
+}
+
+function Use-QuietTestFunctionDouble {
+    <#
+    .SYNOPSIS
+    Replaces commands inside one loaded library instance while an action runs, then restores them.
+    .DESCRIPTION
+    Mock -ModuleName refuses a module name that several loaded instances share, which happens when other libraries load
+    their own copy. Each double is a uniquely named global function behind a script-scope alias of the replaced name, so
+    that a dynamic module the library calls through, which resolves the alias, still finds its target. An alias
+    wins over the library's own functions and over commands it imports, even when it imports them again during the
+    action. Both are removed even when the action throws.
+    .PARAMETER Module
+    Library instance whose commands are replaced, for example the result of Import-QuietTestLibrary.
+    .PARAMETER Doubles
+    Command name to replacement body.
+    .PARAMETER Action
+    Runs while the doubles are in place; its output is returned.
+    #>
+    param([Parameter(Mandatory)][psmoduleinfo]$Module,[Parameter(Mandatory)][hashtable]$Doubles,[Parameter(Mandatory)][scriptblock]$Action)
+    $installed=[Collections.Generic.List[string[]]]::new()
+    try{
+        foreach($name in @($Doubles.Keys)){
+            if([string]$name -notmatch '^[A-Za-z][A-Za-z0-9-]*$'){throw "QuietTestDoubleNameInvalid: $name"}
+            $target='QuietTestDouble'+[guid]::NewGuid().ToString('N')
+            & $Module ([scriptblock]::Create('param($Body) if(Get-Alias -Name '+$name+' -Scope Script -ErrorAction Ignore){throw ''QuietTestDoubleAliasExists: '+$name+'''}; ${function:global:'+$target+'}=$Body; Set-Alias -Name '+$name+' -Value '+$target+' -Scope Script')) $Doubles[$name]
+            $installed.Add([string[]]@($name,$target))
+        }
+        & $Action
+    }finally{
+        foreach($pair in $installed){& $Module ([scriptblock]::Create('Remove-Alias -Name '+$pair[0]+' -Scope Script -Force; Remove-Item -LiteralPath function:'+$pair[1]))}
+    }
+}
+
+Export-ModuleMember -Function Get-QuietTestScriptsRoot,Get-QuietTestWorkspaceRoot,Import-QuietTestLibrary,New-QuietTestFile,Copy-QuietTestDirectory,Invoke-QuietTestScript,Invoke-QuietTestAsPlatform,Start-QuietTestHttpResponder,Stop-QuietTestHttpResponder,Use-QuietTestFunctionDouble

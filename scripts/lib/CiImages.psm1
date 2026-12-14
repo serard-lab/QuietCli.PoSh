@@ -121,7 +121,7 @@ function Get-QuietModuleContainerfile {
     .PARAMETER DefaultCoreImage
     Content-addressed local parent reference, required when a stage inherits CORE_IMAGE.
     #>
-  param([Parameter(Mandatory)][ValidateSet('debian','alpine')][string]$Platform,[Parameter(Mandatory)][string]$Objective,[Parameter(Mandatory)][object[]]$Stages,[string]$DefaultCoreImage)
+  param([Parameter(Mandatory)][ValidateSet('debian','alpine')][string]$Platform,[Parameter(Mandatory)][string]$Objective,[Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Stages,[string]$DefaultCoreImage)
   $manager=if($Platform -ceq 'debian') {'apt'}else {'apk'}
   $cacheMount=if($Platform -ceq 'debian') {'--mount=type=cache,target=/var/cache/apt,sharing=locked --mount=type=cache,target=/var/lib/apt,sharing=locked'}else {'--mount=type=cache,target=/var/cache/apk,sharing=locked'}
   $stageNames=@($Stages|ForEach-Object {$_.Name})
@@ -310,8 +310,7 @@ function Get-QuietCiRegistryDigest {
     #>
   param($Plan,[AllowEmptyString()][string]$Token,[string]$Actor,[switch]$IncludeConfiguration,[Net.Http.HttpClient]$HttpClient)
   $ownsClient=$null -eq $HttpClient
-  $client=if($ownsClient) {[Net.Http.HttpClient]::new()}else {$HttpClient}
-  if($ownsClient) {$client.Timeout=[TimeSpan]::FromSeconds(45);$client.MaxResponseContentBufferSize=1MB}
+  $client=if($ownsClient) {New-QuietCiRegistryHttpClient}else {$HttpClient}
   try {
     if($Token) {$basic=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Actor+':'+$Token));$client.DefaultRequestHeaders.Authorization=[Net.Http.Headers.AuthenticationHeaderValue]::new('Basic',$basic)}
     $response=$client.GetAsync('https://ghcr.io/token?service=ghcr.io&scope=repository:'+$Plan.RegistryPath+':pull').GetAwaiter().GetResult()
@@ -362,6 +361,16 @@ function Get-QuietCiRegistryDigest {
       return $digest
     }finally {$response.Dispose()}
   }finally {if($ownsClient) {$client.Dispose()}}
+}
+function New-QuietCiRegistryHttpClient {
+    <#
+    .SYNOPSIS
+    Creates the private registry transport: 45 s timeout and 1 MB response buffer; the caller disposes it.
+    #>
+  $client=[Net.Http.HttpClient]::new()
+  $client.Timeout=[TimeSpan]::FromSeconds(45)
+  $client.MaxResponseContentBufferSize=1MB
+  $client
 }
 function Read-QuietCiRegistryDocument {
     <#

@@ -219,6 +219,42 @@ function Invoke-ScriptAnalyzer {
         }
     }
 
+    Context 'worker process doubles' {
+        BeforeEach {
+            $script:workerDouble = @{ Exited = $true; ExitCode = 0; KillError = $null; Started = $null }
+            Mock Start-Process -ModuleName 'Test-ScriptAnalysis' {
+                $script:workerDouble.Started = $PesterBoundParameters.Clone()
+                $worker = [pscustomobject]@{ ExitCode = $script:workerDouble.ExitCode }
+                $worker | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value { if ($args.Count) { $script:workerDouble.Exited } }
+                $worker | Add-Member -MemberType ScriptMethod -Name Kill -Value { throw $script:workerDouble.KillError }
+                $worker
+            }
+        }
+
+        It 'starts the analyzer runner of a Unix host without a window style' {
+            $files = @(New-AnalysisRequestFiles $root @('Get-Thing.ps1'))
+            Invoke-QuietTestAsPlatform -Module $analysisModule -Platform Linux -ScriptBlock {
+                Invoke-QuietScriptAnalysisProcess @common -Version '9.8.7' -Files $files -TimeoutSeconds 120
+            }
+            $workerDouble.Started.FilePath | Should -BeExactly ([IO.Path]::Combine($PSHOME, 'pwsh'))
+            $workerDouble.Started.ContainsKey('WindowStyle') | Should -BeFalse
+        }
+
+        It 'reports the timeout when the late worker cannot be killed' {
+            $workerDouble.Exited = $false
+            $workerDouble.KillError = 'already stopped'
+            $files = @(New-AnalysisRequestFiles $root @('Get-Thing.ps1'))
+            { Invoke-QuietScriptAnalysisProcess @common -Version '9.8.7' -Files $files -TimeoutSeconds 5 } | Should -Throw -ExpectedMessage 'ScriptAnalysisTimeout: 5s; see *'
+        }
+
+        It 'reports a failed worker without a standard error log' {
+            $workerDouble.ExitCode = 3
+            $files = @(New-AnalysisRequestFiles $root @('Get-Thing.ps1'))
+            $failure = { Invoke-QuietScriptAnalysisProcess @common -Version '9.8.7' -Files $files -TimeoutSeconds 5 } | Should -Throw -PassThru
+            $failure.Exception.Message | Should -BeLike 'ScriptAnalysisWorkerFailed: exit 3; see *; '
+        }
+    }
+
     It 'stops a worker that exceeds its deadline' {
         $files = @(New-AnalysisRequestFiles $root @('slow.ps1'))
         $started = [Diagnostics.Stopwatch]::StartNew()

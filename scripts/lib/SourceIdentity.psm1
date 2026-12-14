@@ -95,8 +95,10 @@ function Get-QuietBinaryInputs {
             $include=$reference.GetAttribute('Include')
             if($include -match '[$*?;]'){throw ('BinaryInputExpressionUnsupported: '+$include)}
             $dependency=[IO.Path]::GetFullPath(([IO.Path]::Combine($directory,$include)))
+            # A referenced project is checked when it is taken from the stack, like the selected project.
+            if($reference.Name -ceq 'ProjectReference'){$pending.Push($dependency);continue}
             if(!$dependency.StartsWith($workspace,[StringComparison]::OrdinalIgnoreCase)){throw 'BinaryInputOutsideWorkspace'}
-            if($reference.Name -ceq 'ProjectReference'){$pending.Push($dependency)}else{[void]$roots.Add((Split-Path $dependency -Parent))}
+            [void]$roots.Add((Split-Path $dependency -Parent))
         }
     }
     $files=foreach($root in $roots){foreach($file in Get-QuietSourceFiles $root){$file.Path=[IO.Path]::GetRelativePath($WorkspaceRoot,((Resolve-QuietWorkspacePath -WorkspaceRoot $root -RelativePath $file.Path))).Replace('\','/');$file}}

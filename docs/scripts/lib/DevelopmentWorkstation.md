@@ -40,6 +40,7 @@ checksum/download/extraction helpers. No Cargo or fallback runtime is involved.
 - `global.json`, `build/development-workstation.lock.json`, `build/ci-images.lock.json`,
   `build/zig.lock.json` and Git metadata locks.
 - `RunToolCache.psm1`, `Initialize-Profilers.ps1`, and editor-extension synchronization.
+- Host facts come from small helpers that tests replace: `Get-DevelopmentNativeArchitecture` (refuses a process architecture that differs from the OS architecture with `WorkstationRequiresNativePowerShell`), `Get-DevelopmentWindowsBuild`, `Test-DevelopmentAdministrator`, and `Get-DevelopmentOsReleasePath` (`/etc/os-release`).
 - Host-specific native tools: package managers, Git, tar, Podman and Windows WSL/WinGet as selected.
 - wrkflw 0.8.0 official release archives: `win-x64`, `linux-x64`, `linux-arm64`, `linux-musl-x64`.
   Windows ARM64 and musl ARM64 have no reviewed native artifact; their workflow component must

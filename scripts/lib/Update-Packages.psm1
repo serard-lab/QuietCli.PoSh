@@ -149,11 +149,30 @@ function Invoke-QuietPackageParallel {
     )
     if (-not $InputObject.Count) { return }
     $definition = (Get-Command -Name $Command -CommandType Function -ErrorAction Stop).ScriptBlock.ToString()
-    $InputObject | ForEach-Object -ThrottleLimit $ThrottleLimit -Parallel {
-        Set-Item -LiteralPath ('function:' + $using:Command) -Value ([scriptblock]::Create($using:definition))
-        $parameters = $_
-        & $using:Command @parameters
-    }
+    # Each runspace receives the text of Invoke-QuietPackageParallelItem, so the code it runs is the tested function.
+    $item = (Get-Command -Name Invoke-QuietPackageParallelItem -CommandType Function -ErrorAction Stop).ScriptBlock.ToString()
+    $worker = [scriptblock]::Create('$entry = $_; & {' + $item + '} -Command $entry.Command -Definition $entry.Definition -Parameters $entry.Parameters')
+    @(foreach ($parameters in $InputObject) { @{ Command = $Command; Definition = $definition; Parameters = $parameters } }) |
+        ForEach-Object -ThrottleLimit $ThrottleLimit -Parallel $worker
+}
+
+function Invoke-QuietPackageParallelItem {
+    <#
+    .SYNOPSIS
+    Defines one module function from its text in the current runspace and calls it with one parameter set.
+    .DESCRIPTION
+    The body of every parallel runspace of Invoke-QuietPackageParallel, which sends its text; the definition
+    is local to this call.
+    .PARAMETER Command
+    Name of the function to define and call.
+    .PARAMETER Definition
+    Text of the function body.
+    .PARAMETER Parameters
+    Parameters splatted onto the function.
+    #>
+    param([Parameter(Mandatory)][string]$Command, [Parameter(Mandatory)][string]$Definition, [Parameter(Mandatory)][hashtable]$Parameters)
+    Set-Item -LiteralPath ('function:' + $Command) -Value ([scriptblock]::Create($Definition))
+    & $Command @Parameters
 }
 
 function Resolve-QuietDotNet {

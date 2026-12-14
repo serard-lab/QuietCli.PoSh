@@ -247,6 +247,13 @@ Describe 'Invoke-QuietScriptNewQuietPreviewTag' {
             else { { Invoke-PreviewTag } | Should -Throw -ExpectedMessage 'PreviewTagWorkspaceMustBeRepositoryRoot' }
         }
 
+        It 'compares the root ordinally on a Unix host' {
+            $world.Toplevel = $workspace.ToUpperInvariant()
+            Invoke-QuietTestAsPlatform -Module $tagModule -Platform Linux -ScriptBlock {
+                { Invoke-PreviewTag } | Should -Throw -ExpectedMessage 'PreviewTagWorkspaceMustBeRepositoryRoot'
+            }
+        }
+
         It 'resolves a relative checkout against the current location' {
             Push-Location -LiteralPath $TestDrive
             try { $result = Invoke-PreviewTag @{ WorkspaceRoot = [IO.Path]::GetFileName($workspace) } }
@@ -402,5 +409,20 @@ Describe 'Invoke-QuietScriptNewQuietPreviewTag' {
             if ($Throws) { { Invoke-PreviewTag @{ PushTag = @('a/v1') } } | Should -Throw -ExpectedMessage 'ReleaseGitMetadataLimitExceeded' }
             else { $null = Invoke-PreviewTag @{ PushTag = @('a/v1') }; $flowResult.HasOutput | Should -BeTrue }
         }
+    }
+}
+
+Describe 'Invoke-QuietPreviewCommitWorkspace' {
+    It 'runs Commit-Workspace.ps1 of the script directory without staging anything else' {
+        $scripts = [IO.Path]::Combine($TestDrive, 'commit-' + [guid]::NewGuid().ToString('N'))
+        $record = [IO.Path]::Combine($scripts, 'call.txt')
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($scripts, 'Commit-Workspace.ps1')) -Text @"
+[CmdletBinding(SupportsShouldProcess)]param([string]`$WorkspaceRoot,[switch]`$NoAll,[string]`$Message)
+[IO.File]::WriteAllText('$($record.Replace("'", "''"))',(`$WorkspaceRoot+'|'+[bool]`$NoAll+'|'+`$Message+'|'+`$ConfirmPreference))
+'ignored output'
+"@
+        $output = & $tagModule { param($Directory) Invoke-QuietPreviewCommitWorkspace -ScriptDirectory $Directory -WorkspaceRoot 'C:/ws' -Message 'Release 1.2.3' } $scripts
+        $output | Should -BeNullOrEmpty
+        [IO.File]::ReadAllText($record) | Should -BeExactly 'C:/ws|True|Release 1.2.3|None'
     }
 }

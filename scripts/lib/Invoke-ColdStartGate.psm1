@@ -55,9 +55,9 @@ Optional log file.
 param(
     [Parameter(Mandatory)][string]$CandidateModule,
     [ValidateNotNullOrEmpty()][string]$CandidateLabel = 'candidate',
-    [string]$BaselineModule = ([IO.Path]::Combine((Split-Path ([IO.Path]::GetDirectoryName($PSScriptRoot)) -Parent),'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psd1')),
+    [string]$BaselineModule,
     [ValidateNotNullOrEmpty()][string]$ProfileName = 'coldstart-100',
-    [string]$ArtifactsDirectory = ([IO.Path]::Combine((Split-Path ([IO.Path]::GetDirectoryName($PSScriptRoot)) -Parent),'artifacts/coldstart')),
+    [string]$ArtifactsDirectory,
     [ValidateRange(1, 365)][int]$MaxAgeDays = 14,
     [switch]$Force,
     [switch]$SkipAaControl,
@@ -66,11 +66,15 @@ param(
     [ValidateSet('Trace', 'Debug', 'Info', 'Warn', 'Error', 'Off')][string]$LogLevel = 'Info',
     [string]$LogPath
 )
+# The checkout defaults are computed in the body, where coverage measures them.
+$repository = Split-Path ([IO.Path]::GetDirectoryName($PSScriptRoot)) -Parent
+if (!$PSBoundParameters.ContainsKey('BaselineModule')) { $BaselineModule = [IO.Path]::Combine($repository,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psd1') }
+if (!$PSBoundParameters.ContainsKey('ArtifactsDirectory')) { $ArtifactsDirectory = [IO.Path]::Combine($repository,'artifacts/coldstart') }
 if(!$PSCmdlet.ShouldProcess(([IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot,'../Invoke-ColdStartGate.ps1'))),'Execute automation: Invoke-ColdStartGate')){return}
 $ErrorActionPreference = 'Stop'
 foreach ($module in 'RunEncoding', 'RunFormat') { Import-Module ([IO.Path]::Combine(([IO.Path]::GetDirectoryName($PSScriptRoot)),"lib/$module.psm1")) -DisableNameChecking -ErrorAction Stop }
 $logger = New-RunLogger -Level $LogLevel -Component 'coldstart-gate' -LogPath $LogPath
-$runProfileScript = [IO.Path]::Combine(([IO.Path]::GetDirectoryName($PSScriptRoot)),'Invoke-RunProfile.ps1')
+$runProfileScript = Get-QuietColdStartRunProfileScript
 
 function Get-ColdStartMachineKey {
     <#
@@ -127,8 +131,7 @@ function Get-ColdStartAaDisplayVerdict {
     Raw verdict from Get-RunVerdict (stored as-is in the A/A control's JSON; only this display label changes).
     #>
     param([Parameter(Mandatory)][string]$Verdict)
-    if ($Verdict -eq 'inconclusive') { return 'conclusive' }
-    return $Verdict
+    return $Verdict -replace '^inconclusive$', 'conclusive'
 }
 
 function Assert-ColdStartNoiseFloor {
@@ -185,4 +188,12 @@ $logger.Info("A/B result written to $abPath")
 foreach ($line in (Format-RunCounters $logger.Snapshot())) { $logger.Info($line) }
 
 }
+function Get-QuietColdStartRunProfileScript {
+    <#
+    .SYNOPSIS
+    Returns the profile runner of both measurements; a function so a test can run a fixture instead.
+    #>
+    [IO.Path]::Combine(([IO.Path]::GetDirectoryName($PSScriptRoot)),'Invoke-RunProfile.ps1')
+}
+
 Export-ModuleMember -Function 'Invoke-QuietScriptInvokeColdStartGate'

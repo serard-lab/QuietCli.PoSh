@@ -161,6 +161,13 @@ Describe 'Invoke-QuietScriptInvokeQuietRelease' {
             else { { Invoke-Release } | Should -Throw -ExpectedMessage 'ReleaseFlowWorkspaceMustBeRepositoryRoot' }
         }
 
+        It 'compares the root ordinally on a Unix host' {
+            $script:toplevel = $workspace.ToUpperInvariant()
+            Invoke-QuietTestAsPlatform -Module $releaseModule -Platform Linux -ScriptBlock {
+                { Invoke-Release } | Should -Throw -ExpectedMessage 'ReleaseFlowWorkspaceMustBeRepositoryRoot'
+            }
+        }
+
         It 'resolves a relative checkout against the current location' {
             Push-Location -LiteralPath $TestDrive
             try { $null = Invoke-QuietScriptInvokeQuietRelease -WorkspaceRoot ([IO.Path]::GetFileName($workspace)) -Version '1.2.3' -Confirm:$false }
@@ -261,6 +268,22 @@ Describe 'Invoke-QuietScriptInvokeQuietRelease' {
             { Invoke-Release } | Should -Throw -ExpectedMessage 'ReleaseUnrelatedChangesBeforeCommit'
             $gitCalls[-1].Arguments | Should -BeExactly @('diff', '--name-only', 'HEAD')
             @($gitCalls | Where-Object { $_.Arguments[0] -ceq 'add' }).Count | Should -Be 0
+        }
+
+        It 'runs the checked commit entry point of the scripts directory after staging the release paths' {
+            # An empty message stops Commit-Workspace.ps1 at parameter binding, before any effect.
+            $script:gitReplies['diff'] = @('src/a.psd1')
+            $script:flowAction = { param($flow) & $flow.CommitCommand $workspace '' @('src/a.psd1') }
+            $failure = { Invoke-Release } | Should -Throw -PassThru
+            $failure.Exception.Message | Should -Match 'Message'
+            @($gitCalls | Where-Object { $_.Arguments[0] -ceq 'add' }).Count | Should -Be 1
+        }
+
+        It 'runs the push entry point of the scripts directory for a release branch' {
+            # A branch name with a space stops Push-Workspace.ps1 at parameter binding, before any effect.
+            $script:flowAction = { param($flow) & $flow.PushBranchCommand $workspace 'origin' 'release/not valid' }
+            $failure = { Invoke-Release } | Should -Throw -PassThru
+            $failure.Exception.Message | Should -Match 'Branch'
         }
 
         It 'refuses a changed path differing from a release path only by case' {

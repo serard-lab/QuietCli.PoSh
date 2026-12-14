@@ -41,6 +41,17 @@ Describe 'Get-ModuleWorkstationCacheRoot' {
     }
 }
 
+Describe 'Get-ModuleWorkstationCacheRoot on each platform' {
+    It 'uses the per-user cache of <Platform>' -ForEach @(@{Platform='Windows'},@{Platform='Linux'}) {
+        $saved = $env:LOCALAPPDATA
+        try {
+            $env:LOCALAPPDATA = [IO.Path]::Combine($TestDrive, 'local')
+            $expected = if ($Platform -ceq 'Windows') { [IO.Path]::Combine($env:LOCALAPPDATA, 'QuietCli2/modules') } else { [IO.Path]::Combine($HOME, '.local/share/QuietCli2/modules') }
+            Invoke-QuietTestAsPlatform -Module $script:moduleWorkstation -Platform $Platform -ScriptBlock { Get-ModuleWorkstationCacheRoot } | Should -BeExactly $expected
+        } finally { $env:LOCALAPPDATA = $saved }
+    }
+}
+
 Describe 'Get-ModuleWorkstationStatus' {
     BeforeEach {
         $script:commands = [Collections.Generic.List[string]]::new()

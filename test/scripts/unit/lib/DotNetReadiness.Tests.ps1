@@ -284,12 +284,25 @@ Describe 'Get-DotNetReadiness' {
         $check.Platforms|Should -Be @('linux/amd64')
     }
 
+    It 'reports a config blob that <Case> as Unknown' -ForEach @(
+        @{Case='fails';Blob=[pscustomobject]@{StatusCode=500;Body='';Digest=$null};Detail='Config returned HTTP 500.'}
+        @{Case='has no platform';Blob=[pscustomobject]@{StatusCode=200;Body='{"os":"linux"}';Digest=$null};Detail='Missing image config platform.'}
+    ) {
+        $config='sha256:'+('d'*64)
+        $script:responses['https://mcr.microsoft.com/v2/dotnet/sdk/manifests/11.0']=[pscustomobject]@{StatusCode=200;Body=(@{schemaVersion=2;config=@{digest=$config}}|ConvertTo-Json);Digest=$null}
+        $script:responses["https://mcr.microsoft.com/v2/dotnet/sdk/blobs/$config"]=$Blob
+        $check=(& $script:select (Get-DotNetReadiness -Rid 'linux-x64' -SkipLocal -Confirm:$false) 'Image' 'mcr.microsoft.com/dotnet/sdk:11.0')[0]
+        $check.Status|Should -BeExactly 'Unknown'
+        $check.Detail|Should -BeExactly $Detail
+    }
+
     It 'classifies an image manifest that <Case> as <Status>' -ForEach @(
         @{Case='is absent';Status='Missing';Response=[pscustomobject]@{StatusCode=404;Body='';Digest=$null}}
         @{Case='fails';Status='Unknown';Response=[pscustomobject]@{StatusCode=500;Body='';Digest=$null}}
         @{Case='has another schema';Status='Unknown';Response=[pscustomobject]@{StatusCode=200;Body='{"schemaVersion":1}';Digest=$null}}
         @{Case='has an invalid child digest';Status='Unknown';Response=[pscustomobject]@{StatusCode=200;Body='{"schemaVersion":2,"manifests":[{"digest":"md5:1"}]}';Digest=$null}}
         @{Case='has no platform';Status='Unknown';Response=[pscustomobject]@{StatusCode=200;Body='{"schemaVersion":2,"layers":[]}';Digest=$null}}
+        @{Case='lists children without platforms';Status='Unknown';Response=[pscustomobject]@{StatusCode=200;Body=('{"schemaVersion":2,"manifests":[{"digest":"sha256:'+('e'*64)+'"}]}');Digest=$null}}
     ) {
         $script:responses['https://mcr.microsoft.com/v2/dotnet/aspnet/manifests/11.0']=$Response
         $report=Get-DotNetReadiness -Rid 'linux-x64' -SkipLocal -Confirm:$false
@@ -468,5 +481,38 @@ Describe 'Invoke-DotNetContainerPull' {
     It 'names the image, the platform and the runtime under WhatIf' {
         $text=& $script:whatIfText {Invoke-DotNetContainerPull -ContainerRuntime podman -Image 'mcr.microsoft.com/dotnet/sdk:11.0' -Platform 'linux/arm64' -WhatIf}
         $text|Should -Match ([regex]::Escape('"Pull image using podman" on target "mcr.microsoft.com/dotnet/sdk:11.0 (linux/arm64)"'))
+    }
+}
+
+Describe 'DotNet readiness HTTP transport' {
+    It 'refuses evidence that is not HTTPS before sending anything' {
+        Mock Send-DotNetReadinessRequest -ModuleName DotNetReadiness {throw 'UnexpectedRequest'}
+        {& $script:readiness {Invoke-DotNetReadinessHttp -Uri 'http://mcr.microsoft.com/v2/'}}|Should -Throw -ExpectedMessage 'Only HTTPS evidence is accepted.'
+    }
+
+    It 'forwards accepted evidence with its method and timeout' {
+        Mock Send-DotNetReadinessRequest -ModuleName DotNetReadiness {[pscustomobject]@{Uri=[string]$Uri;Method=$Method;Timeout=$TimeoutSeconds}}
+        $sent=& $script:readiness {Invoke-DotNetReadinessHttp -Uri 'https://mcr.microsoft.com/v2/' -Method HEAD -TimeoutSeconds 7}
+        $sent.Uri|Should -BeExactly 'https://mcr.microsoft.com/v2/'
+        $sent.Method|Should -BeExactly 'HEAD'
+        $sent.Timeout|Should -Be 7
+    }
+
+    It 'returns the status, body and registry digest of a GET' {
+        $responder=Start-QuietTestHttpResponder -StatusCode 200 -Body ([Text.Encoding]::UTF8.GetBytes('{"schemaVersion":2}')) -Headers @{'Docker-Content-Digest'=('sha256:'+('f'*64))}
+        try{$response=& $script:readiness {param($value) Send-DotNetReadinessRequest -Uri $value -Method GET -TimeoutSeconds 20} ($responder.Uri+'manifest')}
+        finally{Stop-QuietTestHttpResponder $responder}
+        $response.StatusCode|Should -Be 200
+        $response.Body|Should -BeExactly '{"schemaVersion":2}'
+        $response.Digest|Should -BeExactly ('sha256:'+('f'*64))
+    }
+
+    It 'reads neither body nor digest from a HEAD without one' {
+        $responder=Start-QuietTestHttpResponder -StatusCode 404
+        try{$response=& $script:readiness {param($value) Send-DotNetReadinessRequest -Uri $value -Method HEAD -TimeoutSeconds 20} ($responder.Uri+'archive')}
+        finally{Stop-QuietTestHttpResponder $responder}
+        $response.StatusCode|Should -Be 404
+        $response.Body|Should -BeExactly ''
+        $response.Digest|Should -BeNullOrEmpty
     }
 }

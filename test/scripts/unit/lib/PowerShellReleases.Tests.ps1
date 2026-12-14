@@ -99,6 +99,37 @@ Describe 'PowerShell release HTTP boundary' {
     ) {
         {& $script:module {param($value) Invoke-QuietPowerShellReleaseHttp $value} $Uri}|Should -Throw -ExpectedMessage 'PowerShellReleaseSourceUntrusted'
     }
+
+    It 'sends a trusted <Method> request through the transport' -ForEach @(@{Method='GET'},@{Method='HEAD'}) {
+        Mock Send-QuietPowerShellReleaseRequest -ModuleName PowerShellReleases {[pscustomobject]@{Uri=[string]$Uri;Method=$Method}}
+        $sent=& $script:module {param($value) Invoke-QuietPowerShellReleaseHttp 'https://api.nuget.org/v3/index.json' $value} $Method
+        $sent.Uri|Should -BeExactly 'https://api.nuget.org/v3/index.json'
+        $sent.Method|Should -BeExactly $Method
+    }
+
+    It 'defaults to GET' {
+        Mock Send-QuietPowerShellReleaseRequest -ModuleName PowerShellReleases {$Method}
+        & $script:module {Invoke-QuietPowerShellReleaseHttp 'https://github.com/PowerShell/PowerShell'}|Should -BeExactly 'GET'
+    }
+}
+
+Describe 'Send-QuietPowerShellReleaseRequest' {
+    It 'returns the status, body and length of a GET' {
+        $responder=Start-QuietTestHttpResponder -StatusCode 200 -Body ([Text.Encoding]::ASCII.GetBytes('evidence'))
+        try{$response=& $script:module {param($value) Send-QuietPowerShellReleaseRequest -Uri $value -Method GET} ($responder.Uri+'index')}
+        finally{Stop-QuietTestHttpResponder $responder}
+        $response.Status|Should -Be 200
+        [Text.Encoding]::ASCII.GetString($response.Bytes)|Should -BeExactly 'evidence'
+        $response.Length|Should -Be 8
+    }
+
+    It 'reads no body for a HEAD' {
+        $responder=Start-QuietTestHttpResponder -StatusCode 404
+        try{$response=& $script:module {param($value) Send-QuietPowerShellReleaseRequest -Uri $value -Method HEAD} ($responder.Uri+'missing')}
+        finally{Stop-QuietTestHttpResponder $responder}
+        $response.Status|Should -Be 404
+        @($response.Bytes).Count|Should -Be 0
+    }
 }
 
 Describe 'PowerShell release resolution' {

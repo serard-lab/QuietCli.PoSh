@@ -36,6 +36,23 @@ Describe 'Test-QuietPowerShellSources' {
         @($result.Errors|Where-Object {$_ -like 'PowerShell syntax: Broken.ps1: *'})|Should -HaveCount 1
     }
 
+    It 'walks nested source directories' {
+        $null=New-QuietTestFile ([IO.Path]::Combine($root,'src','Mod','Private','Get-Private.ps1')) "function Get-Private {`n$help`n}`n"
+        $result=Test-QuietPowerShellSources -WorkspaceRoot $root
+        $result.Files|Should -Be 3
+        $result.Functions|Should -Be 3
+    }
+
+    It 'rejects a linked source directory' {
+        $target=[IO.Path]::Combine($TestDrive,'link-target-'+[guid]::NewGuid().ToString('N'))
+        [void][IO.Directory]::CreateDirectory($target)
+        $link=[IO.Path]::Combine($root,'src','Mod','Linked')
+        if($IsWindows){$null=New-Item -ItemType Junction -Path $link -Target $target}else{$null=New-Item -ItemType SymbolicLink -Path $link -Target $target}
+        $result=Test-QuietPowerShellSources -WorkspaceRoot $root
+        $result.State|Should -BeExactly 'Error'
+        $result.Errors|Should -Contain ('PowerShellSourceLinkRejected: '+$link)
+    }
+
     It 'rejects a source that is not valid UTF-8' {
         [IO.File]::WriteAllBytes([IO.Path]::Combine($root,'scripts','Latin1.ps1'),[byte[]](0x23,0xE9,0x0A))
         {Test-QuietPowerShellSources -WorkspaceRoot $root}|Should -Throw

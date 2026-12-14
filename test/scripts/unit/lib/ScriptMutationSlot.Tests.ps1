@@ -1,7 +1,7 @@
 #requires -Version 7.6
 BeforeAll {
   Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','TestWorkspace.psm1')) -Force -DisableNameChecking -ErrorAction Stop
-  $null=Import-QuietTestLibrary -Name ScriptMutationSlot
+  $script:slotLibrary=Import-QuietTestLibrary -Name ScriptMutationSlot
   # Process double: records Kill and WaitForExit; Exits decides whether WaitForExit ends the process.
   $newProcess={param([bool]$HasExited=$false,[int]$ExitCode=0,[bool]$Exits=$true)
     $process=[pscustomobject]@{HasExited=$HasExited;ExitCode=$ExitCode;Exits=$Exits;Killed=@();Waits=0;Disposed=$false}
@@ -221,6 +221,16 @@ Describe 'Receive-QuietScriptsMutationJob' {
     $slot.Jobs|Should -Be 1
   }
 
+  It 'reports a timeout at the deadline even when the worker is already gone' {
+    $process=& $newProcess -Exits $false
+    $process|Add-Member -Force -MemberType ScriptMethod -Name Kill -Value {param($tree)throw [InvalidOperationException]::new('No process is associated with this object.')}
+    $slot=& $newSlot $process
+    & $submit $slot -Timeout 30
+    (Receive-QuietScriptsMutationJob -Slot $slot -Now $slot.Job.Deadline).State|Should -BeExactly 'Timeout'
+    $slot.Process.Waits|Should -Be 1
+    $slot.Alive|Should -BeFalse
+  }
+
   It 'kills the worker tree at the deadline and reports a timeout' {
     $slot=& $newSlot
     & $submit $slot -Timeout 30
@@ -280,6 +290,15 @@ Describe 'Stop-QuietScriptsMutationSlot' {
     $slot.Alive|Should -BeFalse
   }
 
+  It 'tolerates a worker that is gone when it is killed' {
+    $process=& $newProcess -Exits $false
+    $process|Add-Member -Force -MemberType ScriptMethod -Name Kill -Value {param($tree)throw [InvalidOperationException]::new('No process is associated with this object.')}
+    $slot=& $newSlot $process
+    Stop-QuietScriptsMutationSlot -Slot $slot -GraceMilliseconds 10
+    $slot.Process.Waits|Should -Be 2
+    $slot.Alive|Should -BeFalse
+  }
+
   It 'only releases an exited worker' {
     $slot=& $newSlot (& $newProcess -HasExited $true)
     Stop-QuietScriptsMutationSlot -Slot $slot
@@ -297,6 +316,23 @@ Describe 'Stop-QuietScriptsMutationSlot' {
 }
 
 Describe 'Start-QuietScriptsMutationSlot' {
+  It 'starts the worker with the pwsh of this installation, without a window style, on Linux' {
+    $directory=[IO.Path]::Combine($TestDrive,'linux-'+[guid]::NewGuid().ToString('N'))
+    $script:started=$null
+    $slot=Invoke-QuietTestAsPlatform -Module $script:slotLibrary -Platform Linux -ScriptBlock {
+      Use-QuietTestFunctionDouble -Module $script:slotLibrary -Doubles @{'Start-Process'={param($FilePath,$ArgumentList,[switch]$PassThru,$RedirectStandardOutput,$RedirectStandardError,$WindowStyle) $script:started=@{}+$PSBoundParameters;[pscustomobject]@{Id=1}}} -Action {
+        Start-QuietScriptsMutationSlot -Index 2 -Directory $directory -ScriptsRoot 's' -TestsRoot 't' -WorkspaceRoot 'w' -PesterModulePath 'p' -Seed 3
+      }
+    }
+    $slot.Index|Should -Be 2
+    $slot.Alive|Should -BeTrue
+    $script:started.FilePath|Should -BeExactly ([IO.Path]::Combine($PSHOME,'pwsh'))
+    $script:started.ContainsKey('WindowStyle')|Should -BeFalse
+    $request=Get-Content -LiteralPath ([IO.Path]::Combine($directory,'slot.json')) -Raw|ConvertFrom-Json -AsHashtable
+    $request.ParentProcessId|Should -Be $PID
+    $request.Seed|Should -Be 3
+  }
+
   It 'refuses an existing control directory' {
     $directory=[IO.Path]::Combine($TestDrive,'existing');[void][IO.Directory]::CreateDirectory($directory)
     {Start-QuietScriptsMutationSlot -Index 0 -Directory $directory -ScriptsRoot 's' -TestsRoot 't' -WorkspaceRoot 'w' -PesterModulePath 'p'}|Should -Throw -ExpectedMessage 'ScriptMutationSlotDirectoryExists'
@@ -363,6 +399,16 @@ Describe 'Get-QuietScriptsMutationSlotState and Restore-QuietScriptsMutationSlot
     [bool](Get-Module QuietSlotTestUnder -All)|Should -Be (!$IsWindows)
   }
 
+  It 'compares the roots ordinally on Linux' {
+    $root=[IO.Path]::Combine($TestDrive,'linux-case-'+[guid]::NewGuid().ToString('N'))
+    $module=New-QuietTestFile ([IO.Path]::Combine($root,'scripts','QuietSlotTestUnder.psm1')) 'function Get-QuietSlotUnder { 1 }'
+    $state=Get-QuietScriptsMutationSlotState
+    Import-Module $module -Global -DisableNameChecking -ErrorAction Stop
+    $removed=Invoke-QuietTestAsPlatform -Module $script:slotLibrary -Platform Linux -ScriptBlock {Restore-QuietScriptsMutationSlotState -State $state -Roots @([IO.Path]::Combine($root.ToUpperInvariant(),'SCRIPTS'))}
+    $removed|Should -Be 0
+    [bool](Get-Module QuietSlotTestUnder -All)|Should -BeTrue
+  }
+
   It 'leaves read-only globals in place' {
     $state=Get-QuietScriptsMutationSlotState
     Set-Variable -Name QuietSlotTestAdded -Scope Global -Value 1 -Option ReadOnly
@@ -394,6 +440,38 @@ Describe 'Invoke-QuietScriptsMutationSlotJob' {
     $result.Seconds|Should -Be 0
     $result.Error|Should -BeExactly 'ScriptMutationSlotCorrupted: Pester'
     [IO.Directory]::Exists($root)|Should -BeFalse -Because 'nothing is planned or written for a corrupted worker'
+  }
+
+  It 'runs the phases in order and <Case>' -ForEach @(
+    @{Case='adds the counts and failures of every phase';Bail=$false;Phases=@(@('a*'),$null,@('b*'));Expected='Failed';Runs=@('a*','b*');Passed=3;Failed=1}
+    @{Case='stops after the first failing phase under bail';Bail=$true;Phases=@(@('a*'),@('b*'));Expected='Failed';Runs=@('a*');Passed=1;Failed=1}
+    @{Case='runs the files once unfiltered without a phase';Bail=$false;Phases=@();Expected='Success';Runs=@('');Passed=2;Failed=0}
+  ) {
+    # Pester itself is a double: the job calls it from its own scope module, which the alias double still reaches.
+    $root=[IO.Path]::Combine($TestDrive,'run-'+[guid]::NewGuid().ToString('N'))
+    $script:runs=[Collections.Generic.List[string]]::new()
+    $doubles=@{
+      'Get-QuietScriptsTestPlan'={param($TestsRoot,$Kind,$Path,$FullNameFilter) $script:runs.Add((@($FullNameFilter) -join ','));[pscustomobject]@{Files=$Path;Filter=@($FullNameFilter)}}
+      'New-QuietScriptsPesterConfiguration'={@{Run=@{};TestResult=@{};Output=@{}}}
+      'Invoke-Pester'={param($Configuration) [pscustomobject]@{Run=$Configuration.Run.SkipRemainingOnFailure.Value}}
+      'ConvertTo-QuietScriptsTestReport'={param($Result,$Plan,$Seed)
+        if($Plan.Filter -ccontains 'a*'){[ordered]@{State='Failed';Passed=1;Failed=1;Failures=@([ordered]@{Name='a fails'})}}
+        elseif($Plan.Filter -ccontains 'b*'){[ordered]@{State='Success';Passed=2;Failed=0;Failures=@()}}
+        else{[ordered]@{State='Success';Passed=2;Failed=0;Failures=@()}}
+      }
+    }
+    $request=@{ScriptsRoot=[IO.Path]::Combine($root,'s');TestsRoot=[IO.Path]::Combine($root,'t');WorkspaceRoot=$root;Directory=$root;Seed=7}
+    $job=@{Sequence=6;UnitTestFiles=@('unit/A.Tests.ps1');Bail=$Bail;Phases=$Phases}
+    $state=Get-QuietScriptsMutationSlotState
+    $result=Use-QuietTestFunctionDouble -Module $script:slotLibrary -Doubles $doubles -Action {Invoke-QuietScriptsMutationSlotJob -Request $request -Job $job -State $state -Scope (New-Module -ScriptBlock {})}
+    $result.State|Should -BeExactly $Expected -Because $result.Error
+    $result.Sequence|Should -Be 6
+    $result.Passed|Should -Be $Passed
+    $result.Failed|Should -Be $Failed
+    @($result.Failures).Count|Should -Be $Failed
+    @($script:runs)|Should -Be $Runs
+    $env:QUIETCLI_TEST_SEED|Should -BeExactly '7'
+    $env:QUIETCLI_SCRIPTS_ROOT|Should -BeExactly $request.ScriptsRoot
   }
 
   It 'reads the loaded Pester from the session when none is passed' {
@@ -484,5 +562,106 @@ Describe 'Invoke-QuietScriptsMutationSlotJob on a run that cannot start' {
     $result.Failed|Should -Be 1
     $result.Sequence|Should -Be 2
     $result.Error|Should -Not -BeNullOrEmpty
+  }
+}
+
+Describe 'Invoke-QuietScriptsMutationSlotWorker' {
+  # The worker runs in this process with doubles for what would disturb the test run: importing Pester again, checking
+  # its version, capturing the state and running a job. It sets the plain-text rendering of this session, restored after.
+  BeforeEach {
+    $rendering=$PSStyle.OutputRendering
+    $script:workerDirectory=[IO.Path]::Combine($TestDrive,'worker-'+[guid]::NewGuid().ToString('N'))
+    [void][IO.Directory]::CreateDirectory($script:workerDirectory)
+    $script:writeRequest={param([int]$ParentId=$PID)
+      $path=[IO.Path]::Combine($script:workerDirectory,'slot.json')
+      $ticks=[Diagnostics.Process]::GetCurrentProcess().StartTime.ToUniversalTime().Ticks
+      [IO.File]::WriteAllText($path,(@{Directory=$script:workerDirectory;PesterModulePath='pester.psd1';ParentProcessId=$ParentId;ParentStartTicks=$ticks}|ConvertTo-Json))
+      $path
+    }
+    $script:writeJob={param([int]$Sequence)[IO.File]::WriteAllText([IO.Path]::Combine($script:workerDirectory,'job-'+$Sequence+'.json'),'{"Sequence":'+$Sequence+'}')}
+    $script:jobs=[Collections.Generic.List[int]]::new()
+    $script:workerDoubles={param([scriptblock]$Job,[bool]$Pester=$true)
+      $script:pesterValid=$Pester
+      @{
+        'Import-Module'={$script:importedPester=$args[0]}
+        'Test-QuietScriptsMutationSlotPester'={$script:pesterValid}
+        'Get-QuietScriptsMutationSlotState'={'captured'}
+        'Invoke-QuietScriptsMutationSlotJob'=$Job
+      }
+    }
+    # No closure: GetNewClosure would give the job double its own script scope, away from $script:jobs.
+    $script:stopAfter={param([int]$Last,[int]$SleepMilliseconds=0)
+      $script:lastJob=$Last;$script:jobSleep=$SleepMilliseconds
+      {param($Request,$Job,$State,$Scope)
+        $script:jobs.Add([int]$Job.Sequence)
+        if($script:jobSleep){[void][Threading.Tasks.Task]::Delay($script:jobSleep).GetAwaiter().GetResult()}
+        if([int]$Job.Sequence -ge $script:lastJob){[IO.File]::WriteAllText([IO.Path]::Combine($Request.Directory,'stop'),'')}
+        [ordered]@{Sequence=$Job.Sequence;State='Success';Passed=1;Failed=0;Seconds=0.0;Error=$null;Failures=@()}
+      }
+    }
+    $script:results={@([IO.Directory]::GetFiles($script:workerDirectory,'result-*.json')|ForEach-Object {[IO.Path]::GetFileName($_)}|Sort-Object)}
+  }
+  AfterEach {$PSStyle.OutputRendering=$rendering}
+
+  It 'runs the numbered jobs in order, checks its parent and stops on request' {
+    $request=& $script:writeRequest
+    & $script:writeJob 1
+    & $script:writeJob 2
+    # The first job lasts past the two-second parent check, which finds this live process.
+    $doubles=& $script:workerDoubles (& $script:stopAfter 2 2100)
+    Use-QuietTestFunctionDouble -Module $script:slotLibrary -Doubles $doubles -Action {Invoke-QuietScriptsMutationSlotWorker -RequestPath $request}
+    @($script:jobs)|Should -Be @(1,2)
+    & $script:results|Should -Be @('result-1.json','result-2.json')
+    (Get-Content -LiteralPath ([IO.Path]::Combine($script:workerDirectory,'result-2.json')) -Raw|ConvertFrom-Json).Sequence|Should -Be 2
+    $script:importedPester|Should -BeExactly 'pester.psd1'
+    $PSStyle.OutputRendering|Should -Be 'PlainText'
+  }
+
+  It 'returns without running anything once its parent is gone' {
+    $gone=Start-Process -FilePath ([Environment]::ProcessPath) -ArgumentList '-NoProfile','-NonInteractive','-Command','exit' -PassThru -WindowStyle Hidden
+    $gone.WaitForExit()
+    $request=& $script:writeRequest $gone.Id
+    $doubles=& $script:workerDoubles (& $script:stopAfter 1)
+    Use-QuietTestFunctionDouble -Module $script:slotLibrary -Doubles $doubles -Action {Invoke-QuietScriptsMutationSlotWorker -RequestPath $request}
+    $script:jobs.Count|Should -Be 0
+    & $script:results|Should -BeNullOrEmpty
+  }
+
+  It 'refuses a Pester other than the pinned one' {
+    $request=& $script:writeRequest
+    $doubles=& $script:workerDoubles (& $script:stopAfter 1) $false
+    {Use-QuietTestFunctionDouble -Module $script:slotLibrary -Doubles $doubles -Action {Invoke-QuietScriptsMutationSlotWorker -RequestPath $request}}|Should -Throw -ExpectedMessage 'ScriptsTestPesterVersionMismatch'
+  }
+
+  It 'leaves a job pending while another process holds its file on Windows' -Skip:(!$IsWindows) {
+    $request=& $script:writeRequest
+    & $script:writeJob 1
+    $job=[IO.Path]::Combine($script:workerDirectory,'job-1.json')
+    $marker=[IO.Path]::Combine($script:workerDirectory,'held')
+    $hold='$h=[IO.File]::Open('''+$job+''',''Open'',''Read'',''None'');[IO.File]::WriteAllText('''+$marker+''','''');Start-Sleep -Milliseconds 600;$h.Dispose()'
+    $holder=Start-Process -FilePath ([Environment]::ProcessPath) -ArgumentList '-NoProfile','-NonInteractive','-Command',$hold -PassThru -WindowStyle Hidden
+    try{
+      $clock=[Diagnostics.Stopwatch]::StartNew()
+      while(![IO.File]::Exists($marker) -and $clock.Elapsed.TotalSeconds -lt 30){[void][Threading.Tasks.Task]::Delay(20).GetAwaiter().GetResult()}
+      [IO.File]::Exists($marker)|Should -BeTrue -Because 'the holder must own the file before the worker reads it'
+      $doubles=& $script:workerDoubles (& $script:stopAfter 1)
+      Use-QuietTestFunctionDouble -Module $script:slotLibrary -Doubles $doubles -Action {Invoke-QuietScriptsMutationSlotWorker -RequestPath $request}
+    }finally{$holder.WaitForExit();$holder.Dispose()}
+    @($script:jobs)|Should -Be @(1)
+    & $script:results|Should -Be @('result-1.json')
+  }
+
+  It 'fails on a held job file where sharing violations are not expected (Linux)' -Skip:(!$IsWindows) {
+    $request=& $script:writeRequest
+    & $script:writeJob 1
+    $handle=[IO.File]::Open([IO.Path]::Combine($script:workerDirectory,'job-1.json'),'Open','Read','None')
+    try{
+      $doubles=& $script:workerDoubles (& $script:stopAfter 1)
+      $failure=Invoke-QuietTestAsPlatform -Module $script:slotLibrary -Platform Linux -ScriptBlock {
+        try{Use-QuietTestFunctionDouble -Module $script:slotLibrary -Doubles $doubles -Action {Invoke-QuietScriptsMutationSlotWorker -RequestPath $request};$null}catch{$_}
+      }
+    }finally{$handle.Dispose()}
+    $failure.Exception.GetBaseException()|Should -BeOfType ([IO.IOException])
+    $script:jobs.Count|Should -Be 0
   }
 }

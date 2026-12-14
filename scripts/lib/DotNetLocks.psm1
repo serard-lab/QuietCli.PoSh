@@ -7,6 +7,14 @@ function Invoke-DotNetRegistryHttp {
     <# .SYNOPSIS Reads bounded official Docker metadata; anonymous bearer tokens never leave caller memory. #>
     param([uri]$Uri,[string]$Bearer)
     if($Uri.Scheme -ne 'https' -or $Uri.Host -notin @('auth.docker.io','registry-1.docker.io','hub.docker.com')){throw 'Untrusted registry metadata URL.'}
+    Send-DotNetRegistryRequest -Uri $Uri -Bearer $Bearer
+}
+
+function Send-DotNetRegistryRequest {
+    <# .SYNOPSIS Sends one bounded GET to an address its caller already trusts and refuses a redirect to another host.
+    .PARAMETER Uri Accepted metadata address.
+    .PARAMETER Bearer Optional anonymous bearer token, kept in caller memory. #>
+    param([Parameter(Mandatory)][uri]$Uri,[string]$Bearer)
     $client=[Net.Http.HttpClient]::new();$client.Timeout=[TimeSpan]::FromSeconds(20);$client.MaxResponseContentBufferSize=8MB
     $request=[Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::Get,$Uri)
     $null=$request.Headers.TryAddWithoutValidation('Accept','application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/json')
