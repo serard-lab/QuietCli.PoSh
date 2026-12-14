@@ -3,16 +3,16 @@ if (-not [FrenchExDev2.QuietCli.Cmdlets.QuietRuntime].GetMethod('InvokeCompanion
     throw 'QuietCompanionCommandContractRequired: update FrenchExDev2.QuietCli.Core.PoSh before importing the Git companion.'
 }
 $script:GitRoot=$PSScriptRoot
-$script:GitModuleManifest=Import-PowerShellDataFile (Join-Path $PSScriptRoot 'FrenchExDev2.QuietCli.Git.PoSh.psd1')
+$script:GitModuleManifest=Import-PowerShellDataFile ([IO.Path]::Combine($PSScriptRoot,'FrenchExDev2.QuietCli.Git.PoSh.psd1'))
 $script:GitModuleVersion=[string]$script:GitModuleManifest.ModuleVersion
 if($script:GitModuleManifest.PrivateData.PSData.ContainsKey('Prerelease') -and $script:GitModuleManifest.PrivateData.PSData.Prerelease){$script:GitModuleVersion+='-'+$script:GitModuleManifest.PrivateData.PSData.Prerelease}
 $script:GitContractRoot=$PSScriptRoot
-$script:GitInventory=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'metadata/Git.Inventory.json') -Encoding utf8 -Raw|ConvertFrom-Json -AsHashtable -Depth 50
-$script:GitSpecifications=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'metadata/Git.Contracts.json') -Encoding utf8 -Raw|ConvertFrom-Json -AsHashtable -Depth 50
+$script:GitInventory=Get-Content -LiteralPath ([IO.Path]::Combine($PSScriptRoot,'metadata/Git.Inventory.json')) -Encoding utf8 -Raw|ConvertFrom-Json -AsHashtable -Depth 50
+$script:GitSpecifications=Get-Content -LiteralPath ([IO.Path]::Combine($PSScriptRoot,'metadata/Git.Contracts.json')) -Encoding utf8 -Raw|ConvertFrom-Json -AsHashtable -Depth 50
 $script:GitParserAssembly=$null
 $script:GitArtifacts=@{}
-$script:GitHandlerCatalogue=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'metadata/Git.HandlerCatalogue.json') -Encoding utf8 -Raw|ConvertFrom-Json -AsHashtable
-foreach($source in @('Managed','StatusRecords','StatusState','Records','Diff','History','Repository','Semantics','RepositoryCommands','Queries','Attribution','PathQueries','IndexOperations','Revisions','Commands')){. (Join-Path $PSScriptRoot "src/$source.ps1")}
+$script:GitHandlerCatalogue=Get-Content -LiteralPath ([IO.Path]::Combine($PSScriptRoot,'metadata/Git.HandlerCatalogue.json')) -Encoding utf8 -Raw|ConvertFrom-Json -AsHashtable
+foreach($source in @('Managed','StatusRecords','StatusState','Records','Diff','History','Repository','Semantics','RepositoryCommands','Queries','Attribution','PathQueries','IndexOperations','Revisions','Commands')){. ([IO.Path]::Combine($PSScriptRoot,"src/$source.ps1"))}
 # The verified parser assembly also carries the compiled cmdlets (invocation binding, version and query projection).
 Import-QuietGitParser
 Import-Module -Assembly $script:GitParserAssembly

@@ -11,9 +11,9 @@ function Invoke-QuietScriptTests {
     #>
     param([string]$WorkspaceRoot, [string]$RunDirectory, [scriptblock]$OnProgress)
     $core = Get-Module FrenchExDev2.QuietCli.Core.PoSh
-    $root = Join-Path $RunDirectory 'scripts'; [void][IO.Directory]::CreateDirectory($root)
+    $root = [IO.Path]::Combine($RunDirectory,'scripts'); [void][IO.Directory]::CreateDirectory($root)
     $cases = [ordered]@{}; $results = [Collections.Generic.List[object]]::new(); $mutations = [Collections.Generic.List[object]]::new()
-    $launcher = Join-Path $WorkspaceRoot 'scripts/Invoke-Quiet.ps1'
+    $launcher = [IO.Path]::Combine($WorkspaceRoot,'scripts/Invoke-Quiet.ps1')
     $cases['local launcher preserves context identity, caller variables and fresh defaults'] = {
         $marker = [pscustomobject]@{ Text = 'é漢'; Calls = 0 }
         $context = [pscustomobject]@{ Data = $marker; State = @{} }
@@ -60,7 +60,7 @@ function Invoke-QuietScriptTests {
         }
     }
     $cases['local launcher imports its exact module and runs quiet from another working directory'] = {
-        $bootstrap = Join-Path $root 'launcher-bootstrap.ps1'
+        $bootstrap = [IO.Path]::Combine($root,'launcher-bootstrap.ps1')
         $source = @'
 param([string]$LauncherPath)
 $ErrorActionPreference = 'Stop'
@@ -71,12 +71,12 @@ if (@(Get-Module FrenchExDev2.QuietCli.Core.PoSh -All).Count -ne $before) { thro
 $result = & $LauncherPath -Code {
     param($runtime)
     $module = Get-Module FrenchExDev2.QuietCli.Core.PoSh
-    $expected = Join-Path (Split-Path (Split-Path $LauncherPath -Parent) -Parent) 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psm1'
+    $expected = [IO.Path]::Combine((Split-Path (Split-Path $LauncherPath -Parent) -Parent),'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psm1')
     if ($module.Path -ne [IO.Path]::GetFullPath($expected) -or (Get-Alias quiet).Source -ne $module.Name) { throw 'LauncherWrongCore' }
     $runtime.Data.Native = quiet -AsObject -StdoutMode Bytes -Data @{ Bytes = 0L } -Output {
         param($event, $native)
         if ($event.Stream -eq 'stdout') { $native.Data.Bytes += $event.ByteCount }
-    } -Complete { param($native) $native.Data } -FilePath (Join-Path $PSHOME $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' })) -ArgumentList @('-NonInteractive', '-Command', '[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); [Console]::Out.Write("é漢")')
+    } -Complete { param($native) $native.Data } -FilePath ([IO.Path]::Combine($PSHOME,$(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' }))) -ArgumentList @('-NoProfile', '-NonInteractive', '-Command', '[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); [Console]::Out.Write("é漢")')
     $runtime.Data.Native
 }
 if ($result.Outcome -ne 'Success' -or !$result.Completeness.Source -or !$result.Completeness.Analysis -or $result.Error.Count -or $result.Data.Bytes -ne 5) { throw 'LauncherNativeCallFailed' }
@@ -104,7 +104,7 @@ foreach($attempt in 1..2){
         quiet -AsObject -StdoutMode Bytes -Data @{Bytes=0L} -Output {
             param($event,$native)
             if($event.Stream -eq 'stdout'){$native.Data.Bytes+=$event.ByteCount}
-        } -Complete {param($native) $native.Data} -FilePath ([IO.Path]::Combine($PSHOME,$(if($IsWindows){'pwsh.exe'}else{'pwsh'}))) -ArgumentList @('-NonInteractive','-Command','[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); [Console]::Out.Write("é漢")')
+        } -Complete {param($native) $native.Data} -FilePath ([IO.Path]::Combine($PSHOME,$(if($IsWindows){'pwsh.exe'}else{'pwsh'}))) -ArgumentList @('-NoProfile','-NonInteractive','-Command','[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); [Console]::Out.Write("é漢")')
     }
     if($result.Outcome -ne 'Success' -or !$result.Completeness.Source -or !$result.Completeness.Analysis -or $result.Error.Count -or $result.Data.Bytes -ne 5){throw 'LauncherForcedNativeCallFailed'}
     foreach($name in $names){if(!(Get-Module $name)){throw 'LauncherRemovedPreviouslyLoadedModule'};$before[$name]=Get-Module $name}
@@ -125,7 +125,7 @@ try {
             param($event, $runtime)
             if ($event.Stream -eq 'stdout') { $runtime.Data.Text += $event.Text }
             elseif ($runtime.Data.Diagnostic.Length -lt 4096) { $runtime.Data.Diagnostic += $event.Text }
-        } -Complete { param($runtime) $runtime.Data } -FilePath (Join-Path $PSHOME $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' })) -ArgumentList @('-NonInteractive', '-File', $bootstrap, '-LauncherPath', $launcher)
+        } -Complete { param($runtime) $runtime.Data } -FilePath ([IO.Path]::Combine($PSHOME,$(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' }))) -ArgumentList @('-NoProfile', '-NonInteractive', '-File', $bootstrap, '-LauncherPath', $launcher)
         # ShouldProcess preview text is host output and can precede the final success marker.
         if ($result.Outcome -ne 'Success' -or !$result.Completeness.Source -or !$result.Completeness.Analysis -or $result.Error.Count -or !$result.Data.Text.EndsWith('LauncherNativeSuccess')) {
             throw ('LauncherBootstrapFailed: ' + (ConvertTo-QuietJson $result -MaxOutputBytes 16000))
@@ -133,7 +133,7 @@ try {
     }
     $cases['local launcher mutations are detected by preview and identity oracles'] = {
         $source = [IO.File]::ReadAllTextAsync($launcher, [Text.Encoding]::UTF8).GetAwaiter().GetResult()
-        $scriptsLiteral = "'" + (Join-Path $WorkspaceRoot 'scripts').Replace("'", "''") + "'"
+        $scriptsLiteral = "'" + [IO.Path]::Combine($WorkspaceRoot,'scripts').Replace("'", "''") + "'"
         $source = $source.Replace('$PSScriptRoot', $scriptsLiteral)
         $specs = @(
             @{ Name = 'launcher preview guard'; Before = 'if (!$PSCmdlet.ShouldProcess('; After = 'if ($false -and !$PSCmdlet.ShouldProcess('; Preview = $true },
@@ -164,7 +164,7 @@ try {
             }
         }
         $dbBefore = & $hashDatabase $database
-        $file = quiet -Script (Join-Path $root 'inert.ps1') -AsObject -DataFactory { throw 'factory ran' } -Output { throw 'output ran' } missing-quiet-script-executable
+        $file = quiet -Script ([IO.Path]::Combine($root,'inert.ps1')) -AsObject -DataFactory { throw 'factory ran' } -Output { throw 'output ran' } missing-quiet-script-executable
         if ($file -isnot [IO.FileInfo] -or ![object]::ReferenceEquals($before, ([FrenchExDev2.QuietCli.QuietSession]::Engine))) { throw 'ScriptGenerationNotInert' }
         $bytes = [IO.File]::ReadAllBytesAsync($file.FullName).GetAwaiter().GetResult()
         $text = [Text.Encoding]::UTF8.GetString($bytes)
@@ -173,8 +173,8 @@ try {
         if ($dbBefore -cne $dbAfter) { throw 'ScriptGenerationWroteMeasurements' }
     }
     $cases['CI argument quoting round-trips hostile values through a child process'] = {
-        Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/Ci.Process.psm1') -DisableNameChecking -ErrorAction Stop
-        $echo = Join-Path $root 'echo-args.ps1'
+        Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/Ci.Process.psm1')) -DisableNameChecking -ErrorAction Stop
+        $echo = [IO.Path]::Combine($root,'echo-args.ps1')
         [IO.File]::WriteAllText($echo, '[Console]::Out.Write(($args | ConvertTo-Json -Compress))', [Text.UTF8Encoding]::new($false))
         $pwsh = (Get-Command pwsh -CommandType Application | Select-Object -First 1).Source
         foreach ($value in @('C:\a b\', 'x"y', 'a\"b', '', 'plain', 'trail\\', '\\srv\sh are\', 'q"', '"', 'a b\\"c', "tab`there", 'a" -Injected "b')) {
@@ -185,7 +185,7 @@ try {
         }
     }
     $cases['invalid exports fail without creating or replacing files'] = {
-        $target = Join-Path $root 'invalid.ps1'
+        $target = [IO.Path]::Combine($root,'invalid.ps1')
         $variants = @(
             @('-Recall', $false), @('-CancellationToken', [Threading.CancellationToken]::None),
             @('-Data', [version]'1.2'), @('-Data', @{}, '-DataFactory', { @{} }),
@@ -198,7 +198,7 @@ try {
             $rejected = $false; try { $null = quiet @arguments } catch { $rejected = $true }
             if (!$rejected -or [IO.File]::Exists($target)) { throw 'InvalidScriptCreated' }
         }
-        foreach ($path in @((Join-Path $root 'bad.txt'), (Join-Path $root 'missing/child.ps1'))) {
+        foreach ($path in @(([IO.Path]::Combine($root,'bad.txt')), ([IO.Path]::Combine($root,'missing/child.ps1')))) {
             $rejected = $false; try { $null = quiet -Script $path -Complete { } absent } catch { $rejected = $true }
             if (!$rejected -or [IO.File]::Exists($path)) { throw 'InvalidScriptPathAccepted' }
         }
@@ -268,8 +268,8 @@ try {
         }
     }
     $cases['generated script matches direct execution, supports overrides and recreates state'] = {
-        $runner = Join-Path $PSHOME $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' })
-        $nativeArguments = @('-NoLogo','-NonInteractive','-Command', '[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); [Console]::Error.WriteLine((ConvertTo-Json -Compress -InputObject @{PowerShell=$PSVersionTable.PSVersion.ToString();Runtime=[Environment]::Version.ToString();OutputCodePage=[Console]::OutputEncoding.CodePage;InputCodePage=[Console]::InputEncoding.CodePage;FixtureHex=[Convert]::ToHexString([Console]::OutputEncoding.GetBytes("é漢"))})); [Console]::Out.Write("é漢")')
+        $runner = [IO.Path]::Combine($PSHOME,$(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' }))
+        $nativeArguments = @('-NoProfile','-NoLogo','-NonInteractive','-Command', '[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); [Console]::Error.WriteLine((ConvertTo-Json -Compress -InputObject @{PowerShell=$PSVersionTable.PSVersion.ToString();Runtime=[Environment]::Version.ToString();OutputCodePage=[Console]::OutputEncoding.CodePage;InputCodePage=[Console]::InputEncoding.CodePage;FixtureHex=[Convert]::ToHexString([Console]::OutputEncoding.GetBytes("é漢"))})); [Console]::Out.Write("é漢")')
         $factory = { @{ Bytes = 0L; StateCount = 0; Completions = 0; Hex = ''; Diagnostic = '' } }
         $stateFactory = { @{ Events = 0 } }
         $output = { param($event, $runtime)
@@ -279,38 +279,38 @@ try {
             } elseif ($runtime.Data.Diagnostic.Length -lt 1024) { $runtime.Data.Diagnostic += $event.Text }
         }
         $complete = { param($runtime) $runtime.Data.StateCount = $runtime.State.Events; $runtime.Data.Completions++; $runtime.Data }
-        $file = quiet -Script (Join-Path $root 'live.ps1') -AsObject -StdoutMode Bytes -DataFactory $factory -StateFactory $stateFactory -Output $output -Complete $complete -FilePath $runner -ArgumentList $nativeArguments
+        $file = quiet -Script ([IO.Path]::Combine($root,'live.ps1')) -AsObject -StdoutMode Bytes -DataFactory $factory -StateFactory $stateFactory -Output $output -Complete $complete -FilePath $runner -ArgumentList $nativeArguments
         $direct = quiet -AsObject -StdoutMode Bytes -DataFactory $factory -StateFactory $stateFactory -Output $output -Complete $complete -FilePath $runner -ArgumentList $nativeArguments
         $first = & $file.FullName; $second = & $file.FullName
         $diagnostics=@(foreach ($entry in @(@{Name='Direct';Result=$direct},@{Name='GeneratedFirst';Result=$first},@{Name='GeneratedSecond';Result=$second})) {
             $result=$entry.Result
             [pscustomobject]@{Name=$entry.Name;Outcome=$result.Outcome;Completeness=$result.Completeness;Data=$result.Data;Errors=@($result.Error)}
         })
-        Write-WorkspaceJson (Join-Path $root 'live-diagnostics.json') @{Runner=$runner;ParentPowerShell=$PSVersionTable.PSVersion.ToString();ParentOutputCodePage=[Console]::OutputEncoding.CodePage;ExpectedBytes=5;ExpectedHex='C3A9E6BCA2';Results=$diagnostics}
+        Write-WorkspaceJson ([IO.Path]::Combine($root,'live-diagnostics.json')) @{Runner=$runner;ParentPowerShell=$PSVersionTable.PSVersion.ToString();ParentOutputCodePage=[Console]::OutputEncoding.CodePage;ExpectedBytes=5;ExpectedHex='C3A9E6BCA2';Results=$diagnostics}
         foreach ($entry in $diagnostics) {
             $result=$entry
             if ($result.Outcome -ne 'Success' -or !$result.Completeness.Source -or !$result.Completeness.Analysis -or $result.Data.Bytes -ne 5 -or $result.Data.StateCount -lt 1 -or $result.Data.Completions -ne 1) { throw ('ScriptLiveResultMismatch: ' + ($entry | ConvertTo-Json -Depth 6 -Compress)) }
         }
         if ([object]::ReferenceEquals($first.Data, $second.Data)) { throw 'ScriptLiveDataShared' }
-        $overridden = & $file.FullName -ArgumentList @('-NoLogo','-NonInteractive','-Command','[Console]::Out.Write("a")') -WorkingDirectory $root
+        $overridden = & $file.FullName -ArgumentList @('-NoProfile','-NoLogo','-NonInteractive','-Command','[Console]::Out.Write("a")') -WorkingDirectory $root
         if ($overridden.Data.Bytes -ne 1 -or $overridden.Outcome -ne 'Success') { throw 'ScriptOverridesIgnored' }
     }
     $cases['external dependencies remain explicit and nested calls initialize independently'] = {
-        $runner = Join-Path $PSHOME $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' })
-        $file = quiet -Script (Join-Path $root 'external.ps1') -AsObject -DataFactory { @{ Value = $scriptExternalValue } } -Complete { param($r) $r.Data } -FilePath $runner -ArgumentList @('-NoLogo','-NonInteractive','-Command','exit 0')
+        $runner = [IO.Path]::Combine($PSHOME,$(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' }))
+        $file = quiet -Script ([IO.Path]::Combine($root,'external.ps1')) -AsObject -DataFactory { @{ Value = $scriptExternalValue } } -Complete { param($r) $r.Data } -FilePath $runner -ArgumentList @('-NoProfile','-NoLogo','-NonInteractive','-Command','exit 0')
         $scriptExternalValue = 'provided by caller'
         $result = & $file.FullName
         if ($result.Data.Value -cne $scriptExternalValue) { throw 'ScriptDependencyNotExplicit' }
         $outer = quiet -AsObject -DataFactory { @{ Child = $null } } -Complete {
             param($r)
-            $r.Data.Child = quiet -AsObject -DataFactory { @{ Value = 7 } } -Complete { param($child) $child.Data } -FilePath $runner -ArgumentList @('-NoLogo','-NonInteractive','-Command','exit 0')
-        } -FilePath $runner -ArgumentList @('-NoLogo','-NonInteractive','-Command','exit 0')
+            $r.Data.Child = quiet -AsObject -DataFactory { @{ Value = 7 } } -Complete { param($child) $child.Data } -FilePath $runner -ArgumentList @('-NoProfile','-NoLogo','-NonInteractive','-Command','exit 0')
+        } -FilePath $runner -ArgumentList @('-NoProfile','-NoLogo','-NonInteractive','-Command','exit 0')
         if ($outer.Outcome -ne 'Success' -or $outer.Data.Child.Data.Value -ne 7) { throw 'ScriptNestedFactoryFailed' }
     }
     $cases['literal initialization is fresh and dynamic callback source remains valid'] = {
-        $runner = Join-Path $PSHOME $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' })
+        $runner = [IO.Path]::Combine($PSHOME,$(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' }))
         $complete = [scriptblock]::Create('param($r) $r.Data.Count++; $r.Data.State = $r.State.Name; $r.Data # trailing comment')
-        $file = quiet -Script (Join-Path $root 'literal.ps1') -AsObject -Data @{ Count = 0; Text = "é'`r`n" } -State @{ Name = 'fresh' } -Complete $complete -FilePath $runner -ArgumentList @('-NoLogo','-NonInteractive','-Command','exit 0')
+        $file = quiet -Script ([IO.Path]::Combine($root,'literal.ps1')) -AsObject -Data @{ Count = 0; Text = "é'`r`n" } -State @{ Name = 'fresh' } -Complete $complete -FilePath $runner -ArgumentList @('-NoProfile','-NoLogo','-NonInteractive','-Command','exit 0')
         foreach ($iteration in 1..2) {
             $result = & $file.FullName
             if ($result.Outcome -ne 'Success' -or $result.Data.Count -ne 1 -or $result.Data.State -cne 'fresh' -or $result.Data.Text -cne "é'`r`n") { throw 'ScriptLiteralInitializationShared' }
@@ -328,7 +328,7 @@ try {
             try {
                 # The compiled encoder and exporter are mutated by the C# catalogue; this oracle covers the PowerShell facade only.
                 $signal = @{ Count = 0 }
-                $values = @(& $mutant -Script (Join-Path $root 'mutant-inert.ps1') -DataFactory { $signal.Count++; @{} } -Complete {} absent)
+                $values = @(& $mutant -Script ([IO.Path]::Combine($root,'mutant-inert.ps1')) -DataFactory { $signal.Count++; @{} } -Complete {} absent)
                 if ($signal.Count -or $values.Count -ne 1 -or $values[0] -isnot [IO.FileInfo]) { throw 'OracleDetectedExecution' }
             } catch { $detected = $true }
             if (!$detected) { throw ('ScriptMutantSurvived: ' + $spec.Name) }

@@ -1,6 +1,6 @@
 # packages-update.yml
 
-<!-- workflow-source-sha256: 35B7834C2B6C7E2D32463D7643D65BB0ADA88525B138952D477DAC5E5AD613B4 -->
+<!-- workflow-source-sha256: 5CB6DAE8C93DD85B5561FD7B25484BFBA0D22AE9852645F0EB3CA41F1DC557AA -->
 
 ## Purpose
 
@@ -29,14 +29,16 @@ flowchart TD
 
 | Job | Execution | Needs | Condition | Script entry points |
 | --- | --- | --- | --- | --- |
-| apply | runner ubuntu-latest | report | <code>&#36;{{ inputs.apply }}</code> | [`./scripts/Update-Packages.ps1`](../../scripts/Update-Packages.md) |
-| report | runner ubuntu-latest |  | default success condition | [`./scripts/Update-Packages.ps1`](../../scripts/Update-Packages.md) |
+| apply | runner ubuntu-26.04 | report | <code>&#36;{{ inputs.apply }}</code> | [`./scripts/Update-Packages.ps1`](../../scripts/Update-Packages.md) |
+| report | runner ubuntu-26.04 |  | default success condition | [`./scripts/Update-Packages.ps1`](../../scripts/Update-Packages.md) |
 
 <!-- workflow-generated:end -->
 
 ## Scripts and effects
 
 The report job always runs `./scripts/Update-Packages.ps1 -WhatIf` (plus `-IncludePrerelease` when `prerelease` is true) with contents:read and no persisted credentials. It prints one row per package x framework in the log, appends the same table to the job summary and writes nothing. The apply job runs only when `apply` is true, after the report job: `./scripts/Update-Packages.ps1 -Apply -Confirm:$false` writes the compatible versions, runs dotnet restore on the referencing projects and restores the original file (failing the job) on NU1202 or any other restore error. The final bot step stages Directory.Packages.props only, commits if it changed and pushes to the dispatched branch using contents:write and persisted credentials. See [Update-Packages.psm1](../../scripts/lib/Update-Packages.md) for the resolution rules.
+
+The push names its branch through `GITHUB_REF`, read from the environment by the shell. No workflow expression is pasted into the script text.
 
 ## Validation and limits
 

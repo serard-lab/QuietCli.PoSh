@@ -15,7 +15,7 @@ and its jobs' status via `gh api` (never re-triggering or cancelling anything), 
 success/failure/cancellation/timeout reports, without ever exposing a token directly to this script (it
 relies on `gh`'s own authenticated session). This exists so a developer can watch a remote CI run's
 progress from a local visible monitor without needing direct GitHub API/token handling in this codebase.
-It is invoked by `Watch-GitHubRun.ps1` (line 19) as a hidden background `pwsh -File` process, which is
+It is invoked by `Watch-GitHubRun.ps1` (line 19) as a hidden background `pwsh -NoProfile -File` process, which is
 itself presumably the visible-monitor launcher for this worker (analogous to the `*Worker.ps1` /
 launcher pairs seen elsewhere in this folder).
 
@@ -30,7 +30,7 @@ script to do anything useful):
 
 Example (internal invocation shape, as constructed by `Watch-GitHubRun.ps1` line 19):
 ```powershell
-pwsh -File ./scripts/Invoke-GitHubRunWorker.ps1 -RunId 123456789 -Repository FrenchExDev/FrenchExDev_i2 -WorkspaceRoot C:\repo -RunDirectory C:\run\ghrun-1
+pwsh -NoProfile -File ./scripts/Invoke-GitHubRunWorker.ps1 -RunId 123456789 -Repository FrenchExDev/FrenchExDev_i2 -WorkspaceRoot C:\repo -RunDirectory C:\run\ghrun-1
 ```
 
 ## Dependencies

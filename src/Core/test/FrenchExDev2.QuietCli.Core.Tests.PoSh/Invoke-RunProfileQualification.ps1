@@ -17,11 +17,11 @@ function Invoke-RunProfileQualification {
     Maximum isolated mutation workers; measurements in the functional campaign remain ordered.
     #>
     param([string]$WorkspaceRoot, [string]$RunDirectory, [switch]$Mutation, [scriptblock]$OnProgress,[ValidateRange(1,32)][int]$MaxConcurrency=2)
-    Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/Ci.Process.psm1') -DisableNameChecking -ErrorAction Stop
-    $tests = Join-Path $WorkspaceRoot 'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh'
-    $report = Join-Path $RunDirectory 'run-profiles-mutation.json'
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/Ci.Process.psm1')) -DisableNameChecking -ErrorAction Stop
+    $tests = [IO.Path]::Combine($WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh')
+    $report = [IO.Path]::Combine($RunDirectory,'run-profiles-mutation.json')
     $scriptName = if ($Mutation) { 'RunProfiles.Mutation.ps1' } else { 'RunProfiles.Tests.ps1' }
-    $arguments = @('-File', (Join-Path $tests $scriptName))
+    $arguments = @('-NoProfile', '-File', ([IO.Path]::Combine($tests,$scriptName)))
     $casePattern=$env:QUIETCLI_TEST_CASE
     if($casePattern -and $Mutation){throw 'RunProfileMutationCaseFilterUnsupported'}
     if($casePattern){$arguments+=@('-CasePattern',$casePattern)}
@@ -32,7 +32,7 @@ function Invoke-RunProfileQualification {
         $arguments+=@('-ShardIndex',"$index",'-ShardCount',"$count")
     }
     $capture = @{ Passed = 0; Failed = 0; Skipped = 0; Summary = $false; Lines = 0; Diagnostics = [Collections.Generic.Queue[string]]::new() }
-    $process = Invoke-CiProcess -FilePath (Join-Path $PSHOME $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' })) -ArgumentList $arguments -WorkingDirectory $WorkspaceRoot -TimeoutSeconds 5400 -State $capture -OnOutput {
+    $process = Invoke-CiProcess -FilePath ([IO.Path]::Combine($PSHOME,$(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' }))) -ArgumentList $arguments -WorkingDirectory $WorkspaceRoot -TimeoutSeconds 5400 -State $capture -OnOutput {
         param($record, $capture)
         $capture.Lines++
         if ($capture.Diagnostics.Count -ge 8) { $null = $capture.Diagnostics.Dequeue() }
@@ -55,6 +55,6 @@ function Invoke-RunProfileQualification {
     if (-not $capture.Summary -or $process.Outcome -ne 'Success' -or (-not $Mutation -and !$casePattern -and $capture.Skipped -gt 0) -or ($casePattern -and $capture.Passed -eq 0)) { $capture.Failed = [Math]::Max(1, $capture.Failed) }
     $partial=[bool]$casePattern -or ($Mutation -and $null -ne $data -and $data.Partial)
     $summary = [pscustomobject]@{ Project = 'RunProfiles'; Mutation = [bool]$Mutation; Partial=[bool]$partial; Incomplete=$false; Passed = $capture.Passed; Failed = $capture.Failed; Skipped = $capture.Skipped; Process = $process; Diagnostics = $capture.Diagnostics.ToArray() }
-    if (-not $Mutation) { Write-WorkspaceJson (Join-Path $RunDirectory 'run-profiles-suite.json') $summary }
+    if (-not $Mutation) { Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'run-profiles-suite.json')) $summary }
     return $summary
 }

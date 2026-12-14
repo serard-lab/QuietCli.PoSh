@@ -127,9 +127,11 @@ function Receive-QuietScriptsMutationJob {
     .SYNOPSIS
     Returns the outcome {State, Passed, Failed, Seconds, TimedOut, Error} of a slot's current job, or $null while it runs.
     .DESCRIPTION
-    A saved result wins over everything else. A worker that exited without a result, or saved an unreadable or
+    A saved result wins over everything else. A worker that exited without a result, or saved an undecodable or
     mismatched result, yields Crash; a job past its deadline gets its worker tree killed and yields Timeout with
     TimedOut. In these cases the slot is marked dead and must be restarted. A received job frees the slot.
+    A saved result that another process holds open (a scanner, an indexer) is not read yet: the job stays pending,
+    whatever the state of the worker, until the file is released or the deadline passes; the held file is then left.
     .PARAMETER Slot
     Handle with a submitted job.
     .PARAMETER Now
@@ -141,10 +143,16 @@ function Receive-QuietScriptsMutationJob {
     $resultPath=[IO.Path]::Combine($Slot.Directory,'result-'+$job.Sequence+'.json')
     $seconds=[Math]::Round(($Now-$job.Started).TotalSeconds,1)
     $outcome=$null
-    if([IO.File]::Exists($resultPath)){
+    $saved=$null;$held=$false
+    $exists=[IO.File]::Exists($resultPath)
+    if($exists){
         # Strict UTF-8: an invalid byte makes the result invalid instead of decoding to U+FFFD.
         $strict=[Text.Encoding]::GetEncoding('utf-8',[Text.EncoderFallback]::ExceptionFallback,[Text.DecoderFallback]::ExceptionFallback)
-        $saved=try{[IO.File]::ReadAllText($resultPath,$strict)|ConvertFrom-Json -ErrorAction Stop}catch{$null}
+        # The result is published atomically, so a file that exists and cannot be opened is held by another process,
+        # not invalid: an I/O failure leaves the job pending, where a decoding or JSON failure makes the result invalid.
+        $saved=try{[IO.File]::ReadAllText($resultPath,$strict)|ConvertFrom-Json -ErrorAction Stop}catch{$held=$_.Exception.GetBaseException() -is [IO.IOException];$null}
+    }
+    if($exists -and !$held){
         if($null -ne $saved -and [string]$saved.Sequence -ceq [string]$job.Sequence){
             $outcome=[pscustomobject][ordered]@{State=[string]$saved.State;Passed=[int]$saved.Passed;Failed=[int]$saved.Failed;Seconds=[double]$saved.Seconds;TimedOut=$false;Error=[string]$saved.Error;Failures=@($saved.Failures)}
         }else{
@@ -152,7 +160,7 @@ function Receive-QuietScriptsMutationJob {
             $outcome=[pscustomobject][ordered]@{State='Crash';Passed=0;Failed=0;Seconds=$seconds;TimedOut=$false;Error='ScriptMutationSlotResultInvalid'}
             $Slot.Alive=$false
         }
-    }elseif($Slot.Process.HasExited){
+    }elseif(!$held -and $Slot.Process.HasExited){
         $outcome=[pscustomobject][ordered]@{State='Crash';Passed=0;Failed=0;Seconds=$seconds;TimedOut=$false;Error=('ScriptMutationSlotExited: '+$Slot.Process.ExitCode)}
         $Slot.Alive=$false
     }elseif($Now -ge $job.Deadline){
@@ -161,7 +169,8 @@ function Receive-QuietScriptsMutationJob {
         $outcome=[pscustomobject][ordered]@{State='Timeout';Passed=0;Failed=0;Seconds=$seconds;TimedOut=$true;Error='ScriptMutationSlotTimeout'}
         $Slot.Alive=$false
     }else{return}
-    foreach($path in @([IO.Path]::Combine($Slot.Directory,'job-'+$job.Sequence+'.json'),$resultPath)){if([IO.File]::Exists($path)){[IO.File]::Delete($path)}}
+    # A result still held at the deadline stays: Windows refuses to delete it, and the slot directory is not reused.
+    foreach($path in @([IO.Path]::Combine($Slot.Directory,'job-'+$job.Sequence+'.json'))+@(if(!$held){$resultPath})){if([IO.File]::Exists($path)){[IO.File]::Delete($path)}}
     $Slot.Job=$null;$Slot.Jobs=[int]$Slot.Jobs+1
     $outcome
 }

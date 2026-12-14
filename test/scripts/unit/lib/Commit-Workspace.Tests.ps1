@@ -145,8 +145,8 @@ Describe 'Invoke-WorkspaceChecksForCommit' {
 
         $script:checkCall.WorkingDirectory | Should -BeExactly $script:checkWorkspace
         $script:checkCall.TimeoutSeconds | Should -Be 600
-        ($script:checkCall.ArgumentList[0..3] -join '|') | Should -BeExactly '-NonInteractive|-OutputFormat|Text|-EncodedCommand'
-        $code = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($script:checkCall.ArgumentList[4]))
+        ($script:checkCall.ArgumentList[0..4] -join '|') | Should -BeExactly '-NoProfile|-NonInteractive|-OutputFormat|Text|-EncodedCommand'
+        $code = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($script:checkCall.ArgumentList[5]))
         $scriptsRoot = [IO.Path]::GetDirectoryName([IO.Path]::GetDirectoryName($commitModule.Path))
         $registry = [IO.Path]::Combine($scriptsRoot,'Invoke-WorkspaceChecks.ps1')
         $code | Should -Match ([regex]::Escape("& '$registry' -WorkspaceRoot '$($script:checkTree)' -SkipCheck @('Credits','Owner''s')"))

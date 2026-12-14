@@ -193,14 +193,83 @@ Describe 'Get-QuietScriptsImpact' {
         @($impact.Reasons|ForEach-Object Reason|Sort-Object -Unique)|Should -Be @('scripts/data.json: ScriptData')
     }
 
-    It 'reads no closure when no script changed' {
-        Mock -ModuleName ScriptsImpact Get-QuietScriptMutationSourceFiles {throw 'ClosureRead'}
-        Mock -ModuleName ScriptsImpact Get-QuietScriptMutationInputFiles {throw 'InputsRead'}
+    It 'reads no reference and matches no input when no script changed' {
+        Mock -ModuleName ScriptsImpact Get-QuietScriptMutationReferences {throw 'ReferencesRead'}
+        Mock -ModuleName ScriptsImpact Test-QuietScriptMutationInputMatch {throw 'InputsMatched'}
         $none=Get-QuietScriptsImpact -WorkspaceRoot $root -ChangedPaths @()
         $docs=Get-QuietScriptsImpact -WorkspaceRoot $root -ChangedPaths @('scripts/lib/README.md','test/scripts/README.md')
         $none.TestFiles.Count+$none.MutationTargets.Count+$docs.TestFiles.Count+$docs.MutationTargets.Count|Should -Be 0
-        Should -Invoke -ModuleName ScriptsImpact Get-QuietScriptMutationSourceFiles -Times 0 -Exactly
-        Should -Invoke -ModuleName ScriptsImpact Get-QuietScriptMutationInputFiles -Times 0 -Exactly
+        Should -Invoke -ModuleName ScriptsImpact Get-QuietScriptMutationReferences -Times 0 -Exactly
+        Should -Invoke -ModuleName ScriptsImpact Test-QuietScriptMutationInputMatch -Times 0 -Exactly
+    }
+
+    It 'scans each file once for the whole selection' {
+        $scanned=[Collections.Generic.List[string]]::new()
+        $real=& (Get-Module ScriptsImpact) {Get-Command Get-QuietScriptMutationReferences}
+        Mock -ModuleName ScriptsImpact Get-QuietScriptMutationReferences {$scanned.Add($Path);& $real -ScriptsRoot $ScriptsRoot -Path $Path}
+        $impact=Get-QuietScriptsImpact -WorkspaceRoot $root -ChangedPaths @('scripts/lib/B.psm1','scripts/lib/D.psm1')
+        $impact.TestFiles -join ','|Should -BeExactly 'unit/A.Tests.ps1,unit/All.Tests.ps1,unit/C.Tests.ps1'
+        @($scanned|Group-Object|Where-Object Count -GT 1).Count|Should -Be 0
+        $scanned|Should -Contain ([IO.Path]::GetFullPath([IO.Path]::Combine($root,'scripts','lib','B.psm1'))) -Because 'a file reached from a start is scanned too'
+    }
+
+    Context 'on a variant of the fixture' {
+        BeforeAll {
+            # The fixture with some files replaced, added or, for a null value, left out.
+            $variant={param([hashtable]$Changes)
+                $variantRoot=[IO.Path]::Combine($TestDrive,'variant-'+[guid]::NewGuid().ToString('N'))
+                $merged=[ordered]@{};foreach($entry in $files.GetEnumerator()){$merged[$entry.Key]=$entry.Value}
+                foreach($entry in $Changes.GetEnumerator()){$merged[$entry.Key]=$entry.Value}
+                foreach($entry in $merged.GetEnumerator()){if($null -ne $entry.Value){$null=New-QuietTestFile ([IO.Path]::Combine([string[]](@($variantRoot)+$entry.Key.Split('/')))) $entry.Value}}
+                $variantRoot
+            }
+            $reasonOf={param($Impact,[string]$Name)@($Impact.Reasons|Where-Object Name -CEQ $Name|ForEach-Object Reason) -join '|'}
+        }
+
+        It 'selects everything as a runner change when a support module names the changed script' {
+            $variantRoot=& $variant @{'test/scripts/support/Helper.psm1'="Import-QuietTestLibrary -Name B`nfunction Get-H { }"}
+            $impact=Get-QuietScriptsImpact -WorkspaceRoot $variantRoot -ChangedPaths @('scripts/lib/B.psm1')
+            $impact.AllTests|Should -BeTrue
+            $impact.AllTargets|Should -BeTrue
+            & $reasonOf $impact 'unit/C.Tests.ps1'|Should -BeExactly 'scripts/lib/B.psm1: TestRunnerChanged'
+        }
+
+        It 'selects a target whose module alone reaches the changed script' {
+            $variantRoot=& $variant @{
+                'scripts/lib/E.psm1'="Import-QuietTestLibrary -Name Unused`nfunction Get-E { }"
+                'test/scripts/unit/E.Tests.ps1'='Describe e { }'
+                'test/scripts/mutation.targets.psd1'="@{Targets=@(@{Name='E';Module='lib/E.psm1';Functions=@('Get-E');UnitTestFiles=@('unit/E.Tests.ps1');Break=80})}"
+            }
+            $impact=Get-QuietScriptsImpact -WorkspaceRoot $variantRoot -ChangedPaths @('scripts/lib/Unused.psm1')
+            $impact.MutationTargets -join ','|Should -BeExactly 'E'
+            & $reasonOf $impact 'E'|Should -BeExactly 'scripts/lib/Unused.psm1: ReachesTarget'
+            $impact.TestFiles -join ','|Should -BeExactly 'unit/All.Tests.ps1' -Because 'the unit test of E names nothing'
+        }
+
+        It 'selects a target when its second unit test file changes' {
+            $variantRoot=& $variant @{'test/scripts/mutation.targets.psd1'="@{Targets=@(@{Name='A';Module='lib/A.psm1';Functions=@('Get-A');UnitTestFiles=@('unit/C.Tests.ps1','unit/A.Tests.ps1');Break=80})}"}
+            $impact=Get-QuietScriptsImpact -WorkspaceRoot $variantRoot -ChangedPaths @('test/scripts/unit/A.Tests.ps1')
+            & $reasonOf $impact 'A'|Should -BeExactly 'test/scripts/unit/A.Tests.ps1: ReachesTarget'
+        }
+
+        It 'names the first changed path that one of the Inputs globs matches' {
+            $variantRoot=& $variant @{
+                'scripts/tools/One.ps1'='# one'
+                'scripts/tools/Two.ps1'='# two'
+                'test/scripts/mutation.targets.psd1'="@{Targets=@(@{Name='C';Module='lib/C.psm1';Functions=@('Get-C');UnitTestFiles=@('unit/C.Tests.ps1');Break=80;Inputs=@('scripts/tools/*.ps1')})}"
+            }
+            $impact=Get-QuietScriptsImpact -WorkspaceRoot $variantRoot -ChangedPaths @('scripts/tools/Two.ps1','scripts/tools/One.ps1')
+            & $reasonOf $impact 'C'|Should -BeExactly 'scripts/tools/Two.ps1: ReachesTarget'
+        }
+
+        It 'reports a missing <Name> only when a script changed' -ForEach @(
+            @{Name='Invoke-ScriptsTests.ps1'}
+            @{Name='Invoke-ScriptsMutation.ps1'}
+        ) {
+            $variantRoot=& $variant @{('scripts/'+$Name)=$null}
+            {Get-QuietScriptsImpact -WorkspaceRoot $variantRoot -ChangedPaths @('scripts/lib/B.psm1')}|Should -Throw -ExpectedMessage ('ScriptMutationCacheModuleMissing: '+$Name)
+            (Get-QuietScriptsImpact -WorkspaceRoot $variantRoot -ChangedPaths @('scripts/lib/README.md')).TestFiles.Count|Should -Be 0
+        }
     }
 
     It 'stops at an unreadable test file instead of returning a partial selection' {
@@ -258,6 +327,30 @@ Describe 'Resolve-QuietScriptsCiSelection' {
         $selection.MutationTargets -join ','|Should -BeExactly 'A,C'
         $selection.RequiresBuild|Should -BeTrue -Because 'integration/Entry.Tests.ps1 declares the build'
     }
+    It 'deals the selected targets <Targets> into <Count> batches with <Alone> alone: <Expected>' -ForEach @(
+        @{Targets='all';Count=8;Alone=@();Expected='batch-01=A;batch-02=C'}
+        @{Targets='all';Count=1;Alone=@();Expected='batch-01=A,C'}
+        @{Targets='["C"]';Count=2;Alone=@();Expected='batch-02=C'}
+        @{Targets='all';Count=2;Alone=@('C');Expected='batch-01=C;batch-02=A'}
+        @{Targets='[]';Count=8;Alone=@();Expected=''}
+    ) {
+        $selection=Resolve-QuietScriptsCiSelection -WorkspaceRoot $root -Scope scripts -Tests '[]' -Targets $Targets -MutationBatchCount $Count -MutationAlone $Alone
+        (@($selection.MutationBatches|ForEach-Object {$_.Name+'='+($_.Targets -join ',')}) -join ';')|Should -BeExactly $Expected
+        ,$selection.MutationBatches|Should -BeOfType [object[]] -Because 'one batch still serializes as a JSON array'
+    }
+
+    It 'deals into eight batches with no target alone unless told otherwise' {
+        $selection=Resolve-QuietScriptsCiSelection -WorkspaceRoot $root -Scope full -Tests all -Targets all
+        (@($selection.MutationBatches|ForEach-Object {$_.Name+'='+($_.Targets -join ',')}) -join ';')|Should -BeExactly 'batch-01=A;batch-02=C'
+    }
+
+    It 'rejects <Case> when dealing the batches' -ForEach @(
+        @{Case='an unknown alone target';Count=8;Alone=@('B');Message='ScriptMutationBatchTargetUnknown: B'}
+        @{Case='an alone target given twice';Count=8;Alone=@('A','A');Message='ScriptMutationBatchTargetDuplicate'}
+        @{Case='no batch left for the other target';Count=1;Alone=@('A');Message='ScriptMutationBatchCountInvalid'}
+    ) {
+        {Resolve-QuietScriptsCiSelection -WorkspaceRoot $root -Scope scripts -Tests '[]' -Targets all -MutationBatchCount $Count -MutationAlone $Alone}|Should -Throw -ExpectedMessage $Message
+    }
 
     It 'keeps the scripts selection <Tests> / <Targets> in catalogue order, building only for a test that declares it' -ForEach @(
         @{Tests='["unit/C.Tests.ps1","unit/A.Tests.ps1"]';Targets='["C","A"]';Files='unit/A.Tests.ps1,unit/C.Tests.ps1';Names='A,C';Build=$false}
@@ -308,6 +401,96 @@ Describe 'Resolve-QuietScriptsCiSelection' {
             foreach($pair in @(@($Case,'all'),@('all',$Case))){
                 try{$null=Resolve-QuietScriptsCiSelection -WorkspaceRoot $root -Scope scripts -Tests $pair[0] -Targets $pair[1]}
                 catch{if($_.Exception.Message -cnotmatch '^(ScriptsCiSelectionInvalid|ScriptsCiTestUnknown: |ScriptsCiTargetUnknown: )'){throw $_}}
+            }
+            $true
+        }|Should -Be 60
+    }
+}
+
+Describe 'Get-QuietScriptMutationBatches' {
+    BeforeAll {
+        $catalogue=[string[]]@('T01','T02','T03','T04','T05','T06','T07','T08','T09','T10','T11')
+        $format={param([object[]]$Batches)(@($Batches|ForEach-Object {$_.Name+'='+($_.Targets -join ',')}) -join ';')}
+    }
+
+    It 'deals <Case>' -ForEach @(
+        @{Case='the catalogue in its order, one batch after the other';Selected='*';Count=3;Alone=@();Expected='batch-01=T01,T04,T07,T10;batch-02=T02,T05,T08,T11;batch-03=T03,T06,T09'}
+        @{Case='every target into one batch';Selected='*';Count=1;Alone=@();Expected='batch-01=T01,T02,T03,T04,T05,T06,T07,T08,T09,T10,T11'}
+        @{Case='each alone target into a batch of its own, in catalogue order';Selected='*';Count=4;Alone=@('T09','T02');Expected='batch-01=T02;batch-02=T09;batch-03=T01,T04,T06,T08,T11;batch-04=T03,T05,T07,T10'}
+        @{Case='more batches than targets without an empty batch';Selected='T01,T02';Count=99;Alone=@();Expected='batch-01=T01;batch-02=T02'}
+        @{Case='a selection without moving a target to another batch';Selected='T11,T03,T04';Count=3;Alone=@();Expected='batch-01=T04;batch-02=T11;batch-03=T03'}
+        @{Case='a selected alone target and nothing else';Selected='T09';Count=4;Alone=@('T09','T02');Expected='batch-02=T09'}
+        @{Case='a two-digit batch name in ordinal order';Selected='T10,T11';Count=11;Alone=@();Expected='batch-10=T10;batch-11=T11'}
+        @{Case='no batch for an empty selection';Selected='';Count=3;Alone=@();Expected=''}
+    ) {
+        $names=[string[]]@(if($Selected -ceq '*'){$catalogue}else{$Selected.Split(',',[StringSplitOptions]::RemoveEmptyEntries)})
+        & $format @(Get-QuietScriptMutationBatches -Catalogue $catalogue -Selected $names -Count $Count -Alone $Alone)|Should -BeExactly $Expected
+    }
+
+    It 'deals into eight batches and leaves no target alone by default' {
+        & $format @(Get-QuietScriptMutationBatches -Catalogue $catalogue -Selected $catalogue)|Should -BeExactly 'batch-01=T01,T09;batch-02=T02,T10;batch-03=T03,T11;batch-04=T04;batch-05=T05;batch-06=T06;batch-07=T07;batch-08=T08'
+    }
+
+    It 'gives every alone target a batch when no other target is left' {
+        & $format @(Get-QuietScriptMutationBatches -Catalogue @('A','B') -Selected @('A','B') -Count 2 -Alone @('B','A'))|Should -BeExactly 'batch-01=A;batch-02=B'
+    }
+
+    It 'returns typed names and targets, a single target included' {
+        $batches=@(Get-QuietScriptMutationBatches -Catalogue $catalogue -Selected @('T05') -Count 3)
+        $batches.Count|Should -Be 1
+        $batches[0].Name|Should -BeOfType [string]
+        ,$batches[0].Targets|Should -BeOfType [string[]]
+        ($batches[0].PSObject.Properties.Name -join ',')|Should -BeExactly 'Name,Targets'
+        (ConvertTo-Json -InputObject $batches -Compress)|Should -BeExactly '[{"Name":"batch-02","Targets":["T05"]}]'
+    }
+
+    It 'tells names apart by case' {
+        & $format @(Get-QuietScriptMutationBatches -Catalogue @('a','A','b') -Selected @('A') -Count 2 -Alone @('A'))|Should -BeExactly 'batch-01=A'
+        {Get-QuietScriptMutationBatches -Catalogue @('a','b') -Selected @('A') -Count 2}|Should -Throw -ExpectedMessage 'ScriptMutationBatchTargetUnknown: A'
+    }
+
+    It 'rejects <Case>' -ForEach @(
+        @{Case='a catalogue name given twice';Catalogue=@('A','B','A');Selected=@('A');Count=2;Alone=@();Message='ScriptMutationBatchTargetDuplicate'}
+        @{Case='a selected name given twice';Catalogue=@('A','B');Selected=@('B','B');Count=2;Alone=@();Message='ScriptMutationBatchTargetDuplicate'}
+        @{Case='an alone name given twice';Catalogue=@('A','B');Selected=@('A');Count=2;Alone=@('B','B');Message='ScriptMutationBatchTargetDuplicate'}
+        @{Case='a selected name outside the catalogue';Catalogue=@('A','B');Selected=@('C');Count=2;Alone=@();Message='ScriptMutationBatchTargetUnknown: C'}
+        @{Case='an alone name outside the catalogue';Catalogue=@('A','B');Selected=@('A');Count=2;Alone=@('D');Message='ScriptMutationBatchTargetUnknown: D'}
+        @{Case='more alone targets than batches';Catalogue=@('A','B','C');Selected=@('A');Count=2;Alone=@('A','B','C');Message='ScriptMutationBatchCountInvalid'}
+        @{Case='no batch left for the targets that are not alone';Catalogue=@('A','B','C');Selected=@('A');Count=2;Alone=@('A','B');Message='ScriptMutationBatchCountInvalid'}
+    ) {
+        {Get-QuietScriptMutationBatches -Catalogue $Catalogue -Selected $Selected -Count $Count -Alone $Alone}|Should -Throw -ExpectedMessage $Message
+    }
+
+    It 'rejects <Count> batches' -ForEach @(@{Count=0},@{Count=100}) {
+        {Get-QuietScriptMutationBatches -Catalogue @('A') -Selected @('A') -Count $Count}|Should -Throw
+    }
+
+    It 'keeps every target in its batch whatever is selected, and moves none when a target is appended' {
+        Invoke-QuietProperty -Name 'stable mutation batches' -Seed $seed -Count 60 -Generator {
+            param([Random]$Random)
+            $size=$Random.Next(1,30)
+            $all=[string[]]@(1..$size|ForEach-Object {'N{0:00}' -f $_})
+            $count=$Random.Next(1,10)
+            $alone=[string[]]@($all|Where-Object {$Random.Next(0,6) -eq 0}|Select-Object -First ([Math]::Max(0,$count-1)))
+            [pscustomobject]@{All=$all;Count=$count;Alone=$alone;Selected=[string[]]@($all|Where-Object {$Random.Next(0,2) -eq 0})}
+        } -Property {
+            param($Case)
+            $whole=@(Get-QuietScriptMutationBatches -Catalogue $Case.All -Selected $Case.All -Count $Case.Count -Alone $Case.Alone)
+            $batchOfTarget=@{};foreach($batch in $whole){foreach($name in $batch.Targets){$batchOfTarget[$name]=$batch.Name}}
+            if($batchOfTarget.Count -ne $Case.All.Count){throw 'a target is missing or dealt twice'}
+            foreach($batch in $whole){if(@($batch.Targets|Where-Object {$_ -cin $Case.Alone}).Count -and $batch.Targets.Count -ne 1){throw 'an alone target shares its batch'}}
+            $sizes=@($whole|Where-Object {$_.Targets[0] -cnotin $Case.Alone}|ForEach-Object {$_.Targets.Count})
+            if($sizes.Count -and (($sizes|Measure-Object -Maximum).Maximum-($sizes|Measure-Object -Minimum).Minimum) -gt 1){
+                # Batches left empty are not returned, so only the returned sizes are compared.
+                throw 'the shared batches are not balanced'
+            }
+            $seen=[Collections.Generic.List[string]]::new()
+            foreach($batch in @(Get-QuietScriptMutationBatches -Catalogue $Case.All -Selected $Case.Selected -Count $Case.Count -Alone $Case.Alone)){
+                foreach($name in $batch.Targets){if($batchOfTarget[$name] -cne $batch.Name){throw 'the selection moved a target'};$seen.Add($name)}
+            }
+            if(($seen -join ',') -cne (@($Case.All|Where-Object {$_ -cin $Case.Selected}) -join ',') -and (@($seen|Sort-Object) -join ',') -cne (@($Case.Selected|Sort-Object) -join ',')){throw 'the selection is not dealt exactly'}
+            foreach($batch in @(Get-QuietScriptMutationBatches -Catalogue ($Case.All+'Z99') -Selected $Case.All -Count $Case.Count -Alone $Case.Alone)){
+                foreach($name in $batch.Targets){if($batchOfTarget[$name] -cne $batch.Name){throw 'an appended target moved another'}}
             }
             $true
         }|Should -Be 60

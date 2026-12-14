@@ -8,12 +8,12 @@ Provisioning module under test.
 Run regressions, properties and fuzz cases without recursively generating mutants.
 #>
 [CmdletBinding(SupportsShouldProcess)]
-param([string]$ModulePath=(Join-Path $PSScriptRoot '../../../../scripts/lib/DotNetProvisioning.psm1'),[switch]$NoMutations)
+param([string]$ModulePath=([IO.Path]::Combine($PSScriptRoot,'../../../../scripts/lib/DotNetProvisioning.psm1')),[switch]$NoMutations)
 if(!$PSCmdlet.ShouldProcess($PSCommandPath,'Run offline .NET provisioning fixtures and bounded mutations')){return}
 $ErrorActionPreference='Stop'
 $module=Import-Module $ModulePath -Force -PassThru
 $assertions=0
-$root=Join-Path ([IO.Path]::GetTempPath()) ('dotnet-provisioning-fixtures-'+[guid]::NewGuid().ToString('N'))
+$root=[IO.Path]::Combine([IO.Path]::GetTempPath(),'dotnet-provisioning-fixtures-'+[guid]::NewGuid().ToString('N'))
 $null=[IO.Directory]::CreateDirectory($root)
 $oldPath=$env:PATH;$oldDotnetRoot=$env:DOTNET_ROOT
 function Assert-Provisioning {
@@ -36,11 +36,11 @@ function Assert-ProvisioningThrows {
     Assert-Provisioning $rejected $Message
 }
 try {
-    $fixtureDirectory=Join-Path $root 'archive-fixture'
+    $fixtureDirectory=[IO.Path]::Combine($root,'archive-fixture')
     $null=[IO.Directory]::CreateDirectory($fixtureDirectory)
-    [IO.File]::WriteAllText((Join-Path $fixtureDirectory 'dotnet.exe'),'fixture',[Text.UTF8Encoding]::new($false))
-    [IO.File]::WriteAllText((Join-Path $fixtureDirectory 'dotnet'),'fixture',[Text.UTF8Encoding]::new($false))
-    $fixtureZip=Join-Path $root 'fixture.zip'
+    [IO.File]::WriteAllText([IO.Path]::Combine($fixtureDirectory,'dotnet.exe'),'fixture',[Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText([IO.Path]::Combine($fixtureDirectory,'dotnet'),'fixture',[Text.UTF8Encoding]::new($false))
+    $fixtureZip=[IO.Path]::Combine($root,'fixture.zip')
     [IO.Compression.ZipFile]::CreateFromDirectory($fixtureDirectory,$fixtureZip)
     $fixtureHash=(Get-FileHash $fixtureZip -Algorithm SHA512).Hash
     & $module {
@@ -109,8 +109,8 @@ try {
             }
             Resolve-QuietVirtEngine -ContainerRuntime $ContainerRuntime -Available -WorkspaceRoot $script:FixtureRoot
         }
-    } $fixtureZip $fixtureHash $root (Join-Path $PSScriptRoot '../../../../scripts/lib/Common.psm1')
-    $pin=Join-Path $root 'global.json'
+    } $fixtureZip $fixtureHash $root ([IO.Path]::Combine($PSScriptRoot,'../../../../scripts/lib/Common.psm1'))
+    $pin=[IO.Path]::Combine($root,'global.json')
     $original=@'
 {
   // Preserve all unrelated values, including the Aspire pin.
@@ -130,7 +130,7 @@ try {
     Assert-Provisioning (@(Get-ChildItem $root -Filter '*.bak-*').Count -eq 0) 'Preview creates no backup.'
     $null=Update-DotNetGlobalJson -Path $pin -WhatIf
     Assert-Provisioning ((& $module {$script:ResolutionCalls}) -eq 0) 'Latest-version preview does not resolve metadata.'
-    $result=Update-DotNetGlobalJson -Path $pin -Version 11.0.100 -SdkDirectory (Join-Path $root 'local SDK/11.0.100') -Confirm:$false
+    $result=Update-DotNetGlobalJson -Path $pin -Version 11.0.100 -SdkDirectory ([IO.Path]::Combine($root,'local SDK/11.0.100')) -Confirm:$false
     $saved=Get-Content $pin -Raw -Encoding utf8
     $data=$saved|ConvertFrom-Json -AsHashtable
     Assert-Provisioning ($result.Status -eq 'Updated' -and $data.sdk.version -eq '11.0.100' -and !$data.sdk.allowPrerelease) 'Stable update changes version and disables prereleases.'
@@ -147,27 +147,27 @@ try {
         $relativePlan=Get-DotNetGlobalJsonPlan -Path './global.json' -Version 11.0.100
         Assert-Provisioning ($relativePlan.Path -eq $pin) 'Relative pin paths follow PowerShell location, independently of the process directory.'
         $relativeInstall=Install-DotNetEnvironment -InstallRoot './relative-install' -WhatIf
-        Assert-Provisioning ($relativeInstall.InstallRoot -eq (Join-Path $root 'relative-install')) 'Relative install paths follow PowerShell location.'
+        Assert-Provisioning ($relativeInstall.InstallRoot -eq [IO.Path]::Combine($root,'relative-install')) 'Relative install paths follow PowerShell location.'
     }finally{Pop-Location}
     Assert-ProvisioningThrows {Update-DotNetGlobalJson -Path $pin -Version 11.0.99 -SkipInstalledCheck -Confirm:$false} 'Downgrades require explicit permission.'
     Assert-ProvisioningThrows {Update-DotNetGlobalJson -Path $pin -Version 11.0.101 -Confirm:$false} 'Unavailable exact SDK cannot be pinned by default.'
     Assert-ProvisioningThrows {Update-DotNetGlobalJson -Path $pin -Version 11.0.100-rc.3.1 -Confirm:$false} 'Explicit prerelease requires Preleases.'
-    $preview=Join-Path $root 'preview-install'
+    $preview=[IO.Path]::Combine($root,'preview-install')
     $before=& $module {@($script:ResolutionCalls,$script:InventoryCalls,$script:DownloadCalls,$script:PullCalls)}
     $null=Install-DotNetEnvironment -InstallRoot $preview -UpdateGlobalJson -GlobalJsonPath $pin -PullImages -ContainerRuntime podman -ActivateSession -WhatIf
     $after=& $module {@($script:ResolutionCalls,$script:InventoryCalls,$script:DownloadCalls,$script:PullCalls)}
     Assert-Provisioning (!(Test-Path $preview) -and ($before -join ',') -eq ($after -join ',') -and $env:PATH -eq $oldPath -and $env:DOTNET_ROOT -eq $oldDotnetRoot) 'Install preview creates no directories, probes, pulls or session edits.'
     Assert-ProvisioningThrows {Install-DotNetEnvironment -InstallRoot $preview -PullImages -ContainerRuntime invalid -WhatIf} 'Unknown explicit container clients are rejected.'
-    $invalidDirectory=Join-Path $root 'invalid'
+    $invalidDirectory=[IO.Path]::Combine($root,'invalid')
     $null=[IO.Directory]::CreateDirectory($invalidDirectory)
-    $invalid=Join-Path $invalidDirectory 'global.json'
+    $invalid=[IO.Path]::Combine($invalidDirectory,'global.json')
     [IO.File]::WriteAllText($invalid,'{"sdk":null}',[Text.UTF8Encoding]::new($false))
     $beforeHash=(Get-FileHash $pin -Algorithm SHA256).Hash
     Assert-ProvisioningThrows {Update-DotNetGlobalJson -Path @($pin,$invalid) -Version 11.0.101 -SkipInstalledCheck -Confirm:$false} 'All target documents are validated before any write.'
     Assert-Provisioning ((Get-FileHash $pin -Algorithm SHA256).Hash -eq $beforeHash) 'Invalid batch leaves previously valid file unchanged.'
-    $createDirectory=Join-Path $root 'create'
+    $createDirectory=[IO.Path]::Combine($root,'create')
     $null=[IO.Directory]::CreateDirectory($createDirectory)
-    $createdPin=Join-Path $createDirectory 'global.json'
+    $createdPin=[IO.Path]::Combine($createDirectory,'global.json')
     Assert-ProvisioningThrows {Update-DotNetGlobalJson -Path $createdPin -Version 11.0.100 -Confirm:$false} 'Missing files require Create.'
     $created=Update-DotNetGlobalJson -Path $createdPin -Version 11.0.100 -Create -Confirm:$false
     Assert-Provisioning ($created.Status -eq 'Updated' -and !$created.BackupPath -and (Get-Content $createdPin -Raw -Encoding utf8|ConvertFrom-Json).sdk.rollForward -eq 'latestFeature') 'Explicit creation initializes the SDK policy.'
@@ -196,18 +196,18 @@ try {
         [IO.File]::WriteAllText($invalid,$bad,[Text.UTF8Encoding]::new($false))
         Assert-ProvisioningThrows {Get-DotNetGlobalJsonPlan -Path $invalid -Version 11.0.101} "Generated invalid JSON seed 110103 case $case."
     }
-    $installRoot=Join-Path $root 'installed'
+    $installRoot=[IO.Path]::Combine($root,'installed')
     & $module {$script:CorruptHash=$true}
     $beforeNative=& $module {$script:InventoryCalls}
     Assert-ProvisioningThrows {Install-DotNetEnvironment -InstallRoot $installRoot -Confirm:$false} 'A bad SHA-512 prevents extraction and promotion.'
-    Assert-Provisioning (!(Test-Path (Join-Path $installRoot '11.0.100')) -and (& $module {$script:InventoryCalls}) -eq $beforeNative) 'Corrupt archive is never executed or promoted.'
+    Assert-Provisioning (!(Test-Path ([IO.Path]::Combine($installRoot,'11.0.100'))) -and (& $module {$script:InventoryCalls}) -eq $beforeNative) 'Corrupt archive is never executed or promoted.'
     Assert-Provisioning (@(Get-ChildItem $installRoot -Directory -Force).Count -eq 0) 'Failed archive staging is cleaned without deleting existing SDKs.'
     & $module {$script:CorruptHash=$false;$script:RuntimeComplete=$false}
     Assert-ProvisioningThrows {Install-DotNetEnvironment -InstallRoot $installRoot -Confirm:$false} 'Incomplete runtime inventory prevents SDK promotion.'
-    Assert-Provisioning (!(Test-Path (Join-Path $installRoot '11.0.100'))) 'Unverified payload remains unavailable.'
+    Assert-Provisioning (!(Test-Path ([IO.Path]::Combine($installRoot,'11.0.100')))) 'Unverified payload remains unavailable.'
     & $module {$script:RuntimeComplete=$true}
     $installed=Install-DotNetEnvironment -InstallRoot $installRoot -Confirm:$false
-    Assert-Provisioning ($installed.Status -eq 'Installed' -and (Test-Path (Join-Path $installed.SdkDirectory 'frenchexdev-install.json'))) 'Verified SDK is promoted with its archive receipt.'
+    Assert-Provisioning ($installed.Status -eq 'Installed' -and (Test-Path ([IO.Path]::Combine($installed.SdkDirectory,'frenchexdev-install.json')))) 'Verified SDK is promoted with its archive receipt.'
     $downloads=& $module {$script:DownloadCalls}
     $again=Install-DotNetEnvironment -InstallRoot ($installRoot+[IO.Path]::DirectorySeparatorChar) -Confirm:$false
     Assert-Provisioning ($again.Status -eq 'AlreadyInstalled' -and (& $module {$script:DownloadCalls}) -eq $downloads) 'An existing complete SDK is verified and reused without downloading.'
@@ -220,7 +220,7 @@ try {
     Assert-Provisioning ($all.Images.Count -eq 8 -and $all.GlobalJson.Count -eq 1 -and $env:DOTNET_ROOT -eq $all.SdkDirectory -and $env:PATH.StartsWith($all.SdkDirectory)) 'Explicit full setup pulls every requested image/platform, pins SDK and activates only this process.'
     $discovered=Install-DotNetEnvironment -InstallRoot $installRoot -PullImages -Confirm:$false
     Assert-Provisioning ($discovered.ContainerRuntime -eq 'podman') 'The shared resolver prefers Podman when no setting is supplied.'
-    $dotenv=Join-Path $root '.env'
+    $dotenv=[IO.Path]::Combine($root,'.env')
     [IO.File]::WriteAllText($dotenv,"QUIET_CONTAINER_RUNTIME=docker`n",[Text.UTF8Encoding]::new($false))
     $configured=Install-DotNetEnvironment -InstallRoot $installRoot -PullImages -Confirm:$false
     Assert-Provisioning ($configured.ContainerRuntime -eq 'docker') 'Checkout dotenv overrides discovery.'
@@ -247,9 +247,9 @@ try {
         )
         foreach($mutation in $mutations) {
             if(!$source.Contains($mutation[1])){throw "Invalid mutation anchor: $($mutation[0])"}
-            $mutantRoot=Join-Path $root ('mutant-'+$mutation[0])
+            $mutantRoot=[IO.Path]::Combine($root,'mutant-'+$mutation[0])
             $null=[IO.Directory]::CreateDirectory($mutantRoot)
-            $mutantPath=Join-Path $mutantRoot 'DotNetProvisioning.psm1'
+            $mutantPath=[IO.Path]::Combine($mutantRoot,'DotNetProvisioning.psm1')
             foreach($dependency in 'DotNetReadiness.psm1','TextLines.psm1'){Copy-Item -LiteralPath ([IO.Path]::Combine((Split-Path $ModulePath -Parent),$dependency)) -Destination ([IO.Path]::Combine($mutantRoot,$dependency))}
             [IO.File]::WriteAllText($mutantPath,$source.Replace($mutation[1],$mutation[2]),[Text.UTF8Encoding]::new($false))
             $detected=$false

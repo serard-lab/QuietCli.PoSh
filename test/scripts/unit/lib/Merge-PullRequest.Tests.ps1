@@ -299,7 +299,7 @@ Describe 'Workspace pull request delivery' {
             $FilePath -ceq 'gh' -and ($ArgumentList -join ' ') -ceq 'pr list --repo example/QuietCli --head feature/work --state open --limit 2 --json number'
         }
         Should -Invoke Invoke-QuietPullRequestTool -ModuleName 'Merge-PullRequest' -Times 1 -Exactly -ParameterFilter {
-            $expected='api --method GET repos/example/QuietCli/actions/workflows/companions-ci.yml/runs -f event=pull_request -f head_sha='+('a'*40)+' -f per_page=20 --jq .workflow_runs | map({id,head_sha,head_branch,event,pull_requests: [.pull_requests[].number]})'
+            $expected='api --method GET repos/example/QuietCli/actions/workflows/companions-ci.yml/runs -f event=pull_request -f head_sha='+('a'*40)+' -f per_page=20 --jq .workflow_runs | map(select(.conclusion != "skipped") | {id,head_sha,head_branch,event,pull_requests: [.pull_requests[].number]})'
             $FilePath -ceq 'gh' -and ($ArgumentList -join ' ') -ceq $expected
         }
         Should -Invoke Invoke-QuietPullRequestScript -ModuleName 'Merge-PullRequest' -Times 1 -Exactly -ParameterFilter {

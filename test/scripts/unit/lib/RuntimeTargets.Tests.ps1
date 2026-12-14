@@ -66,65 +66,6 @@ Describe 'Get-QuietRuntimeTargets' {
     }
 }
 
-Describe 'Get-QuietElfHeader' {
-    It 'reports the machine and whether a PT_INTERP segment is present' {
-        $withInterpreter = New-TestElfImage ([IO.Path]::Combine($TestDrive,'interp.elf')) -Machine 183 -SegmentTypes @(1,3)
-        $static = New-TestElfImage ([IO.Path]::Combine($TestDrive,'static.elf')) -Machine 62 -SegmentTypes @(1,4)
-
-        $interpreted = & $runtimeModule { param($p) Get-QuietElfHeader $p } $withInterpreter
-        $interpreted.Machine | Should -Be 183
-        $interpreted.HasInterpreter | Should -BeTrue
-
-        $plain = & $runtimeModule { param($p) Get-QuietElfHeader $p } $static
-        $plain.Machine | Should -Be 62
-        $plain.HasInterpreter | Should -BeFalse
-    }
-
-    It 'rejects <Reason>' -ForEach @(
-        @{Reason='a bad magic number'; Make={ New-TestElfImage ([IO.Path]::Combine($TestDrive,'magic.elf')) -Magic @(0,0,0,0,2,1) }; Error='InvalidElf64Header'}
-        @{Reason='a 32-bit class'; Make={ New-TestElfImage ([IO.Path]::Combine($TestDrive,'class.elf')) -Magic @(0x7f,0x45,0x4c,0x46,1,1) }; Error='InvalidElf64Header'}
-        @{Reason='a truncated header'; Make={ $p=[IO.Path]::Combine($TestDrive,'short.elf'); [IO.File]::WriteAllBytes($p,[byte[]]::new(20)); $p }; Error='InvalidElf64Header'}
-        @{Reason='a program header entry smaller than 56 bytes'; Make={ New-TestElfImage ([IO.Path]::Combine($TestDrive,'entry.elf')) -EntrySize 40 }; Error='InvalidElfProgramHeaders'}
-    ) {
-        $path = & $Make
-        { & $runtimeModule { param($p) Get-QuietElfHeader $p } $path } | Should -Throw "*$Error*"
-    }
-
-    It 'rejects a header whose only defect is byte <Index>' -ForEach @(
-        @{Index=0; Magic=@(0x7e,0x45,0x4c,0x46,2,1)}
-        @{Index=1; Magic=@(0x7f,0x44,0x4c,0x46,2,1)}
-        @{Index=2; Magic=@(0x7f,0x45,0x4d,0x46,2,1)}
-        @{Index=3; Magic=@(0x7f,0x45,0x4c,0x47,2,1)}
-        @{Index=4; Magic=@(0x7f,0x45,0x4c,0x46,3,1)}
-        @{Index=5; Magic=@(0x7f,0x45,0x4c,0x46,2,2)}
-    ) {
-        $path = New-TestElfImage ([IO.Path]::Combine($TestDrive,"byte$Index.elf")) -Magic ([byte[]]$Magic)
-        { & $runtimeModule { param($p) Get-QuietElfHeader $p } $path } | Should -Throw '*InvalidElf64Header*'
-    }
-
-    It 'accepts an empty program header table that starts exactly at the end of the file' {
-        $path = New-TestElfImage ([IO.Path]::Combine($TestDrive,'empty-table.elf')) -SegmentTypes @()
-        [IO.FileInfo]::new($path).Length | Should -Be 64
-        $header = & $runtimeModule { param($p) Get-QuietElfHeader $p } $path
-        $header.Machine | Should -Be 62
-        $header.HasInterpreter | Should -BeFalse
-    }
-
-    It 'accepts exactly 1024 program headers and rejects 1025' {
-        $limit = New-TestElfImage ([IO.Path]::Combine($TestDrive,'limit.elf')) -SegmentTypes ([uint32[]]@(1)*1023+@(3))
-        (& $runtimeModule { param($p) Get-QuietElfHeader $p } $limit).HasInterpreter | Should -BeTrue
-
-        $over = New-TestElfImage ([IO.Path]::Combine($TestDrive,'over.elf')) -SegmentTypes ([uint32[]]@(1)*1025)
-        { & $runtimeModule { param($p) Get-QuietElfHeader $p } $over } | Should -Throw '*InvalidElfProgramHeaders*'
-    }
-
-    It 'rejects a program header table that runs past the end of the file' {
-        $path = New-TestElfImage ([IO.Path]::Combine($TestDrive,'truncated.elf')) -SegmentTypes @(1,1)
-        [IO.File]::WriteAllBytes($path,[IO.File]::ReadAllBytes($path)[0..100])
-        { & $runtimeModule { param($p) Get-QuietElfHeader $p } $path } | Should -Throw '*InvalidElfProgramHeaders*'
-    }
-}
-
 Describe 'Test-QuietReadyToRunImage' {
     It 'reports false for an IL-only managed assembly' {
         $script:managedAssembly | Should -Not -BeNullOrEmpty

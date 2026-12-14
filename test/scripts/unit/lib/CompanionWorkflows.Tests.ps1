@@ -197,6 +197,51 @@ Describe 'CompanionWorkflows' {
         }
     }
 
+    Context 'Get-QuietCompanionsCiComponentChecks' {
+        BeforeAll {
+            # One line per call: its arguments as Name=value, in the order they are emitted.
+            $render={param($Calls)(@($Calls|ForEach-Object {$call=$_;(@($call.Keys|ForEach-Object {$_+'='+$call[$_]}) -join ';')}) -join "`n")}
+            $core=[ordered]@{suite='Core';solution_path='src/Core/Core.slnx';source_path='src/Core/src';test_path='src/Core/test';run_preview=$false}
+        }
+
+        It 'lists nothing for a plan that starts no reusable call' {
+            @(Get-QuietCompanionsCiComponentChecks).Count|Should -Be 0
+            @(Get-QuietCompanionsCiComponentChecks -Products @() -SmokeSuites @() -CompanionChecks @() -Distribution:$false).Count|Should -Be 0
+        }
+
+        It 'lists each product row in full mode with the paths its matrix row passes, an empty one included' {
+            $rows=@($core,[pscustomobject]@{suite='Docs';solution_path='src/Docs/Docs.slnx';source_path='';test_path='src/Docs/test'})
+            & $render (Get-QuietCompanionsCiComponentChecks -Products $rows)|Should -BeExactly (@(
+                'Suite=Core;QualificationMode=full;SolutionPath=src/Core/Core.slnx;SourcePath=src/Core/src;TestPath=src/Core/test'
+                'Suite=Docs;QualificationMode=full;SolutionPath=src/Docs/Docs.slnx;SourcePath=;TestPath=src/Docs/test'
+            ) -join "`n")
+        }
+
+        It 'lists one grouped smoke carrying <Suites> as a JSON array' -ForEach @(
+            @{Suites=@('Git','Vagrant');Json='["Git","Vagrant"]'},@{Suites=@('Git');Json='["Git"]'}
+        ) {
+            & $render (Get-QuietCompanionsCiComponentChecks -SmokeSuites $Suites)|Should -BeExactly ('Suite=SmokeBatch;QualificationMode=smoke;SuitesJson='+$Json)
+        }
+
+        It 'lists the products, the smoke, each campaign with its companion, then Distribution' {
+            $checks=@([ordered]@{suite='Git';campaign='mutation'},[pscustomobject]@{suite='Core';campaign='performance'})
+            $calls=@(Get-QuietCompanionsCiComponentChecks -Products @($core) -SmokeSuites Git -CompanionChecks $checks -Distribution)
+            & $render $calls|Should -BeExactly (@(
+                'Suite=Core;QualificationMode=full;SolutionPath=src/Core/Core.slnx;SourcePath=src/Core/src;TestPath=src/Core/test'
+                'Suite=SmokeBatch;QualificationMode=smoke;SuitesJson=["Git"]'
+                'Suite=Git;Campaign=mutation'
+                'Suite=Core;Campaign=performance'
+                'Suite=Distribution'
+            ) -join "`n")
+            # Each call is splatted on Invoke-ComponentCheck.ps1: every value is a string.
+            foreach($call in $calls){foreach($value in $call.Values){$value|Should -BeOfType ([string])}}
+        }
+
+        It 'lists Distribution alone when it is the whole plan' {
+            & $render (Get-QuietCompanionsCiComponentChecks -Distribution)|Should -BeExactly 'Suite=Distribution'
+        }
+    }
+
     It 'checks, previews and refreshes the current YAML catalogue checklist using its exact path' {
         $currentRoot=[IO.Path]::Combine($TestDrive,'current-checklist')
         $cataloguePath=New-QuietTestFile ([IO.Path]::Combine($currentRoot,'build','companions.yaml')) 'fixture'

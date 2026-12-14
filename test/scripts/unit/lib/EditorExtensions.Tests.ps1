@@ -78,6 +78,23 @@ Describe 'Read-EditorExtensionManifest' {
         {Read-EditorExtensionManifest $path}|Should -Throw -ExpectedMessage $Error
     }
 
+    It 'rejects an entry that <Case>' -ForEach @(
+        @{Case='is not an object';Entry='a.b@1.0.0'}
+        @{Case='has no identifier';Entry=@{InstalledVersion='1.0.0';PreRelease=$false}}
+        @{Case='has no version';Entry=@{Id='a.b';PreRelease=$false}}
+    ) {
+        $path=& $script:newManifest @{SchemaVersion=1;Extensions=@($Entry)}
+        {Read-EditorExtensionManifest $path}|Should -Throw -ExpectedMessage 'EditorExtensionManifestEntryInvalid'
+    }
+
+    It 'reads a manifest of exactly 4 MiB' {
+        $path=[IO.Path]::Combine($TestDrive,'limit-'+[guid]::NewGuid().ToString('N')+'.json')
+        $json='{"SchemaVersion":1,"Extensions":[{"Id":"a.b","InstalledVersion":"1.0.0","PreRelease":false}]}'
+        [IO.File]::WriteAllText($path,$json+(' '*(4194304-$json.Length)))
+        (Get-Item -LiteralPath $path).Length|Should -Be 4194304
+        @(Read-EditorExtensionManifest $path).Id|Should -Be @('a.b')
+    }
+
     It 'rejects a manifest larger than 4 MiB before parsing it' {
         $path=[IO.Path]::Combine($TestDrive,'large.json')
         [IO.File]::WriteAllText($path,'{"SchemaVersion":1,"Extensions":[]}'+(' '*4194304))
@@ -98,13 +115,73 @@ Describe 'Export-EditorExtensionManifest' {
             [pscustomobject]@{Outcome='Success';ExitCode=0}
         }
         $target=[IO.Path]::Combine($TestDrive,'export-'+[guid]::NewGuid().ToString('N'),'editor.json')
+        # An empty home: no registry of the user's own editor is ever read.
+        $script:editorHome=[IO.Path]::Combine($TestDrive,'home-'+[guid]::NewGuid().ToString('N'))
+        $null=New-Item -ItemType Directory -Path $script:editorHome
+        $script:registry={
+            param([string]$Relative,[object[]]$Records)
+            $null=New-QuietTestFile ([IO.Path]::Combine($script:editorHome,$Relative)) (ConvertTo-Json -InputObject $Records -Depth 6)
+        }
+    }
+
+    It 'takes each prerelease preference from the registry record of the exact installed version' -ForEach @(
+        @{Channel='Stable';Relative='.vscode/extensions/extensions.json'}
+        @{Channel='Insiders';Relative='.vscode-insiders/extensions/extensions.json'}
+    ) {
+        $script:listed=@('alpha.fixture@0.0.1-beta.2','zeta.fixture-tool@1.2.3','mid.fixture@2.0.0')
+        & $script:registry $Relative @(
+            @{identifier=@{id='Alpha.Fixture'};version='0.0.1-beta.2';metadata=@{isPreReleaseVersion=$true}}
+            @{identifier=@{id='zeta.fixture-tool'};version='1.2.2';metadata=@{preRelease=$false}}
+            @{identifier=@{id='zeta.fixture-tool'};version='1.2.3';metadata=@{preRelease=$true}}
+            @{identifier=@{id='mid.fixture'};version='2.0.0';metadata=@{preRelease=$false;isPreReleaseVersion=$false}}
+        )
+        $cli=[pscustomobject]@{FilePath=$script:cli.FilePath;PrefixArguments=$script:cli.PrefixArguments;Channel=$Channel;Windows=$true}
+        $null=Export-EditorExtensionManifest $cli $target {$true} -RegistryRoot $script:editorHome
+        $entries=@(Read-EditorExtensionManifest $target)
+        $entries.Id|Should -Be @('alpha.fixture','mid.fixture','zeta.fixture-tool')
+        $entries.PreRelease|Should -Be @($true,$false,$true)
+    }
+
+    It 'keeps the default preference without a registry or registry metadata' {
+        $script:listed=@('alpha.fixture@0.0.1-beta.2')
+        $null=Export-EditorExtensionManifest $script:cli $target {$true} -RegistryRoot $script:editorHome
+        @(Read-EditorExtensionManifest $target).PreRelease|Should -Be @($false)
+        & $script:registry '.vscode/extensions/extensions.json' @(@{identifier=@{id='alpha.fixture'};version='0.0.1-beta.2'})
+        $null=Export-EditorExtensionManifest $script:cli $target {$true} -RegistryRoot $script:editorHome
+        @(Read-EditorExtensionManifest $target).PreRelease|Should -Be @($false)
+    }
+
+    It 'writes an LF document without BOM through a uniquely named temporary file, replacing the previous one' {
+        $null=New-QuietTestFile $target 'previous'
+        # A unique source identifier and queued events: no action job whose subscription another runspace could remove.
+        $created=[Collections.Generic.List[string]]::new()
+        $watcher=[IO.FileSystemWatcher]::new((Split-Path $target -Parent))
+        $source='editor-'+[guid]::NewGuid().ToString('N')
+        $null=Register-ObjectEvent -InputObject $watcher -EventName Created -SourceIdentifier $source
+        $watcher.EnableRaisingEvents=$true
+        try{
+            $null=Export-EditorExtensionManifest $script:cli $target {$true} -RegistryRoot $script:editorHome
+            while($raised=Wait-Event -SourceIdentifier $source -Timeout 2){$created.Add($raised.SourceEventArgs.Name);Remove-Event -EventIdentifier $raised.EventIdentifier}
+        }finally{Unregister-Event -SourceIdentifier $source;$watcher.Dispose()}
+        @($created|Where-Object {$_ -cmatch '^editor\.json\.[0-9a-f]{32}\.tmp$'})|Should -HaveCount 1
+        $bytes=[IO.File]::ReadAllBytes($target)
+        $bytes[0]|Should -Be 0x7B
+        $bytes[-1]|Should -Be 0x0A
+        [Text.Encoding]::UTF8.GetString($bytes)|Should -Match '"ExportedUtc": "\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{7}\+00:00"'
+        @(Get-ChildItem -LiteralPath (Split-Path $target -Parent) -Filter '*.tmp')|Should -HaveCount 0
+    }
+
+    It 'removes its temporary file when the replacement fails' {
+        $null=New-Item -ItemType Directory -Path $target
+        {Export-EditorExtensionManifest $script:cli $target {$true} -RegistryRoot $script:editorHome}|Should -Throw
+        @(Get-ChildItem -LiteralPath (Split-Path $target -Parent) -Filter '*.tmp')|Should -HaveCount 0
     }
 
     It 'writes the identifiers, versions and source editor without running anything before approval' {
         $planned=Export-EditorExtensionManifest $script:cli $target {$false}
         $planned.State|Should -BeExactly 'Planned'
         $script:calls|Should -HaveCount 0
-        $result=Export-EditorExtensionManifest $script:cli $target {param($Target,$Action) $Target -ceq $target -and $Action -ceq 'Export Stable extension inventory'}
+        $result=Export-EditorExtensionManifest $script:cli $target {param($Target,$Action) $Target -ceq $target -and $Action -ceq 'Export Stable extension inventory'} -RegistryRoot $script:editorHome
         $result.State|Should -BeExactly 'Success'
         $result.Count|Should -Be 2
         $text=[IO.File]::ReadAllText($target)
@@ -120,7 +197,7 @@ Describe 'Export-EditorExtensionManifest' {
     It 'runs the Windows CLI as Node and restores the Electron variables' {
         $env:ELECTRON_RUN_AS_NODE=$null;$env:VSCODE_DEV='kept'
         try{
-            $null=Export-EditorExtensionManifest $script:cli $target {$true}
+            $null=Export-EditorExtensionManifest $script:cli $target {$true} -RegistryRoot $script:editorHome
             $script:electron|Should -Be @('1','1')
             $env:ELECTRON_RUN_AS_NODE|Should -BeNullOrEmpty
             $env:VSCODE_DEV|Should -BeExactly 'kept'
@@ -130,7 +207,7 @@ Describe 'Export-EditorExtensionManifest' {
     It 'refuses to replace the saved inventory with an empty export' {
         $null=New-QuietTestFile $target 'previous'
         $script:listed=@()
-        {Export-EditorExtensionManifest $script:cli $target {$true}}|Should -Throw -ExpectedMessage 'EditorExtensionExportEmpty*'
+        {Export-EditorExtensionManifest $script:cli $target {$true} -RegistryRoot $script:editorHome}|Should -Throw -ExpectedMessage 'EditorExtensionExportEmpty*'
         [IO.File]::ReadAllText($target)|Should -BeExactly 'previous'
     }
 
@@ -140,13 +217,13 @@ Describe 'Export-EditorExtensionManifest' {
             [pscustomobject]@{Outcome='Failed';ExitCode=2}
         }
         $env:ELECTRON_RUN_AS_NODE=$null
-        {Export-EditorExtensionManifest $script:cli $target {$true}}|Should -Throw -ExpectedMessage 'EditorCliFailed: exit 2; bad flag; '
+        {Export-EditorExtensionManifest $script:cli $target {$true} -RegistryRoot $script:editorHome}|Should -Throw -ExpectedMessage 'EditorCliFailed: exit 2; bad flag; '
         $env:ELECTRON_RUN_AS_NODE|Should -BeNullOrEmpty
     }
 
     It 'bounds the CLI output' {
         $script:listed=@(1..8193|ForEach-Object {"p.e$_@1.0.0"})
-        {Export-EditorExtensionManifest $script:cli $target {$true}}|Should -Throw -ExpectedMessage '*EditorCliOutputLimitExceeded*'
+        {Export-EditorExtensionManifest $script:cli $target {$true} -RegistryRoot $script:editorHome}|Should -Throw -ExpectedMessage '*EditorCliOutputLimitExceeded*'
     }
 }
 
@@ -173,6 +250,12 @@ Describe 'Sync-EditorExtensionManifest' {
         $result.Results.Id|Should -Be @('alpha.tool','beta.tool','gamma.tool')
         $result.Results.State|Should -Be @('AlreadyInstalled','Success','Success')
         $script:installs|Should -Be @('--install-extension beta.tool --pre-release','--install-extension gamma.tool')
+    }
+
+    It 'keeps the snapshot preference of a required extension that the snapshot already lists' {
+        $null=Sync-EditorExtensionManifest -Cli $script:cli -Entries $script:entries -AdditionalExtension 'beta.tool' -Update -ShouldApply {$true}
+        $script:installs|Should -Be @('--install-extension alpha.tool --force','--install-extension beta.tool --force --pre-release')
+        Should -Invoke Invoke-CiProcess -ModuleName EditorExtensions -Exactly 1 -ParameterFilter {($ArgumentList -join ' ') -ceq 'C:\editor\resources\app\out\cli.js --list-extensions --show-versions'}
     }
 
     It 'forces the latest version of every listed extension with Update' {
@@ -218,6 +301,54 @@ Describe 'Sync-EditorExtensionManifest' {
     }
 }
 
+Describe 'Find-DevelopmentEditor' {
+    BeforeEach {
+        $user=[IO.Path]::Combine($TestDrive,'user-'+[guid]::NewGuid().ToString('N'))
+        $machine=[IO.Path]::Combine($TestDrive,'machine-'+[guid]::NewGuid().ToString('N'))
+        $script:find={param([hashtable]$Arguments) & (Get-Module EditorExtensions) {param($a) Find-DevelopmentEditor @a} $Arguments}
+        Mock Get-Command -ModuleName EditorExtensions {[pscustomobject]@{Source="/usr/bin/$($PesterBoundParameters['Name'])"}} -ParameterFilter {@($PesterBoundParameters['Name']).Count -eq 1 -and [string]$PesterBoundParameters['Name'] -cin @('code','code-insiders') -and $PesterBoundParameters['CommandType'] -eq 'Application'}
+    }
+
+    It 'prefers the per-user <Channel> installation, then the machine one' -ForEach @(
+        @{Channel='Stable';Insiders=$false;Relative='Microsoft VS Code/Code.exe'}
+        @{Channel='Insiders';Insiders=$true;Relative='Microsoft VS Code Insiders/Code - Insiders.exe'}
+    ) {
+        $machineEditor=New-QuietTestFile ([IO.Path]::Combine($machine,$Relative)) ''
+        & $script:find @{Insiders=$Insiders;Windows=$true;UserPrograms=$user;MachinePrograms=$machine}|Should -BeExactly ([IO.Path]::Combine($machine,$Relative))
+        $userEditor=New-QuietTestFile ([IO.Path]::Combine($user,'Programs',$Relative)) ''
+        & $script:find @{Insiders=$Insiders;Windows=$true;UserPrograms=$user;MachinePrograms=$machine}|Should -BeExactly ([IO.Path]::Combine($user,'Programs',$Relative))
+        & $script:find @{Insiders=$Insiders;Windows=$true;MachinePrograms=$machine}|Should -BeExactly ([IO.Path]::Combine($machine,$Relative))
+        $null=$machineEditor,$userEditor
+    }
+
+    It 'finds nothing when no Windows layout holds the editor' {
+        $null=New-Item -ItemType Directory -Path ([IO.Path]::Combine($machine,'Microsoft VS Code','Code.exe'))
+        & $script:find @{Windows=$true;UserPrograms=$user;MachinePrograms=$machine}|Should -BeNullOrEmpty
+    }
+
+    It 'does not search the current directory for an absent <Channel> root' -ForEach @(
+        @{Channel='Stable';Insiders=$false;Relative='Microsoft VS Code/Code.exe'}
+        @{Channel='Insiders';Insiders=$true;Relative='Microsoft VS Code Insiders/Code - Insiders.exe'}
+    ) {
+        $current=[IO.Path]::Combine($TestDrive,'cwd-'+[guid]::NewGuid().ToString('N'))
+        $null=New-QuietTestFile ([IO.Path]::Combine($current,$Relative)) ''
+        $null=New-QuietTestFile ([IO.Path]::Combine($current,'Programs',$Relative)) ''
+        Push-Location -LiteralPath $current
+        try{
+            & $script:find @{Insiders=$Insiders;Windows=$true}|Should -BeNullOrEmpty
+            & $script:find @{Insiders=$Insiders;Windows=$true;UserPrograms='';MachinePrograms=''}|Should -BeNullOrEmpty
+        }finally{Pop-Location}
+    }
+
+    It 'uses the <Command> command on PATH elsewhere and ignores the Windows layouts' -ForEach @(@{Insiders=$false;Command='code'},@{Insiders=$true;Command='code-insiders'}) {
+        $null=New-QuietTestFile ([IO.Path]::Combine($user,'Programs','Microsoft VS Code','Code.exe')) ''
+        & $script:find @{Insiders=$Insiders;Windows=$false;UserPrograms=$user}|Should -BeExactly "/usr/bin/$Command"
+        Should -Invoke Get-Command -ModuleName EditorExtensions -Exactly 1 -ParameterFilter {@($PesterBoundParameters['Name']).Count -eq 1 -and [string]$PesterBoundParameters['Name'] -ceq $Command}
+        Mock Get-Command -ModuleName EditorExtensions {} -ParameterFilter {[string]$PesterBoundParameters['Name'] -cin @('code','code-insiders')}
+        & $script:find @{Insiders=$Insiders;Windows=$false;UserPrograms=$user}|Should -BeNullOrEmpty
+    }
+}
+
 Describe 'Resolve-DevelopmentEditorCli' {
     BeforeEach {
         $base=[IO.Path]::Combine($TestDrive,'code-'+[guid]::NewGuid().ToString('N'))
@@ -255,12 +386,41 @@ Describe 'Resolve-DevelopmentEditorCli' {
             (Resolve-DevelopmentEditorCli -Insiders -EditorPath $editor).PrefixArguments|Should -Be @($script)
         }
 
-        It 'selects the only versioned CLI without a usable wrapper, and refuses to guess between several' {
+        It 'discovers the installed <Channel> editor when no path is given' -ForEach @(@{Channel='Stable';Insiders=$false},@{Channel='Insiders';Insiders=$true}) {
             $editor=New-QuietTestFile ([IO.Path]::Combine($base,'Code.exe')) ''
-            $null=New-QuietTestFile ([IO.Path]::Combine($base,'bin','code.cmd')) '"%~dp0..\..\outside\resources\app\out\cli.js"'
+            $null=New-QuietTestFile ([IO.Path]::Combine($base,'resources','app','out','cli.js')) ''
+            $script:foundEditor=$editor
+            Mock Find-DevelopmentEditor -ModuleName EditorExtensions {$script:foundEditor} -ParameterFilter {[bool]$Insiders -eq $script:insidersWanted -and $Windows -and $UserPrograms -ceq $env:LOCALAPPDATA -and $MachinePrograms -ceq $env:ProgramFiles}
+            $script:insidersWanted=$Insiders
+            $cli=Resolve-DevelopmentEditorCli -Insiders:$Insiders
+            $cli.FilePath|Should -BeExactly $editor
+            $cli.Channel|Should -BeExactly $Channel
+            Should -Invoke Find-DevelopmentEditor -ModuleName EditorExtensions -Exactly 1
+        }
+
+        It 'follows the Stable wrapper to its versioned CLI among several' {
+            $editor=New-QuietTestFile ([IO.Path]::Combine($base,'Code.exe')) ''
+            $null=New-QuietTestFile ([IO.Path]::Combine($base,'v1','resources','app','out','cli.js')) ''
+            $script=New-QuietTestFile ([IO.Path]::Combine($base,'v2','resources','app','out','cli.js')) ''
+            $null=New-QuietTestFile ([IO.Path]::Combine($base,'bin','code.cmd')) "`"%~dp0..\Code.exe`" `"%~dp0..\v2\resources\app\out\cli.js`" %*"
+            [IO.Path]::GetFullPath((Resolve-DevelopmentEditorCli -EditorPath $editor).PrefixArguments[0])|Should -BeExactly $script
+        }
+
+        It 'selects the only versioned CLI when there is no wrapper' {
+            $editor=New-QuietTestFile ([IO.Path]::Combine($base,'Code.exe')) ''
             $script=New-QuietTestFile ([IO.Path]::Combine($base,'v1','resources','app','out','cli.js')) ''
             [IO.Path]::GetFullPath((Resolve-DevelopmentEditorCli -EditorPath $editor).PrefixArguments[0])|Should -BeExactly $script
-            $null=New-QuietTestFile ([IO.Path]::Combine($base,'v2','resources','app','out','cli.js')) ''
+        }
+
+        It 'selects the only versioned CLI without a usable wrapper, and refuses to guess between several' {
+            # The wrapper names an existing script outside the installation directory: it must be ignored.
+            $install=[IO.Path]::Combine($base,'install')
+            $editor=New-QuietTestFile ([IO.Path]::Combine($install,'Code.exe')) ''
+            $null=New-QuietTestFile ([IO.Path]::Combine($install,'bin','code.cmd')) '"%~dp0..\..\resources\app\out\cli.js"'
+            $null=New-QuietTestFile ([IO.Path]::Combine($base,'resources','app','out','cli.js')) ''
+            $script=New-QuietTestFile ([IO.Path]::Combine($install,'v1','resources','app','out','cli.js')) ''
+            [IO.Path]::GetFullPath((Resolve-DevelopmentEditorCli -EditorPath $editor).PrefixArguments[0])|Should -BeExactly $script
+            $null=New-QuietTestFile ([IO.Path]::Combine($install,'v2','resources','app','out','cli.js')) ''
             {Resolve-DevelopmentEditorCli -EditorPath $editor}|Should -Throw -ExpectedMessage 'EditorCliLayoutAmbiguous*'
         }
 

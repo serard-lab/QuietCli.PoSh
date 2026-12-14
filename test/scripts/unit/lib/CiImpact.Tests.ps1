@@ -246,6 +246,26 @@ Describe 'Get-QuietCiImpact' {
         }
     }
 
+    It 'keeps editor and search settings in the diff without changing selection' {
+        $null=Invoke-QuietProperty -Name 'impact-editor-settings-neutral' -Seed $seed -Count 30 -Generator {param($random)
+            $catalogue=& $newCatalogue $random
+            $paths=Get-QuietRandomSubset $random @('scripts/lib/Example.psm1',(& $ownedPath $random $catalogue 'Core'),'docs/a.md','build/x.txt') 0.5
+            $settings=@('.ignore',((New-QuietRandomString $random)+'.code-workspace'),('.vscode/'+(New-QuietRandomString $random)+'.json'),('.vscode/'+(New-QuietRandomString $random)+'/'+(New-QuietRandomString $random)))
+            $added=[string[]](Get-QuietRandomSubset $random $settings 0.5)
+            if(!$added.Count){$added=[string[]]@(Get-QuietRandomItem $random $settings)}
+            [pscustomobject]@{Catalogue=$catalogue;Paths=[string[]]@($paths);Settings=$added}
+        } -Property {param($case)
+            $before=& $impact $case.Catalogue $case.Paths
+            $paths=[string[]](Get-QuietShuffle ([Random]::new($case.Settings.Count)) (@($case.Paths)+@($case.Settings)))
+            $after=& $impact $case.Catalogue $paths
+            if (($after.ChangedPaths -join '|') -cne ($paths -join '|')) { throw 'ChangedPaths lost an input' }
+            $alone=& $impact $case.Catalogue $case.Settings
+            if($alone.RunProducts -or $alone.RunTooling -or $alone.RunDistribution -or $alone.ConservativeFull -or @($alone.Reasons).Count -or @($alone.ScriptPaths).Count){throw 'settings alone selected work'}
+            $project={param($Plan)ConvertTo-Json -InputObject ($Plan | Select-Object Suite,RunProducts,RunTooling,RunDistribution,ConservativeFull,FullSuites,SmokeSuites,BuildProjects,@{Name='Scripts';Expression={@($_.ScriptPaths|Sort-Object)}},@{Name='Why';Expression={@($_.Reasons|ForEach-Object {$_.Input+'|'+$_.Reason}|Sort-Object)}}) -Depth 6 -Compress}
+            (& $project $after) -ceq (& $project $before)
+        }
+    }
+
     It 'never removes a selected or smoked suite when a path is added (monotonicity)' {
         $null=Invoke-QuietProperty -Name 'impact-monotonic' -Seed $seed -Count 50 -Generator {param($random)
             $catalogue=& $newCatalogue $random
@@ -318,7 +338,29 @@ Describe 'Get-QuietCiImpact' {
         @{Path='build/.GITIGNORE';Tooling=$true;Distribution=$false;Full='Core,Git';Conservative=$true}
         @{Path='Scripts/lib/x.psm1';Tooling=$true;Distribution=$false;Full='Core,Git';Conservative=$true}
         @{Path='scriptsx/a.ps1';Tooling=$true;Distribution=$false;Full='Core,Git';Conservative=$true}
-        @{Path='src/Core/scripts/a.ps1';Tooling=$true;Distribution=$false;Full='Core,Git';Conservative=$true}
+        @{Path='src/Core/scripts/a.ps1';Tooling=$false;Distribution=$false;Full='Core';Conservative=$false}
+        @{Path='src/Git/scripts/lib/a.psm1';Tooling=$false;Distribution=$false;Full='Git';Conservative=$false}
+        @{Path='src/Git/scripts/data.json';Tooling=$false;Distribution=$false;Full='Git';Conservative=$false}
+        @{Path='src/Git/scripts/a.cs';Tooling=$true;Distribution=$false;Full='Core,Git';Conservative=$true}
+        @{Path='src/Git/scripts/a.csproj';Tooling=$true;Distribution=$false;Full='Core,Git';Conservative=$true}
+        @{Path='src/Tooling/scripts/a.ps1';Tooling=$true;Distribution=$false;Full='Core,Git';Conservative=$true}
+        @{Path='src/git/scripts/a.ps1';Tooling=$true;Distribution=$false;Full='Core,Git';Conservative=$true}
+        @{Path='src/Git/scripts';Tooling=$true;Distribution=$false;Full='Core,Git';Conservative=$true}
+        @{Path='src/Git/scriptsx/a.ps1';Tooling=$true;Distribution=$false;Full='Core,Git';Conservative=$true}
+        @{Path='lib/src/Git/scripts/a.ps1';Tooling=$true;Distribution=$false;Full='Core,Git';Conservative=$true}
+        @{Path='.vscode/tasks.json';Tooling=$false;Distribution=$false;Full='';Conservative=$false}
+        @{Path='.vscode/profiles/settings.json';Tooling=$false;Distribution=$false;Full='';Conservative=$false}
+        @{Path='.ignore';Tooling=$false;Distribution=$false;Full='';Conservative=$false}
+        @{Path='QuietCli2.code-workspace';Tooling=$false;Distribution=$false;Full='';Conservative=$false}
+        @{Path='.vscode';Tooling=$true;Distribution=$false;Full='Core,Git';Conservative=$true}
+        @{Path='.vscodex/tasks.json';Tooling=$true;Distribution=$false;Full='Core,Git';Conservative=$true}
+        @{Path='.VSCODE/tasks.json';Tooling=$true;Distribution=$false;Full='Core,Git';Conservative=$true}
+        @{Path='src/Core/.vscode/tasks.json';Tooling=$true;Distribution=$false;Full='Core,Git';Conservative=$true}
+        @{Path='build/.ignore';Tooling=$true;Distribution=$false;Full='Core,Git';Conservative=$true}
+        @{Path='.ignore.bak';Tooling=$true;Distribution=$false;Full='Core,Git';Conservative=$true}
+        @{Path='.IGNORE';Tooling=$true;Distribution=$false;Full='Core,Git';Conservative=$true}
+        @{Path='build/x.code-workspace';Tooling=$true;Distribution=$false;Full='Core,Git';Conservative=$true}
+        @{Path='x.code-workspace.bak';Tooling=$true;Distribution=$false;Full='Core,Git';Conservative=$true}
         @{Path='test/scripts/unit/lib/CiImpact.Tests.ps1';Script=$true;Tooling=$false;Distribution=$false;Full='';Conservative=$false}
         @{Path='test/scripts/coverage.inventory.json';Script=$true;Tooling=$false;Distribution=$false;Full='';Conservative=$false}
         @{Path='test/scripts/README.md';Tooling=$false;Distribution=$false;Full='';Conservative=$false}
@@ -554,6 +596,29 @@ Describe 'Get-QuietCiImpact over the .NET project graph' {
         @($result.BuildProjects).Count|Should -Be 0
         (@($result.ChangedPaths) -join ',')|Should -BeExactly $path
         $result.ConservativeFull|Should -BeFalse
+    }
+
+    It 'qualifies only the owning companion for its own automation, without building or smoking dependents' {
+        $path='src/Core/scripts/Export-Reference.ps1'
+        $result=& $run @($path)
+        (& $text $result.Reasons)|Should -Be @("$path|<null>|<null>|Core|full|CompanionAutomationChanged")
+        (@($result.FullSuites) -join ',')|Should -BeExactly 'Core'
+        @($result.SmokeSuites).Count|Should -Be 0
+        @($result.BuildProjects).Count|Should -Be 0
+        @($result.ScriptPaths).Count|Should -Be 0
+        $result.ConservativeFull|Should -BeFalse
+        $result.RunTooling|Should -BeFalse
+    }
+
+    It 'keeps the conservative plan for an unknown input listed <Order> companion automation' -ForEach @(
+        @{Order='after';Paths=@('src/Git/scripts/Export-Reference.ps1','build/x.txt')}
+        @{Order='before';Paths=@('build/x.txt','src/Git/scripts/Export-Reference.ps1')}
+    ) {
+        $result=& $run $Paths
+        (@($result.FullSuites) -join ',')|Should -BeExactly 'Core,Git'
+        $result.ConservativeFull|Should -BeTrue
+        $result.RunTooling|Should -BeTrue
+        (@(& $text $result.Reasons|Sort-Object) -join "`n")|Should -BeExactly (@('build/x.txt|<null>|<null>|*|full|SharedOrUnknownInput','src/Git/scripts/Export-Reference.ps1|<null>|<null>|Git|full|CompanionAutomationChanged') -join "`n")
     }
 
     It 'does not schedule dependent smokes for a Core test-only change' {

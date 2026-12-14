@@ -75,6 +75,23 @@ Describe 'TestWorkspace' {
         {Import-QuietTestLibrary -Name '../Common'}|Should -Throw
         {Import-QuietTestLibrary -Name 'DoesNotExist'}|Should -Throw -ExpectedMessage 'QuietTestLibraryMissing: DoesNotExist'
     }
+    It 'copies a fixture tree with its empty and read-only parts, and refuses a missing source or an existing destination' {
+        $source=[IO.Path]::Combine($TestDrive,'copy-source')
+        $null=New-QuietTestFile ([IO.Path]::Combine($source,'a','b.txt')) 'b'
+        $null=New-QuietTestFile ([IO.Path]::Combine($source,'top.txt')) 'top'
+        [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($source,'empty','inner'))
+        $locked=[IO.Path]::Combine($source,'a','b.txt');[IO.File]::SetAttributes($locked,[IO.FileAttributes]::ReadOnly)
+        $destination=[IO.Path]::Combine($TestDrive,'copy-destination')
+        Copy-QuietTestDirectory -Source $source -Destination $destination|Should -BeExactly ([IO.Path]::GetFullPath($destination))
+        [IO.File]::ReadAllText([IO.Path]::Combine($destination,'a','b.txt'))|Should -BeExactly 'b'
+        [IO.File]::ReadAllText([IO.Path]::Combine($destination,'top.txt'))|Should -BeExactly 'top'
+        [IO.Directory]::Exists([IO.Path]::Combine($destination,'empty','inner'))|Should -BeTrue
+        [IO.File]::ReadAllText($locked)|Should -BeExactly 'b' -Because 'the source stays as it was'
+        {Copy-QuietTestDirectory -Source $source -Destination $destination}|Should -Throw -ExpectedMessage ('QuietTestDirectoryExists: '+[IO.Path]::GetFullPath($destination))
+        $missing=[IO.Path]::Combine($TestDrive,'copy-missing')
+        {Copy-QuietTestDirectory -Source $missing -Destination ([IO.Path]::Combine($TestDrive,'copy-other'))}|Should -Throw -ExpectedMessage ('QuietTestDirectoryMissing: '+$missing)
+        [IO.Directory]::Exists([IO.Path]::Combine($TestDrive,'copy-other'))|Should -BeFalse
+    }
     It 'returns the child exit code and output' {
         $script=New-QuietTestFile ([IO.Path]::Combine($TestDrive,'child.ps1')) 'param($Value) Write-Output "got $Value $env:QUIET_CHILD"; exit 3'
         $result=Invoke-QuietTestScript -ScriptPath $script -ArgumentList @('v') -Environment @{QUIET_CHILD='e'}

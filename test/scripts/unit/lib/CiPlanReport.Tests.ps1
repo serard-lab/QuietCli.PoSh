@@ -76,6 +76,17 @@ Unselected scopes were not tested. Build/cache preparation is separate from qual
         (Get-Content -LiteralPath $summary -Raw -Encoding utf8) | Should -BeExactly ("previous`n"+$markdown)
     }
 
+    It 'says that a draft starts no campaign, right after the revisions, and says nothing for a ready pull request' {
+        $draft=[pscustomobject]@{FullSuites=@('Git');SmokeSuites=@();Reasons=@();Draft=$true}
+        $target=[IO.Path]::Combine($TestDrive,'draft','plan.md')
+        Write-QuietCiPlanReport -Plan $draft -Base base -Revision head -MarkdownPath $target -Confirm:$false
+        (Get-Content -LiteralPath $target -Raw -Encoding utf8).Replace("`r`n","`n") | Should -BeLike "# QuietCli selective CI`n`nBase: base; candidate: head.`n`nDraft pull request: no campaign below starts until it is ready for review. This run qualifies nothing.`n`nFull suites: Git.`n*"
+        $ready=[pscustomobject]@{FullSuites=@('Git');SmokeSuites=@();Reasons=@();Draft=$false}
+        $other=[IO.Path]::Combine($TestDrive,'ready','plan.md')
+        Write-QuietCiPlanReport -Plan $ready -Base base -Revision head -MarkdownPath $other -Confirm:$false
+        (Get-Content -LiteralPath $other -Raw -Encoding utf8).Replace("`r`n","`n") | Should -BeLike "# QuietCli selective CI`n`nBase: base; candidate: head.`n`nFull suites: Git.`n*"
+    }
+
     It 'lists no requested options and creates the summary without a byte order mark' {
         $directory=[IO.Path]::Combine($TestDrive,'empty-options')
         $summary=[IO.Path]::Combine($TestDrive,'new-summary.md')

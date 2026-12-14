@@ -1,5 +1,5 @@
 # Dot-sourced by RunProfiles.Tests.ps1; shares its independent assertions and temporary root.
-Import-Module (Join-Path $scripts 'lib/RunColdStart.psm1') -Force
+Import-Module ([IO.Path]::Combine($scripts,'lib/RunColdStart.psm1')) -Force
 
 Test-Case 'benchmark: generated durations round-trip exactly under a non-invariant caller culture' {
     $previous = [Threading.Thread]::CurrentThread.CurrentCulture
@@ -29,12 +29,12 @@ Test-Case 'benchmark: malformed, non-finite, negative and incomplete child sampl
 Test-Case 'benchmark: module footprint sums every file under the manifest directory, nested and at the root alike' {
     $random = [Random]::new($Seed + 13)
     for ($index = 0; $index -lt [Math]::Min($Iterations, 20); $index++) {
-        $root = Join-Path $work ('footprint-' + [guid]::NewGuid().ToString('N'))
+        $root = [IO.Path]::Combine($work,'footprint-' + [guid]::NewGuid().ToString('N'))
         [void][IO.Directory]::CreateDirectory($root)
-        $manifest = Join-Path $root 'module.psd1'
+        $manifest = [IO.Path]::Combine($root,'module.psd1')
         $expected = 0L
         foreach ($file in @('module.psd1', 'lib/engine.dll', 'lib/native/engine.so', 'docs/readme.txt')) {
-            $path = Join-Path $root $file
+            $path = [IO.Path]::Combine($root,$file)
             [void][IO.Directory]::CreateDirectory((Split-Path -Parent $path))
             $size = $random.Next(0, 5000)
             [IO.File]::WriteAllBytes($path, [byte[]]::new($size))
@@ -43,9 +43,9 @@ Test-Case 'benchmark: module footprint sums every file under the manifest direct
         $actual = Get-RunModuleFootprintBytes -ManifestPath $manifest
         Assert-That ($actual -eq $expected) "footprint mismatch at $index`: expected $expected, got $actual"
     }
-    $empty = Join-Path $work ('footprint-empty-' + [guid]::NewGuid().ToString('N'))
+    $empty = [IO.Path]::Combine($work,'footprint-empty-' + [guid]::NewGuid().ToString('N'))
     [void][IO.Directory]::CreateDirectory($empty)
-    $onlyManifest = Join-Path $empty 'module.psd1'
+    $onlyManifest = [IO.Path]::Combine($empty,'module.psd1')
     [IO.File]::WriteAllBytes($onlyManifest, [byte[]]::new(0))
     Assert-That ((Get-RunModuleFootprintBytes -ManifestPath $onlyManifest) -eq 0) 'empty manifest-only directory must report zero'
 }
@@ -56,28 +56,28 @@ Test-Case 'benchmark: hosted-path footprint sums only the active lib/inprocess o
     $otherRid = if ($rid -eq 'win-x64') { 'linux-x64' } else { 'win-x64' }
     $random = [Random]::new($Seed + 15)
     for ($index = 0; $index -lt [Math]::Min($Iterations, 20); $index++) {
-        $root = Join-Path $work ('hosted-' + [guid]::NewGuid().ToString('N'))
+        $root = [IO.Path]::Combine($work,'hosted-' + [guid]::NewGuid().ToString('N'))
         [void][IO.Directory]::CreateDirectory($root)
-        $manifest = Join-Path $root 'module.psd1'
+        $manifest = [IO.Path]::Combine($root,'module.psd1')
         $expected = 0L
         foreach ($file in @("$hostedRelative/engine.dll", "$hostedRelative/native/engine.so")) {
-            $path = Join-Path $root $file
+            $path = [IO.Path]::Combine($root,$file)
             [void][IO.Directory]::CreateDirectory((Split-Path -Parent $path))
             $size = $random.Next(0, 5000)
             [IO.File]::WriteAllBytes($path, [byte[]]::new($size))
             $expected += $size
         }
         foreach ($outside in @('module.psd1', "lib/engine/$otherRid/engine.dll", "lib/inprocess/$otherRid/engine.dll", 'docs/readme.txt')) {
-            $path = Join-Path $root $outside
+            $path = [IO.Path]::Combine($root,$outside)
             [void][IO.Directory]::CreateDirectory((Split-Path -Parent $path))
             [IO.File]::WriteAllBytes($path, [byte[]]::new($random.Next(0, 5000)))
         }
         $actual = Get-RunModuleHostedPathBytes -ManifestPath $manifest -RuntimeIdentifier $rid
         Assert-That ($actual -eq $expected) "hosted-path footprint mismatch at $index`: expected $expected, got $actual"
     }
-    $missing = Join-Path $work ('hosted-missing-' + [guid]::NewGuid().ToString('N'))
+    $missing = [IO.Path]::Combine($work,'hosted-missing-' + [guid]::NewGuid().ToString('N'))
     [void][IO.Directory]::CreateDirectory($missing)
-    $missingManifest = Join-Path $missing 'module.psd1'
+    $missingManifest = [IO.Path]::Combine($missing,'module.psd1')
     [IO.File]::WriteAllBytes($missingManifest, [byte[]]::new(0))
     Assert-Throws { Get-RunModuleHostedPathBytes -ManifestPath $missingManifest -RuntimeIdentifier $rid } 'RunModuleHostedPathMissing'
 }
@@ -96,17 +96,17 @@ Test-Case 'benchmark: a packaged module reports a real, positive .nupkg size tha
         param([string]$Root, [int]$PayloadBytes)
         [void][IO.Directory]::CreateDirectory($Root)
         $name = Split-Path -Leaf $Root
-        $manifest = Join-Path $Root "$name.psd1"
+        $manifest = [IO.Path]::Combine($Root,"$name.psd1")
         New-ModuleManifest -Path $manifest -ModuleVersion '1.0.0' -Guid ([guid]::NewGuid()) -Author 'fixture' -Description 'fixture'
         if ($PayloadBytes -gt 0) {
             $buffer = [byte[]]::new($PayloadBytes)
             [Random]::new($Seed + 14).NextBytes($buffer)
-            [IO.File]::WriteAllBytes((Join-Path $Root 'payload.bin'), $buffer)
+            [IO.File]::WriteAllBytes([IO.Path]::Combine($Root,'payload.bin'), $buffer)
         }
         return $manifest
     }
-    $smallManifest = New-PackageFixtureModule -Root (Join-Path $work ('pkg-small-' + [guid]::NewGuid().ToString('N'))) -PayloadBytes 0
-    $bigManifest = New-PackageFixtureModule -Root (Join-Path $work ('pkg-big-' + [guid]::NewGuid().ToString('N'))) -PayloadBytes 500000
+    $smallManifest = New-PackageFixtureModule -Root ([IO.Path]::Combine($work,'pkg-small-' + [guid]::NewGuid().ToString('N'))) -PayloadBytes 0
+    $bigManifest = New-PackageFixtureModule -Root ([IO.Path]::Combine($work,'pkg-big-' + [guid]::NewGuid().ToString('N'))) -PayloadBytes 500000
     $smallBytes = Get-RunModulePackageBytes -ManifestPath $smallManifest
     $bigBytes = Get-RunModulePackageBytes -ManifestPath $bigManifest
     Assert-That ($smallBytes -gt 0) "manifest-only package must not be empty: $smallBytes"
@@ -129,16 +129,16 @@ function Invoke-BenchmarkFixture {
     Also exercises the separately profiled worker path.
     #>
     param([int]$Warmup = 1, [int[]]$FailCalls = @(), [int]$MaxFailedPairs = 5, [switch]$Duplicate, [switch]$ProfileImport)
-    $fixture = Join-Path $work ('bench-' + [guid]::NewGuid().ToString('N'))
+    $fixture = [IO.Path]::Combine($work,'bench-' + [guid]::NewGuid().ToString('N'))
     [void][IO.Directory]::CreateDirectory($fixture)
-    $baselineRoot = Join-Path $fixture 'baseline'; $candidateRoot = Join-Path $fixture 'candidate'
+    $baselineRoot = [IO.Path]::Combine($fixture,'baseline'); $candidateRoot = [IO.Path]::Combine($fixture,'candidate')
     [void][IO.Directory]::CreateDirectory($baselineRoot); [void][IO.Directory]::CreateDirectory($candidateRoot)
-    $baseline = Join-Path $baselineRoot 'baseline.psd1'; $candidate = Join-Path $candidateRoot 'candidate.psd1'
+    $baseline = [IO.Path]::Combine($baselineRoot,'baseline.psd1'); $candidate = [IO.Path]::Combine($candidateRoot,'candidate.psd1')
     Write-RunTextFile $baseline '@{}'; Write-RunTextFile $candidate '@{}'
     $active=if([Environment]::Version.Major -ge 11){'lib/engine'}else{'lib/inprocess'}
-    foreach($root in @($baselineRoot,$candidateRoot)){[void][IO.Directory]::CreateDirectory((Join-Path $root $active))}
-    [IO.File]::WriteAllBytes((Join-Path $baselineRoot ($active+'/engine.dll')), [byte[]]::new(1000))
-    [IO.File]::WriteAllBytes((Join-Path $candidateRoot ($active+'/engine.dll')), [byte[]]::new(2500))
+    foreach($root in @($baselineRoot,$candidateRoot)){[void][IO.Directory]::CreateDirectory([IO.Path]::Combine($root,$active))}
+    [IO.File]::WriteAllBytes([IO.Path]::Combine($baselineRoot,$active+'/engine.dll'), [byte[]]::new(1000))
+    [IO.File]::WriteAllBytes([IO.Path]::Combine($candidateRoot,$active+'/engine.dll'), [byte[]]::new(2500))
     $fixtureState = @{ Calls = [Collections.Generic.List[string]]::new(); FailCalls = $FailCalls; Duplicate = [bool]$Duplicate }
     function Invoke-FixtureNative {
         <# .SYNOPSIS
@@ -168,11 +168,11 @@ function Invoke-BenchmarkFixture {
     $module=Import-Module ([IO.Path]::Combine($scripts,'lib/Measure-ColdStart.psm1')) -PassThru -DisableNameChecking -ErrorAction Stop
     $adapter=(Get-Command Invoke-FixtureNative).ScriptBlock.GetNewClosure()
     $savedAdapter=& $module {Get-Item Function:script:Invoke-CiProcess}
-    $path = Join-Path $fixture 'result.json'
+    $path = [IO.Path]::Combine($fixture,'result.json')
     try {
         # The executable boundary belongs to the extracted library's session state.
         & $module {param($body) Set-Item Function:script:Invoke-CiProcess $body} $adapter
-        $null = & (Join-Path $scripts 'Measure-ColdStart.ps1') -BaselineModule $baseline -CandidateModule $candidate -Runs 3 -Warmup $Warmup -Seed 61207 -BootstrapResamples 100 -OutputPath $path -MaxFailedPairs $MaxFailedPairs -LogLevel Off -ProfileImport:$ProfileImport
+        $null = & ([IO.Path]::Combine($scripts,'Measure-ColdStart.ps1')) -BaselineModule $baseline -CandidateModule $candidate -Runs 3 -Warmup $Warmup -Seed 61207 -BootstrapResamples 100 -OutputPath $path -MaxFailedPairs $MaxFailedPairs -LogLevel Off -ProfileImport:$ProfileImport
     }finally{
         & $module {param($body) Set-Item Function:script:Invoke-CiProcess $body} $savedAdapter.ScriptBlock
     }
@@ -211,8 +211,8 @@ Test-Case 'benchmark: profiled runs stay outside measured pairs and retain repor
 Test-Case 'coldstart-live: the benchmark measures fresh real processes and writes an A/A smoke report' {
     $manifest = [IO.Path]::GetFullPath([IO.Path]::Combine($scripts,'../src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psd1'))
     Import-Module $manifest -ErrorAction Stop
-    $path = Join-Path $work 'coldstart-live.json'
-    $null = & (Join-Path $scripts 'Measure-ColdStart.ps1') -CandidateModule $manifest -Runs 3 -Warmup 0 -BootstrapResamples 100 -OutputPath $path -LogLevel Off
+    $path = [IO.Path]::Combine($work,'coldstart-live.json')
+    $null = & ([IO.Path]::Combine($scripts,'Measure-ColdStart.ps1')) -CandidateModule $manifest -Runs 3 -Warmup 0 -BootstrapResamples 100 -OutputPath $path -LogLevel Off
     $report = Read-RunTextFile $path | ConvertFrom-Json
     Assert-That ($report.Pairs.Count -eq 3 -and $report.Counters.'run.succeeded' -eq 6) 'live measurements missing'
     $expectedCommand = if ($IsWindows) { @([IO.Path]::Combine([Environment]::SystemDirectory, 'cmd.exe'), '/d', '/c', 'exit', '0') } else { @('true') }

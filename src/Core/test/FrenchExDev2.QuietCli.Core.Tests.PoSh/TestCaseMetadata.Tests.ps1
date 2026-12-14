@@ -8,9 +8,9 @@ function Test-QuietCaseMetadata {
     Owned directory for source fixtures and the evidence receipt.
     #>
     param([string]$WorkspaceRoot,[string]$RunDirectory)
-    $runner=Join-Path $WorkspaceRoot 'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/FrenchExDev2.QuietCli.Core.Tests.PoSh.psm1'
+    $runner=[IO.Path]::Combine($WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/FrenchExDev2.QuietCli.Core.Tests.PoSh.psm1')
     $inventory=Get-QuietTestCaseInventory -Path $runner
-    $tooling=Get-QuietCompanionTestInventory -ManifestPath (Join-Path $WorkspaceRoot 'src/Tooling/test/FrenchExDev2.QuietCli.Tooling.Tests.PoSh/FrenchExDev2.QuietCli.Tooling.Tests.PoSh.psd1')
+    $tooling=Get-QuietCompanionTestInventory -ManifestPath ([IO.Path]::Combine($WorkspaceRoot,'src/Tooling/test/FrenchExDev2.QuietCli.Tooling.Tests.PoSh/FrenchExDev2.QuietCli.Tooling.Tests.PoSh.psd1'))
     Assert-QuietEqual $tooling.Metadata['PowerShell functions have readable help and sources parse without errors'].TestKind Integration
     Assert-QuietEqual $inventory.Metadata['security audit counterexamples are closed with independent evidence'].TestKind Integration
     Assert-QuietEqual $inventory.Metadata['direct status callbacks preserve generated Unicode record digests'].TestKind Unit
@@ -42,11 +42,11 @@ function Test-QuietCaseMetadata {
         try{Assert-QuietTestCaseMetadata -CaseNames $sample.Names -Metadata $sample.Metadata}catch{$rejected=$_.Exception.Message.StartsWith($sample.Error,[StringComparison]::Ordinal)}
         Assert-QuietEqual $rejected $true ('Malformed classification: '+$sample.Error)
     }
-    $directory=Join-Path $RunDirectory 'test-case-metadata'
-    $fixtureProject=Join-Path $directory 'FrenchExDev2.QuietCli.Core.Tests.PoSh'
+    $directory=[IO.Path]::Combine($RunDirectory,'test-case-metadata')
+    $fixtureProject=[IO.Path]::Combine($directory,'FrenchExDev2.QuietCli.Core.Tests.PoSh')
     [void][IO.Directory]::CreateDirectory($fixtureProject)
-    $path=Join-Path $fixtureProject 'FrenchExDev2.QuietCli.Core.Tests.PoSh.psm1'
-    [IO.File]::WriteAllText((Join-Path $fixtureProject 'FrenchExDev2.QuietCli.Core.Tests.PoSh.psd1'),"@{RootModule='FrenchExDev2.QuietCli.Core.Tests.PoSh.psm1';ModuleVersion='1.0.0';PrivateData=@{QuietCli=@{TestCatalogue=@{Runner='Invoke-QuietCoreTests';Sources=@()}}}}",[Text.UTF8Encoding]::new($false))
+    $path=[IO.Path]::Combine($fixtureProject,'FrenchExDev2.QuietCli.Core.Tests.PoSh.psm1')
+    [IO.File]::WriteAllText([IO.Path]::Combine($fixtureProject,'FrenchExDev2.QuietCli.Core.Tests.PoSh.psd1'),"@{RootModule='FrenchExDev2.QuietCli.Core.Tests.PoSh.psm1';ModuleVersion='1.0.0';PrivateData=@{QuietCli=@{TestCatalogue=@{Runner='Invoke-QuietCoreTests';Sources=@()}}}}",[Text.UTF8Encoding]::new($false))
     $source=@'
 throw 'The checker must never execute this module'
 function Invoke-QuietCoreTests {
@@ -70,19 +70,19 @@ function Invoke-QuietCoreTests {
         [IO.File]::WriteAllText($path,$source.Replace($mutation[0],$mutation[1]),[Text.UTF8Encoding]::new($false))
         $rejected=$false;try{$null=Get-QuietTestCaseInventory -Path $path}catch{$rejected=$_.Exception.Message.StartsWith('TestCaseMetadata',[StringComparison]::Ordinal)}
         Assert-QuietEqual $rejected $true 'A damaged catalogue must fail without executing source'
-        $gateRejected=$false;try{$null=& (Join-Path $WorkspaceRoot 'scripts/Test-TestCaseMetadata.ps1') -WorkspaceRoot $directory}catch{$gateRejected=$_.Exception.Message.StartsWith('TestCaseMetadata',[StringComparison]::Ordinal)}
+        $gateRejected=$false;try{$null=& ([IO.Path]::Combine($WorkspaceRoot,'scripts/Test-TestCaseMetadata.ps1')) -WorkspaceRoot $directory}catch{$gateRejected=$_.Exception.Message.StartsWith('TestCaseMetadata',[StringComparison]::Ordinal)}
         Assert-QuietEqual $gateRejected $true 'The actual check entry point must propagate each catalogue failure'
         $previewRejected=$false
-        try{$null=& { $WhatIfPreference=$true; & (Join-Path $WorkspaceRoot 'scripts/Test-TestCaseMetadata.ps1') -WorkspaceRoot $directory }}catch{$previewRejected=$_.Exception.Message.StartsWith('TestCaseMetadata',[StringComparison]::Ordinal)}
+        try{$null=& { $WhatIfPreference=$true; & ([IO.Path]::Combine($WorkspaceRoot,'scripts/Test-TestCaseMetadata.ps1')) -WorkspaceRoot $directory }}catch{$previewRejected=$_.Exception.Message.StartsWith('TestCaseMetadata',[StringComparison]::Ordinal)}
         Assert-QuietEqual $previewRejected $true 'Commit previews must still reject damaged classifications'
     }
     # Check-only invocation must not rewrite its inputs or load the product as a side effect.
     $before=(Get-FileHash -LiteralPath $runner -Algorithm SHA256).Hash
-    $check=& (Join-Path $WorkspaceRoot 'scripts/Test-TestCaseMetadata.ps1') -WorkspaceRoot $WorkspaceRoot -Suite Core
+    $check=& ([IO.Path]::Combine($WorkspaceRoot,'scripts/Test-TestCaseMetadata.ps1')) -WorkspaceRoot $WorkspaceRoot -Suite Core
     Assert-QuietEqual $check.Cases $inventory.Count
-    $preview=& { $WhatIfPreference=$true; & (Join-Path $WorkspaceRoot 'scripts/Test-TestCaseMetadata.ps1') -WorkspaceRoot $WorkspaceRoot -Suite Core }
+    $preview=& { $WhatIfPreference=$true; & ([IO.Path]::Combine($WorkspaceRoot,'scripts/Test-TestCaseMetadata.ps1')) -WorkspaceRoot $WorkspaceRoot -Suite Core }
     Assert-QuietEqual $preview.Cases $inventory.Count 'Read-only checks still run under inherited WhatIf'
-    Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/ScriptReview.psm1') -DisableNameChecking -ErrorAction Stop
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/ScriptReview.psm1')) -DisableNameChecking -ErrorAction Stop
     $review=@(Get-QuietScriptReview -WorkspaceRoot $WorkspaceRoot|Where-Object Path -CEQ 'scripts/Test-TestCaseMetadata.ps1')
     Assert-QuietEqual $review.Count 1
     Assert-QuietEqual $review[0].Mode ReadOnly
@@ -90,11 +90,11 @@ function Invoke-QuietCoreTests {
     Assert-QuietEqual (Get-FileHash -LiteralPath $runner -Algorithm SHA256).Hash $before
     $body=[IO.File]::ReadAllText($runner,[Text.Encoding]::UTF8)
     if($body.IndexOf('Assert-QuietTestCaseMetadata -CaseNames @($cases.Keys)',[StringComparison]::Ordinal) -gt $body.IndexOf('$casePattern=$env:QUIETCLI_TEST_CASE',[StringComparison]::Ordinal) -or !$body.Contains('Assert-QuietTestCaseMetadata -CaseNames @($cases.Keys)')){throw 'TestCaseMetadataGuardMustPrecedeFiltering'}
-    $workflow=[IO.File]::ReadAllText((Join-Path $WorkspaceRoot '.github/workflows/scripts-docs-check.yml'),[Text.Encoding]::UTF8)
+    $workflow=[IO.File]::ReadAllText([IO.Path]::Combine($WorkspaceRoot,'.github/workflows/scripts-docs-check.yml'),[Text.Encoding]::UTF8)
     if(!$workflow.Contains("'FrenchExDev2.QuietCli.*.Tests.PoSh/**'") -or !$workflow.Contains('run: ./scripts/Invoke-WorkspaceChecks.ps1')){throw 'TestCaseMetadataCiPathOrRegistryMissing'}
-    $companions=@(& (Join-Path $WorkspaceRoot 'scripts/Test-TestCaseMetadata.ps1') -WorkspaceRoot $WorkspaceRoot)
+    $companions=@(& ([IO.Path]::Combine($WorkspaceRoot,'scripts/Test-TestCaseMetadata.ps1')) -WorkspaceRoot $WorkspaceRoot)
     Assert-QuietEqual (($companions.Suite|Sort-Object) -join '|') 'Core|Distribution|Git|Tooling|Vagrant'
-    $distribution=Get-QuietCompanionTestInventory -ManifestPath (Join-Path $WorkspaceRoot 'src/Distribution/test/FrenchExDev2.QuietCli.Distribution.Tests.PoSh/FrenchExDev2.QuietCli.Distribution.Tests.PoSh.psd1')
+    $distribution=Get-QuietCompanionTestInventory -ManifestPath ([IO.Path]::Combine($WorkspaceRoot,'src/Distribution/test/FrenchExDev2.QuietCli.Distribution.Tests.PoSh/FrenchExDev2.QuietCli.Distribution.Tests.PoSh.psd1'))
     Assert-QuietEqual $distribution.Count 3
     foreach($name in @('all six embedded engines have matching native and managed architectures','PSGallery Core installs outside sources with its embedded engine and no Git companion')){
         Assert-QuietEqual ($inventory.CaseNames -ccontains $name) $false
@@ -106,8 +106,8 @@ function Invoke-QuietCoreTests {
     Assert-QuietEqual $gitReport.Cases $gitInventory.CaseNames.Count
     Assert-QuietEqual ($gitReport.Unit+$gitReport.Integration) $gitReport.Cases
     Assert-QuietEqual ($companions|Where-Object Suite -CEQ Vagrant).Unit 6
-    $owned=Join-Path $directory owned-catalogue;[void][IO.Directory]::CreateDirectory($owned)
-    $ownedModule=Join-Path $owned owned.psm1;$ownedManifest=Join-Path $owned owned.psd1;$helper=Join-Path $owned cases.ps1
+    $owned=[IO.Path]::Combine($directory,'owned-catalogue');[void][IO.Directory]::CreateDirectory($owned)
+    $ownedModule=[IO.Path]::Combine($owned,'owned.psm1');$ownedManifest=[IO.Path]::Combine($owned,'owned.psd1');$helper=[IO.Path]::Combine($owned,'cases.ps1')
     $ownedSource=@'
 throw 'Static catalogue checks must not import this module'
 function Invoke-QuietOwnedTests {
@@ -146,5 +146,5 @@ function Invoke-QuietOwnedTests {
     [IO.File]::WriteAllText($ownedManifest,"@{RootModule='owned.psm1';PrivateData=@{QuietCli=@{TestCatalogue=@{Runner='Invoke-QuietOwnedTests';Sources=@('../outside.ps1')}}}}",[Text.UTF8Encoding]::new($false))
     $rejected=$false;try{$null=Get-QuietCompanionTestInventory -ManifestPath $ownedManifest}catch{$rejected=$_.Exception.Message -ceq 'TestCaseMetadataSourceInvalid'}
     Assert-QuietEqual $rejected $true 'Companion sources cannot escape their owner directory'
-    Write-WorkspaceJson (Join-Path $directory 'summary.json') @{Cases=$inventory.Count;PropertyRuns=64;Malformed=$bad.Count;SourceMutantsKilled=$mutants.Count;ReadOnlyPreviewChecks=($mutants.Count+1);Seed=111187;SourceExecuted=$false}
+    Write-WorkspaceJson ([IO.Path]::Combine($directory,'summary.json')) @{Cases=$inventory.Count;PropertyRuns=64;Malformed=$bad.Count;SourceMutantsKilled=$mutants.Count;ReadOnlyPreviewChecks=($mutants.Count+1);Seed=111187;SourceExecuted=$false}
 }

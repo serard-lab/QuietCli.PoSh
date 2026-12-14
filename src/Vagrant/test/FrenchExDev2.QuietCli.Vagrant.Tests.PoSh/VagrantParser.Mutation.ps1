@@ -18,10 +18,10 @@ function Invoke-QuietVagrantParserMutation {
     Killed, Survived or InfrastructureFailure.
     #>
     [CmdletBinding()]param([Parameter(Mandatory)][string]$WorkspaceRoot, [Parameter(Mandatory)][string]$RunDirectory)
-    $source = Join-Path $WorkspaceRoot 'src/Vagrant/src/FrenchExDev2.QuietCli.Vagrant.PoSh/src/Commands.ps1'
+    $source = [IO.Path]::Combine($WorkspaceRoot,'src/Vagrant/src/FrenchExDev2.QuietCli.Vagrant.PoSh/src/Commands.ps1')
     $original = [IO.File]::ReadAllText($source)
     $dotnet = (Get-Command dotnet -CommandType Application | Select-Object -First 1).Source
-    $fixture = Join-Path $WorkspaceRoot 'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/lib/fixture/QuietCli.Fixture.dll'
+    $fixture = [IO.Path]::Combine($WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/lib/fixture/QuietCli.Fixture.dll')
     $mutants = @(
         @{Name = 'unescape-comma-removed'; File = 'Commands.ps1'; From = ".Replace('%!(VAGRANT_COMMA)', ',')"; To = '' },
         @{Name = 'escaped-newline-not-restored'; File = 'Commands.ps1'; From = '.Replace(''\n'', "`n")'; To = '' },
@@ -37,9 +37,9 @@ function Invoke-QuietVagrantParserMutation {
         try {
             if (([regex]::Matches($original, [regex]::Escape($mutant.From))).Count -ne 1) { throw "VagrantParserMutationAnchorInvalid: $($mutant.Name)" }
             $mutated = $original.Replace($mutant.From, $mutant.To)
-            $destination = Join-Path $RunDirectory ('mutation/' + $mutant.Name)
+            $destination = [IO.Path]::Combine($RunDirectory,'mutation/' + $mutant.Name)
             [void][IO.Directory]::CreateDirectory($destination)
-            $path = Join-Path $destination 'Commands.mutant.ps1'
+            $path = [IO.Path]::Combine($destination,'Commands.mutant.ps1')
             [void][IO.File]::WriteAllTextAsync($path, $mutated, [Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
             $killed = & {
                 . $path

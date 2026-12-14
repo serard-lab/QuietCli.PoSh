@@ -150,4 +150,29 @@ function Assert-QuietCompanionProfile {
         if($value -and $value -cne $runProfile[0].$name){throw ('CompanionProfilePathMismatch: '+$name)}
     }
 }
-Export-ModuleMember -Function Get-QuietCompanionProfiles,Get-QuietCompanionWorkflowDefinitions,Sync-QuietCompanionWorkflows,Assert-QuietCompanionProfile
+
+function Get-QuietCompanionsCiComponentChecks {
+    <#
+    .SYNOPSIS
+    Lists, as Invoke-ComponentCheck.ps1 arguments, the reusable workflow calls companions-ci.yml makes for a plan.
+    .DESCRIPTION
+    The plan job validates each of them once with -ValidateOnly. companions-ci.yml then calls ci.yml and
+    workspace-component-ci.yml with prevalidated, and the validation job of those workflows is skipped.
+    .PARAMETER Products
+    Rows of the product matrix: suite, solution_path, source_path and test_path.
+    .PARAMETER SmokeSuites
+    Companions of the grouped smoke; none means no smoke call.
+    .PARAMETER CompanionChecks
+    Selected campaigns: suite and campaign.
+    .PARAMETER Distribution
+    The plan qualifies Distribution.
+    #>
+    param([object[]]$Products=@(),[string[]]$SmokeSuites=@(),[object[]]$CompanionChecks=@(),[switch]$Distribution)
+    foreach($row in $Products){
+        [ordered]@{Suite=[string]$row.suite;QualificationMode='full';SolutionPath=[string]$row.solution_path;SourcePath=[string]$row.source_path;TestPath=[string]$row.test_path}
+    }
+    if($SmokeSuites.Count){[ordered]@{Suite='SmokeBatch';QualificationMode='smoke';SuitesJson=(ConvertTo-Json -InputObject $SmokeSuites -Compress)}}
+    foreach($check in $CompanionChecks){[ordered]@{Suite=[string]$check.suite;Campaign=[string]$check.campaign}}
+    if($Distribution){[ordered]@{Suite='Distribution'}}
+}
+Export-ModuleMember -Function Get-QuietCompanionProfiles,Get-QuietCompanionWorkflowDefinitions,Sync-QuietCompanionWorkflows,Assert-QuietCompanionProfile,Get-QuietCompanionsCiComponentChecks

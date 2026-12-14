@@ -7,6 +7,15 @@ Import-Module ([IO.Path]::Combine($PSScriptRoot,'ReportPaths.psm1')) -DisableNam
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'ScriptsWorker.psm1')) -DisableNameChecking -ErrorAction Stop
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'ScriptMutationSlot.psm1')) -DisableNameChecking -ErrorAction Stop
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'ScriptMutationCache.psm1')) -DisableNameChecking -ErrorAction Stop
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'Fix-WindowsDefender.psm1')) -DisableNameChecking -ErrorAction Stop
+
+function Test-QuietScriptsMutationWindowsHost {
+    <#
+    .SYNOPSIS
+    Tells whether this process runs on Windows (adapter replaced by test doubles).
+    #>
+    $IsWindows
+}
 
 function Invoke-QuietScriptInvokeScriptsMutation {
     <#
@@ -43,11 +52,15 @@ function Invoke-QuietScriptInvokeScriptsMutation {
     .PARAMETER PruneCache
     After a complete campaign, deletes every cache document this run did not key, so the cache holds only the outcomes
     of the current sources. Every document of targets left out by Target is deleted too: prune a cache dedicated to the
-    selected targets (one per CI shard). Rejected with NoCache.
+    selected targets (CI gives each target its own cache directory). Rejected with NoCache.
     .PARAMETER RecycleAfter
     Jobs after which a slot worker is replaced by a fresh process.
+    .PARAMETER NoDefenderExclusion
+    Keeps Defender scanning the campaign's temporary directory (slot scripts copies, TEMP and Pester's TestDrive of every
+    mutant run). Otherwise, on Windows, it is excluded until the campaign ends through an elevated guardian: in an
+    elevated session, after one elevation prompt in an interactive run, and not at all in an unelevated Headless run.
     #>
-    param([Parameter(Mandatory)][string]$WorkspaceRoot,[Parameter(Mandatory)][string]$ScriptsRoot,[Parameter(Mandatory)][string]$TestsRoot,[Parameter(Mandatory)][string]$TargetsPath,[string[]]$Target=@(),[ValidateRange(1,32)][int]$ThrottleLimit=1,[int]$Seed,[switch]$Headless,[string]$RunDirectory,[int]$TimeoutSeconds=3600,[switch]$Offline,[switch]$NoCache,[switch]$NoInputCache,[string]$CacheDirectory,[switch]$PruneCache,[ValidateRange(1,100000)][int]$RecycleAfter=200)
+    param([Parameter(Mandatory)][string]$WorkspaceRoot,[Parameter(Mandatory)][string]$ScriptsRoot,[Parameter(Mandatory)][string]$TestsRoot,[Parameter(Mandatory)][string]$TargetsPath,[string[]]$Target=@(),[ValidateRange(1,32)][int]$ThrottleLimit=1,[int]$Seed,[switch]$Headless,[string]$RunDirectory,[int]$TimeoutSeconds=3600,[switch]$Offline,[switch]$NoCache,[switch]$NoInputCache,[string]$CacheDirectory,[switch]$PruneCache,[ValidateRange(1,100000)][int]$RecycleAfter=200,[switch]$NoDefenderExclusion)
     if($NoCache -and ($PruneCache -or $NoInputCache)){throw 'ScriptMutationCacheOptionsConflict'}
     $WorkspaceRoot=[IO.Path]::GetFullPath($WorkspaceRoot);$ScriptsRoot=[IO.Path]::GetFullPath($ScriptsRoot);$TestsRoot=[IO.Path]::GetFullPath($TestsRoot)
     if(![IO.Directory]::Exists($ScriptsRoot)){throw 'ScriptMutationPathInvalid: scripts-root'}
@@ -60,23 +73,46 @@ function Invoke-QuietScriptInvokeScriptsMutation {
     # A stale Equivalent declaration fails here, before any slot starts.
     $counts=foreach($entry in $targets){$all=@(Get-QuietScriptMutants -Text ([IO.File]::ReadAllText($entry.ModulePath)) -Functions $entry.Functions -Module $entry.Module);$null=Select-QuietScriptMutationEquivalents -Mutants $all -Equivalent @($entry.Equivalent) -Platform $platform -Target $entry.Name;$all.Count}
     if($Seed -eq 0){$Seed=[Random]::Shared.Next(1,[int]::MaxValue)}
-    if(!$Headless -and !$IsWindows){throw 'Use the Windows host launcher for a visible local monitor; Headless is reserved for CI.'}
+    $windows=Test-QuietScriptsMutationWindowsHost
+    if(!$Headless -and !$windows){throw 'Use the Windows host launcher for a visible local monitor; Headless is reserved for CI.'}
     $tools=Initialize-QuietTestTools -WorkspaceRoot $WorkspaceRoot -Tool pester -Offline:$Offline
     if([string]::IsNullOrWhiteSpace($CacheDirectory)){$CacheDirectory=[IO.Path]::Combine($WorkspaceRoot,'.cache','script-mutation')}
     $cache=if($NoCache){''}else{[IO.Path]::GetFullPath($CacheDirectory)}
     if([string]::IsNullOrWhiteSpace($RunDirectory)){$RunDirectory=[IO.Path]::Combine((Get-QuietReportRoot $WorkspaceRoot 'scripts-mutation'),([DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss')+'-'+[guid]::NewGuid().ToString('N').Substring(0,6)))}
-    $RunDirectory=[IO.Path]::GetFullPath($RunDirectory)
+    # Against the PowerShell location, not the process directory, as Invoke-ScriptsTests.psm1 does and for its reason.
+    $RunDirectory=[IO.Path]::GetFullPath($RunDirectory,$PWD.ProviderPath)
     if([IO.Directory]::Exists($RunDirectory) -or [IO.File]::Exists($RunDirectory)){throw 'TestRunDirectoryExists'}
     [void][IO.Directory]::CreateDirectory($RunDirectory)
+    # The slot scripts copies and the TEMP of every process of the campaign, so Pester's TestDrive too, live in this
+    # directory of the run: excluded from Defender while the campaign runs, deleted when it ends.
+    $temporary=[IO.Path]::Combine($RunDirectory,'tmp')
+    [void][IO.Directory]::CreateDirectory($temporary)
     $request=[ordered]@{
-        WorkspaceRoot=$WorkspaceRoot;ScriptsRoot=$ScriptsRoot;TestsRoot=$TestsRoot;RunDirectory=$RunDirectory;Seed=$Seed;ThrottleLimit=$ThrottleLimit
+        WorkspaceRoot=$WorkspaceRoot;ScriptsRoot=$ScriptsRoot;TestsRoot=$TestsRoot;RunDirectory=$RunDirectory;TempDirectory=$temporary;Seed=$Seed;ThrottleLimit=$ThrottleLimit
         PesterModulePath=$tools.PesterModulePath;CacheDirectory=$cache;NoInputCache=[bool]$NoInputCache;PruneCache=[bool]$PruneCache;RecycleAfter=$RecycleAfter
         Targets=@($targets|ForEach-Object {[ordered]@{Name=$_.Name;Module=$_.Module;Functions=$_.Functions;UnitTestFiles=$_.UnitTestFiles;Break=$_.Break;Inputs=[string[]]@($_.Inputs);Equivalent=@($_.Equivalent)}})
     }
     $requestPath=[IO.Path]::Combine($RunDirectory,'request.json')
     Write-WorkspaceJson $requestPath $request
     Write-Host ("Scripts mutation: targets=$(@($targets.Name) -join ',') mutants=$(($counts|Measure-Object -Sum).Sum) throttle=$ThrottleLimit seed=$Seed cache=$(if($cache){if($PruneCache){'on,prune'}else{'on'}}else{'off'}) run=$RunDirectory")
-    $summary=Invoke-QuietScriptsSupervisedWorker -ModulePath ([IO.Path]::Combine($PSScriptRoot,'Invoke-ScriptsMutation.psm1')) -WorkerFunction Invoke-QuietScriptsMutationWorker -RequestPath $requestPath -RunDirectory $RunDirectory -WorkspaceRoot $WorkspaceRoot -Headless:$Headless -TimeoutSeconds $TimeoutSeconds
+    $exclusion=$null
+    if(!$NoDefenderExclusion -and $windows){
+        $reason=if($Headless){'needs an elevated session'}else{'needs Microsoft Defender and its PowerShell cmdlets'}
+        try{$exclusion=Enter-QuietDefenderTemporaryExclusion -Path $temporary -StaleRoot ([IO.Path]::GetDirectoryName($RunDirectory)) -AllowElevationPrompt:(!$Headless) -Confirm:$false}
+        catch{$reason=$_.Exception.Message}
+        Write-Host $(if($exclusion){"Defender exclusion: $temporary until the campaign ends (elevated guardian)"}else{"Defender exclusion: not applied ($reason)"})
+    }
+    # Whatever the outcome (success, failure, timeout, interruption), the temporary directory is deleted while still
+    # excluded, then the exclusion is removed.
+    try{
+        $summary=Invoke-QuietScriptsSupervisedWorker -ModulePath ([IO.Path]::Combine($PSScriptRoot,'Invoke-ScriptsMutation.psm1')) -WorkerFunction Invoke-QuietScriptsMutationWorker -RequestPath $requestPath -RunDirectory $RunDirectory -WorkspaceRoot $WorkspaceRoot -Headless:$Headless -TimeoutSeconds $TimeoutSeconds
+    }finally{
+        try{Remove-QuietScriptsTemporaryDirectory -Path $temporary}catch{Write-Host ('Temporary directory: removal failed ('+$_.Exception.Message+'); delete '+$temporary)}
+        if($exclusion){
+            try{Exit-QuietDefenderTemporaryExclusion -Exclusion $exclusion -Confirm:$false;Write-Host 'Defender exclusion: removed'}
+            catch{Write-Host ('Defender exclusion: removal failed ('+$_.Exception.Message+'); the next run removes it')}
+        }
+    }
     $state=[string]$summary.State.State
     $reportPath=[IO.Path]::Combine($RunDirectory,'report.json')
     $report=if([IO.File]::Exists($reportPath)){Get-Content -LiteralPath $reportPath -Raw -Encoding utf8|ConvertFrom-Json}else{$null}
@@ -144,6 +180,11 @@ function Invoke-QuietScriptsMutationWorker {
     $PSStyle.OutputRendering='PlainText'
     $request=Get-Content -LiteralPath $RequestPath -Raw -Encoding utf8|ConvertFrom-Json -AsHashtable
     $runDirectory=$request.RunDirectory
+    $temporary=[string]$request.TempDirectory
+    if([string]::IsNullOrWhiteSpace($temporary)){throw 'ScriptMutationRequestInvalid: TempDirectory'}
+    # Slot workers inherit this TEMP, so every TestDrive and file a mutant run creates stays in the campaign directory.
+    [void][IO.Directory]::CreateDirectory($temporary)
+    $env:TEMP=$temporary;$env:TMP=$temporary;$env:TMPDIR=$temporary
     $cache=[string]$request.CacheDirectory
     $readCache=$cache -and !$request.NoInputCache
     $statusPath=[IO.Path]::Combine($runDirectory,'status.json');$summaryPath=[IO.Path]::Combine($runDirectory,'summary.json')
@@ -153,7 +194,7 @@ function Invoke-QuietScriptsMutationWorker {
         StartedUtc=[DateTimeOffset]::UtcNow.ToString('o');ProcessId=$PID;Passed=0;Failed=0;State='Running';Case='Preparing slots';Error=$null;FinishedUtc=$null
     }
     Write-WorkspaceJson $statusPath $status
-    $slotsRoot=[IO.Path]::Combine($runDirectory,'slots')
+    $slotsRoot=[IO.Path]::Combine($temporary,'slots')
     $logsRoot=[IO.Path]::Combine($runDirectory,'logs')
     $results=[Collections.Generic.List[object]]::new()
     $usedKeys=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)

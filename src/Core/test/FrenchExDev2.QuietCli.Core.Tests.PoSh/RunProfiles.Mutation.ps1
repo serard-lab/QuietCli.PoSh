@@ -55,18 +55,18 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $workspace = [IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot,'../../../..'))
-$scripts = Join-Path $workspace 'scripts'
+$scripts = [IO.Path]::Combine($workspace,'scripts')
 Import-Module ([IO.Path]::Combine($scripts,'lib/Ci.Process.psm1')) -DisableNameChecking -ErrorAction Stop
-foreach ($module in 'RunEncoding', 'RunFormat') { Import-Module (Join-Path $scripts "lib/$module.psm1") -Force }
+foreach ($module in 'RunEncoding', 'RunFormat') { Import-Module ([IO.Path]::Combine($scripts,"lib/$module.psm1")) -Force }
 [void](Set-RunConsoleEncoding -Name $ConsoleEncoding)
 $logger = New-RunLogger -Level $LogLevel -Component 'mutation'
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $utf8 = [Text.UTF8Encoding]::new($false)
 
 # Each mutant substitutes exactly one occurrence of From by To inside File (relative to scripts/).
-$catalogue = @((Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot 'RunProfiles.Mutation.Catalogue.psd1')).Mutants)
+$catalogue = @((Import-PowerShellDataFile -LiteralPath ([IO.Path]::Combine($PSScriptRoot,'RunProfiles.Mutation.Catalogue.psd1'))).Mutants)
 $totalCatalogue=$catalogue.Count
-Import-Module (Join-Path $scripts 'lib/MutationShards.psm1') -ErrorAction Stop
+Import-Module ([IO.Path]::Combine($scripts,'lib/MutationShards.psm1')) -ErrorAction Stop
 $sourceSHA256=Get-QuietRunProfileMutationIdentity $workspace
 if(!$MutantName.Count -and $env:QUIETCLI_TEST_CASE){$MutantName=@($catalogue|Where-Object Name -Like $env:QUIETCLI_TEST_CASE|ForEach-Object Name)}
 if($env:QUIETCLI_TEST_CASE -and !$MutantName.Count){throw 'MutationFilterMatchedNoCases'}
@@ -82,13 +82,13 @@ function New-MutationSandbox {
     .SYNOPSIS
     Copies the scripts under test and the test suite into a fresh temporary tree and returns its root.
     #>
-    $root = Join-Path ([IO.Path]::GetTempPath()) ('RunProfilesMutation-' + [Guid]::NewGuid().ToString('N'))
-    $tests = Join-Path $root 'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh'
-    [void][IO.Directory]::CreateDirectory((Join-Path $root 'scripts'))
+    $root = [IO.Path]::Combine([IO.Path]::GetTempPath(),'RunProfilesMutation-' + [Guid]::NewGuid().ToString('N'))
+    $tests = [IO.Path]::Combine($root,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh')
+    [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($root,'scripts'))
     [void][IO.Directory]::CreateDirectory($tests)
-    Copy-Item -LiteralPath (Join-Path $scripts 'lib') -Destination (Join-Path $root 'scripts/lib') -Recurse
-    foreach ($name in 'New-RunProfile.ps1', 'Invoke-RunProfile.ps1', 'Measure-ColdStart.ps1', 'Initialize-Profilers.ps1') { Copy-Item -LiteralPath (Join-Path $scripts $name) -Destination (Join-Path $root "scripts/$name") }
-    foreach ($name in 'RunProfiles.Tests.ps1', 'RunProfiles.Benchmark.Tests.ps1', 'RunProfiles.Profiler.Tests.ps1') { Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $tests }
+    Copy-Item -LiteralPath ([IO.Path]::Combine($scripts,'lib')) -Destination ([IO.Path]::Combine($root,'scripts/lib')) -Recurse
+    foreach ($name in 'New-RunProfile.ps1', 'Invoke-RunProfile.ps1', 'Measure-ColdStart.ps1', 'Initialize-Profilers.ps1') { Copy-Item -LiteralPath ([IO.Path]::Combine($scripts,$name)) -Destination ([IO.Path]::Combine($root,"scripts/$name")) }
+    foreach ($name in 'RunProfiles.Tests.ps1', 'RunProfiles.Benchmark.Tests.ps1', 'RunProfiles.Profiler.Tests.ps1') { Copy-Item -LiteralPath ([IO.Path]::Combine($PSScriptRoot,$name)) -Destination $tests }
     return $root
 }
 
@@ -102,7 +102,7 @@ function Invoke-SandboxSuite {
     param([string]$Root)
     $logger.Increment('suite.started')
     $capture=@{Summary=$null;Diagnostics=[Collections.Generic.Queue[string]]::new()}
-    $result=Invoke-CiProcess -FilePath (Join-Path $PSHOME $(if($IsWindows){'pwsh.exe'}else{'pwsh'})) -ArgumentList @('-File',(Join-Path $Root 'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/RunProfiles.Tests.ps1'),'-Seed',"$Seed",'-Iterations',"$Iterations",'-ConsoleEncoding',$ConsoleEncoding,'-Skip','profiler:,console:,coldstart-live:,tool-cache-live:') -WorkingDirectory $Root -TimeoutSeconds $MutantTimeoutSeconds -State $capture -OnOutput {
+    $result=Invoke-CiProcess -FilePath ([IO.Path]::Combine($PSHOME,$(if($IsWindows){'pwsh.exe'}else{'pwsh'}))) -ArgumentList @('-NoProfile','-File',([IO.Path]::Combine($Root,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/RunProfiles.Tests.ps1')),'-Seed',"$Seed",'-Iterations',"$Iterations",'-ConsoleEncoding',$ConsoleEncoding,'-Skip','profiler:,console:,coldstart-live:,tool-cache-live:') -WorkingDirectory $Root -TimeoutSeconds $MutantTimeoutSeconds -State $capture -OnOutput {
         param($record,$state)
         if($record.Stream -eq 'stdout' -and $record.Text -match '^SUMMARY Passed=(\d+) Failed=(\d+) Skipped=(\d+)$'){
             $state.Summary=[pscustomobject]@{Passed=[int]$Matches[1];Failed=[int]$Matches[2];Skipped=[int]$Matches[3]}
@@ -143,9 +143,9 @@ try {
 finally { Remove-MutationSandbox $baselineRoot }
 
 $results = [Collections.Generic.List[object]]::new()
-Import-Module (Join-Path $workspace 'scripts/lib/Ci.Process.psm1') -DisableNameChecking -ErrorAction Stop
-$workerPath=Join-Path $PSScriptRoot 'RunProfiles.MutationWorker.ps1'
-$runner=Join-Path $PSHOME $(if($IsWindows){'pwsh.exe'}else{'pwsh'})
+Import-Module ([IO.Path]::Combine($workspace,'scripts/lib/Ci.Process.psm1')) -DisableNameChecking -ErrorAction Stop
+$workerPath=[IO.Path]::Combine($PSScriptRoot,'RunProfiles.MutationWorker.ps1')
+$runner=[IO.Path]::Combine($PSHOME,$(if($IsWindows){'pwsh.exe'}else{'pwsh'}))
 $active=[Collections.Generic.List[object]]::new()
 $completed=@{};$next=0;$peak=0
 try {
@@ -154,7 +154,7 @@ try {
             $mutant=$catalogue[$next];$ordinal=$next;$next++
             $root=New-MutationSandbox
             $watch=[Diagnostics.Stopwatch]::StartNew()
-            $path=Join-Path $root ("scripts/"+$mutant.File)
+            $path=[IO.Path]::Combine($root,"scripts/"+$mutant.File)
             $text=Read-RunTextFile -Path $path
             $occurrences=[regex]::Matches($text,[regex]::Escape($mutant.From)).Count
             if($occurrences -ne 1){
@@ -162,7 +162,7 @@ try {
                 continue
             }
             Write-RunTextFile -Path $path -Text $text.Replace($mutant.From,$mutant.To)
-            $process=Start-CiProcess -FilePath $runner -WorkingDirectory $workspace -ArgumentList @('-File',$workerPath,'-WorkspaceRoot',$workspace,'-Sandbox',$root,'-Seed',"$Seed",'-Iterations',"$Iterations",'-TimeoutSeconds',"$MutantTimeoutSeconds",'-ConsoleEncoding',$ConsoleEncoding)
+            $process=Start-CiProcess -FilePath $runner -WorkingDirectory $workspace -ArgumentList @('-NoProfile','-File',$workerPath,'-WorkspaceRoot',$workspace,'-Sandbox',$root,'-Seed',"$Seed",'-Iterations',"$Iterations",'-TimeoutSeconds',"$MutantTimeoutSeconds",'-ConsoleEncoding',$ConsoleEncoding)
             $active.Add([pscustomobject]@{Process=$process;Root=$root;Mutant=$mutant;Ordinal=$ordinal;Clock=$watch})
             $peak=[Math]::Max($peak,$active.Count)
         }
@@ -171,7 +171,7 @@ try {
             $outcome='Crashed';$detail='worker exited without a valid summary'
             if(!$job.Process.HasExited){$job.Process.Kill($true);$job.Process.WaitForExit();$outcome='Timeout';$detail="no result within $MutantTimeoutSeconds s"}
             else{
-                $receipt=Join-Path $job.Root 'mutation-worker-result.json'
+                $receipt=[IO.Path]::Combine($job.Root,'mutation-worker-result.json')
                 if([IO.File]::Exists($receipt)){
                     try{
                         $run=Read-RunTextFile -Path $receipt|ConvertFrom-Json

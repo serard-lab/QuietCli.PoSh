@@ -21,7 +21,7 @@ Shared binary checks; imported by Common.ps1. `Get-QuietRuntimeTargets -Workspac
 
 ## Dependencies and side effects
 
-Uses host .NET PEReader, bounded ELF reads, SourceIdentity.ps1's PE reader and the runtime catalogue. Reads files only; no native commands, compilation, imports, network or publication.
+Uses host .NET PEReader, the PE and ELF header readers of [BinaryHeaders](BinaryHeaders.md) (`Get-QuietElfHeader` moved there and is re-exported here unchanged) and the runtime catalogue. Reads files only; no native commands, compilation, imports, network or publication.
 
 ## Critical review
 

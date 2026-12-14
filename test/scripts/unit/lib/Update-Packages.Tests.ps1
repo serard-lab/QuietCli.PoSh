@@ -614,6 +614,15 @@ Describe 'Update-Packages tool discovery' {
             if ($null -ne $Exit) { $script:git = New-FakeTool -Name 'git' -Responses @(@{ Match = 'ls-files'; Exit = $Exit; Text = $Text }) }
             Invoke-Private 'Get-QuietCsprojFiles' @{ WorkspaceRoot = $root } | Should -BeExactly $scanned
         }
+
+        It 'scans a checkout that itself lies under directories named like the ignored ones' {
+            # A CI run keeps its temporary checkouts under <workspace>/artifacts.
+            $nested = [IO.Path]::Combine($root, 'artifacts', 'obj', '.git', 'checkout')
+            foreach ($relative in 'src/A/A.csproj', 'bin/X.csproj', 'src/obj/Y.csproj', 'artifacts/Z.csproj', '.dotnet/D.csproj', '.git/G.csproj') {
+                $null = New-QuietTestFile -Path ([IO.Path]::Combine($nested, $relative)) -Text 'x'
+            }
+            Invoke-Private 'Get-QuietCsprojFiles' @{ WorkspaceRoot = $nested } | Should -BeExactly @([IO.Path]::GetFullPath([IO.Path]::Combine($nested, 'src/A/A.csproj')))
+        }
     }
 }
 

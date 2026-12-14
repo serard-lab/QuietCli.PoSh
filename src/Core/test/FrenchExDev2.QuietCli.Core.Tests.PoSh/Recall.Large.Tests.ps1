@@ -13,8 +13,8 @@ function Invoke-QuietRecallLargeTests {
     $length=4296015872L
     $drive=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($RunDirectory))
     if($drive.AvailableFreeSpace -lt 12884901888L){throw 'LargeRecallRequiresTwelveGiBFreeSpace'}
-    $fixture=Join-Path $PSScriptRoot 'lib/fixture/QuietCli.Fixture.dll'
-    $root=Join-Path $RunDirectory 'large-store'
+    $fixture=[IO.Path]::Combine($PSScriptRoot,'lib/fixture/QuietCli.Fixture.dll')
+    $root=[IO.Path]::Combine($RunDirectory,'large-store')
     if($OnProgress){& $OnProgress 'Recording 4GiB+1MiB; native startup' Running 0 0}
     $r=quiet -AsObject -SaveRecall -RecallRoot $root -RecallName 'large-4gib' -StdoutMode Bytes -TimeoutSeconds 900 -Data @{N=0L;Last=0L} -Output {
         param($e,$r)
@@ -40,17 +40,17 @@ function Invoke-QuietRecallLargeTests {
     Assert-QuietEqual $a.Data.N $length
     Assert-QuietEqual $after.Requests $before.Requests
     if($OnProgress){& $OnProgress 'Writing ZIP64 transport at zlib level 1; elapsed heartbeat remains active' Running 0 0}
-    $transport=Export-QuietRecall $r -Path (Join-Path $RunDirectory 'large.zip') -Zip -Compress 1 -PassThru
+    $transport=Export-QuietRecall $r -Path ([IO.Path]::Combine($RunDirectory,'large.zip')) -Zip -Compress 1 -PassThru
     $zip=[IO.Compression.ZipFile]::OpenRead($transport.Path)
     try{Assert-QuietEqual ($zip.GetEntry('events.bin').Length -gt [uint32]::MaxValue) $true}finally{$zip.Dispose()}
     if($OnProgress){& $OnProgress 'Importing and verifying ZIP64 with bounded buffers' Running 0 0}
-    $imported=Import-QuietRecall $transport.Path -MaxBytes All -RecallRoot (Join-Path $RunDirectory 'large-import')
+    $imported=Import-QuietRecall $transport.Path -MaxBytes All -RecallRoot ([IO.Path]::Combine($RunDirectory,'large-import'))
     Assert-QuietEqual $imported.RetainedBytes $length
     Assert-QuietEqual $imported.RecallId $r.Recall.RecallId
     $peak=[Diagnostics.Process]::GetCurrentProcess().PeakWorkingSet64
     if($peak -ge 1073741824L){throw ('LargeRecallExceededOneGiBWorkerWorkingSet: '+$peak)}
-    $evidence=@{NativeBytes=$length;JournalBytes=(Get-Item -LiteralPath (Join-Path $r.Recall.StoragePath 'events.bin')).Length;EventCount=$r.Recall.EventCount;RecallId=$r.Recall.RecallId;PeakWorkingSetBytes=$peak;RecordingMs=$r.Execution.ElapsedMs;ReplayMs=$a.Execution.ElapsedMs;Transport=$transport;SourceComplete=$r.Recall.SourceComplete;ReplayedBytes=$a.Data.N;NativeRequestsDuringReplay=($after.Requests-$before.Requests);ImportedBytes=$imported.RetainedBytes;Scope='Actual 4GiB+1MiB controlled native output, not a sparse file or logical-offset-only test.'}
-    Write-WorkspaceJson (Join-Path $RunDirectory 'recall-large.json') $evidence
+    $evidence=@{NativeBytes=$length;JournalBytes=(Get-Item -LiteralPath ([IO.Path]::Combine($r.Recall.StoragePath,'events.bin'))).Length;EventCount=$r.Recall.EventCount;RecallId=$r.Recall.RecallId;PeakWorkingSetBytes=$peak;RecordingMs=$r.Execution.ElapsedMs;ReplayMs=$a.Execution.ElapsedMs;Transport=$transport;SourceComplete=$r.Recall.SourceComplete;ReplayedBytes=$a.Data.N;NativeRequestsDuringReplay=($after.Requests-$before.Requests);ImportedBytes=$imported.RetainedBytes;Scope='Actual 4GiB+1MiB controlled native output, not a sparse file or logical-offset-only test.'}
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'recall-large.json')) $evidence
     if($OnProgress){& $OnProgress 'Actual large recording replay ZIP64 and import passed' Passed 1 0}
     [pscustomobject]@{Project='FrenchExDev2.QuietCli.Core.PoSh';Passed=1;Failed=0;Cases=@(@{Name='Actual output above four GiB';State='Passed'});Evidence=$evidence}
 }

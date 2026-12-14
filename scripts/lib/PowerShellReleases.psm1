@@ -87,7 +87,7 @@ function Get-QuietPowerShellReleaseResources {
     if($next -cnotmatch '\Av7\.\d+\.\d+-(?:preview|rc)\.\d+\z' -or [Management.Automation.SemanticVersion]$next.Substring(1) -le [Management.Automation.SemanticVersion]$version){throw 'PowerShellNextPreviewInvalid'}
     $previewResponse=Invoke-QuietPowerShellReleaseHttp ('https://api.github.com/repos/PowerShell/PowerShell/releases/tags/'+$next)
     if($previewResponse.Status -notin @(200,404)){throw 'PowerShellNextPreviewAvailabilityUnknown'}
-    $preview=if($previewResponse.Status -eq 200){[Text.Encoding]::UTF8.GetString($previewResponse.Bytes)|ConvertFrom-Json}else{$null}
+    $preview=if($previewResponse.Status -eq 200){[Text.Encoding]::UTF8.GetString($previewResponse.Bytes)|ConvertFrom-Json}
     if($preview -and ($preview.draft -or !$preview.prerelease -or $preview.tag_name -cne $next)){throw 'PowerShellNextPreviewReleaseInvalid'}
     $previewRuntime=$null
     if($preview){
@@ -173,12 +173,14 @@ function Update-QuietPowerShellCiLock {
     foreach($item in @(@{Path=$hostPath;Data=$plan.HostLock},@{Path=$imagePath;Data=$plan.ImageLock})){
         $original=[IO.File]::ReadAllBytes($item.Path)
         $text=(ConvertTo-QuietLfText ($item.Data|ConvertTo-Json -Depth 20))+"`n"
-        $bytes=[Text.UTF8Encoding]::new($false).GetBytes($text)
+        # GetBytes never emits a byte order mark.
+        $bytes=[Text.Encoding]::UTF8.GetBytes($text)
         if([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($original)) -ceq [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))){continue}
         $backup=$item.Path+'.bak-'+[DateTimeOffset]::UtcNow.ToString('yyyyMMddHHmmssfff')
         [IO.File]::WriteAllBytes($backup,$original)
         $temporary=$item.Path+'.tmp-'+[guid]::NewGuid().ToString('N')
-        try{[IO.File]::WriteAllBytes($temporary,$bytes);[IO.File]::Move($temporary,$item.Path,$true)}finally{if([IO.File]::Exists($temporary)){[IO.File]::Delete($temporary)}}
+        # Deleting a temporary file that the move consumed is a no-op.
+        try{[IO.File]::WriteAllBytes($temporary,$bytes);[IO.File]::Move($temporary,$item.Path,$true)}finally{[IO.File]::Delete($temporary)}
     }
     [pscustomobject]@{Stable=$plan.Stable;PreviewAvailable=$plan.PreviewAvailable;AlpineException=$plan.AlpineException;Updated=$true}
 }

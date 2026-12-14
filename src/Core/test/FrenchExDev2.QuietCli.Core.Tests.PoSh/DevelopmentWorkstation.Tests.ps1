@@ -8,7 +8,7 @@ function Test-QuietDevelopmentWorkstation {
     Owned test output directory; no installation touches the developer's host.
     #>
     param([string]$WorkspaceRoot,[string]$RunDirectory)
-    $path=Join-Path $WorkspaceRoot 'scripts/lib/DevelopmentWorkstation.psm1'
+    $path=[IO.Path]::Combine($WorkspaceRoot,'scripts/lib/DevelopmentWorkstation.psm1')
     $source=[IO.File]::ReadAllTextAsync($path,[Text.Encoding]::UTF8).GetAwaiter().GetResult()
     # Isolated test modules never load a native executor. Every reachable side effect is trapped.
     $source=$source.Replace("Import-Module ([IO.Path]::Combine(`$PSScriptRoot,'Ci.Process.psm1')) -DisableNameChecking -ErrorAction Stop",'# Process boundary replaced by independent test fixtures.')
@@ -88,10 +88,10 @@ function Test-QuietDevelopmentWorkstation {
                     }
                 }
                 $spec=[pscustomobject]@{SdkVersion='11.0.100-rc.3.26522.148';ZigVersion='0.15.2';PowerShellFramework=$null;Wrkflw=(Get-DevelopmentWrkflwSpecification $workflowLock $target)}
-                $plan=New-DevelopmentPlan $target $output (Join-Path $output 'owned-install') $spec -Insiders $true -Skipped @('Editor','Native','Profilers','Containers','Workflows')
+                $plan=New-DevelopmentPlan $target $output ([IO.Path]::Combine($output,'owned-install')) $spec -Insiders $true -Skipped @('Editor','Native','Profilers','Containers','Workflows')
                 if(!$plan.Insiders -or $plan.Extensions -notcontains 'ms-vscode-remote.remote-wsl'){throw 'Editor channel/Windows extension selection failed'}
                 $alpine=Get-DevelopmentHost Linux arm64 "ID=alpine`nVERSION_ID=3.24"
-                $alpinePlan=New-DevelopmentPlan $alpine $output (Join-Path $output 'owned-alpine') $spec
+                $alpinePlan=New-DevelopmentPlan $alpine $output ([IO.Path]::Combine($output,'owned-alpine')) $spec
                 if($alpinePlan.Extensions -contains 'ms-vscode-remote.remote-wsl'){throw 'Windows extension leaked into Linux'}
                 $packages=@(Get-DevelopmentPackages $alpine Native)
                 if($packages -notcontains 'compiler-rt' -or $packages -notcontains 'musl-dev' -and $packages -notcontains 'build-base'){throw 'Native sanitizer/header prerequisites missing'}
@@ -145,7 +145,7 @@ function Test-QuietDevelopmentWorkstation {
                 function script:Invoke-DevelopmentCommand {param($FilePath,$Arguments,$WorkingDirectory,[switch]$Capture,[switch]$AllowFailure,$TimeoutSeconds)$script:GitInstallCalls.Add(@('command',$FilePath,@($Arguments),$WorkingDirectory,$TimeoutSeconds));[pscustomobject]@{Outcome='Success';ExitCode=0;Lines=@();Diagnostics=@()}}
                 $linuxTarget=[pscustomobject]@{Id='fedora';Architecture='x64'}
                 $linuxSpec=[pscustomobject]@{GitVersion='2.56.0';GitSource=[pscustomobject]@{URL='https://example.invalid/git.tar.gz';SHA256=('a'*64)}}
-                $linuxPlan=[pscustomobject]@{Target=$linuxTarget;InstallRoot=(Join-Path $output 'git-linux');Specification=$linuxSpec}
+                $linuxPlan=[pscustomobject]@{Target=$linuxTarget;InstallRoot=[IO.Path]::Combine($output,'git-linux');Specification=$linuxSpec}
                 Install-DevelopmentGit $linuxPlan
                 if($script:GitInstallCalls[0][0] -cne 'packages' -or $script:GitInstallCalls[0][1] -cne 'fedora' -or
                     $script:GitInstallCalls[1][0] -cne 'archive' -or $script:GitInstallCalls[1][1] -cne $linuxSpec.GitSource.URL -or
@@ -157,11 +157,11 @@ function Test-QuietDevelopmentWorkstation {
                 $script:GitInstallCalls.Clear()
                 $windowsTarget=[pscustomobject]@{Id='windows';Architecture='arm64'}
                 $windowsSpec=[pscustomobject]@{GitVersion='2.56.0';WindowsGit=[pscustomobject]@{Url='https://example.invalid/git.zip';SHA256=('b'*64)}}
-                $windowsPlan=[pscustomobject]@{Target=$windowsTarget;InstallRoot=(Join-Path $output 'git-windows');Specification=$windowsSpec}
+                $windowsPlan=[pscustomobject]@{Target=$windowsTarget;InstallRoot=[IO.Path]::Combine($output,'git-windows');Specification=$windowsSpec}
                 Install-DevelopmentGit $windowsPlan
                 if($script:GitInstallCalls.Count -ne 2 -or $script:GitInstallCalls[0][0] -cne 'archive' -or
                     $script:GitInstallCalls[0][1] -cne $windowsSpec.WindowsGit.Url -or $script:GitInstallCalls[0][2] -cne $windowsSpec.WindowsGit.SHA256 -or
-                    $script:GitInstallCalls[1][0] -cne 'extract' -or $script:GitInstallCalls[1][2] -cne (Join-Path $windowsPlan.InstallRoot 'git')){
+                    $script:GitInstallCalls[1][0] -cne 'extract' -or $script:GitInstallCalls[1][2] -cne [IO.Path]::Combine($windowsPlan.InstallRoot,'git')){
                     throw 'Windows Git archive recipe did not use the architecture-specific locked artifact'
                 }
                 $counts.Examples+=18
@@ -178,7 +178,7 @@ function Test-QuietDevelopmentWorkstation {
                     .SYNOPSIS
                     Supplies an isolated native or installation boundary for independent assertions.
                     #>
-param($Name,$Preferred) if($Name -in @('dotnet','git') -or ($Name -ceq 'wrkflw' -and $script:ObservedWrkflw)){return (Join-Path $output $Name)};return $null}
+param($Name,$Preferred) if($Name -in @('dotnet','git') -or ($Name -ceq 'wrkflw' -and $script:ObservedWrkflw)){return [IO.Path]::Combine($output,$Name)};return $null}
                 function script:Invoke-DevelopmentCommand {
                     <#
                     .SYNOPSIS
@@ -191,7 +191,7 @@ param($Name,$Preferred) if($Name -in @('dotnet','git') -or ($Name -ceq 'wrkflw' 
                 }
                 $good=Get-DevelopmentInventory $plan
                 if($good.Sdk.State -ne 'Ready' -or $good.Git.State -ne 'Ready'){throw 'Compatible installations not retained'}
-                $workflowPlan=New-DevelopmentPlan $target $output (Join-Path $output "workflow tools ' Unicode-é") $spec -Skipped @('Editor','Native','Profilers','Containers')
+                $workflowPlan=New-DevelopmentPlan $target $output ([IO.Path]::Combine($output,"workflow tools ' Unicode-é")) $spec -Skipped @('Editor','Native','Profilers','Containers')
                 if((Get-DevelopmentInventory $workflowPlan).Workflows.State -cne 'Missing'){throw 'Missing wrkflw reported ready'}
                 foreach($banner in @('wrkflw 0.8.1','wrkflw 0.8.0-dev','WRKFLW 0.8.0','wrkflw 0.8.0 extra')){
                     $script:ObservedWrkflw=$banner
@@ -200,7 +200,7 @@ param($Name,$Preferred) if($Name -in @('dotnet','git') -or ($Name -ceq 'wrkflw' 
                 $script:ObservedWrkflw='wrkflw 0.8.0'
                 $workflowReady=Get-DevelopmentInventory $workflowPlan
                 if($workflowReady.Workflows.State -cne 'Ready'){throw 'Pinned wrkflw inventory not ready'}
-                $unsupportedPlan=New-DevelopmentPlan (Get-DevelopmentHost Windows arm64) $output (Join-Path $output 'unsupported-must-not-exist') ([pscustomobject]@{SdkVersion=$spec.SdkVersion;ZigVersion=$spec.ZigVersion;PowerShellFramework=$null;Wrkflw=(Get-DevelopmentWrkflwSpecification $workflowLock ([pscustomobject]@{Rid='win-arm64'}))}) -Skipped @('Editor','Native','Profilers','Containers')
+                $unsupportedPlan=New-DevelopmentPlan (Get-DevelopmentHost Windows arm64) $output ([IO.Path]::Combine($output,'unsupported-must-not-exist')) ([pscustomobject]@{SdkVersion=$spec.SdkVersion;ZigVersion=$spec.ZigVersion;PowerShellFramework=$null;Wrkflw=(Get-DevelopmentWrkflwSpecification $workflowLock ([pscustomobject]@{Rid='win-arm64'}))}) -Skipped @('Editor','Native','Profilers','Containers')
                 $unsupported=Get-DevelopmentInventory $unsupportedPlan
                 if($unsupported.Workflows.State -cne 'Unsupported'){throw 'Unpublished wrkflw architecture reported ready'}
                 $unsupportedReport=Invoke-DevelopmentProvisioning $unsupportedPlan $unsupported -ShouldApply {$true}
@@ -208,18 +208,18 @@ param($Name,$Preferred) if($Name -in @('dotnet','git') -or ($Name -ceq 'wrkflw' 
                 $unsupportedPlan.Skipped+=,'Workflows'
                 if((Get-DevelopmentInventory $unsupportedPlan).Workflows.State -cne 'Excluded'){throw 'Wrkflw exclusion was not honored'}
                 [void][IO.Directory]::CreateDirectory($workflowPlan.InstallRoot)
-                $activationInventory=[ordered]@{Sdk=[pscustomobject]@{State='Excluded';Path=$null};Git=[pscustomobject]@{Path=$null};Native=[pscustomobject]@{State='Excluded';Path=$null};Editor=[pscustomobject]@{Path=$null};Workflows=[pscustomobject]@{Path=(Join-Path $workflowPlan.InstallRoot 'wrkflw/wrkflw.exe')}}
+                $activationInventory=[ordered]@{Sdk=[pscustomobject]@{State='Excluded';Path=$null};Git=[pscustomobject]@{Path=$null};Native=[pscustomobject]@{State='Excluded';Path=$null};Editor=[pscustomobject]@{Path=$null};Workflows=[pscustomobject]@{Path=[IO.Path]::Combine($workflowPlan.InstallRoot,'wrkflw/wrkflw.exe')}}
                 $activation=Write-DevelopmentActivation $workflowPlan $activationInventory
                 $savedPath=$env:PATH
                 try{
                     . $activation
                     . $activation
-                    $workflowDirectory=Join-Path $workflowPlan.InstallRoot 'wrkflw'
+                    $workflowDirectory=[IO.Path]::Combine($workflowPlan.InstallRoot,'wrkflw')
                     $activated=@($env:PATH -split [regex]::Escape([string][IO.Path]::PathSeparator))
                     if($activated[0] -cne $workflowDirectory -or @($activated|Where-Object {$_ -ceq $workflowDirectory}).Count -ne 1){throw 'Wrkflw activation missing, escaped incorrectly or duplicated'}
                 }finally{$env:PATH=$savedPath}
                 $counts.Examples+=6
-                $archivePath=Join-Path $output 'wrkflw-cache.zip'
+                $archivePath=[IO.Path]::Combine($output,'wrkflw-cache.zip')
                 [void][IO.File]::WriteAllTextAsync($archivePath,'independent archive fixture',[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
                 $archiveHash=(Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash
                 # The git fixture above shadows Get-DevelopmentArchive in this module scope, so the real cache contract uses a pristine instance.
@@ -255,9 +255,9 @@ param($Name,$Preferred) if($Name -in @('dotnet','git') -or ($Name -ceq 'wrkflw' 
                 }
                 Install-DevelopmentWrkflw $workflowPlan
                 $expectedArtifact=$workflowLock.Artifacts[0]
-                $expectedCache=Join-Path $workflowPlan.InstallRoot 'downloads/wrkflw-0.8.0-wrkflw-x86_64-pc-windows-msvc.zip'
+                $expectedCache=[IO.Path]::Combine($workflowPlan.InstallRoot,'downloads/wrkflw-0.8.0-wrkflw-x86_64-pc-windows-msvc.zip')
                 if($script:ArchiveRequest[0] -cne $expectedArtifact.Url -or $script:ArchiveRequest[1] -cne $expectedArtifact.SHA256 -or $script:ArchiveRequest[2] -cne $expectedCache -or
-                    $script:ExtractionRequest[0] -cne 'verified-wrkflw-fixture.zip' -or $script:ExtractionRequest[1] -cne (Join-Path $workflowPlan.InstallRoot 'wrkflw')){throw 'Wrkflw installation lost artifact identity or isolation'}
+                    $script:ExtractionRequest[0] -cne 'verified-wrkflw-fixture.zip' -or $script:ExtractionRequest[1] -cne [IO.Path]::Combine($workflowPlan.InstallRoot,'wrkflw')){throw 'Wrkflw installation lost artifact identity or isolation'}
                 $counts.Examples+=3
                 $extensionFixture=[ordered]@{Editor=[pscustomobject]@{State='Ready';Detail='Missing extensions: ms-vscode.PowerShell'}}
                 if((@(Get-DevelopmentActions $extensionFixture) -join ',') -cne 'Extensions'){throw 'Missing editor extensions were reported ready'}
@@ -369,7 +369,7 @@ param($Plan)$false}
             } $output $counts $candidate
         }finally{Remove-Module $module -Force -ErrorAction SilentlyContinue}
     }
-    $baseline=Join-Path $RunDirectory 'workstation-baseline'
+    $baseline=[IO.Path]::Combine($RunDirectory,'workstation-baseline')
     [void][IO.Directory]::CreateDirectory($baseline)
     & $verify $source $baseline $counts
     $mutations=@(
@@ -396,7 +396,7 @@ param($Plan)$false}
     foreach($mutation in $mutations){
         $candidate=$source.Replace($mutation.Find,$mutation.Replace)
         if($candidate -ceq $source){throw ('WorkstationMutantInvalid: '+$mutation.Id)}
-        $directory=Join-Path $RunDirectory ('workstation-mutant-'+$mutation.Id)
+        $directory=[IO.Path]::Combine($RunDirectory,'workstation-mutant-'+$mutation.Id)
         [void][IO.Directory]::CreateDirectory($directory)
         $detected=$false;$message=$null
         try{& $verify $candidate $directory @{Examples=0;Properties=0;FuzzInputs=0;Seed=$counts.Seed}}catch{$detected=$true;$message=$_.Exception.Message}
@@ -405,7 +405,7 @@ param($Plan)$false}
     }
     $report=[ordered]@{State='Success';SourceSHA256=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash;Examples=$counts.Examples;PropertyExecutions=$counts.Properties;FuzzInputs=$counts.FuzzInputs;Seed=$counts.Seed;Mutation=@{Killed=$counts.MutantsKilled;Survived=0;Invalid=0;Cases=@($results)};Scope='Isolated PowerShell host/version/policy fixtures; no real package installation or ARM64 execution'}
     $report.ModuleWorkstation=Test-QuietModuleWorkstation -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory
-    [void][IO.File]::WriteAllTextAsync((Join-Path $RunDirectory 'development-workstation.json'),($report|ConvertTo-Json -Depth 10)+"`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+    [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($RunDirectory,'development-workstation.json'),($report|ConvertTo-Json -Depth 10)+"`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
     [pscustomobject]$report
 }
 
@@ -419,8 +419,8 @@ function Test-QuietModuleWorkstation {
     Owned fixtures and mutation evidence.
     #>
     param([string]$WorkspaceRoot,[string]$RunDirectory)
-    $root=Join-Path $RunDirectory 'module-workstation'
-    [void][IO.Directory]::CreateDirectory((Join-Path $root 'scripts'))
+    $root=[IO.Path]::Combine($RunDirectory,'module-workstation')
+    [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($root,'scripts'))
     Copy-Item -LiteralPath ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib')) -Destination ([IO.Path]::Combine($root,'scripts/lib')) -Recurse
     [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($root,'build'))
     Copy-Item -LiteralPath ([IO.Path]::Combine($WorkspaceRoot,'build','companions.yaml')) -Destination ([IO.Path]::Combine($root,'build','companions.yaml'))
@@ -438,11 +438,11 @@ function Test-QuietModuleWorkstation {
     foreach($file in 'dependencies.lock.json','yaml/YamlDotNet.dll'){
         Copy-Item -LiteralPath ([IO.Path]::Combine($WorkspaceRoot,$coreResources,$file)) -Destination ([IO.Path]::Combine($fixtureResources,$file))
     }
-    $selector=Join-Path $WorkspaceRoot 'scripts/Install-ModuleWorkstation.ps1'
+    $selector=[IO.Path]::Combine($WorkspaceRoot,'scripts/Install-ModuleWorkstation.ps1')
     $selectorSource=[IO.File]::ReadAllTextAsync($selector,[Text.Encoding]::UTF8).GetAwaiter().GetResult()
     $verifySelector={
         param($source)
-        $selectedPath=Join-Path $root 'scripts/Install-ModuleWorkstation.ps1'
+        $selectedPath=[IO.Path]::Combine($root,'scripts/Install-ModuleWorkstation.ps1')
         [void][IO.File]::WriteAllTextAsync($selectedPath,$source,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
         foreach($selection in @(@('Git'),@('Vagrant'),@('Git','Vagrant'),@('Vagrant','Git'))){
             $observed=@(& $selectedPath -Modules $selection -CheckOnly)
@@ -459,7 +459,7 @@ function Test-QuietModuleWorkstation {
         $directory=[IO.Path]::Combine($root,"src/$name/src/FrenchExDev2.QuietCli.$name.PoSh/scripts")
         [void][IO.Directory]::CreateDirectory($directory)
         $stub='[CmdletBinding(SupportsShouldProcess)]param([switch]$CheckOnly,[switch]$Download) [pscustomobject]@{Module='''+$name+''';CheckOnly=[bool]$CheckOnly;Download=[bool]$Download;WhatIf=[bool]$WhatIfPreference}'
-        [void][IO.File]::WriteAllTextAsync((Join-Path $directory 'Install-Workstation.ps1'),$stub,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+        [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($directory,'Install-Workstation.ps1'),$stub,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
     }
     & $verifySelector $selectorSource
     $mutations=@(
@@ -475,7 +475,7 @@ function Test-QuietModuleWorkstation {
         $detected=$false;try{& $verifySelector $selectorSource.Replace($mutation.From,$mutation.To)}catch{$detected=$true}
         if(!$detected){throw "ModuleWorkstationMutantSurvived: $($mutation.Name)"};$killed.Add($mutation.Name)
     }
-    $development=Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/DevelopmentWorkstation.psm1') -PassThru
+    $development=Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/DevelopmentWorkstation.psm1')) -PassThru
     $random=[Random]::new(20261108);$propertyCount=0;$fuzzCount=0
     foreach($banner in @('Vagrant 2.3.0','Vagrant 2.4.9')){if(!(Test-DevelopmentVagrantVersion $banner)){throw 'SupportedVagrantVersionRejected'}}
     foreach($banner in @('Vagrant 2.2.99','Vagrant 2.5.0','Vagrant 3.0.0','vagrant 2.4.9','Vagrant 2.4.9-rc1','Vagrant 2.4.9 extra','Vagrant 2.4.999999999999999999999')){if(Test-DevelopmentVagrantVersion $banner){throw 'UnsupportedVagrantVersionAccepted'}}
@@ -484,7 +484,7 @@ function Test-QuietModuleWorkstation {
         if((Test-DevelopmentVagrantVersion $banner) -ne ($minor -in @(3,4))){throw 'VagrantVersionPropertyFailed'};$propertyCount++
         foreach($suffix in @(';echo bad',"`nother",'-dev','_extra')){if(Test-DevelopmentVagrantVersion ($banner+$suffix)){throw 'MalformedVagrantVersionAccepted'};$fuzzCount++}
     }
-    $module=Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/ModuleWorkstation.psm1') -Force -PassThru
+    $module=Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/ModuleWorkstation.psm1')) -Force -PassThru
     try{
         & $module {
             $script:Effects=[Collections.Generic.List[string]]::new();$script:FakeReady=$false

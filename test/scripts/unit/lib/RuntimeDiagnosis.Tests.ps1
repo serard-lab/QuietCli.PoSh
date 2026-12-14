@@ -191,10 +191,28 @@ Describe 'Copy-QuietRuntimeProbeInputs' {
     It 'stages the probe and its libraries with their relative paths' {
         $destination=[IO.Path]::Combine($TestDrive,'probe-'+[guid]::NewGuid().ToString('N'))
         $result=Copy-QuietRuntimeProbeInputs -ScriptsRoot $script:scriptsRoot -Destination $destination -Confirm:$false
-        $result.Files|Should -Be 7
+        $result.Files|Should -Be 5
+        $result.Destination|Should -BeExactly $destination
         $copied=@(Get-ChildItem -LiteralPath $destination -Recurse -File|ForEach-Object {[IO.Path]::GetRelativePath($destination,$_.FullName).Replace('\','/')}|Sort-Object)
-        $copied|Should -Be @('lib/BinaryHeaders.psm1','lib/Ci.Process.psm1','lib/Probe-ContainerRuntime.psm1','lib/RuntimeDiagnosis.psm1','lib/RuntimeTargets.psm1','lib/TextLines.psm1','Probe-ContainerRuntime.ps1')
-        (Get-FileHash -LiteralPath ([IO.Path]::Combine($destination,'lib/RuntimeDiagnosis.psm1'))).Hash|Should -Be (Get-FileHash -LiteralPath $script:module.Path).Hash
+        $copied|Should -Be @('lib/BinaryHeaders.psm1','lib/Probe-ContainerRuntime.psm1','lib/RuntimeDiagnosis.psm1','lib/TextLines.psm1','Probe-ContainerRuntime.ps1')
+        foreach($relative in $copied){
+            (Get-FileHash -LiteralPath ([IO.Path]::Combine($destination,$relative))).Hash|Should -Be (Get-FileHash -LiteralPath ([IO.Path]::Combine($script:scriptsRoot,$relative))).Hash
+        }
+    }
+
+    It 'stages every library the probe imports, so the guest can load it' {
+        $destination=[IO.Path]::Combine($TestDrive,'closure-'+[guid]::NewGuid().ToString('N'))
+        $null=Copy-QuietRuntimeProbeInputs -ScriptsRoot $script:scriptsRoot -Destination $destination -Confirm:$false
+        $imports=foreach($file in Get-ChildItem -LiteralPath $destination -Recurse -File){
+            $ast=[Management.Automation.Language.Parser]::ParseFile($file.FullName,[ref]$null,[ref]$null)
+            foreach($command in $ast.FindAll({param($node)$node -is [Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Import-Module'},$true)){
+                $literal=[regex]::Match($command.Extent.Text,"Combine\(\`$PSScriptRoot,'([^']+)'\)")
+                $literal.Success|Should -BeTrue -Because $command.Extent.Text
+                [pscustomobject]@{Importer=$file.FullName;Target=[IO.Path]::GetFullPath([IO.Path]::Combine($file.DirectoryName,$literal.Groups[1].Value))}
+            }
+        }
+        @($imports).Count|Should -BeGreaterThan 2
+        foreach($import in $imports){[IO.File]::Exists($import.Target)|Should -BeTrue -Because ($import.Importer+' imports '+$import.Target)}
     }
 
     It 'copies nothing when an input is missing' {

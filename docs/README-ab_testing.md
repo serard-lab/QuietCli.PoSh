@@ -115,8 +115,8 @@ Run from `PoSh/FrenchExDev/QuietCliEcosystem/FrenchExDev2.QuietCli.PoSh`:
 `CandidateModule`, `CandidateLabel` or `OutputPath` there — the gate controls those. With `-SkipAaControl`,
 the same profile writes the A/B report without reading or measuring A/A.
 
-A visible `pwsh` monitoring window is still required for the run, per the workspace test rules (see the root
-`AGENTS.md`, "Test runs").
+A visible `pwsh` monitoring window is still required for the run, per the workspace test rules (see the
+[testing instructions](../.agents/testing.md)).
 
 ## Setting up a ReadyToRun candidate build
 

@@ -14,17 +14,7 @@ function Resolve-DevelopmentEditorCli {
     #>
     param([switch]$Insiders,[string]$EditorPath)
     $channel=if($Insiders){'Insiders'}else{'Stable'}
-    if(!$EditorPath){
-        if($IsWindows){
-            $folder=if($Insiders){'Microsoft VS Code Insiders'}else{'Microsoft VS Code'}
-            $name=if($Insiders){'Code - Insiders.exe'}else{'Code.exe'}
-            foreach($base in @($env:LOCALAPPDATA,$env:ProgramFiles)){
-                if(!$base){continue}
-                $candidate=[IO.Path]::Combine($base,$(if($base -eq $env:LOCALAPPDATA){"Programs/$folder/$name"}else{"$folder/$name"}))
-                if(Test-Path -LiteralPath $candidate){$EditorPath=$candidate;break}
-            }
-        }else{$command=Get-Command $(if($Insiders){'code-insiders'}else{'code'}) -CommandType Application -ErrorAction SilentlyContinue|Select-Object -First 1;if($command){$EditorPath=$command.Source}}
-    }
+    if(!$EditorPath){$EditorPath=Find-DevelopmentEditor -Insiders:$Insiders -Windows $IsWindows -UserPrograms $env:LOCALAPPDATA -MachinePrograms $env:ProgramFiles}
     if(!$EditorPath -or !(Test-Path -LiteralPath $EditorPath -PathType Leaf)){throw "EditorExecutableNotFound: $channel; supply -EditorPath."}
     $EditorPath=[IO.Path]::GetFullPath($EditorPath)
     $prefix=@()
@@ -38,7 +28,9 @@ function Resolve-DevelopmentEditorCli {
             if(Test-Path -LiteralPath $wrapper){
                 $text=[IO.File]::ReadAllTextAsync($wrapper,[Text.Encoding]::UTF8).GetAwaiter().GetResult()
                 $match=[regex]::Match($text,'"%~dp0\.\.[\\/]((?:[a-zA-Z0-9._-]+[\\/])?resources[\\/]app[\\/]out[\\/]cli\.js)"')
-                if($match.Success){$candidate=[IO.Path]::GetFullPath(([IO.Path]::Combine($base,$match.Groups[1].Value)));if($candidate.StartsWith($base+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -and (Test-Path -LiteralPath $candidate)){$cli=$candidate}}
+                # An unmatched wrapper yields the base directory itself, which the containment check below rejects.
+                $candidate=[IO.Path]::GetFullPath(([IO.Path]::Combine($base,$match.Groups[1].Value)))
+                if($candidate.StartsWith($base+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -and (Test-Path -LiteralPath $candidate)){$cli=$candidate}
             }
             if(!$cli){
                 $candidates=@(Get-ChildItem -LiteralPath $base -Directory|ForEach-Object {[IO.Path]::Combine($_.FullName,'resources/app/out/cli.js')}|Where-Object {Test-Path -LiteralPath $_})
@@ -49,6 +41,26 @@ function Resolve-DevelopmentEditorCli {
         $prefix=@($cli)
     }
     [pscustomobject]@{FilePath=$EditorPath;PrefixArguments=$prefix;Channel=$channel;Windows=[bool]$IsWindows}
+}
+
+function Find-DevelopmentEditor {
+    <#
+    .SYNOPSIS
+    Finds the installed editor of one channel: the per-user then machine Windows layouts, or the PATH CLI elsewhere.
+    .PARAMETER Insiders
+    Selects the Insiders channel.
+    .PARAMETER Windows
+    Selects the Windows installation layouts instead of the PATH lookup.
+    .PARAMETER UserPrograms
+    Per-user application data root (LOCALAPPDATA), searched first on Windows.
+    .PARAMETER MachinePrograms
+    Machine program files root, searched second on Windows.
+    #>
+    param([switch]$Insiders,[bool]$Windows,[string]$UserPrograms,[string]$MachinePrograms)
+    if(!$Windows){return (Get-Command $(if($Insiders){'code-insiders'}else{'code'}) -CommandType Application -ErrorAction SilentlyContinue|Select-Object -First 1 -ExpandProperty Source)}
+    $relative=if($Insiders){'Microsoft VS Code Insiders/Code - Insiders.exe'}else{'Microsoft VS Code/Code.exe'}
+    $candidates=@(if($UserPrograms){[IO.Path]::Combine($UserPrograms,'Programs',$relative)};if($MachinePrograms){[IO.Path]::Combine($MachinePrograms,$relative)})
+    @($candidates|Where-Object {Test-Path -LiteralPath $_ -PathType Leaf})|Select-Object -First 1
 }
 
 function Invoke-DevelopmentEditorCli {
@@ -128,13 +140,15 @@ function Export-EditorExtensionManifest {
     Repository snapshot destination.
     .PARAMETER ShouldApply
     ShouldProcess callback, evaluated before any CLI invocation or filesystem mutation.
+    .PARAMETER RegistryRoot
+    Home directory holding the editor's installed-extension registry; defaults to the user's home.
     #>
-    param($Cli,[string]$Path,[scriptblock]$ShouldApply)
+    param($Cli,[string]$Path,[scriptblock]$ShouldApply,[string]$RegistryRoot=$HOME)
     if(!(& $ShouldApply $Path ('Export '+$Cli.Channel+' extension inventory'))){return [pscustomobject]@{State='Planned';Path=$Path;Count=$null}}
     $listed=Invoke-DevelopmentEditorCli $Cli @('--list-extensions','--show-versions')
     $entries=@(ConvertFrom-EditorExtensionList $listed.Lines)
     if(!$entries.Count){throw 'EditorExtensionExportEmpty: refusing to replace the saved inventory.'}
-    $registry=[IO.Path]::Combine($HOME,$(if($Cli.Channel -ceq 'Insiders'){'.vscode-insiders/extensions/extensions.json'}else{'.vscode/extensions/extensions.json'}))
+    $registry=[IO.Path]::Combine($RegistryRoot,$(if($Cli.Channel -ceq 'Insiders'){'.vscode-insiders/extensions/extensions.json'}else{'.vscode/extensions/extensions.json'}))
     if(Test-Path -LiteralPath $registry){
         $metadata=@(Get-Content -LiteralPath $registry -Raw -Encoding utf8|ConvertFrom-Json -AsHashtable -DateKind String)
         foreach($entry in $entries){

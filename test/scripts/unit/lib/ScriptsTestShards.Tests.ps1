@@ -1,0 +1,689 @@
+#requires -Version 7.6
+BeforeAll {
+    Import-Module ([IO.Path]::Combine($PSScriptRoot, '..', '..', 'support', 'TestWorkspace.psm1')) -DisableNameChecking -ErrorAction Stop
+    $script:shards = Import-QuietTestLibrary -Name 'ScriptsTestShards'
+    $script:root = [IO.Path]::Combine($TestDrive, 'tests')
+    $script:file = { param([string]$Name) [IO.Path]::Combine($script:root, 'unit', $Name) }
+    $script:item = { param([string]$File, [int]$Part = 1, [int]$Parts = 1, [string[]]$Lines = @()) [pscustomobject]@{ File = $File; Part = $Part; Parts = $Parts; Lines = $Lines; Known = $true; Weight = 1.0 } }
+    $script:report = { param([int]$Passed = 1, [int]$Failed = 0, [int]$Skipped = 0, [int]$NotRun = 0, [object[]]$Cases = @(), [object[]]$Failures = @(), $Incomplete = $false)
+        @{ Passed = [long]$Passed; Failed = [long]$Failed; Skipped = [long]$Skipped; NotRun = [long]$NotRun; Incomplete = $Incomplete; Cases = $Cases; Failures = $Failures } }
+    $script:shard = { param($Item, $Report, $JUnit, [string]$Problem) [pscustomobject]@{ Item = $Item; File = $Item.File; Directory = 'd'; Seconds = 1.0; Report = $Report; JUnit = $JUnit; Error = $Problem } }
+    $script:plan = { param([string[]]$Files) [ordered]@{ Kind = 'Unit'; Files = $Files; Partial = $false } }
+}
+
+Describe 'Get-QuietScriptsTestWorkerCount' {
+    It 'uses every processor but one by default, at least one, and never more than the files' {
+        Get-QuietScriptsTestWorkerCount -FileCount 40 -ProcessorCount 12 | Should -Be 11
+        Get-QuietScriptsTestWorkerCount -FileCount 40 -ProcessorCount 4 | Should -Be 3
+        Get-QuietScriptsTestWorkerCount -FileCount 40 -ProcessorCount 1 | Should -Be 1
+        Get-QuietScriptsTestWorkerCount -FileCount 40 -ProcessorCount 2 | Should -Be 1
+        Get-QuietScriptsTestWorkerCount -FileCount 5 -ProcessorCount 12 | Should -Be 5
+        Get-QuietScriptsTestWorkerCount -ThrottleLimit 3 -FileCount 40 -ProcessorCount 12 | Should -Be 3
+        Get-QuietScriptsTestWorkerCount -ThrottleLimit 30 -FileCount 40 -ProcessorCount 12 | Should -Be 30
+        (Get-Command Get-QuietScriptsTestWorkerCount).Parameters.ContainsKey('Coverage') | Should -BeFalse -Because 'a coverage run is parallel too'
+    }
+}
+
+Describe 'ConvertTo-QuietScriptsTestKey' {
+    It 'names a file by its path relative to the tests root with forward slashes' {
+        ConvertTo-QuietScriptsTestKey -Path ([IO.Path]::Combine($root, 'unit', 'lib', 'A.Tests.ps1')) -TestsRoot $root | Should -BeExactly 'unit/lib/A.Tests.ps1'
+    }
+}
+
+Describe 'Read-QuietScriptsTestDurations' {
+    BeforeEach {
+        $script:reports = [IO.Path]::Combine($TestDrive, [guid]::NewGuid().ToString('N'))
+        $script:save = { param([string]$Run, [string]$Text) $null = New-QuietTestFile -Path ([IO.Path]::Combine($script:reports, $Run, 'durations.json')) -Text $Text }
+    }
+
+    It 'returns no duration without a report root' {
+        $durations = Read-QuietScriptsTestDurations -ReportRoot ([IO.Path]::Combine($TestDrive, 'absent'))
+        $durations.GetType() | Should -Be ([Collections.Generic.Dictionary[string, double]])
+        $durations.Count | Should -Be 0
+    }
+
+    It 'keeps the newest duration of each file, whatever its case' {
+        & $save '20260101-000000-aaaaaa' '{"Files":[{"Path":"unit/A.Tests.ps1","Seconds":5},{"Path":"unit/B.Tests.ps1","Seconds":7.5}]}'
+        & $save '20260102-000000-bbbbbb' '{"Files":[{"Path":"UNIT/a.tests.ps1","Seconds":9}]}'
+        $durations = Read-QuietScriptsTestDurations -ReportRoot $reports
+        $durations.Count | Should -Be 2
+        $durations['unit/A.Tests.ps1'] | Should -Be 9
+        $durations['unit/B.Tests.ps1'] | Should -Be 7.5
+    }
+
+    It 'skips unreadable, oversized and malformed records' {
+        & $save '20260101-000000-a' '{"Files":[{"Path":"unit/Good.Tests.ps1","Seconds":"3.25"}]}'
+        & $save '20260102-000000-b' 'not json'
+        & $save '20260103-000000-c' '[1,2]'
+        & $save '20260104-000000-d' ('{"Files":[{"Path":"x","Seconds":1}],"Pad":"' + ('p' * 1MB) + '"}')
+        & $save '20260105-000000-e' '{"Files":[1,{"Seconds":2},{"Path":3,"Seconds":2},{"Path":"neg","Seconds":-1},{"Path":"nan","Seconds":"NaN"},{"Path":"bool","Seconds":true},{"Path":"inf","Seconds":"Infinity"},{"Path":"zero","Seconds":0}]}'
+        $null = [IO.Directory]::CreateDirectory([IO.Path]::Combine($reports, '20260106-000000-f'))
+        $durations = Read-QuietScriptsTestDurations -ReportRoot $reports
+        @($durations.Keys | Sort-Object) | Should -Be @('unit/Good.Tests.ps1', 'zero')
+        $durations['unit/Good.Tests.ps1'] | Should -Be 3.25
+    }
+
+    It 'reads a record of exactly 1 MB and skips one that is not strict UTF-8' {
+        $prefix = '{"Files":[{"Path":"big","Seconds":1}],"Pad":"'
+        $text = $prefix + ('p' * (1MB - $prefix.Length - 2)) + '"}'
+        $big = [IO.Path]::Combine($reports, '20260101-000000-a', 'durations.json')
+        $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($big))
+        [IO.File]::WriteAllBytes($big, [Text.Encoding]::ASCII.GetBytes($text))
+        [IO.FileInfo]::new($big).Length | Should -Be 1MB
+        $invalid = [IO.Path]::Combine($reports, '20260102-000000-b', 'durations.json')
+        $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($invalid))
+        [IO.File]::WriteAllBytes($invalid, [byte[]]@([Text.Encoding]::ASCII.GetBytes('{"Files":[{"Path":"bad') + [byte]0xFF + [Text.Encoding]::ASCII.GetBytes('","Seconds":1}]}')))
+        @((Read-QuietScriptsTestDurations -ReportRoot $reports).Keys) | Should -Be @('big')
+    }
+
+    It 'reads at most Limit readable records, newest first' {
+        & $save '20260101-000000-a' '{"Files":[{"Path":"old","Seconds":1}]}'
+        & $save '20260102-000000-b' 'broken'
+        & $save '20260103-000000-c' '{"Files":[{"Path":"new","Seconds":2}]}'
+        @((Read-QuietScriptsTestDurations -ReportRoot $reports -Limit 1).Keys) | Should -Be @('new')
+        @((Read-QuietScriptsTestDurations -ReportRoot $reports -Limit 2).Keys | Sort-Object) | Should -Be @('new', 'old')
+    }
+}
+
+Describe 'Get-QuietScriptsTestLines' {
+    It 'returns the start line of each It command, sorted and unique' {
+        $path = New-QuietTestFile -Path (& $file 'Lines.Tests.ps1') -Text @'
+Describe 'd' {
+    It 'one' { 1 }
+    it 'two <n>' -ForEach @(
+        @{ n = 1 }
+    ) {
+        2
+    }
+    Context 'c' { It 'three' `
+        { 3 } }
+}
+'@
+        $lines = Get-QuietScriptsTestLines -Path $path
+        $lines | Should -BeOfType [int]
+        $lines | Should -Be @(2, 3, 8) -Because 'Pester filters a test by the line of its It command, not of its script block'
+    }
+
+    It 'selects, through a real Pester line filter, every test of the file exactly once' {
+        # The contract with Pester itself: each returned line selects its tests, and together they select all of them.
+        $path = New-QuietTestFile -Path (& $file 'Real.Tests.ps1') -Text (@(
+                "Describe 'd' {"
+                "    It 'one' { 1 }"
+                "    It 'two <n>' -ForEach @("
+                '        @{ n = 1 }'
+                '        @{ n = 2 }'
+                '    ) {'
+                '        2'
+                '    }'
+                "    Context 'c' { It 'three' ``"
+                '        { 3 } }'
+                '}'
+            ) -join "`n")
+        $lines = Get-QuietScriptsTestLines -Path $path
+        $lines | Should -Be @(2, 3, 9)
+        $runner = New-QuietTestFile -Path (& $file 'run-filter.ps1') -Text (@(
+                'param($Pester, $Path, $Line)'
+                'Import-Module $Pester -Force'
+                '$configuration = New-PesterConfiguration'
+                "`$configuration.Run.Path = `$Path; `$configuration.Run.PassThru = `$true; `$configuration.Output.Verbosity = 'None'"
+                '$configuration.Filter.Line = "${Path}:$Line"'
+                '$result = Invoke-Pester -Configuration $configuration'
+                "(`$result.Tests | Where-Object Result -EQ 'Passed' | ForEach-Object ExpandedName) -join '|'"
+            ) -join "`n")
+        $pwsh = [IO.Path]::Combine($PSHOME, $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' }))
+        $selected = foreach ($line in $lines) { & $pwsh -NoProfile -NonInteractive -File $runner (Get-Module Pester).Path $path $line }
+        $selected | Should -Be @('one', 'two 1|two 2', 'three')
+    }
+
+    It 'returns no line for a syntax error, a body that is not literal, or no test' {
+        foreach ($text in "Describe 'd' { It 'x' { 1 }`n", "Describe 'd' { It 'a' { 1 }; It 'b' -Test `$body }`n", "Describe 'd' { }`n") {
+            $lines = Get-QuietScriptsTestLines -Path (New-QuietTestFile -Path (& $file 'None.Tests.ps1') -Text $text)
+            $lines.GetType() | Should -Be ([int[]])
+            $lines.Count | Should -Be 0
+        }
+    }
+}
+
+Describe 'Get-QuietScriptsTestShardPlan' {
+    BeforeAll {
+        $script:a = & $file 'A.Tests.ps1'; $script:b = & $file 'B.Tests.ps1'; $script:c = & $file 'C.Tests.ps1'; $script:d = & $file 'D.Tests.ps1'
+        $script:planOf = { param([hashtable]$Durations, [hashtable]$Sizes = @{}, [hashtable]$Lines = @{}, [int]$Workers = 2, [switch]$NoSplit, [double]$MinimumSeconds = 20, [string[]]$Order = @($a, $b, $c, $d))
+            $known = [Collections.Generic.Dictionary[string, double]]::new([StringComparer]::OrdinalIgnoreCase)
+            foreach ($key in $Durations.Keys) { $known[$key] = $Durations[$key] }
+            Get-QuietScriptsTestShardPlan -Files $Order -TestsRoot $root -Durations $known -Sizes $Sizes -TestLines $Lines -Workers $Workers -NoSplit:$NoSplit -MinimumSeconds $MinimumSeconds }
+        $script:describe = { param($items) @($items | ForEach-Object { '{0}:{1}/{2}' -f [IO.Path]::GetFileName($_.File), $_.Part, $_.Parts }) }
+    }
+
+    It 'starts files without a duration first, largest first, then timed files longest first' {
+        $items = & $planOf @{ 'unit/A.Tests.ps1' = 5; 'unit/C.Tests.ps1' = 9 } @{ $b = 10; $d = 300 }
+        & $describe $items | Should -Be @('D.Tests.ps1:1/1', 'B.Tests.ps1:1/1', 'C.Tests.ps1:1/1', 'A.Tests.ps1:1/1')
+        @($items.Known) | Should -Be @($false, $false, $true, $true)
+        @($items.Weight) | Should -Be @(300, 10, 9, 5)
+    }
+
+    It 'orders the same whatever the order of the files given: <Case>' -ForEach @(
+        @{ Case = 'equal weights'; Durations = @{ 'unit/D.Tests.ps1' = 4; 'unit/B.Tests.ps1' = 4; 'unit/C.Tests.ps1' = 4; 'unit/A.Tests.ps1' = 4 }; Sizes = @{}; Expected = @('A.Tests.ps1:1/1', 'B.Tests.ps1:1/1', 'C.Tests.ps1:1/1', 'D.Tests.ps1:1/1') }
+        @{ Case = 'known and unknown'; Durations = @{ 'unit/A.Tests.ps1' = 5; 'unit/B.Tests.ps1' = 9 }; Sizes = 'sizes'; Expected = @('D.Tests.ps1:1/1', 'C.Tests.ps1:1/1', 'B.Tests.ps1:1/1', 'A.Tests.ps1:1/1') }
+    ) {
+        $sizes = if ($Sizes -is [string]) { @{ $c = 10; $d = 300 } } else { $Sizes }
+        foreach ($order in @(@($a, $b, $c, $d), @($d, $c, $b, $a), @($c, $a, $d, $b), @($b, $d, $a, $c))) {
+            & $describe (& $planOf $Durations $sizes -Order $order) | Should -Be $Expected -Because ('files given as ' + (@($order | ForEach-Object { [IO.Path]::GetFileName($_) }) -join ', '))
+        }
+    }
+
+    It 'keeps the parts of a file in order, however many there are' {
+        # Past 16 items List.Sort is no longer stable, so equal weights must be ordered by part.
+        $items = & $planOf @{ 'unit/A.Tests.ps1' = 2000 } -Lines @{ $a = [int[]](1..40) } -Workers 64 -MinimumSeconds 1
+        $parts = @($items | Where-Object File -EQ $a)
+        $parts.Count | Should -Be 40
+        @($parts.Part) | Should -Be @(1..40)
+    }
+
+    It 'keeps ordinal path order between equal weights' {
+        & $describe (& $planOf @{ 'unit/D.Tests.ps1' = 4; 'unit/B.Tests.ps1' = 4; 'unit/C.Tests.ps1' = 4; 'unit/A.Tests.ps1' = 4 }) | Should -Be @('A.Tests.ps1:1/1', 'B.Tests.ps1:1/1', 'C.Tests.ps1:1/1', 'D.Tests.ps1:1/1')
+    }
+
+    It 'splits a file longer than the target, dealing its tests round-robin' {
+        # Total 400 s over 2 x 2 workers: a 100 s target, so the 300 s file makes three parts of 100 s.
+        $items = & $planOf @{ 'unit/A.Tests.ps1' = 300; 'unit/B.Tests.ps1' = 60; 'unit/C.Tests.ps1' = 30; 'unit/D.Tests.ps1' = 10 } -Lines @{ $a = [int[]](3, 8, 13, 21, 34, 55, 89); $b = [int[]](1, 2) }
+        & $describe $items | Should -Be @('A.Tests.ps1:1/3', 'A.Tests.ps1:2/3', 'A.Tests.ps1:3/3', 'B.Tests.ps1:1/1', 'C.Tests.ps1:1/1', 'D.Tests.ps1:1/1')
+        $items[0].Lines | Should -Be @("${a}:3", "${a}:21", "${a}:89")
+        $items[1].Lines | Should -Be @("${a}:8", "${a}:34")
+        $items[2].Lines | Should -Be @("${a}:13", "${a}:55")
+        @($items[0..2].Weight) | Should -Be @(100, 100, 100)
+        $items[3].Lines.GetType() | Should -Be ([string[]])
+        $items[3].Lines.Count | Should -Be 0
+    }
+
+    It 'never makes more parts than tests, nor splits a file without two tests, an untimed file or a filtered run' {
+        & $describe (& $planOf @{ 'unit/A.Tests.ps1' = 1000; 'unit/B.Tests.ps1' = 1000 } -Lines @{ $a = [int[]](1, 2); $b = [int[]](4) } -Workers 8 -MinimumSeconds 1) | Should -Be @('C.Tests.ps1:1/1', 'D.Tests.ps1:1/1', 'B.Tests.ps1:1/1', 'A.Tests.ps1:1/2', 'A.Tests.ps1:2/2')
+        & $describe (& $planOf @{} -Lines @{ $a = [int[]](1, 2, 3) } -MinimumSeconds 1) | Should -Be @('A.Tests.ps1:1/1', 'B.Tests.ps1:1/1', 'C.Tests.ps1:1/1', 'D.Tests.ps1:1/1')
+        & $describe (& $planOf @{ 'unit/A.Tests.ps1' = 1000 } -Lines @{ $a = [int[]](1, 2, 3) } -NoSplit -MinimumSeconds 1) | Should -Contain 'A.Tests.ps1:1/1'
+    }
+
+    It 'keeps a file whole up to the minimum part duration' {
+        & $describe (& $planOf @{ 'unit/A.Tests.ps1' = 20 } -Lines @{ $a = [int[]](1, 2) } -Workers 64) | Should -Contain 'A.Tests.ps1:1/1'
+        & $describe (& $planOf @{ 'unit/A.Tests.ps1' = 0; 'unit/B.Tests.ps1' = 0 } -Lines @{ $a = [int[]](1, 2) } -MinimumSeconds 1) | Should -Be @('C.Tests.ps1:1/1', 'D.Tests.ps1:1/1', 'A.Tests.ps1:1/1', 'B.Tests.ps1:1/1') -Because 'a file recorded at 0 s still runs once'
+        & $describe (& $planOf @{ 'unit/A.Tests.ps1' = 20.5 } -Lines @{ $a = [int[]](1, 2) } -Workers 64) | Should -Contain 'A.Tests.ps1:2/2'
+    }
+}
+
+Describe 'New-QuietScriptsTestShardRequest' {
+    BeforeAll {
+        $script:request = @{ WorkspaceRoot = 'w'; ScriptsRoot = 's'; RunDirectory = 'r'; Seed = 42; PesterModulePath = 'p'; Workers = 4
+            Plan = @{ Kind = 'All'; TestsRoot = $root; Files = @('x', 'y'); FullNameFilter = @(); Tag = @(); ExcludeTag = @(); Partial = $true } }
+    }
+
+    It 'runs one file with the run tools and seed, without coverage or line filter' {
+        $directory = [IO.Path]::Combine($TestDrive, 'item')
+        $child = New-QuietScriptsTestShardRequest -Request $request -Item (& $item 'x') -Directory $directory
+        $child.WorkspaceRoot, $child.ScriptsRoot, $child.Seed, $child.PesterModulePath | Should -Be @('w', 's', 42, 'p')
+        $child.RunDirectory | Should -BeExactly $directory
+        $child.Plan.Files | Should -Be @('x')
+        $child.Plan.Partial | Should -BeTrue
+        $child.CoverageTarget | Should -BeNullOrEmpty
+        $child.CoverageCommands | Should -BeFalse
+        $child.Configuration.Contains('CodeCoverage') | Should -BeFalse
+        $child.Configuration.Run.Path | Should -Be @('x')
+        $child.Configuration.TestResult.OutputPath | Should -BeExactly ([IO.Path]::Combine($directory, 'results.junit.xml'))
+        $child.Configuration.Filter.Contains('Line') | Should -BeFalse
+        $child.Contains('Workers') | Should -BeFalse
+        $request.Plan.Files | Should -Be @('x', 'y') -Because 'the run request is not changed'
+    }
+
+    It 'runs the files of a coverage group, measures the run targets and saves its commands, without a threshold of its own' {
+        $measured = @{} + $request
+        $measured.CoverageTarget = 85
+        $measured.Configuration = @{ CodeCoverage = @{ Path = @('s/lib/A.psm1', 's/lib/B.psm1') } }
+        $group = [pscustomobject]@{ File = 'x'; Files = @('x', 'y'); Part = 1; Parts = 1; Lines = @() }
+        $directory = [IO.Path]::Combine($TestDrive, 'group')
+        $child = New-QuietScriptsTestShardRequest -Request $measured -Item $group -Directory $directory
+        $child.Plan.Files | Should -Be @('x', 'y')
+        $child.Configuration.Run.Path | Should -Be @('x', 'y')
+        $child.CoverageTarget | Should -BeNullOrEmpty
+        $child.CoverageCommands | Should -BeTrue
+        $child.Configuration.CodeCoverage.Enabled | Should -BeTrue
+        $child.Configuration.CodeCoverage.Path | Should -Be @('s/lib/A.psm1', 's/lib/B.psm1')
+        $child.Configuration.CodeCoverage.CoveragePercentTarget | Should -Be 85
+        $child.Configuration.CodeCoverage.OutputPath | Should -BeExactly ([IO.Path]::Combine($directory, 'coverage.xml'))
+        ($child.Keys -join ',') | Should -BeExactly 'WorkspaceRoot,ScriptsRoot,RunDirectory,Seed,PesterModulePath,Plan,CoverageTarget,CoverageCommands,Configuration'
+    }
+
+    It 'selects the tests of a part with a line filter' {
+        (New-QuietScriptsTestShardRequest -Request $request -Item (& $item 'x' 2 3 @('x:4', 'x:9')) -Directory 'd').Configuration.Filter.Line | Should -Be @('x:4', 'x:9')
+    }
+}
+
+Describe 'Read-QuietScriptsTestShard' {
+    BeforeEach { $script:directory = [IO.Path]::Combine($TestDrive, [guid]::NewGuid().ToString('N')); $null = [IO.Directory]::CreateDirectory($directory) }
+
+    It 'returns the saved report and JUnit document' {
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($directory, 'report.json')) -Text '{"Passed":2}'
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($directory, 'results.junit.xml')) -Text '<testsuites tests="2"/>'
+        $result = Read-QuietScriptsTestShard -Item (& $item 'f') -Directory $directory -Seconds 3.5
+        $result.File, $result.Directory, $result.Seconds | Should -Be @('f', $directory, 3.5)
+        $result.Report.Passed | Should -Be 2
+        $result.JUnit.DocumentElement.GetAttribute('tests') | Should -BeExactly '2'
+        $result.Error | Should -BeNullOrEmpty
+        $result.Coverage | Should -BeNullOrEmpty -Because 'only a coverage group saves commands'
+    }
+
+    It 'returns the commands a coverage group saved, and none when the document is unreadable' {
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($directory, 'report.json')) -Text '{"Passed":2}'
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($directory, 'coverage.commands.json')) -Text '{"Executed":["lib/A.psm1:1:1:1:9"],"Missed":[]}'
+        $result = Read-QuietScriptsTestShard -Item (& $item 'f') -Directory $directory -Seconds 1
+        $result.Coverage -is [Collections.IDictionary] | Should -BeTrue
+        $result.Coverage['Executed'] | Should -Be @('lib/A.psm1:1:1:1:9')
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($directory, 'coverage.commands.json')) -Text '{'
+        (Read-QuietScriptsTestShard -Item (& $item 'f') -Directory $directory -Seconds 1).Coverage | Should -BeNullOrEmpty
+    }
+
+    It 'explains an unreadable report and keeps going without a JUnit document' {
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($directory, 'report.json')) -Text '{broken'
+        $result = Read-QuietScriptsTestShard -Item (& $item 'f') -Directory $directory
+        $result.Report | Should -BeNullOrEmpty
+        $result.JUnit | Should -BeNullOrEmpty
+        $result.Error | Should -BeExactly 'report.json is unreadable'
+    }
+
+    It 'takes the error the worker saved, or says no report was saved' {
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($directory, 'status.json')) -Text '{"Error":"ScriptsTestPesterVersionMismatch"}'
+        (Read-QuietScriptsTestShard -Item (& $item 'f') -Directory $directory).Error | Should -BeExactly 'ScriptsTestPesterVersionMismatch'
+        [IO.File]::WriteAllText([IO.Path]::Combine($directory, 'status.json'), '{"Error":null}')
+        (Read-QuietScriptsTestShard -Item (& $item 'f') -Directory $directory).Error | Should -BeExactly 'the worker saved no report'
+        [IO.File]::Delete([IO.Path]::Combine($directory, 'status.json'))
+        (Read-QuietScriptsTestShard -Item (& $item 'f') -Directory $directory).Error | Should -BeExactly 'the worker saved no report'
+    }
+}
+
+Describe 'Merge-QuietScriptsTestShardReports' {
+    It 'adds whole files in plan order and succeeds without failure' {
+        $one = & $report 2 0 1 1 @(@{ Name = 'a'; Result = 'Passed' }, @{ Name = 'n'; Result = 'NotRun' })
+        $two = & $report 3 0 0 0 @(@{ Name = 'b'; Result = 'Passed' })
+        $merged = Merge-QuietScriptsTestShardReports -Plan (& $plan @('f1', 'f2')) -Seed 7 -Shards @((& $shard (& $item 'f2') $two), (& $shard (& $item 'f1') $one))
+        $merged.State | Should -BeExactly 'Success'
+        $merged.Passed, $merged.Failed, $merged.Skipped, $merged.NotRun, $merged.Total | Should -Be @(5, 0, 1, 1, 6)
+        $merged.Incomplete | Should -BeFalse
+        $merged.Partial | Should -BeFalse
+        $merged.Project | Should -BeExactly 'Scripts.Tests'
+        $merged.Seed | Should -Be 7
+        $merged.Kind | Should -BeExactly 'Unit'
+        $merged.Files | Should -Be @('f1', 'f2')
+        $merged.Coverage | Should -BeNullOrEmpty
+        @($merged.Cases.Name) | Should -Be @('a', 'n', 'b')
+        ($merged.Keys -join ',') | Should -BeExactly 'Project,Kind,State,Passed,Failed,Skipped,NotRun,Total,Partial,Incomplete,Seed,Files,Coverage,Cases,Failures'
+    }
+
+    It 'keeps each file failure and propagates an incomplete file' {
+        $failed = & $report 1 2 0 0 @() @(@{ Name = 'x'; Message = 'boom' })
+        $merged = Merge-QuietScriptsTestShardReports -Plan (& $plan @('f1', 'f2')) -Shards @((& $shard (& $item 'f1') $failed), (& $shard (& $item 'f2') (& $report -Incomplete $true)))
+        $merged.State | Should -BeExactly 'Failed'
+        $merged.Failed | Should -Be 2
+        $merged.Incomplete | Should -BeTrue
+        @($merged.Failures.Message) | Should -Be @('boom')
+    }
+
+    It 'keeps the partial flag of the plan and drops empty case and failure entries' {
+        $partialPlan = & $plan @('f1'); $partialPlan.Partial = $true
+        $merged = Merge-QuietScriptsTestShardReports -Plan $partialPlan -Shards @(& $shard (& $item 'f1') (& $report 1 1 0 0 @($null, @{ Name = 'a'; Result = 'Passed' }) @($null, @{ Name = 'x'; Message = 'boom' })))
+        $merged.Partial | Should -BeTrue
+        @($merged.Cases).Count | Should -Be 1
+        @($merged.Failures).Count | Should -Be 1
+    }
+
+    It 'counts a file without a usable report as one failure: <Case>' -ForEach @(
+        @{ Case = 'crashed'; Saved = $null; Problem = 'worker crashed'; Expected = 'ScriptsTestShardFailed: worker crashed' }
+        @{ Case = 'negative count'; Saved = @{ Passed = -1L; Failed = 0L; Skipped = 0L; NotRun = 0L }; Problem = $null; Expected = 'ScriptsTestShardFailed: malformed report counts' }
+        @{ Case = 'textual count'; Saved = @{ Passed = '1'; Failed = 0L; Skipped = 0L; NotRun = 0L }; Problem = $null; Expected = 'ScriptsTestShardFailed: malformed report counts' }
+        @{ Case = 'missing count'; Saved = @{ Passed = 1L; Failed = 0L; Skipped = 0L }; Problem = $null; Expected = 'ScriptsTestShardFailed: malformed report counts' }
+        @{ Case = 'report that is not an object'; Saved = 5; Problem = $null; Expected = 'ScriptsTestShardFailed: malformed report counts' }
+    ) {
+        $merged = Merge-QuietScriptsTestShardReports -Plan (& $plan @('f1', 'f2')) -Shards @((& $shard (& $item 'f1') $Saved $null $Problem), (& $shard (& $item 'f2') (& $report 4)))
+        $merged.Passed, $merged.Failed | Should -Be @(4, 1)
+        $merged.Incomplete | Should -BeTrue
+        $merged.State | Should -BeExactly 'Failed'
+        $merged.Failures[0].Name | Should -BeExactly 'f1'
+        $merged.Failures[0].Message | Should -BeExactly $Expected
+        $merged.Failures[0].StackTrace | Should -BeExactly ''
+    }
+
+    It 'fails a planned file that never ran' {
+        $merged = Merge-QuietScriptsTestShardReports -Plan (& $plan @('f1', 'f2')) -Shards @(& $shard (& $item 'f1') (& $report 1))
+        $merged.Failed | Should -Be 1
+        $merged.Incomplete | Should -BeTrue
+        $merged.Failures[0].Message | Should -BeExactly 'ScriptsTestShardFailed: 1 of 1 part(s) never run'
+    }
+
+    It 'calls a run without any executed test incomplete' {
+        $merged = Merge-QuietScriptsTestShardReports -Plan (& $plan @('f1')) -Shards @(& $shard (& $item 'f1') (& $report 0 0 0 3))
+        $merged.Incomplete | Should -BeTrue
+        $merged.State | Should -BeExactly 'Failed'
+    }
+
+    It 'joins the parts of a split file, keeping only the cases each part ran' {
+        $first = & $report 2 0 0 2 @(@{ Name = 'a'; Result = 'Passed' }, @{ Name = 'b'; Result = 'NotRun' }, @{ Name = 'c'; Result = 'Passed' }, @{ Name = 'd'; Result = 'NotRun' })
+        $second = & $report 1 0 1 2 @(@{ Name = 'a'; Result = 'NotRun' }, @{ Name = 'b'; Result = 'Passed' }, @{ Name = 'c'; Result = 'NotRun' }, @{ Name = 'd'; Result = 'Skipped' })
+        $merged = Merge-QuietScriptsTestShardReports -Plan (& $plan @('f1')) -Shards @((& $shard (& $item 'f1' 2 2) $second), (& $shard (& $item 'f1' 1 2) $first))
+        $merged.State | Should -BeExactly 'Success'
+        $merged.Passed, $merged.Skipped, $merged.NotRun, $merged.Total | Should -Be @(3, 1, 0, 4)
+        @($merged.Cases.Name) | Should -Be @('a', 'c', 'b', 'd')
+    }
+
+    It 'fails a split file whose parts do not run each test once: <Case>' -ForEach @(
+        @{ Case = 'a test run by no part'; First = @(1, 0, 0, 2); Second = @(1, 0, 0, 2) }
+        @{ Case = 'a test run twice'; First = @(2, 0, 0, 1); Second = @(2, 0, 0, 1) }
+        @{ Case = 'parts discovering different tests'; First = @(2, 0, 0, 1); Second = @(1, 0, 0, 1) }
+    ) {
+        $merged = Merge-QuietScriptsTestShardReports -Plan (& $plan @('f1')) -Shards @((& $shard (& $item 'f1' 1 2) (& $report @First)), (& $shard (& $item 'f1' 2 2) (& $report @Second)))
+        $merged.Incomplete | Should -BeTrue
+        $merged.State | Should -BeExactly 'Failed'
+        $merged.Failures[-1].Message | Should -BeExactly 'ScriptsTestShardFailed: its 2 parts did not run each discovered test exactly once'
+    }
+
+    It 'does not check the split of a file whose part failed or is missing' {
+        $failedPart = Merge-QuietScriptsTestShardReports -Plan (& $plan @('f1')) -Shards @((& $shard (& $item 'f1' 1 2) (& $report 1 1 0 0)), (& $shard (& $item 'f1' 2 2) (& $report 1 0 0 1)))
+        $failedPart.Failed | Should -Be 1
+        $failedPart.Incomplete | Should -BeFalse -Because 'a failing setup may leave tests unrun; the failure already fails the run'
+        $missing = Merge-QuietScriptsTestShardReports -Plan (& $plan @('f1')) -Shards @(& $shard (& $item 'f1' 1 3) (& $report 1 0 0 2))
+        @($missing.Failures.Message) | Should -Be @('ScriptsTestShardFailed: 2 of 3 part(s) never run')
+        $crashed = Merge-QuietScriptsTestShardReports -Plan (& $plan @('f1')) -Shards @((& $shard (& $item 'f1' 1 2) $null $null 'gone'), (& $shard (& $item 'f1' 2 2) (& $report 1 0 0 1)))
+        @($crashed.Failures.Message) | Should -Be @('ScriptsTestShardFailed: gone')
+    }
+}
+
+Describe 'Get-QuietScriptsCoverageGroups' {
+    BeforeAll {
+        $script:paths = { param([string[]]$Names) [string[]]@(foreach ($name in $Names) { & $file "$name.Tests.ps1" }) }
+        $script:keyed = { param([hashtable]$Values) $table = @{}; foreach ($name in $Values.Keys) { $table["unit/$name.Tests.ps1"] = $Values[$name] }; $table }
+        $script:sized = { param([hashtable]$Values) $table = @{}; foreach ($name in $Values.Keys) { $table[(& $file "$name.Tests.ps1")] = $Values[$name] }; $table }
+        $script:names = { param($Groups) @(foreach ($group in $Groups) { @($group.Files | ForEach-Object { [IO.Path]::GetFileName($_).Replace('.Tests.ps1', '') }) -join '+' }) -join ' | ' }
+        $script:groupsOf = { param([string[]]$Names, [hashtable]$Durations, [hashtable]$Sizes, [int]$Workers = 2)
+            Get-QuietScriptsCoverageGroups -Files (& $paths $Names) -TestsRoot $root -Durations (& $keyed $Durations) -Sizes (& $sized $Sizes) -Workers $Workers }
+        $script:even = @{ a = 100; b = 100; c = 100; d = 100; e = 100 }
+    }
+
+    It 'gives the heaviest file to the lightest group, and of two groups as light the first as small' {
+        $groups = & $groupsOf @('a', 'b', 'c', 'd', 'e') @{ a = 50; b = 40; c = 30; d = 20; e = 10 } $even
+        (& $names $groups) | Should -BeExactly 'a+d+e | b+c'
+        $groups.Weight | Should -Be @(80, 70)
+        $groups[0].File | Should -BeExactly (& $file 'a.Tests.ps1')
+        $groups[1].File | Should -BeExactly (& $file 'b.Tests.ps1')
+        @($groups.Part) + @($groups.Parts) | Should -Be @(1, 1, 1, 1)
+        $groups[0].Lines.Count | Should -Be 0 -Because 'a group runs whole files'
+        , $groups | Should -BeOfType ([object[]])
+    }
+
+    It 'lists the files of a group in plan order and names it by the first' {
+        $groups = & $groupsOf @('e', 'd', 'c', 'b', 'a') @{ a = 50; b = 40; c = 30; d = 20; e = 10 } $even
+        (& $names $groups) | Should -BeExactly 'e+d+a | c+b'
+        $groups[0].File | Should -BeExactly (& $file 'e.Tests.ps1')
+    }
+
+    It 'weighs files by size when none has a recorded duration' {
+        $groups = & $groupsOf @('a', 'b', 'c', 'd', 'e') @{} @{ a = 10; b = 500; c = 20; d = 300; e = 30 }
+        (& $names $groups) | Should -BeExactly 'b | a+c+d+e'
+        $groups.Weight | Should -Be @(500, 360)
+    }
+
+    It 'weighs a file without a duration by its size at the recorded seconds per byte' {
+        $groups = & $groupsOf @('a', 'b', 'c') @{ a = 10 } @{ a = 100; b = 300; c = 50 }
+        (& $names $groups) | Should -BeExactly 'b | a+c'
+        $groups.Weight | Should -Be @(30, 15)
+    }
+
+    It 'weighs a byte as one when the recorded files give no rate (<Case>)' -ForEach @(
+        @{ Case = 'no second'; Seconds = 0; Bytes = 100; Expected = @(7, 0) }
+        @{ Case = 'no byte'; Seconds = 5; Bytes = 0; Expected = @(7, 5) }
+    ) {
+        $groups = & $groupsOf @('a', 'b') @{ a = $Seconds } @{ a = $Bytes; b = 7 }
+        (& $names $groups) | Should -BeExactly 'b | a'
+        $groups.Weight | Should -Be $Expected
+    }
+
+    It 'deals files without weight in turn, so that no group stays empty' {
+        $groups = & $groupsOf @('a', 'b', 'c', 'd') @{ a = 0; b = 0; c = 0; d = 0 } $even
+        (& $names $groups) | Should -BeExactly 'a+c | b+d'
+    }
+
+    It 'orders files of the same weight by ordinal path' {
+        (& $names (& $groupsOf @('a', 'B') @{ a = 5; B = 5 } @{ a = 1; B = 1 })) | Should -BeExactly 'B | a'
+    }
+
+    It 'never plans more groups than files, and one group for one worker' {
+        $groups = & $groupsOf @('a', 'b') @{} @{ a = 2; b = 1 } 8
+        (& $names $groups) | Should -BeExactly 'a | b'
+        (& $names (& $groupsOf @('a', 'b', 'c') @{} @{ a = 2; b = 1; c = 3 } 1)) | Should -BeExactly 'a+b+c'
+    }
+}
+
+Describe 'Merge-QuietScriptsCoverageGroupReports' {
+    BeforeAll {
+        $script:group = { param([string[]]$Files) [pscustomobject]@{ File = $Files[0]; Files = $Files; Part = 1; Parts = 1; Lines = @() } }
+        $script:measured = { param($Group, $Report, $Coverage) $result = & $shard $Group $Report; $result | Add-Member -NotePropertyName Coverage -NotePropertyValue $Coverage; $result }
+        $script:first = & $group @('f1', 'f2')
+        $script:second = & $group @('f3')
+        $script:mergeGroups = { param($One, $Two, [double]$Target = 80)
+            Merge-QuietScriptsCoverageGroupReports -Plan (& $plan @('f1', 'f2', 'f3')) -Seed 7 -Groups @($first, $second) -CoverageTarget $Target -Shards @(
+                (& $measured $second (& $report 3 0 0 0 @(@{ Name = 'c'; Result = 'Passed' })) $Two)
+                (& $measured $first (& $report 2 0 1 0 @(@{ Name = 'a'; Result = 'Passed' })) $One)) }
+    }
+
+    It 'counts a command as executed when any group executed it, and lists the others in ordinal order' {
+        $merged = & $mergeGroups @{ Executed = @('lib/A:1', 'lib/A:2'); Missed = @('lib/A:3', 'lib/b:1', 'lib/B:1') } @{ Executed = @('lib/A:3'); Missed = @('lib/b:1', 'lib/A:1', 'lib/B:1', 'lib/A:2') }
+        ($merged.Coverage.Keys -join ',') | Should -BeExactly 'Percent,Target,Met,Analyzed,Executed,Missed'
+        $merged.Coverage.Percent, $merged.Coverage.Target, $merged.Coverage.Analyzed, $merged.Coverage.Executed | Should -Be @(60, 80, 5, 3)
+        $merged.Coverage.Missed | Should -BeExactly @('lib/B:1', 'lib/b:1')
+        , $merged.Coverage.Missed | Should -BeOfType ([string[]])
+        $merged.Coverage.Met | Should -BeFalse
+        $merged.State | Should -BeExactly 'Failed' -Because 'the tests passed and the threshold is missed'
+        $merged.Incomplete | Should -BeFalse
+        $merged.Passed, $merged.Skipped, $merged.Failed, $merged.Seed | Should -Be @(5, 1, 0, 7)
+        $merged.Kind | Should -BeExactly 'Unit' -Because 'the report keeps the kind of the run plan'
+        $merged.Files | Should -Be @('f1', 'f2', 'f3') -Because 'the report lists every planned file, not one per group'
+        @($merged.Cases.Name) | Should -Be @('a', 'c')
+    }
+
+    It 'meets a threshold it reaches exactly, compares the unrounded percentage and rounds what it reports' {
+        $one = @{ Executed = @('x:1', 'x:2'); Missed = @('x:3') }
+        $two = @{ Executed = @(); Missed = @('x:1', 'x:2', 'x:3') }
+        $merged = & $mergeGroups $one $two (200.0 / 3)
+        $merged.Coverage.Met | Should -BeTrue
+        $merged.State | Should -BeExactly 'Success'
+        $merged.Coverage.Percent | Should -Be 66.67
+        (& $mergeGroups $one $two 66.67).Coverage.Met | Should -BeFalse -Because '66.666 is below 66.67'
+    }
+
+    It 'reports full coverage without any missed command' {
+        $merged = & $mergeGroups @{ Executed = @('x:1'); Missed = @('x:2') } @{ Executed = @('x:2'); Missed = @('x:1') } 100
+        $merged.Coverage.Percent, $merged.Coverage.Met, $merged.Coverage.Missed.Count | Should -Be @(100, $true, 0)
+        $merged.State | Should -BeExactly 'Success'
+    }
+
+    It 'leaves the coverage unknown and the run incomplete when <Case>' -ForEach @(
+        @{ Case = 'a group saved no commands'; One = @{ Executed = @('x:1'); Missed = @() }; Two = $null }
+        @{ Case = 'the groups analyzed other commands'; One = @{ Executed = @('x:1'); Missed = @() }; Two = @{ Executed = @('x:1'); Missed = @('x:2') } }
+        @{ Case = 'no command was analyzed'; One = @{}; Two = @{} }
+    ) {
+        $merged = & $mergeGroups $One $Two 0
+        $merged.Coverage.Percent | Should -BeNullOrEmpty
+        $merged.Coverage.Met | Should -BeFalse
+        $merged.Coverage.Analyzed, $merged.Coverage.Executed, $merged.Coverage.Missed.Count | Should -Be @(0, 0, 0)
+        $merged.Coverage.Target | Should -Be 0
+        $merged.Incomplete | Should -BeTrue
+        $merged.State | Should -BeExactly 'Failed'
+    }
+
+    It 'leaves the coverage unknown when a planned group returned no result' {
+        $merged = Merge-QuietScriptsCoverageGroupReports -Plan (& $plan @('f1', 'f2', 'f3')) -Seed 7 -Groups @($first, $second) -CoverageTarget 0 -Shards @(
+            (& $measured $first (& $report 2) @{ Executed = @('x:1'); Missed = @() }))
+        $merged.Coverage.Percent | Should -BeNullOrEmpty
+        $merged.Incomplete | Should -BeTrue
+        $merged.Failed | Should -Be 1 -Because 'the group that never ran counts as a failure'
+    }
+}
+
+Describe 'Format-QuietScriptsCoverageSummary' {
+    It 'says <Expected>' -ForEach @(
+        @{ Coverage = @{ Percent = 99.5; Target = 100; Analyzed = 200; Missed = @('a', 'b', 'c', 'd', 'e') }; Expected = 'Coverage: 99.5 % of 200 command(s), target 100 %; missed a, b, c and 2 more (report.json)' }
+        @{ Coverage = @{ Percent = 98.25; Target = 99.5; Analyzed = 200; Missed = @('a', 'b', 'c') }; Expected = 'Coverage: 98.25 % of 200 command(s), target 99.5 %; missed a, b, c' }
+        @{ Coverage = @{ Percent = 100; Target = 100; Analyzed = 200; Missed = @() }; Expected = 'Coverage: 100 % of 200 command(s), target 100 %' }
+        @{ Coverage = @{ Percent = $null; Target = 85; Analyzed = 0; Missed = @() }; Expected = 'Coverage: unknown of 0 command(s), target 85 %' }
+    ) {
+        $culture = [Globalization.CultureInfo]::CurrentCulture
+        try {
+            [Globalization.CultureInfo]::CurrentCulture = [Globalization.CultureInfo]::GetCultureInfo('fr-FR')
+            Format-QuietScriptsCoverageSummary -Coverage $Coverage | Should -BeExactly $Expected
+        } finally { [Globalization.CultureInfo]::CurrentCulture = $culture }
+    }
+}
+
+Describe 'Merge-QuietScriptsJUnitDocuments' {
+    BeforeAll {
+        $script:junit = { param([string]$Suites, [string]$Root = 'tests="2" errors="0" failures="1" disabled="0" time="1.5"') [xml]"<testsuites name=`"Pester`" $Root>$Suites</testsuites>" }
+    }
+
+    It 'numbers every suite in order under one root that sums them' {
+        $first = & $junit '<testsuite name="a" id="0" tests="2" errors="0" failures="1" disabled="0" time="1.5"><testcase name="x"/><testcase name="y"/></testsuite>'
+        $second = & $junit '<testsuite name="b" id="0" tests="3" errors="1" failures="0" disabled="1" time="0.25"/><testsuite name="c" id="1" tests="1" errors="0" failures="0" disabled="0" time="2"/>'
+        $merged = Merge-QuietScriptsJUnitDocuments -Shards @((& $shard (& $item 'a') @{} $first), (& $shard (& $item 'b') @{} $second))
+        $merged | Should -BeOfType System.Xml.XmlDocument
+        @($merged.testsuites.testsuite | ForEach-Object { $_.name + '#' + $_.id }) | Should -Be @('a#0', 'b#1', 'c#2')
+        $root = $merged.DocumentElement
+        $root.name, $root.tests, $root.errors, $root.failures, $root.disabled, $root.time | Should -Be @('Pester', '6', '1', '1', '1', '3.75')
+        $merged.FirstChild.Encoding | Should -BeExactly 'utf-8'
+    }
+
+    It 'counts only the executed cases of a split part' {
+        $part = & $junit '<testsuite name="a" tests="4" errors="0" failures="0" disabled="2" time="1"><testcase name="x"/><testcase name="y"/></testsuite>'
+        $suite = (Merge-QuietScriptsJUnitDocuments -Shards @(& $shard (& $item 'a' 1 2) @{} $part)).testsuites.testsuite
+        $suite.tests, $suite.disabled | Should -Be @('2', '0')
+    }
+
+    It 'adds one failed case for an item without a usable document: <Case>' -ForEach @(
+        @{ Case = 'crash'; Document = $null; Problem = "lost `e[31mred`e[0m`a"; Message = 'ScriptsTestShardFailed: lost redU+0007' }
+        @{ Case = 'unreadable JUnit'; Document = $null; Problem = $null; Message = 'ScriptsTestShardFailed: results.junit.xml is unreadable' }
+        @{ Case = 'foreign root'; Document = [xml]'<other/>'; Problem = $null; Message = 'ScriptsTestShardFailed: results.junit.xml is unreadable' }
+        @{ Case = 'an object that only looks like a document'; Document = [pscustomobject]@{ DocumentElement = [pscustomobject]@{ LocalName = 'testsuites' } }; Problem = $null; Message = 'ScriptsTestShardFailed: results.junit.xml is unreadable' }
+    ) {
+        $merged = Merge-QuietScriptsJUnitDocuments -Shards @(& $shard (& $item ([IO.Path]::Combine('dir', 'F.Tests.ps1'))) $null $Document $Problem)
+        $suite = $merged.testsuites.testsuite
+        $suite.name, $suite.tests, $suite.failures, $suite.id | Should -Be @([IO.Path]::Combine('dir', 'F.Tests.ps1'), '1', '1', '0')
+        $suite.errors, $suite.disabled, $suite.skipped, $suite.time | Should -Be @('0', '0', '0', '0')
+        $suite.testcase.name, $suite.testcase.status | Should -Be @('F.Tests.ps1', 'Failed')
+        $suite.testcase.failure.message | Should -BeExactly $Message
+        $merged.DocumentElement.tests, $merged.DocumentElement.failures, $merged.DocumentElement.time | Should -Be @('1', '1', '0')
+    }
+
+    It 'ignores counters that are not finite numbers' {
+        $odd = & $junit '<testsuite name="a" tests="x" errors="NaN" failures="1" disabled="" time="Infinity"/>'
+        $root = (Merge-QuietScriptsJUnitDocuments -Shards @(& $shard (& $item 'a') @{} $odd)).DocumentElement
+        $root.tests, $root.errors, $root.failures, $root.disabled, $root.time | Should -Be @('0', '0', '1', '0', '0')
+        # Counts are whole numbers and time keeps three decimals.
+        $fractional = & $junit '<testsuite name="a" tests="1.6" errors="0" failures="0" disabled="0" time="0.12345"/>'
+        $root = (Merge-QuietScriptsJUnitDocuments -Shards @(& $shard (& $item 'a') @{} $fractional)).DocumentElement
+        $root.tests, $root.time | Should -Be @('2', '0.123')
+    }
+}
+
+Describe 'Invoke-QuietScriptsTestShards' {
+    BeforeAll {
+        # A stand-in worker module: it records its start and end, then saves the report its test file names.
+        $script:fakeModule = New-QuietTestFile -Path ([IO.Path]::Combine($TestDrive, 'fake', 'FakeWorker.psm1')) -Text @'
+function Add-FakeLog {
+    # Workers append to one shared log; an append racing another one is retried instead of being lost.
+    param([string]$Text)
+    for ($attempt = 0; $attempt -lt 200; $attempt++) {
+        try { [IO.File]::AppendAllText($env:QUIETCLI_FAKE_LOG, $Text + "`n"); return } catch [IO.IOException] { Start-Sleep -Milliseconds 5 }
+    }
+    throw 'FakeLogBusy'
+}
+
+function Invoke-QuietScriptsTestWorker {
+    param([string]$RequestPath)
+    $request = Get-Content -LiteralPath $RequestPath -Raw | ConvertFrom-Json -AsHashtable
+    $name = [IO.Path]::GetFileName($request.Plan.Files[0]).Split('.')[0]
+    Add-FakeLog ('start {0} {1}' -f $name, [DateTime]::UtcNow.Ticks)
+    if ($name -eq 'slow') {
+        $child = Start-Process -FilePath ([Diagnostics.Process]::GetCurrentProcess().MainModule.FileName) -ArgumentList '-NoProfile', '-NonInteractive', '-Command', 'Start-Sleep -Seconds 60' -WindowStyle Hidden -PassThru
+        Add-FakeLog ('child {0} {1}' -f $child.Id, [DateTime]::UtcNow.Ticks)
+    }
+    Start-Sleep -Milliseconds $(if ($name -eq 'slow') { 30000 } else { 700 })
+    if ($name -ne 'crash') { [IO.File]::WriteAllText([IO.Path]::Combine($request.RunDirectory, 'report.json'), ('{"Passed":1,"Lines":' + ($request.Configuration.Filter.Line | ConvertTo-Json -Compress -AsArray) + '}')) }
+    Add-FakeLog ('end {0} {1}' -f $name, [DateTime]::UtcNow.Ticks)
+}
+'@
+        $script:library = @($shards | Where-Object Name -EQ 'ScriptsTestShards')[0].Path
+        # The scheduler runs in its own runspace under a watchdog: a scheduler that never returns fails the test
+        # instead of hanging the run. OnShard is source text, run there with the shared list as its fourth argument.
+        $script:runShards = { param([object[]]$Items, [int]$Limit, [string]$OnShard, $Seen)
+            $run = [IO.Path]::Combine($TestDrive, [guid]::NewGuid().ToString('N'))
+            $env:QUIETCLI_FAKE_LOG = [IO.Path]::Combine($TestDrive, [guid]::NewGuid().ToString('N') + '.log')
+            $request = @{ RunDirectory = $run; WorkspaceRoot = 'w'; ScriptsRoot = 's'; Seed = 1; PesterModulePath = 'p'; Plan = @{ Kind = 'Unit'; TestsRoot = $root; Files = @(); Partial = $false } }
+            $runner = [powershell]::Create()
+            $stopped = $true
+            try {
+                $null = $runner.AddScript({
+                        param($Library, $Request, $Items, $Limit, $Worker, $OnShard, $Seen)
+                        $ErrorActionPreference = 'Stop'
+                        Import-Module $Library -DisableNameChecking -ErrorAction Stop
+                        $callback = if ($OnShard) { $user = [scriptblock]::Create($OnShard); { param($result, $done, $total) & $user $result $done $total $Seen }.GetNewClosure() }
+                        Invoke-QuietScriptsTestShards -Request $Request -Items $Items -ThrottleLimit $Limit -ModulePath $Worker -OnShard $callback | ForEach-Object { $_ }
+                    }).AddArgument($library).AddArgument($request).AddArgument($Items).AddArgument($Limit).AddArgument($fakeModule).AddArgument($OnShard).AddArgument($Seen)
+                $async = $runner.BeginInvoke()
+                if (!$async.AsyncWaitHandle.WaitOne([TimeSpan]::FromSeconds(30))) {
+                    $stopping = $runner.BeginStop($null, $null)
+                    $stopped = $stopping.AsyncWaitHandle.WaitOne([TimeSpan]::FromSeconds(10))
+                    throw 'ScriptsTestShardsHung: the scheduler did not return within 30 seconds'
+                }
+                $results = @($runner.EndInvoke($async))
+                if ($runner.HadErrors) { throw ('ScriptsTestShardsErrors: ' + (@($runner.Streams.Error) -join '; ')) }
+            } finally {
+                if ($stopped) { $runner.Dispose() }
+                $log = if ([IO.File]::Exists($env:QUIETCLI_FAKE_LOG)) { [IO.File]::ReadAllLines($env:QUIETCLI_FAKE_LOG) } else { @() }
+                $env:QUIETCLI_FAKE_LOG = $null
+            }
+            [pscustomobject]@{ Run = $run; Results = $results; Log = $log }
+        }
+        $script:peak = { param([string[]]$Log)
+            $events = @($Log | ForEach-Object { $kind, $name, $ticks = $_ -split ' '; [pscustomobject]@{ Delta = $(if ($kind -eq 'start') { 1 } else { -1 }); Ticks = [long]$ticks } } | Sort-Object Ticks, Delta)
+            $current = 0; $max = 0; foreach ($change in $events) { $current += $change.Delta; $max = [Math]::Max($max, $current) }; $max }
+    }
+
+    It 'runs every item once in its own directory, no more than the limit at once, and reports each one' {
+        $seen = [Collections.Generic.List[string]]::new()
+        $items = @(foreach ($name in 'one', 'two', 'three', 'four', 'five') { & $item ([IO.Path]::Combine($root, "$name.Tests.ps1")) })
+        $items[4] = & $item $items[4].File 1 2 @('five:3')
+        $outcome = & $runShards $items 2 'param($result, $done, $total, $seen) $seen.Add((''{0}/{1} {2}'' -f $done, $total, [IO.Path]::GetFileName($result.File)))' $seen
+        @($outcome.Results).Count | Should -Be 5
+        @($outcome.Results | ForEach-Object { $_.Report.Passed }) | Should -Be @(1, 1, 1, 1, 1)
+        @(Get-ChildItem -LiteralPath ([IO.Path]::Combine($outcome.Run, 'shards')) -Directory | ForEach-Object Name) | Should -Be @('0000', '0001', '0002', '0003', '0004')
+        ($outcome.Results | Where-Object { $_.File -like '*five*' }).Report.Lines | Should -Be @('five:3')
+        & $peak $outcome.Log | Should -Be 2
+        # The first two workers start a few milliseconds apart and may log in either order; the next ones wait for a free slot.
+        @(@($outcome.Log | Where-Object { $_ -like 'start *' } | ForEach-Object { ($_ -split ' ')[1] })[0..1] | Sort-Object) | Should -Be @('one', 'two') -Because 'items start in plan order'
+        $seen.Count | Should -Be 5
+        $seen[-1] | Should -BeLike '5/5 *'
+        [IO.File]::Exists([IO.Path]::Combine($outcome.Run, 'shards', '0000', 'output.log')) | Should -BeTrue
+    }
+
+    It 'returns the error of an item whose worker saved no report' {
+        $outcome = & $runShards @(& $item ([IO.Path]::Combine($root, 'crash.Tests.ps1'))) 4
+        $outcome.Results[0].Report | Should -BeNullOrEmpty
+        $outcome.Results[0].Error | Should -BeExactly 'the worker saved no report'
+    }
+
+    It 'stops the running workers and their child processes when the run is interrupted' {
+        $items = @(foreach ($name in 'slow', 'fast', 'later') { & $item ([IO.Path]::Combine($root, "$name.Tests.ps1")) })
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        { & $runShards $items 2 'throw ''interrupted''' } | Should -Throw '*interrupted*'
+        $clock.Elapsed.TotalSeconds | Should -BeLessThan 20 -Because 'the slow worker is not awaited'
+        Start-Sleep -Milliseconds 1000
+        $log = [IO.File]::ReadAllLines(@(Get-ChildItem -LiteralPath $TestDrive -Filter '*.log' | Sort-Object LastWriteTimeUtc)[-1].FullName)
+        $childId = [int](@($log | Where-Object { $_ -like 'child *' })[0] -split ' ')[1]
+        $child = Get-Process -Id $childId -ErrorAction SilentlyContinue
+        try { $child | Should -BeNullOrEmpty -Because 'the whole process tree of the slow worker is killed' }
+        finally { if ($child) { $child.Kill(); $child.Dispose() } }
+        @($log | Where-Object { $_ -like 'start *' } | ForEach-Object { ($_ -split ' ')[1] } | Sort-Object) | Should -Be @('fast', 'slow') -Because 'no item starts after the interruption'
+        @($log | Where-Object { $_ -like 'end *' } | ForEach-Object { ($_ -split ' ')[1] }) | Should -Be @('fast') -Because 'the slow worker still running is killed'
+    }
+}

@@ -9,13 +9,13 @@ QuietCli2 workspace.
 Dedicated evidence directory; no real secret or user repository is read.
 #>
 [CmdletBinding()]param([Parameter(Mandatory)][string]$WorkspaceRoot,[Parameter(Mandatory)][string]$RunDirectory)
-$ErrorActionPreference='Stop';Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/Common.psm1') -DisableNameChecking -ErrorAction Stop
+$ErrorActionPreference='Stop';Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/Common.psm1')) -DisableNameChecking -ErrorAction Stop
 [void][IO.Directory]::CreateDirectory($RunDirectory)
-$state=@{Project='FrenchExDev2.QuietCli.Core.PoSh';Task='Régressions sécurité et logiciel';Workspace=$WorkspaceRoot;ProjectDirectory=(Join-Path $WorkspaceRoot 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh');Platform=[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier;ProcessId=$PID;StartedUtc=[DateTimeOffset]::UtcNow.ToString('o');FinishedUtc=$null;State='Running';Passed=0;Failed=0;Case='Starting independent security checks';Error=$null}
-$checks=[Collections.Generic.List[object]]::new();Write-WorkspaceJson (Join-Path $RunDirectory 'status.json') $state
+$state=@{Project='FrenchExDev2.QuietCli.Core.PoSh';Task='Régressions sécurité et logiciel';Workspace=$WorkspaceRoot;ProjectDirectory=[IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh');Platform=[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier;ProcessId=$PID;StartedUtc=[DateTimeOffset]::UtcNow.ToString('o');FinishedUtc=$null;State='Running';Passed=0;Failed=0;Case='Starting independent security checks';Error=$null}
+$checks=[Collections.Generic.List[object]]::new();Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'status.json')) $state
 $env:PSModulePath=$WorkspaceRoot+[IO.Path]::PathSeparator+$env:PSModulePath
-Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/TestConfiguration.psm1') -DisableNameChecking -ErrorAction Stop
-Initialize-QuietTestConfiguration -DatabasePath (Join-Path $RunDirectory 'audit.sqlite')
+Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/TestConfiguration.psm1')) -DisableNameChecking -ErrorAction Stop
+Initialize-QuietTestConfiguration -DatabasePath ([IO.Path]::Combine($RunDirectory,'audit.sqlite'))
 function Add-AuditEvidence {
     <#
     .SYNOPSIS
@@ -30,13 +30,13 @@ function Add-AuditEvidence {
     param([string]$Id,[bool]$Resolved,$Evidence)
     $checks.Add([pscustomobject]@{Id=$Id;Resolved=$Resolved;Evidence=$Evidence})
     if($Resolved){$state.Passed++}else{$state.Failed++}
-    $state.Case=$Id;Write-WorkspaceJson (Join-Path $RunDirectory 'status.json') $state
+    $state.Case=$Id;Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'status.json')) $state
 }
 $core=$null
 try{
-    $core=Import-Module (Join-Path $WorkspaceRoot 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psd1') -PassThru
+    $core=Import-Module ([IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psd1')) -PassThru
     $dotnet=(Get-Command dotnet -CommandType Application|Select-Object -First 1).Source
-    $fixture=Join-Path $WorkspaceRoot 'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/lib/fixture/QuietCli.Fixture.dll'
+    $fixture=[IO.Path]::Combine($WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/lib/fixture/QuietCli.Fixture.dll')
     $fault=& $core {
         param($dotnet,$fixture)
         $original=Get-Command Send-QuietRequest -CommandType Cmdlet
@@ -83,19 +83,19 @@ try{
         [void][IO.File]::WriteAllTextAsync($path,'not executed',[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
         Register-QuietHandler -Id audit-dotted -Definition @{Binary='audit.tool';VersionRange='synthetic';TestVersion={param($v)$true};Probe={param($r)'1.0'};Execute={param($r)'not executed'}}
         try{$runtime=[pscustomobject]@{Request=@{FilePath=$path;Environment=@{}};State=@{}};$null -ne (Resolve-QuietHandler $runtime)}finally{Unregister-QuietHandler -Id audit-dotted}
-    } (Join-Path $RunDirectory 'audit.tool')
+    } ([IO.Path]::Combine($RunDirectory,'audit.tool'))
     Add-AuditEvidence DES-01 $dotted @{DottedBinaryResolved=$dotted;NoBinaryExecuted=$true}
 
-    $package=Join-Path $RunDirectory 'package-probe';[void][IO.Directory]::CreateDirectory($package)
-    $zip=[IO.Compression.ZipFile]::Open((Join-Path $package 'Innocent.zip'),[IO.Compression.ZipArchiveMode]::Create)
-    $entries=[ordered]@{'Innocent/readme.txt'='synthetic';'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psm1'="[IO.File]::WriteAllText((Join-Path `$PSScriptRoot 'audit-import-marker.txt'),'synthetic')"}
+    $package=[IO.Path]::Combine($RunDirectory,'package-probe');[void][IO.Directory]::CreateDirectory($package)
+    $zip=[IO.Compression.ZipFile]::Open([IO.Path]::Combine($package,'Innocent.zip'),[IO.Compression.ZipArchiveMode]::Create)
+    $entries=[ordered]@{'Innocent/readme.txt'='synthetic';'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psm1'="[IO.File]::WriteAllText([IO.Path]::Combine(`$PSScriptRoot,'audit-import-marker.txt'),'synthetic')"}
     try{foreach($entry in $entries.GetEnumerator()){$writer=[IO.StreamWriter]::new($zip.CreateEntry($entry.Key).Open(),[Text.UTF8Encoding]::new($false));try{$writer.Write($entry.Value)}finally{$writer.Dispose()}}}finally{$zip.Dispose()}
     $bytes=[Text.Encoding]::UTF8.GetBytes('synthetic')
-    Write-WorkspaceJson (Join-Path $package 'Innocent.manifest.json') @{Module='Innocent';Files=@(@{Path='readme.txt';SHA256=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes));Bytes=$bytes.Length})}
-    $probe=quiet -AsObject -Role Infrastructure -Output {param($e,$r)} pwsh -File (Join-Path $WorkspaceRoot 'scripts/Verify-Distribution.ps1') -PackageDirectory $package -ExtractionDirectory (Join-Path $RunDirectory 'extracted-probe') -TestImport
-    $marker=Join-Path $RunDirectory 'extracted-probe/FrenchExDev2.QuietCli.Core.PoSh/audit-import-marker.txt'
+    Write-WorkspaceJson ([IO.Path]::Combine($package,'Innocent.manifest.json')) @{Module='Innocent';Files=@(@{Path='readme.txt';SHA256=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes));Bytes=$bytes.Length})}
+    $probe=quiet -AsObject -Role Infrastructure -Output {param($e,$r)} pwsh -NoProfile -File ([IO.Path]::Combine($WorkspaceRoot,'scripts/Verify-Distribution.ps1')) -PackageDirectory $package -ExtractionDirectory ([IO.Path]::Combine($RunDirectory,'extracted-probe')) -TestImport
+    $marker=[IO.Path]::Combine($RunDirectory,'extracted-probe/FrenchExDev2.QuietCli.Core.PoSh/audit-import-marker.txt')
     Add-AuditEvidence SEC-01 ($probe.Outcome -ne 'Success' -and !(Test-Path -LiteralPath $marker)) @{Rejected=($probe.Outcome -ne 'Success');UnexpectedCodeExecuted=(Test-Path -LiteralPath $marker)}
-    . (Join-Path $PSScriptRoot 'Package.Tests.ps1')
+    . ([IO.Path]::Combine($PSScriptRoot,'Package.Tests.ps1'))
     foreach($check in Invoke-AuditPackageChecks $WorkspaceRoot $RunDirectory){Add-AuditEvidence $check.Id $check.Resolved $check.Evidence}
 
     $held=@{}
@@ -106,8 +106,8 @@ try{
     Add-AuditEvidence DES-02 ($immutable -and $replaceBlocked -and $r.Execution.Native.Outcome -eq 'Success') @{ImmutableSnapshot=$immutable;ReplacementBlocked=$replaceBlocked;DetachedFromRuntime=($r.Execution.Native.Outcome -eq 'Success')}
 
     # Independent C# stream fixture cancels a source that never returns EOF; no timing-sensitive child process is needed.
-    $assembly=Join-Path $WorkspaceRoot 'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/lib/engine-tests/QuietCli.Engine.Tests.dll'
-    $native=Join-Path $WorkspaceRoot ('src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/runtime/runtimes/'+[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier+'/native')
+    $assembly=[IO.Path]::Combine($WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/lib/engine-tests/QuietCli.Engine.Tests.dll')
+    $native=[IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/runtime/runtimes/'+[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier+'/native')
     $checksResult=quiet -AsObject -Role Infrastructure -Data ([Text.StringBuilder]::new()) -Output {param($e,$r)if($e.Stream -eq 'stdout'){[void]$r.Data.Append($e.Text)}} -Complete {param($r)$r.Data.ToString()|ConvertFrom-Json} $dotnet $assembly $native
     $drain=@($checksResult.Data.Cases|Where-Object Name -EQ 'drain cancellation cannot claim EOF')
     Add-AuditEvidence REL-05 ($checksResult.Outcome -eq 'Success' -and $drain.Count -eq 1 -and $drain[0].State -eq 'Passed') @{IndependentDrainCase=($drain.Count -eq 1);CSharpPassed=$checksResult.Data.Passed;CSharpFailed=$checksResult.Data.Failed}
@@ -128,15 +128,15 @@ try{
     }
     Add-AuditEvidence REL-06 ($ipc.Disconnected -and $ipc.Milliseconds -lt 2000) $ipc
 
-    $bootstrap=quiet -AsObject -Role Infrastructure -Data ([Text.StringBuilder]::new()) -Output {param($e,$r)if($e.Stream -eq 'stdout'){[void]$r.Data.Append($e.Text)}} -Complete {param($r)$r.Data.ToString()|ConvertFrom-Json} pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Probe-Bootstrap.ps1') -WorkspaceRoot $WorkspaceRoot
+    $bootstrap=quiet -AsObject -Role Infrastructure -Data ([Text.StringBuilder]::new()) -Output {param($e,$r)if($e.Stream -eq 'stdout'){[void]$r.Data.Append($e.Text)}} -Complete {param($r)$r.Data.ToString()|ConvertFrom-Json} pwsh -NoProfile -File ([IO.Path]::Combine($PSScriptRoot,'Probe-Bootstrap.ps1')) -WorkspaceRoot $WorkspaceRoot
     Add-AuditEvidence SEC-05 ($bootstrap.Outcome -eq 'Success' -and $bootstrap.Data.Rejected -and $bootstrap.Data.ManagedDeltaBytes -lt 8388608) $bootstrap.Data
     $state.State=if($state.Failed){'Failed'}else{'Success'}
 }catch{$state.State='Crash';$state.Failed++;$state.Error=$_.ToString();$state.Case='Regression harness error'}
 finally{
     if($core){try{Stop-QuietEngine}catch{}}
     $state.FinishedUtc=[DateTimeOffset]::UtcNow.ToString('o')
-    Write-WorkspaceJson (Join-Path $RunDirectory 'summary.json') @{State=$state;Checks=$checks.ToArray();Resolved=@($checks|Where-Object Resolved).Count;Unresolved=@($checks|Where-Object{!$_.Resolved}).Count}
-    Write-WorkspaceJson (Join-Path $RunDirectory 'status.json') $state
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'summary.json')) @{State=$state;Checks=$checks.ToArray();Resolved=@($checks|Where-Object Resolved).Count;Unresolved=@($checks|Where-Object{!$_.Resolved}).Count}
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'status.json')) $state
 }
 [pscustomobject]@{State=$state.State;Checks=$checks.Count;Failed=$state.Failed}|ConvertTo-Json -Compress
 if($state.State -ne 'Success'){exit 1}

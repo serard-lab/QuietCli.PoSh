@@ -12,11 +12,11 @@ business modules that each have their own lifecycle. Two separate obligations fo
 - **The license itself must stay attributed.** Each business module (`Core`, `Git`, `Vagrant` -
   never a `.Tests` companion) ships a `LICENSE_CREDITS.md` declaring the license of the native
   dependency it drives, with reference links. This is part of the module contract, alongside its
-  manifest and declared test companion - see [AGENTS.md](../AGENTS.md)'s
-  `module-license-credits` block.
+  manifest and declared test companion - see the
+  [credits instructions](../.agents/credits.md).
 - **Every document must point back to it.** Each `docs/**/*.md` file and root
   `README*.md` file must end with a paragraph linking the mandatory
-  [`CREDITS.md`](../CREDITS.md) - see [AGENTS.md](../AGENTS.md)'s `docs-credits` block.
+  [`CREDITS.md`](../CREDITS.md) - see the [credits instructions](../.agents/credits.md).
 
 Both obligations are enforced the same way: a script that recomputes the expected content, compares
 it against what is on disk, and only writes when told to. Neither script ever reads `CREDITS.md` (or

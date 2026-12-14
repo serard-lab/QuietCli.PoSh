@@ -14,7 +14,16 @@ Computes a suite/target cache key from compiled project dependency closures and 
 
 ## Dependencies and side effects
 
-Optional OutputPath appends cache_key to a GitHub output file through ShouldProcess. SmokeBatch accepts an explicit SuitesJson array. Raw package-file provenance is retained independently of effective dependency hashes.
+Optional OutputPath appends two lines to a GitHub output file through ShouldProcess:
+
+| Output | Value | Use |
+| --- | --- | --- |
+| `cache_key` | `serard-lab-quietcli-component-v3-<rid>-<suite>-<readytorun>-<digest>` | exact key of the build of one suite |
+| `cache_prefix` | the same key without the digest | restore key: the newest build of that suite, verified again before reuse |
+
+The digest covers what the build manifests fingerprint for the selected suite and its dependencies: compiled sources, project files, effective package declarations, the SDK pin and the build scripts. Documentation, tests and other scripts never change it. The shared pull-request build covers the whole workspace and names its cache with `hashFiles` instead, see [companions-ci.yml](../ci/github/script-companions-ci.md).
+
+SmokeBatch accepts an explicit SuitesJson array. Raw package-file provenance is retained independently of effective dependency hashes.
 
 ## Critical review
 

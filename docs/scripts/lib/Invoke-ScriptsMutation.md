@@ -13,12 +13,13 @@ The launcher performs these steps in order:
 2. Generates the mutants once to fail early on a missing function.
 3. Checks the monitor platform.
 4. Prepares the pinned Pester.
-5. Creates the run directory and writes `request.json`, with the cache directory (`<WorkspaceRoot>/.cache/script-mutation` by default, empty with `-NoCache`) and the input cache and pruning flags.
-6. Hands the worker to [ScriptsWorker.psm1](ScriptsWorker.md).
-7. Returns `{State, Passed, Incomplete, Seed, RunDirectory, Report, Markdown, Targets, ExitCode}`. `ExitCode` is 0 only for a `Success` state with every target at or above its break. `Incomplete` is true without a report or with an incomplete one, whose stop (`Mutation stopped: target=… not-run=…; <error>`) is printed after the scores of the finished targets.
+5. Creates the run directory (a relative `-RunDirectory` is resolved against the PowerShell location, as for the script tests) and its temporary directory `<run>/tmp`, and writes `request.json`, with `TempDirectory`, the cache directory (`<WorkspaceRoot>/.cache/script-mutation` by default, empty with `-NoCache`) and the input cache and pruning flags.
+6. On Windows, unless `-NoDefenderExclusion` is set, asks [Fix-WindowsDefender.psm1](Fix-WindowsDefender.md) to exclude `<run>/tmp` (stale exclusions of killed campaigns under the `scripts-mutation` report root are removed first). A refused or failed exclusion prints `Defender exclusion: not applied (<reason>)` and the campaign goes on.
+7. Hands the worker to [ScriptsWorker.psm1](ScriptsWorker.md). In a `finally` block it then deletes `<run>/tmp` with [`Remove-QuietScriptsTemporaryDirectory`](ScriptsWorker.md), which clears read-only attributes first (fixture git objects), while still excluded, and removes the exclusion. A failed deletion prints `Temporary directory: removal failed (<reason>); delete <path>`; a failed removal leaves the exclusion to the next campaign's stale cleanup.
+8. Returns `{State, Passed, Incomplete, Seed, RunDirectory, Report, Markdown, Targets, ExitCode}`. `ExitCode` is 0 only for a `Success` state with every target at or above its break. `Incomplete` is true without a report or with an incomplete one, whose stop (`Mutation stopped: target=… not-run=…; <error>`) is printed after the scores of the finished targets.
 
 The worker performs these steps:
-1. Copies the scripts root into `ThrottleLimit` slots (`Copy-QuietScriptsMutationTree`, which skips links), and starts one persistent [slot worker](ScriptMutationSlot.md) per copy.
+1. Points its own `TEMP`, `TMP` and `TMPDIR` at the request's `TempDirectory` (a request without one fails with `ScriptMutationRequestInvalid: TempDirectory`), so every slot worker it starts inherits it. It then copies the scripts root into `ThrottleLimit` slots under `<TempDirectory>/slots` (`Copy-QuietScriptsMutationTree`, which skips links), and starts one persistent [slot worker](ScriptMutationSlot.md) per copy.
 2. For each target, generates the mutants and records the unparsable ones as `CompileError`.
 3. With the cache enabled, computes every mutant's key ([ScriptMutationCache.psm1](ScriptMutationCache.md)) and reuses each cached `Killed` or `Survived` outcome when cache reads are enabled. A fully cached target skips the baseline and mutant executions. `-NoInputCache` bypasses both kinds of cached evidence, so fresh baselines and outcomes can be saved.
 4. Runs the unmutated baseline twice in slot 0. The first run must pass with at least one test (`ScriptMutationBaselineFailed`). The second must pass the same number of tests in the same worker (`ScriptMutationSlotStateLeak`), which proves the reset between runs works for this target. The per-mutant deadline comes from the slower of the two. Then, for each function with its own test blocks ([`Get-QuietScriptMutationFocus`](ScriptMutation.md)), it runs the unmutated tests split into Focus then Rest on every slot at once. A split is kept only when it passes with exactly the baseline test count, otherwise `Progress: Focus dropped <target> | <function> …` is printed and that function's mutants run unsplit. The kept functions are cached with the baseline, so a reused baseline also reuses its splits (`focused=<n>`).
@@ -34,19 +35,21 @@ When the campaign stops before step 8 (a failed baseline, a slot state leak, a c
 
 ## Dependencies and side effects
 
-Imports ScriptMutation, ScriptMutationCache, ScriptMutationSlot, RunToolCache, WorkspaceJson, ReportPaths and ScriptsWorker. Its side effects are those listed for [Invoke-ScriptsMutation.ps1](../Invoke-ScriptsMutation.md).
+Imports ScriptMutation, ScriptMutationCache, ScriptMutationSlot, RunToolCache, WorkspaceJson, ReportPaths, ScriptsWorker (supervision and `Remove-QuietScriptsTemporaryDirectory`) and Fix-WindowsDefender. `Test-QuietScriptsMutationWindowsHost` is the platform adapter the tests replace. Its side effects are those listed for [Invoke-ScriptsMutation.ps1](../Invoke-ScriptsMutation.md).
 
 ## Critical review and verdict
 
 A slot runs one mutant at a time, and the original bytes are written back before the slot is reused, so two mutants never share a source. The engine fingerprint in every cache key includes Pester, PowerShell, the platform and the hashes of `ScriptMutationSlot.psm1` and `ScriptsTests.psm1`, so a change to how tests run invalidates the whole cache. An exception in the worker becomes a `Crash` status with the message and an incomplete report of the finished targets, and the slots are still stopped and deleted. The integration test drives the real entry point on a fixture library. `test/scripts/unit/lib/Invoke-ScriptsMutation.Tests.ps1` also tests the exports directly:
 - `Copy-QuietScriptsMutationTree`: nested and empty directories, skipped links, and a refused overwrite.
+- The worker rejects a request without a temporary directory before changing `TEMP`.
+- The Defender exclusion, with doubles: applied for `<run>/tmp` and removed after the directory was deleted, also when the worker throws and in an interactive run; not applied, removal and deletion failures reported; nothing with `-NoDefenderExclusion` or elsewhere than Windows.
 - The orchestrator, with a supervisor double: cache option conflicts, missing roots, unknown targets, stale equivalents, existing run directories, the request content, cache on/off/prune, target selection, failed, missing and incomplete reports.
-- One real headless campaign, which runs the worker on a strongly tested fixture target.
+- One real headless campaign, which runs the worker on a strongly tested fixture target. Its baseline includes a test asserting that the slot's `TEMP` and `TestDrive` are the campaign's `<run>/tmp`, and `<run>/tmp` is gone afterwards.
 
 <!-- script-contract:begin -->
 ## Execution contract
 
-Purpose: Validates the targets, prepares the pinned Pester, then launches and supervises one mutation campaign; returns its outcome.
+Purpose: Tells whether this process runs on Windows (adapter replaced by test doubles).
 
 Boundary: **Library**. Preview API: **Library**. Guarded functions: 0.
 

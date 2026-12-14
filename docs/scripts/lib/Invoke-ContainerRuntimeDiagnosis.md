@@ -45,7 +45,7 @@ Example:
 - Dot-sources `Common.ps1` (line 33); imports `lib/RuntimeDiagnosis.psm1` (line 34) for `Get-QuietRuntimeDiagnosis`.
 - Launcher path: resolves `pwsh`/`pwsh.exe` via `$PSHOME` (line 43), self-relaunches itself (`$PSCommandPath`, line 44) with `-Worker`, and optionally `Watch-Tests.ps1` as the visible monitor (line 49).
 - Worker path: native tool `podman` — `image inspect`, `create`, `cp`, `start`, `exec`, `rm` (via the local `Invoke-DiagnosisProcess` helper, lines 62–74, used throughout 79–124).
-- Copies `Probe-ContainerRuntime.ps1`, `Ci.Process.ps1`, `RuntimeTargets.ps1`, `lib/RuntimeDiagnosis.psm1` into the container stage (lines 86–88) and re-imports the staged copy of `RuntimeDiagnosis.psm1` (line 88).
+- Stages the probe with `Copy-QuietRuntimeProbeInputs` (`Probe-ContainerRuntime.ps1` and its library closure `lib/Probe-ContainerRuntime.psm1`, `lib/BinaryHeaders.psm1`, `lib/TextLines.psm1`, plus `lib/RuntimeDiagnosis.psm1`) and re-imports the staged copy of `RuntimeDiagnosis.psm1` (line 120) to analyse the staged evidence.
 - Uses `Get-QuietRuntimeTargets $WorkspaceRoot` (line 35, 90) to validate `-ExpectedRuntimeIdentifier` and to enumerate native asset sources (`libe_sqlite3.so` per target RID, lines 90–93).
 - Uses `Get-FileHash -Algorithm SHA256` extensively for asset/source provenance (lines 92, 97–98 via `Select-String`).
 

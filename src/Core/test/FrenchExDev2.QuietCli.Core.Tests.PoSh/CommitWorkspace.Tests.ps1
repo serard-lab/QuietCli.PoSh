@@ -17,12 +17,12 @@ function New-QuietCommitWorkspaceFixture {
     against the fixture once during setup.
     #>
     param([Parameter(Mandatory)][string]$Root, [Parameter(Mandatory)][string]$RealScriptsPath)
-    $path = Join-Path $Root ('commit-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    $path = [IO.Path]::Combine($Root,'commit-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     [void][IO.Directory]::CreateDirectory($path)
-    $scriptTestsDirectory = Join-Path $path 'test/scripts'
+    $scriptTestsDirectory = [IO.Path]::Combine($path,'test/scripts')
     [void][IO.Directory]::CreateDirectory($scriptTestsDirectory)
-    [IO.File]::WriteAllText((Join-Path $scriptTestsDirectory 'ScriptAnalyzer.baseline.json'), '{"SchemaVersion":1,"Analyzer":"PSScriptAnalyzer 1.25.0","Entries":[]}' + "`n", [Text.UTF8Encoding]::new($false))
-    Write-WorkspaceJson (Join-Path $scriptTestsDirectory 'coverage.inventory.json') @{
+    [IO.File]::WriteAllText([IO.Path]::Combine($scriptTestsDirectory,'ScriptAnalyzer.baseline.json'), '{"SchemaVersion":1,"Analyzer":"PSScriptAnalyzer 1.25.0","Entries":[]}' + "`n", [Text.UTF8Encoding]::new($false))
+    Write-WorkspaceJson ([IO.Path]::Combine($scriptTestsDirectory,'coverage.inventory.json')) @{
         SchemaVersion = 1
         Untested = @('lib/Sync-ScriptsReadme.psm1::Invoke-QuietScriptSyncScriptsReadme')
     }
@@ -42,10 +42,10 @@ function New-QuietCommitWorkspaceFixture {
     }
     $utf8 = [Text.UTF8Encoding]::new($false)
     # The real shared registry also validates an inert Core catalogue in exported indexes.
-    $testDirectory=Join-Path $path 'FrenchExDev2.QuietCli.Core.Tests.PoSh'
+    $testDirectory=[IO.Path]::Combine($path,'FrenchExDev2.QuietCli.Core.Tests.PoSh')
     [void][IO.Directory]::CreateDirectory($testDirectory)
-    [IO.File]::WriteAllText((Join-Path $testDirectory 'FrenchExDev2.QuietCli.Core.Tests.PoSh.psd1'),"@{ ModuleVersion='1.0.0';RootModule='FrenchExDev2.QuietCli.Core.Tests.PoSh.psm1';PrivateData=@{QuietCli=@{TestCatalogue=@{Runner='Invoke-QuietCoreTests';Sources=@()}}} }`n",$utf8)
-    [IO.File]::WriteAllText((Join-Path $testDirectory 'LICENSE_CREDITS.md'),"## Fixture`n`nInert classification fixture ships no dependency.`n",$utf8)
+    [IO.File]::WriteAllText([IO.Path]::Combine($testDirectory,'FrenchExDev2.QuietCli.Core.Tests.PoSh.psd1'),"@{ ModuleVersion='1.0.0';RootModule='FrenchExDev2.QuietCli.Core.Tests.PoSh.psm1';PrivateData=@{QuietCli=@{TestCatalogue=@{Runner='Invoke-QuietCoreTests';Sources=@()}}} }`n",$utf8)
+    [IO.File]::WriteAllText([IO.Path]::Combine($testDirectory,'LICENSE_CREDITS.md'),"## Fixture`n`nInert classification fixture ships no dependency.`n",$utf8)
     $catalogue=@'
 function Invoke-QuietCoreTests {
     <#
@@ -57,41 +57,41 @@ function Invoke-QuietCoreTests {
     $caseMetadata=@{'fixture'=@{TestKind='Unit';Dependencies=@()}}
 }
 '@
-    [IO.File]::WriteAllText((Join-Path $testDirectory 'FrenchExDev2.QuietCli.Core.Tests.PoSh.psm1'),($catalogue+"`n"),$utf8)
-    Copy-Item -LiteralPath (Join-Path (Split-Path $RealScriptsPath -Parent) 'global.json') -Destination $path
-    $moduleDirectory = Join-Path $path 'FrenchExDev2.QuietCli.Core.PoSh'
+    [IO.File]::WriteAllText([IO.Path]::Combine($testDirectory,'FrenchExDev2.QuietCli.Core.Tests.PoSh.psm1'),($catalogue+"`n"),$utf8)
+    Copy-Item -LiteralPath ([IO.Path]::Combine((Split-Path $RealScriptsPath -Parent),'global.json')) -Destination $path
+    $moduleDirectory = [IO.Path]::Combine($path,'FrenchExDev2.QuietCli.Core.PoSh')
     [void][IO.Directory]::CreateDirectory($moduleDirectory)
-    [void][IO.File]::WriteAllTextAsync((Join-Path $moduleDirectory 'FrenchExDev2.QuietCli.Core.PoSh.psd1'), "@{ ModuleVersion = '1.0.0' }`n", $utf8).GetAwaiter().GetResult()
-    [void][IO.Directory]::CreateDirectory((Join-Path $moduleDirectory 'engine'))
-    [void][IO.Directory]::CreateDirectory((Join-Path $moduleDirectory 'resources'))
-    Copy-Item -LiteralPath (Join-Path (Split-Path $RealScriptsPath -Parent) 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/engine/QuietCli.Engine.csproj') -Destination (Join-Path $moduleDirectory 'engine')
-    [void][IO.File]::WriteAllTextAsync((Join-Path $moduleDirectory 'resources/dependencies.lock.json'), "{`"Files`":[],`"Packages`":[]}`n", $utf8).GetAwaiter().GetResult()
-    [void][IO.File]::WriteAllTextAsync((Join-Path $moduleDirectory 'LICENSE_CREDITS.md'), "## Fixture`n`nFixture module ships no third-party native dependency.`n", $utf8).GetAwaiter().GetResult()
-    $scriptsDirectory = Join-Path $path 'scripts'
-    $docsScriptsDirectory = Join-Path $path 'docs/scripts'
+    [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($moduleDirectory,'FrenchExDev2.QuietCli.Core.PoSh.psd1'), "@{ ModuleVersion = '1.0.0' }`n", $utf8).GetAwaiter().GetResult()
+    [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($moduleDirectory,'engine'))
+    [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($moduleDirectory,'resources'))
+    Copy-Item -LiteralPath ([IO.Path]::Combine((Split-Path $RealScriptsPath -Parent),'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/engine/QuietCli.Engine.csproj')) -Destination ([IO.Path]::Combine($moduleDirectory,'engine'))
+    [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($moduleDirectory,'resources/dependencies.lock.json'), "{`"Files`":[],`"Packages`":[]}`n", $utf8).GetAwaiter().GetResult()
+    [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($moduleDirectory,'LICENSE_CREDITS.md'), "## Fixture`n`nFixture module ships no third-party native dependency.`n", $utf8).GetAwaiter().GetResult()
+    $scriptsDirectory = [IO.Path]::Combine($path,'scripts')
+    $docsScriptsDirectory = [IO.Path]::Combine($path,'docs/scripts')
     [void][IO.Directory]::CreateDirectory($scriptsDirectory)
     [void][IO.Directory]::CreateDirectory($docsScriptsDirectory)
-    [void][IO.File]::WriteAllTextAsync((Join-Path $scriptsDirectory 'Get-Tracked.ps1'), "# Fixture script, documented below.`n", $utf8).GetAwaiter().GetResult()
-    [void][IO.File]::WriteAllTextAsync((Join-Path $docsScriptsDirectory 'Get-Tracked.md'), "# Get-Tracked.ps1`n`nFixture doc.`n", $utf8).GetAwaiter().GetResult()
+    [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($scriptsDirectory,'Get-Tracked.ps1'), "# Fixture script, documented below.`n", $utf8).GetAwaiter().GetResult()
+    [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($docsScriptsDirectory,'Get-Tracked.md'), "# Get-Tracked.ps1`n`nFixture doc.`n", $utf8).GetAwaiter().GetResult()
     # Include the real gate and its doc: snapshots must not change the generator's own membership.
-    Copy-Item -LiteralPath (Join-Path $RealScriptsPath 'Sync-ScriptsReadme.ps1') -Destination $scriptsDirectory
-    Copy-Item -LiteralPath (Join-Path (Split-Path $RealScriptsPath -Parent) 'docs/scripts/Sync-ScriptsReadme.md') -Destination $docsScriptsDirectory
+    Copy-Item -LiteralPath ([IO.Path]::Combine($RealScriptsPath,'Sync-ScriptsReadme.ps1')) -Destination $scriptsDirectory
+    Copy-Item -LiteralPath ([IO.Path]::Combine((Split-Path $RealScriptsPath -Parent),'docs/scripts/Sync-ScriptsReadme.md')) -Destination $docsScriptsDirectory
     [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($scriptsDirectory,'lib'))
     [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($docsScriptsDirectory,'lib'))
     foreach ($name in 'lib/Sync-ScriptsReadme.psm1','lib/TextLines.psm1') { Copy-Item -LiteralPath ([IO.Path]::Combine($RealScriptsPath,$name)) -Destination ([IO.Path]::Combine($scriptsDirectory,'lib')) }
     Copy-Item -LiteralPath ([IO.Path]::Combine([IO.Path]::GetDirectoryName($RealScriptsPath),'docs/scripts/lib/Sync-ScriptsReadme.md')) -Destination ([IO.Path]::Combine($docsScriptsDirectory,'lib'))
-    [void][IO.Directory]::CreateDirectory((Join-Path $path build))
-    Write-WorkspaceJson (Join-Path $path build/script-shouldprocess.json) @{SchemaVersion=1;LegacyPaths=@();ReadOnlyExceptions=@()}
-    $null=& (Join-Path $RealScriptsPath 'Sync-WorkspaceSolutions.ps1') -WorkspaceRoot $path -Apply
-    $null=& (Join-Path $RealScriptsPath 'Sync-GitHubWorkflowsReadme.ps1') -WorkspaceRoot $path -Apply
-    $null=& (Join-Path $RealScriptsPath 'Sync-ResourcesReadme.ps1') -WorkspaceRoot $path -Apply
-    $null=& (Join-Path $RealScriptsPath 'Sync-ScriptContracts.ps1') -WorkspaceRoot $path -Apply
+    [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($path,'build'))
+    Write-WorkspaceJson ([IO.Path]::Combine($path,'build/script-shouldprocess.json')) @{SchemaVersion=1;LegacyPaths=@();ReadOnlyExceptions=@()}
+    $null=& ([IO.Path]::Combine($RealScriptsPath,'Sync-WorkspaceSolutions.ps1')) -WorkspaceRoot $path -Apply
+    $null=& ([IO.Path]::Combine($RealScriptsPath,'Sync-GitHubWorkflowsReadme.ps1')) -WorkspaceRoot $path -Apply
+    $null=& ([IO.Path]::Combine($RealScriptsPath,'Sync-ResourcesReadme.ps1')) -WorkspaceRoot $path -Apply
+    $null=& ([IO.Path]::Combine($RealScriptsPath,'Sync-ScriptContracts.ps1')) -WorkspaceRoot $path -Apply
     # Order matters: Sync-Credits writes CREDITS.md (required by Sync-DocsCredits), Sync-ScriptsReadme
     # writes docs/scripts/README.md (already carrying its own compliant credits block), and only then
     # does Sync-DocsCredits need to add the block to the hand-written Get-Tracked.md.
-    $null = & (Join-Path $RealScriptsPath 'Sync-Credits.ps1') -WorkspaceRoot $path -CreditsPath (Join-Path $path 'CREDITS.md') -Apply
-    $null = & (Join-Path $RealScriptsPath 'Sync-ScriptsReadme.ps1') -ScriptsPath $scriptsDirectory -DocsPath $docsScriptsDirectory -Apply
-    $null = & (Join-Path $RealScriptsPath 'Sync-DocsCredits.ps1') -DocsPath (Join-Path $path 'docs') -RootPath $path -CreditsPath (Join-Path $path 'CREDITS.md') -Apply
+    $null = & ([IO.Path]::Combine($RealScriptsPath,'Sync-Credits.ps1')) -WorkspaceRoot $path -CreditsPath ([IO.Path]::Combine($path,'CREDITS.md')) -Apply
+    $null = & ([IO.Path]::Combine($RealScriptsPath,'Sync-ScriptsReadme.ps1')) -ScriptsPath $scriptsDirectory -DocsPath $docsScriptsDirectory -Apply
+    $null = & ([IO.Path]::Combine($RealScriptsPath,'Sync-DocsCredits.ps1')) -DocsPath ([IO.Path]::Combine($path,'docs')) -RootPath $path -CreditsPath ([IO.Path]::Combine($path,'CREDITS.md')) -Apply
     & git -C $path add -A *>$null
     & git -C $path commit -m 'fixture baseline' *>$null
     if ($LASTEXITCODE -ne 0) { throw 'CommitWorkspaceFixtureBaselineCommitFailed' }
@@ -135,10 +135,10 @@ function Test-QuietCommitWorkspace {
         $MaxConcurrency=if($configured){$configured}else{[Math]::Min(4,[Math]::Max(1,[Environment]::ProcessorCount))}
     }
     if($MaxConcurrency -lt 1 -or $MaxConcurrency -gt 32){throw 'TestMaxConcurrencyOutOfRange'}
-    $realScripts = Join-Path $WorkspaceRoot 'scripts'
-    $sourcePath = Join-Path $realScripts 'Commit-Workspace.ps1'
+    $realScripts = [IO.Path]::Combine($WorkspaceRoot,'scripts')
+    $sourcePath = [IO.Path]::Combine($realScripts,'Commit-Workspace.ps1')
     $source = [IO.File]::ReadAllTextAsync(([IO.Path]::Combine($realScripts,'lib/Commit-Workspace.psm1')), [Text.Encoding]::UTF8).GetAwaiter().GetResult()
-    $fixtureRoot = Join-Path $RunDirectory 'commit-workspace'
+    $fixtureRoot = [IO.Path]::Combine($RunDirectory,'commit-workspace')
     [void][IO.Directory]::CreateDirectory($fixtureRoot)
     $utf8 = [Text.UTF8Encoding]::new($false)
 
@@ -151,18 +151,18 @@ function Test-QuietCommitWorkspace {
         $initial=Get-QuietWorkspaceIdentity $fixture
         if($initial.Repository.Dirty -or $initial.Repository.Revision -cne $before -or
             $initial.Repository.Tree -cne ((& git -C $fixture rev-parse 'HEAD^{tree}').Trim())){throw 'SourceGitIdentityMismatch'}
-        $initialized=& (Join-Path $realScripts 'Initialize-Workspace.ps1') -WorkspaceRoot $fixture
+        $initialized=& ([IO.Path]::Combine($realScripts,'Initialize-Workspace.ps1')) -WorkspaceRoot $fixture
         if(!$initialized.Verified -or $initialized.Restored){throw 'WorkspaceInitializationContractChanged'}
-        $restored=@(& (Join-Path $realScripts 'Initialize-Workspace.ps1') -WorkspaceRoot $fixture -Restore)
+        $restored=@(& ([IO.Path]::Combine($realScripts,'Initialize-Workspace.ps1')) -WorkspaceRoot $fixture -Restore)
         if(!$restored[-1].Verified -or !$restored[-1].Restored){throw 'ExternalResourceRestoreContractChanged'}
-        [void][IO.File]::WriteAllTextAsync((Join-Path $fixture 'tracked.txt'), 'v1', $utf8).GetAwaiter().GetResult()
+        [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($fixture,'tracked.txt'), 'v1', $utf8).GetAwaiter().GetResult()
         $pending=Get-QuietWorkspaceIdentity $fixture
         if(!$pending.Repository.Dirty -or $pending.Repository.Revision -cne $initial.Repository.Revision -or
             $pending.Repository.Tree -cne $initial.Repository.Tree -or $pending.Repository.SourceSHA256 -ceq $initial.Repository.SourceSHA256){throw 'UncommittedSourceIdentityMissing'}
         $null = & $candidate -Message 'Add tracked file' -WorkspaceRoot $fixture
         $after = Get-QuietCommitWorkspaceHeadRevision $fixture
         if ($after -ceq $before) { throw 'DefaultRunDidNotCommit' }
-        if (Test-Path -LiteralPath (Join-Path $fixture 'repositories.lock.json')) { throw 'InternalSourceLockWasGenerated' }
+        if (Test-Path -LiteralPath ([IO.Path]::Combine($fixture,'repositories.lock.json'))) { throw 'InternalSourceLockWasGenerated' }
         $committed=Get-QuietWorkspaceIdentity $fixture
         if($committed.Repository.Dirty -or $committed.Repository.Revision -cne $after -or
             $committed.Repository.Tree -ceq $initial.Repository.Tree -or $committed.Repository.SourceSHA256 -cne $pending.Repository.SourceSHA256){throw 'CommittedSourceIdentityMismatch'}
@@ -173,7 +173,7 @@ function Test-QuietCommitWorkspace {
         # B: -WhatIf refreshes nothing, stages nothing and commits nothing.
         $fixture = New-QuietCommitWorkspaceFixture -Root $fixtureRoot -RealScriptsPath $realScripts
         $before = Get-QuietCommitWorkspaceHeadRevision $fixture
-        [void][IO.File]::WriteAllTextAsync((Join-Path $fixture 'tracked.txt'), 'v1', $utf8).GetAwaiter().GetResult()
+        [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($fixture,'tracked.txt'), 'v1', $utf8).GetAwaiter().GetResult()
         try{$null = & $candidate -Message 'Preview' -WorkspaceRoot $fixture -WhatIf}
         catch{
             if($_.Exception.Message -match '^Workspace operation failed: git \(Failed\)'){throw 'WhatIfAttemptedNativeMutation'}
@@ -181,28 +181,28 @@ function Test-QuietCommitWorkspace {
         }
         $after = Get-QuietCommitWorkspaceHeadRevision $fixture
         if ($after -cne $before) { throw 'WhatIfMustNotCommit' }
-        if (Test-Path -LiteralPath (Join-Path $fixture 'repositories.lock.json')) { throw 'WhatIfMustNotRefreshTheLock' }
+        if (Test-Path -LiteralPath ([IO.Path]::Combine($fixture,'repositories.lock.json'))) { throw 'WhatIfMustNotRefreshTheLock' }
         if (@(& git -C $fixture status --porcelain) -cnotcontains '?? tracked.txt') { throw 'WhatIfMustNotStage' }
 
         # B2: -NoAll commits the prepared index, retaining partial staging and unrelated work.
         foreach($name in @('selected.txt','selected file.txt','selected-é.txt')){
             $fixture=New-QuietCommitWorkspaceFixture -Root $fixtureRoot -RealScriptsPath $realScripts
-            $selected=Join-Path $fixture $name
+            $selected=[IO.Path]::Combine($fixture,$name)
             [void][IO.File]::WriteAllTextAsync($selected,"selected content`n",$utf8).GetAwaiter().GetResult()
             & git -C $fixture add -- $name
             if($LASTEXITCODE -ne 0){throw 'NoAllFixtureStagingFailed'}
             $before=Get-QuietCommitWorkspaceHeadRevision $fixture
-        $externalLock=Join-Path $fixture 'FrenchExDev2.QuietCli.Core.PoSh/resources/dependencies.lock.json'
+        $externalLock=[IO.Path]::Combine($fixture,'FrenchExDev2.QuietCli.Core.PoSh/resources/dependencies.lock.json')
             $lockHash=(Get-FileHash $externalLock).Hash
             [void][IO.File]::WriteAllTextAsync($selected,"unstaged content`n",$utf8).GetAwaiter().GetResult()
-            [void][IO.File]::WriteAllTextAsync((Join-Path $fixture 'scripts/Unselected.ps1'),"# Unfinished, not selected or documented.`n",$utf8).GetAwaiter().GetResult()
-            $indexHash=(Get-FileHash (Join-Path $fixture '.git/index')).Hash
+            [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($fixture,'scripts/Unselected.ps1'),"# Unfinished, not selected or documented.`n",$utf8).GetAwaiter().GetResult()
+            $indexHash=(Get-FileHash ([IO.Path]::Combine($fixture,'.git/index'))).Hash
             $null=& $candidate -Message 'Preview selected index' -WorkspaceRoot $fixture -NoAll -WhatIf
             if((Get-QuietCommitWorkspaceHeadRevision $fixture) -cne $before -or
-                (Get-FileHash (Join-Path $fixture '.git/index')).Hash -cne $indexHash){throw 'NoAllWhatIfChangedTheIndexOrHead'}
+                (Get-FileHash ([IO.Path]::Combine($fixture,'.git/index'))).Hash -cne $indexHash){throw 'NoAllWhatIfChangedTheIndexOrHead'}
             $null=& $candidate -Message 'Commit selected index' -WorkspaceRoot $fixture -NoAll
             if((Get-FileHash $externalLock).Hash -cne $lockHash){throw 'NoAllExternalDependencyLockChanged'}
-            if(Test-Path -LiteralPath (Join-Path $fixture 'repositories.lock.json')){throw 'InternalSourceLockWasGenerated'}
+            if(Test-Path -LiteralPath ([IO.Path]::Combine($fixture,'repositories.lock.json'))){throw 'InternalSourceLockWasGenerated'}
             $committed=@(& git -C $fixture show ('HEAD:'+$name)) -join "`n"
             if($committed -cne 'selected content'){throw 'NoAllIncludedUnstagedContent'}
             if(@(& git -C $fixture ls-tree --name-only HEAD scripts/Unselected.ps1).Count){throw 'NoAllIncludedUnselectedFile'}
@@ -228,17 +228,17 @@ function Test-QuietCommitWorkspace {
         & git -C $fixture add -- FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psd1
             [IO.File]::WriteAllText($manifest,$good,$utf8)
             $before=Get-QuietCommitWorkspaceHeadRevision $fixture
-            $indexHash=(Get-FileHash (Join-Path $fixture '.git/index')).Hash
+            $indexHash=(Get-FileHash ([IO.Path]::Combine($fixture,'.git/index'))).Hash
             $rejected=$false
             try{$null=& $candidate -Message 'Reject staged project defect' -WorkspaceRoot $fixture -NoAll}catch{
                 $rejected=$_.Exception.Message -like $(if($damage -ceq 'missing-manifest'){'ProjectManifestMissing:*'}else{'WorkspaceProjectDependencyCycle'})
             }
-            if(!$rejected -or (Get-QuietCommitWorkspaceHeadRevision $fixture) -cne $before -or (Get-FileHash (Join-Path $fixture '.git/index')).Hash -cne $indexHash){throw "NoAllDamagedProjectAcceptedOrIndexChanged: $damage"}
+            if(!$rejected -or (Get-QuietCommitWorkspaceHeadRevision $fixture) -cne $before -or (Get-FileHash ([IO.Path]::Combine($fixture,'.git/index'))).Hash -cne $indexHash){throw "NoAllDamagedProjectAcceptedOrIndexChanged: $damage"}
         }
 
         # B4: gates inspect staged documentation even when the working copy has already fixed it.
         $fixture=New-QuietCommitWorkspaceFixture -Root $fixtureRoot -RealScriptsPath $realScripts
-        $docPath=Join-Path $fixture 'docs/scripts/Get-Tracked.md'
+        $docPath=[IO.Path]::Combine($fixture,'docs/scripts/Get-Tracked.md')
         $goodDoc=Get-Content -LiteralPath $docPath -Raw -Encoding utf8
         $missingCredits=[regex]::Replace($goodDoc,'(?s)<!-- credits:begin -->.*?<!-- credits:end -->','')
         [void][IO.File]::WriteAllTextAsync($docPath,$missingCredits,$utf8).GetAwaiter().GetResult()
@@ -252,7 +252,7 @@ function Test-QuietCommitWorkspace {
         # C: a missing script doc blocks the default run, and is skippable with its own -No* switch
         # or with the convenience -NoSyncChecks.
         $fixture = New-QuietCommitWorkspaceFixture -Root $fixtureRoot -RealScriptsPath $realScripts
-        [void][IO.File]::WriteAllTextAsync((Join-Path $fixture 'scripts/Get-Undocumented.ps1'), '# no matching doc', $utf8).GetAwaiter().GetResult()
+        [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($fixture,'scripts/Get-Undocumented.ps1'), '# no matching doc', $utf8).GetAwaiter().GetResult()
         $before = Get-QuietCommitWorkspaceHeadRevision $fixture
         $rejected = $false; $message = $null
         try { $null = & $candidate -Message 'Should be rejected' -WorkspaceRoot $fixture } catch { $rejected = $true; $message = $_.Exception.Message }
@@ -262,7 +262,7 @@ function Test-QuietCommitWorkspace {
         if ((Get-QuietCommitWorkspaceHeadRevision $fixture) -ceq $before) { throw 'NoScriptsReadmeCheckDidNotAllowTheCommit' }
 
         $fixture = New-QuietCommitWorkspaceFixture -Root $fixtureRoot -RealScriptsPath $realScripts
-        [void][IO.File]::WriteAllTextAsync((Join-Path $fixture 'scripts/Get-Undocumented.ps1'), '# no matching doc', $utf8).GetAwaiter().GetResult()
+        [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($fixture,'scripts/Get-Undocumented.ps1'), '# no matching doc', $utf8).GetAwaiter().GetResult()
         $before = Get-QuietCommitWorkspaceHeadRevision $fixture
         $null = & $candidate -Message 'Skip every sync gate' -WorkspaceRoot $fixture -NoSyncChecks
         if ((Get-QuietCommitWorkspaceHeadRevision $fixture) -ceq $before) { throw 'NoSyncChecksDidNotAllowTheCommit' }
@@ -270,12 +270,12 @@ function Test-QuietCommitWorkspace {
         # D: a script changed without its mirrored doc warns, but never blocks; the warning is
         # overridable on its own.
         $fixture = New-QuietCommitWorkspaceFixture -Root $fixtureRoot -RealScriptsPath $realScripts
-        [void][IO.File]::AppendAllTextAsync((Join-Path $fixture 'scripts/Get-Tracked.ps1'), "# Fixture script, changed`n", $utf8).GetAwaiter().GetResult()
+        [void][IO.File]::AppendAllTextAsync([IO.Path]::Combine($fixture,'scripts/Get-Tracked.ps1'), "# Fixture script, changed`n", $utf8).GetAwaiter().GetResult()
         $warnings = @(& $candidate -Message 'Drift check' -WorkspaceRoot $fixture 3>&1 | Where-Object { $_ -is [Management.Automation.WarningRecord] })
         if (@($warnings | Where-Object { $_.Message -match '^ScriptDocDrift: scripts/Get-Tracked\.ps1' }).Count -ne 1) { throw 'ScriptDocDriftWarningMissing' }
 
         $fixture = New-QuietCommitWorkspaceFixture -Root $fixtureRoot -RealScriptsPath $realScripts
-        [void][IO.File]::AppendAllTextAsync((Join-Path $fixture 'scripts/Get-Tracked.ps1'), "# Fixture script, changed`n", $utf8).GetAwaiter().GetResult()
+        [void][IO.File]::AppendAllTextAsync([IO.Path]::Combine($fixture,'scripts/Get-Tracked.ps1'), "# Fixture script, changed`n", $utf8).GetAwaiter().GetResult()
         $warnings = @(& $candidate -Message 'Drift check overridden' -WorkspaceRoot $fixture -NoScriptDocDriftWarning 3>&1 | Where-Object { $_ -is [Management.Automation.WarningRecord] })
         if (@($warnings | Where-Object { $_.Message -match '^ScriptDocDrift:' }).Count) { throw 'NoScriptDocDriftWarningDidNotSilenceIt' }
 
@@ -285,7 +285,7 @@ function Test-QuietCommitWorkspace {
         for ($round = 0; $round -lt 12; $round++) {
             $fixture = New-QuietCommitWorkspaceFixture -Root $fixtureRoot -RealScriptsPath $realScripts
             $driftedName = 'Get-Drift' + $random.Next(10000, 99999) + '.ps1'
-            [void][IO.File]::WriteAllTextAsync((Join-Path $fixture ('scripts/' + $driftedName)), '# undocumented and about to be committed', $utf8).GetAwaiter().GetResult()
+            [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($fixture,'scripts/' + $driftedName), '# undocumented and about to be committed', $utf8).GetAwaiter().GetResult()
             $warnings = @(& $candidate -Message 'Property round' -WorkspaceRoot $fixture -NoScriptsReadmeCheck -NoScriptContractsCheck 3>&1 | Where-Object { $_ -is [Management.Automation.WarningRecord] })
             $matching = @($warnings | Where-Object { $_.Message -match [regex]::Escape('scripts/' + $driftedName) })
             if ($matching.Count -ne 1) { throw ("ScriptDocDriftPropertyFailed: seed=97120 round=$round name=$driftedName") }
@@ -295,7 +295,7 @@ function Test-QuietCommitWorkspace {
         # E: an untracked file containing a NUL byte, not declared binary in .gitattributes, is
         # reported and the commit still succeeds (non-blocking).
         $fixture = New-QuietCommitWorkspaceFixture -Root $fixtureRoot -RealScriptsPath $realScripts
-        [void][IO.File]::WriteAllBytesAsync((Join-Path $fixture 'blob.bin'), [byte[]]@(66, 76, 0, 79, 66)).GetAwaiter().GetResult()
+        [void][IO.File]::WriteAllBytesAsync([IO.Path]::Combine($fixture,'blob.bin'), [byte[]]@(66, 76, 0, 79, 66)).GetAwaiter().GetResult()
         $before = Get-QuietCommitWorkspaceHeadRevision $fixture
         $warnings = @(& $candidate -Message 'Binary sniffer' -WorkspaceRoot $fixture 3>&1 | Where-Object { $_ -is [Management.Automation.WarningRecord] })
         if (@($warnings | Where-Object { $_.Message -match '^CommitFileSniffer: blob\.bin \(binary content\)' }).Count -ne 1) { throw 'CommitFileSnifferBinaryWarningMissing' }
@@ -304,27 +304,27 @@ function Test-QuietCommitWorkspace {
         # F: a file declared binary in .gitattributes produces no sniffer warning even though it
         # contains a NUL byte.
         $fixture = New-QuietCommitWorkspaceFixture -Root $fixtureRoot -RealScriptsPath $realScripts
-        [void][IO.File]::AppendAllTextAsync((Join-Path $fixture '.gitattributes'), "*.exempt binary`n", $utf8).GetAwaiter().GetResult()
-        [void][IO.File]::WriteAllBytesAsync((Join-Path $fixture 'blob.exempt'), [byte[]]@(66, 76, 0, 79, 66)).GetAwaiter().GetResult()
+        [void][IO.File]::AppendAllTextAsync([IO.Path]::Combine($fixture,'.gitattributes'), "*.exempt binary`n", $utf8).GetAwaiter().GetResult()
+        [void][IO.File]::WriteAllBytesAsync([IO.Path]::Combine($fixture,'blob.exempt'), [byte[]]@(66, 76, 0, 79, 66)).GetAwaiter().GetResult()
         $warnings = @(& $candidate -Message 'Exempted binary' -WorkspaceRoot $fixture 3>&1 | Where-Object { $_ -is [Management.Automation.WarningRecord] })
         if (@($warnings | Where-Object { $_.Message -match 'CommitFileSniffer' }).Count) { throw 'CommitFileSnifferExemptionBypassed' }
 
         # G: a plain-text file over the (test-supplied, small) MaxChangedFileSize threshold is
         # reported with a size-based reason; -NoCommitFileSnifferWarning silences it entirely.
         $fixture = New-QuietCommitWorkspaceFixture -Root $fixtureRoot -RealScriptsPath $realScripts
-        [void][IO.File]::WriteAllTextAsync((Join-Path $fixture 'large.txt'), ('x' * 200), $utf8).GetAwaiter().GetResult()
+        [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($fixture,'large.txt'), ('x' * 200), $utf8).GetAwaiter().GetResult()
         $warnings = @(& $candidate -Message 'Oversized file' -WorkspaceRoot $fixture -MaxChangedFileSize 100 3>&1 | Where-Object { $_ -is [Management.Automation.WarningRecord] })
         if (@($warnings | Where-Object { $_.Message -match '^CommitFileSniffer: large\.txt \(size \d+ bytes exceeds 100 bytes\)' }).Count -ne 1) { throw 'CommitFileSnifferSizeWarningMissing' }
 
         $fixture = New-QuietCommitWorkspaceFixture -Root $fixtureRoot -RealScriptsPath $realScripts
-        [void][IO.File]::WriteAllTextAsync((Join-Path $fixture 'large.txt'), ('x' * 200), $utf8).GetAwaiter().GetResult()
+        [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($fixture,'large.txt'), ('x' * 200), $utf8).GetAwaiter().GetResult()
         $warnings = @(& $candidate -Message 'Oversized file silenced' -WorkspaceRoot $fixture -MaxChangedFileSize 100 -NoCommitFileSnifferWarning 3>&1 | Where-Object { $_ -is [Management.Automation.WarningRecord] })
         if (@($warnings | Where-Object { $_.Message -match '^CommitFileSniffer:' }).Count) { throw 'NoCommitFileSnifferWarningDidNotSilenceIt' }
 
         # Dotfiles are hidden on Unix. Inspect them even when Get-Item requires -Force.
         foreach ($name in @('.hidden.bin', '.hidden-é.bin')) {
             $fixture = New-QuietCommitWorkspaceFixture -Root $fixtureRoot -RealScriptsPath $realScripts
-            $hidden = Join-Path $fixture $name
+            $hidden = [IO.Path]::Combine($fixture,$name)
             [IO.File]::WriteAllBytes($hidden, [byte[]]@(66, 0, 67))
             if ($IsWindows) { [IO.File]::SetAttributes($hidden, [IO.FileAttributes]::Hidden) }
             $warnings = @(& $candidate -Message 'Hidden binary' -WorkspaceRoot $fixture 3>&1 | Where-Object { $_ -is [Management.Automation.WarningRecord] })
@@ -343,7 +343,7 @@ function Test-QuietCommitWorkspace {
             $random.NextBytes($bytes)
             if ($isBinary) { $bytes[0] = 0 } else { for ($i = 0; $i -lt $bytes.Length; $i++) { if ($bytes[$i] -eq 0) { $bytes[$i] = 65 } } }
             $name = 'property' + $round + '.dat'
-            [void][IO.File]::WriteAllBytesAsync((Join-Path $fixture $name), $bytes).GetAwaiter().GetResult()
+            [void][IO.File]::WriteAllBytesAsync([IO.Path]::Combine($fixture,$name), $bytes).GetAwaiter().GetResult()
             $expectWarning = $isBinary -or $size -gt $threshold
             $warnings = @(& $candidate -Message 'Sniffer property round' -WorkspaceRoot $fixture -MaxChangedFileSize $threshold 3>&1 | Where-Object { $_ -is [Management.Automation.WarningRecord] })
             $matching = @($warnings | Where-Object { $_.Message -match [regex]::Escape($name) })
@@ -375,14 +375,14 @@ function Test-QuietCommitWorkspace {
     foreach($mutant in $mutants){
         if (([regex]::Matches($source, [regex]::Escape($mutant.Find))).Count -ne 1) { throw ('CommitWorkspaceMutationAnchorInvalid: ' + $mutant.Id) }
     }
-    $mutationWorker=Join-Path $PSScriptRoot 'CommitWorkspace.MutationWorker.ps1'
+    $mutationWorker=[IO.Path]::Combine($PSScriptRoot,'CommitWorkspace.MutationWorker.ps1')
     # A zero native exit is not a completed mutation; preserve evidence even after an abrupt exit.
-    $abruptDirectory=Join-Path $RunDirectory 'commit-workspace-worker-abrupt-exit'
+    $abruptDirectory=[IO.Path]::Combine($RunDirectory,'commit-workspace-worker-abrupt-exit')
     [void][IO.Directory]::CreateDirectory($abruptDirectory)
-    $abruptCandidate=Join-Path $abruptDirectory candidate.ps1
+    $abruptCandidate=[IO.Path]::Combine($abruptDirectory,'candidate.ps1')
     [IO.File]::WriteAllText($abruptCandidate,"param([string]`$Message,[string]`$WorkspaceRoot)`n[Environment]::Exit(0)`n",$utf8)
-    $abruptResult=Join-Path $abruptDirectory result.json
-    $abrupt=Invoke-CiProcess -FilePath (Join-Path $PSHOME $(if($IsWindows){'pwsh.exe'}else{'pwsh'})) -WorkingDirectory $WorkspaceRoot -TimeoutSeconds 120 -ArgumentList @('-NonInteractive','-File',$mutationWorker,'-WorkspaceRoot',$WorkspaceRoot,'-RunDirectory',$abruptDirectory,'-CandidatePath',$abruptCandidate,'-ResultPath',$abruptResult,'-WhatIf:$false','-Confirm:$false') -OnOutput {param($event,$state)}
+    $abruptResult=[IO.Path]::Combine($abruptDirectory,'result.json')
+    $abrupt=Invoke-CiProcess -FilePath ([IO.Path]::Combine($PSHOME,$(if($IsWindows){'pwsh.exe'}else{'pwsh'}))) -WorkingDirectory $WorkspaceRoot -TimeoutSeconds 120 -ArgumentList @('-NoProfile','-NonInteractive','-File',$mutationWorker,'-WorkspaceRoot',$WorkspaceRoot,'-RunDirectory',$abruptDirectory,'-CandidatePath',$abruptCandidate,'-ResultPath',$abruptResult,'-WhatIf:$false','-Confirm:$false') -OnOutput {param($event,$state)}
     if($abrupt.Outcome -cne 'Success' -or !(Test-Path -LiteralPath $abruptResult)){throw 'MutationAbruptWorkerFixtureFailed'}
     $unfinished=Get-Content -LiteralPath $abruptResult -Raw -Encoding utf8|ConvertFrom-Json
     if($unfinished.State -cne 'InfrastructureFailure' -or $unfinished.Stage -ceq 'Completed'){throw 'MutationZeroExitAcceptedAsCompletion'}
@@ -396,11 +396,11 @@ function Test-QuietCommitWorkspace {
             $workerSource=$using:source
             Import-Module ([IO.Path]::Combine($workerScripts,'lib/Ci.Process.psm1')) -DisableNameChecking -ErrorAction Stop
             $workerUtf8=[Text.UTF8Encoding]::new($false)
-            $candidateDirectory=Join-Path $workerRunDirectory ('commit-workspace-mutant-'+$mutant.Id)
+            $candidateDirectory=[IO.Path]::Combine($workerRunDirectory,'commit-workspace-mutant-'+$mutant.Id)
             [void][IO.Directory]::CreateDirectory($candidateDirectory)
             # Keep the real dependency layout: a missing Common.ps1 must never count as a killed mutant.
             Get-ChildItem -LiteralPath $workerScripts -Force|Copy-Item -Destination $candidateDirectory -Recurse -Force
-            $candidatePath=Join-Path $candidateDirectory 'Commit-Workspace.ps1'
+            $candidatePath=[IO.Path]::Combine($candidateDirectory,'Commit-Workspace.ps1')
             $candidateLibrary=[IO.Path]::Combine($candidateDirectory,'lib/Commit-Workspace.psm1')
             # The candidate owns automation sources; its informational sniffer uses the real built modules.
             # Bind that dependency explicitly rather than pretending the sandbox is a product distribution.
@@ -409,10 +409,10 @@ function Test-QuietCommitWorkspace {
             [void][IO.File]::WriteAllTextAsync($candidateLibrary,$candidateSource,$workerUtf8).GetAwaiter().GetResult()
             $tokens=$null;$errors=$null;$null=[Management.Automation.Language.Parser]::ParseFile($candidateLibrary,[ref]$tokens,[ref]$errors)
             if($errors.Count){throw ('CommitWorkspaceMutantInvalid: '+$mutant.Id)}
-            $resultPath=Join-Path $candidateDirectory 'result.json'
+            $resultPath=[IO.Path]::Combine($candidateDirectory,'result.json')
             $processState=@{Lines=0;Tail=[Collections.Generic.Queue[string]]::new()}
-            $runner=Join-Path $PSHOME $(if($IsWindows){'pwsh.exe'}else{'pwsh'})
-            $process=Invoke-CiProcess -FilePath $runner -ArgumentList @('-NonInteractive','-File',$workerMutationWorker,'-WorkspaceRoot',$workerWorkspaceRoot,'-RunDirectory',$candidateDirectory,'-CandidatePath',$candidatePath,'-ResultPath',$resultPath,'-WhatIf:$false','-Confirm:$false') -WorkingDirectory $workerWorkspaceRoot -TimeoutSeconds 900 -State $processState -OnOutput {
+            $runner=[IO.Path]::Combine($PSHOME,$(if($IsWindows){'pwsh.exe'}else{'pwsh'}))
+            $process=Invoke-CiProcess -FilePath $runner -ArgumentList @('-NoProfile','-NonInteractive','-File',$workerMutationWorker,'-WorkspaceRoot',$workerWorkspaceRoot,'-RunDirectory',$candidateDirectory,'-CandidatePath',$candidatePath,'-ResultPath',$resultPath,'-WhatIf:$false','-Confirm:$false') -WorkingDirectory $workerWorkspaceRoot -TimeoutSeconds 900 -State $processState -OnOutput {
                 param($event,$state)
                 $state.Lines++
                 $text=[string]$event.Text
@@ -420,7 +420,7 @@ function Test-QuietCommitWorkspace {
                 if($state.Tail.Count -gt 16){[void]$state.Tail.Dequeue()}
             }
             $diagnostic=@{Name=$mutant.Id;Outcome=$process.Outcome;ExitCode=$process.ExitCode;ObservedLines=$processState.Lines;Tail=@($processState.Tail);ResultExists=(Test-Path -LiteralPath $resultPath)}
-            [IO.File]::WriteAllText((Join-Path $candidateDirectory 'worker-process.json'),($diagnostic|ConvertTo-Json -Depth 4)+"`n",$workerUtf8)
+            [IO.File]::WriteAllText([IO.Path]::Combine($candidateDirectory,'worker-process.json'),($diagnostic|ConvertTo-Json -Depth 4)+"`n",$workerUtf8)
             if($process.Outcome -ne 'Success' -or !$diagnostic.ResultExists){throw ('CommitWorkspaceMutationWorkerFailed: '+$mutant.Id+': '+$process.Outcome+'/'+$process.ExitCode+'; diagnostic='+$candidateDirectory+'/worker-process.json')}
             $receipt=Get-Content -LiteralPath $resultPath -Raw -Encoding utf8|ConvertFrom-Json
             if($receipt.Name -cne $mutant.Id -or $receipt.Stage -cne 'Completed' -or $receipt.State -cnotin @('Killed','Survived')){throw ('CommitWorkspaceMutationWorkerIncomplete: '+$mutant.Id+'; diagnostic='+$candidateDirectory+'/worker-process.json')}
@@ -452,6 +452,6 @@ function Test-QuietCommitWorkspace {
         SourceSHA256      = (Get-FileHash $sourcePath -Algorithm SHA256).Hash
         Scope             = "Documentation-sync gate wiring, script/doc drift detection, the binary/oversized-file sniffer and the -WhatIf/commit-once/no-remote contract against disposable fixture repositories; the three Sync-*.ps1 gates' own internal correctness is not re-verified here."
     }
-    Write-WorkspaceJson (Join-Path $RunDirectory 'commit-workspace.json') $report
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'commit-workspace.json')) $report
     [pscustomobject]$report
 }

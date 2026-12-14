@@ -15,8 +15,8 @@ function Invoke-QuietConfigurationDeliveryEngine {
     #>
     param([string]$WorkspaceRoot,[string]$RunDirectory,[switch]$Mutation,[scriptblock]$OnProgress,[string[]]$MutationName=@())
     [void][IO.Directory]::CreateDirectory($RunDirectory)
-    $native=Join-Path $WorkspaceRoot ('src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/runtime/runtimes/'+[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier+'/native')
-    $yaml=Join-Path $WorkspaceRoot 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/yaml/YamlDotNet.dll'
+    $native=[IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/runtime/runtimes/'+[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier+'/native')
+    $yaml=[IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/yaml/YamlDotNet.dll')
     $runCases={
         param($assembly,[string]$caseName)
         $capture=@{Report=$null}
@@ -28,8 +28,8 @@ function Invoke-QuietConfigurationDeliveryEngine {
         }
         return [pscustomobject]@{Execution=$execution;Report=$capture.Report}
     }
-    $baseline=& $runCases (Join-Path $WorkspaceRoot 'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/lib/engine-tests/QuietCli.Engine.Tests.dll')
-    Write-WorkspaceJson (Join-Path $RunDirectory 'compiled-baseline.json') $baseline
+    $baseline=& $runCases ([IO.Path]::Combine($WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/lib/engine-tests/QuietCli.Engine.Tests.dll'))
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'compiled-baseline.json')) $baseline
     if($baseline.Execution.Outcome -ne 'Success' -or !$baseline.Report -or $baseline.Report.Failed){
         throw ('ConfigurationDeliveryEngineBaselineFailed: outcome='+$baseline.Execution.Outcome+'; exit='+$baseline.Execution.ExitCode)
     }
@@ -158,17 +158,17 @@ function Invoke-QuietConfigurationDeliveryEngine {
         }
         foreach($mutant in $catalogue){
             if($OnProgress){& $OnProgress ('C# mutation: '+$mutant.Name) 'Running' $passed $failed}
-            $directory=Join-Path $RunDirectory ('mutations/'+$mutant.Name)
+            $directory=[IO.Path]::Combine($RunDirectory,'mutations/'+$mutant.Name)
             [void][IO.Directory]::CreateDirectory($directory)
             foreach($relative in @('src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/engine','src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/engine-tests','src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/recall-tools')){
-                foreach($file in Get-QuietSourceFiles (Join-Path $WorkspaceRoot $relative)){
-                    $destination=Join-Path $directory ($relative+'/'+$file.Path)
+                foreach($file in Get-QuietSourceFiles ([IO.Path]::Combine($WorkspaceRoot,$relative))){
+                    $destination=[IO.Path]::Combine($directory,$relative+'/'+$file.Path)
                     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination))
-                    [IO.File]::Copy((Join-Path $WorkspaceRoot ($relative+'/'+$file.Path)),$destination)
+                    [IO.File]::Copy([IO.Path]::Combine($WorkspaceRoot,$relative+'/'+$file.Path),$destination)
                 }
             }
-            foreach($relative in @('global.json','Directory.Build.props','Directory.Packages.props','src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/protocol.json')){[IO.File]::Copy((Join-Path $WorkspaceRoot $relative),(Join-Path $directory $relative))}
-            $path=Join-Path $directory ('src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/engine/'+$mutant.File)
+            foreach($relative in @('global.json','Directory.Build.props','Directory.Packages.props','src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/protocol.json')){[IO.File]::Copy([IO.Path]::Combine($WorkspaceRoot,$relative),[IO.Path]::Combine($directory,$relative))}
+            $path=[IO.Path]::Combine($directory,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/engine/'+$mutant.File)
             $source=[IO.File]::ReadAllTextAsync($path,[Text.Encoding]::UTF8).GetAwaiter().GetResult()
             if(([regex]::Matches($source,[regex]::Escape($mutant.From))).Count -ne 1){throw ('ConfigurationDeliveryMutationAnchorInvalid: '+$mutant.Name)}
             [void][IO.File]::WriteAllTextAsync($path,$source.Replace($mutant.From,$mutant.To),[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
@@ -209,7 +209,7 @@ function Invoke-QuietConfigurationDeliveryEngine {
                 elseif($complete -and $run.Execution.Outcome -eq 'Success' -and !$run.Report.Failed){'Survived'}
                 else{'InfrastructureFailure'}
             $result=@{Name=$mutant.Name;State=$outcome;SelectedCase=$caseName;Run=$run;SourceSHA256=(Get-FileHash $path -Algorithm SHA256).Hash}
-            Write-WorkspaceJson (Join-Path $directory 'result.json') $result;$outcomes.Add($result)
+            Write-WorkspaceJson ([IO.Path]::Combine($directory,'result.json')) $result;$outcomes.Add($result)
             if($outcome -eq 'InfrastructureFailure'){
                 throw ('ConfigurationDeliveryMutantInfrastructureFailure: '+$mutant.Name+'; phase=Run; outcome='+$run.Execution.Outcome+'; exit='+$run.Execution.ExitCode)
             }

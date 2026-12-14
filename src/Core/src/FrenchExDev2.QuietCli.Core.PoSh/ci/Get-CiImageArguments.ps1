@@ -25,8 +25,8 @@ $ErrorActionPreference = 'Stop'
 # Read and validate upstream image locks.
 # ---------------------------------------------------------------------------
 
-$lock = Get-Content (Join-Path $WorkspaceRoot 'build/ci-images.lock.json') -Encoding utf8 -Raw | ConvertFrom-Json
-$sdk = (Get-Content (Join-Path $WorkspaceRoot 'global.json') -Encoding utf8 -Raw | ConvertFrom-Json).sdk.version
+$lock = Get-Content ([IO.Path]::Combine($WorkspaceRoot,'build/ci-images.lock.json')) -Encoding utf8 -Raw | ConvertFrom-Json
+$sdk = (Get-Content ([IO.Path]::Combine($WorkspaceRoot,'global.json')) -Encoding utf8 -Raw | ConvertFrom-Json).sdk.version
 
 if ($lock.SchemaVersion -ne 2 -or $lock.SDK -cne $sdk) {
     throw 'CiImageSdkLockMismatch'
@@ -61,7 +61,7 @@ if (
 $mutationTesting = [bool]$env:MUTATION_TESTING
 
 $packageLockName = "core-ci-packages.$RuntimeIdentifier.lock"
-$packageLockPath = Join-Path $WorkspaceRoot "build/$packageLockName"
+$packageLockPath = [IO.Path]::Combine($WorkspaceRoot,"build/$packageLockName")
 
 if (-not (Test-Path -LiteralPath $packageLockPath -PathType Leaf)) {
     throw "CiImagePackageLockMissing: $packageLockPath"
@@ -351,7 +351,7 @@ $paths = @(
 )
 
 $paths += @(
-    Get-ChildItem (Join-Path $WorkspaceRoot '.github/containers') -File -Force |
+    Get-ChildItem ([IO.Path]::Combine($WorkspaceRoot,'.github/containers')) -File -Force |
         ForEach-Object { '.github/containers/' + $_.Name }
 )
 

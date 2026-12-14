@@ -17,7 +17,7 @@ param(
   ),
 
   [string]$OutputPath = (
-    Join-Path (Get-Location).Path "tools-versions.alpine.lock"
+    [IO.Path]::Combine((Get-Location).Path,"tools-versions.alpine.lock")
   ),
 
   [string]$PodmanCommand = "podman"

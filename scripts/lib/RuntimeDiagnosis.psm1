@@ -126,7 +126,8 @@ function Copy-QuietRuntimeProbeInputs {
     [CmdletBinding(SupportsShouldProcess)]
     param([Parameter(Mandatory)][string]$ScriptsRoot,[Parameter(Mandatory)][string]$Destination)
     if(!$PSCmdlet.ShouldProcess($Destination,'Stage the runtime probe and its library dependencies')){return}
-    $files=@('Probe-ContainerRuntime.ps1','lib/Probe-ContainerRuntime.psm1','lib/Ci.Process.psm1','lib/RuntimeTargets.psm1','lib/BinaryHeaders.psm1','lib/RuntimeDiagnosis.psm1','lib/TextLines.psm1')
+    # The probe's import closure, plus this module: the host re-imports the staged copy to analyse the staged evidence.
+    $files=@('Probe-ContainerRuntime.ps1','lib/Probe-ContainerRuntime.psm1','lib/BinaryHeaders.psm1','lib/TextLines.psm1','lib/RuntimeDiagnosis.psm1')
     foreach($relative in $files){if(!(Test-Path -LiteralPath ([IO.Path]::Combine($ScriptsRoot,$relative)) -PathType Leaf)){throw ('RuntimeProbeInputMissing: '+$relative)}}
     foreach($relative in $files){
         $target=[IO.Path]::Combine($Destination,$relative)

@@ -10,8 +10,8 @@ function Invoke-QuietControlledStatusIntegration {
     Optional observer receiving a bounded scenario description.
     #>
     param([string]$WorkspaceRoot,[string]$RunDirectory,[Alias('OnProgress')][scriptblock]$ProgressObserver)
-    $runner=Join-Path $PSHOME $(if($IsWindows){'pwsh.exe'}else{'pwsh'})
-    $directory=Join-Path $RunDirectory 'controlled-status'
+    $runner=[IO.Path]::Combine($PSHOME,$(if($IsWindows){'pwsh.exe'}else{'pwsh'}))
+    $directory=[IO.Path]::Combine($RunDirectory,'controlled-status')
     $probeState=@{Evidence=$null;Progress=$ProgressObserver;Diagnostic=''}
     $result=quiet -AsObject -Role Infrastructure -TimeoutSeconds 600 -RecordDelimiter "`n" -MaxRecordBytes 262144 -Data $probeState -Output {
         param($event,$runtime)
@@ -28,7 +28,7 @@ function Invoke-QuietControlledStatusIntegration {
         if($runtime.Data.Diagnostic){throw $runtime.Data.Diagnostic}
         if(!$runtime.Data.Evidence){throw 'ControlledStatusEvidenceMissing'}
         $runtime.Data.Evidence
-    } -FilePath $runner -ArgumentList @('-NoProfile','-NonInteractive','-File',(Join-Path $PSScriptRoot 'Status.ControlledProbe.ps1'),'-WorkspaceRoot',$WorkspaceRoot,'-RunDirectory',$directory)
+    } -FilePath $runner -ArgumentList @('-NoProfile','-NonInteractive','-File',([IO.Path]::Combine($PSScriptRoot,'Status.ControlledProbe.ps1')),'-WorkspaceRoot',$WorkspaceRoot,'-RunDirectory',$directory)
     if($result.Outcome -ne 'Success' -or !$result.Completeness.Source -or !$result.Completeness.Analysis){throw ('ControlledStatusProbeFailed: '+($result.Error|ConvertTo-Json -Compress))}
     if($result.Data.RuntimeIdentifier -cne [Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier -or $result.Data.PowerShellVersion -cne $PSVersionTable.PSVersion.ToString()){throw 'ControlledStatusHostMismatch'}
     return $result.Data

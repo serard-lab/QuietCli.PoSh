@@ -45,13 +45,13 @@ function Invoke-QuietPreviewTagTests {
     Runs the bounded pure-factory mutation catalogue.
     #>
     param([string]$WorkspaceRoot, [string]$RunDirectory, [switch]$Mutation)
-    $modulePath = Join-Path $WorkspaceRoot 'scripts/lib/PreviewTag.psm1'
+    $modulePath = [IO.Path]::Combine($WorkspaceRoot,'scripts/lib/PreviewTag.psm1')
     Import-Module $modulePath -Force
-    Import-Module (Join-Path $WorkspaceRoot 'src/Git/src/FrenchExDev2.QuietCli.Git.PoSh/FrenchExDev2.QuietCli.Git.PoSh.psd1')
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'src/Git/src/FrenchExDev2.QuietCli.Git.PoSh/FrenchExDev2.QuietCli.Git.PoSh.psd1'))
     Test-QuietPreviewTagProperties { param($version, $stamp) New-QuietPreviewTagName $version $stamp }
-    $directory = Join-Path $RunDirectory 'preview-tag-fixture'
+    $directory = [IO.Path]::Combine($RunDirectory,'preview-tag-fixture')
     [void][IO.Directory]::CreateDirectory($directory)
-    $empty = Join-Path $directory 'empty-template'
+    $empty = [IO.Path]::Combine($directory,'empty-template')
     [void][IO.Directory]::CreateDirectory($empty)
     function Invoke-TagFixtureGit {
         <#
@@ -76,15 +76,15 @@ function Invoke-QuietPreviewTagTests {
     $null = Invoke-TagFixtureGit @('config', 'user.name', 'Preview tag fixture')
     $null = Invoke-TagFixtureGit @('config', 'user.email', 'preview-tag@example.invalid')
     $null = Invoke-TagFixtureGit @('config', 'core.hooksPath', $empty)
-    $moduleRoot = Join-Path $directory 'FrenchExDev2.QuietCli.Core.PoSh'
+    $moduleRoot = [IO.Path]::Combine($directory,'FrenchExDev2.QuietCli.Core.PoSh')
     [void][IO.Directory]::CreateDirectory($moduleRoot)
-    $manifest = Join-Path $moduleRoot 'FrenchExDev2.QuietCli.Core.PoSh.psd1'
+    $manifest = [IO.Path]::Combine($moduleRoot,'FrenchExDev2.QuietCli.Core.PoSh.psd1')
     $manifestText = "@{RootModule='FrenchExDev2.QuietCli.Core.PoSh.psm1';ModuleVersion='3.4.5';PrivateData=@{PSData=@{Prerelease='preview'};QuietCli=@{Publishable=`$true}}}`n"
     [void][IO.File]::WriteAllTextAsync($manifest, $manifestText, [Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
-    [IO.File]::WriteAllText((Join-Path $moduleRoot 'FrenchExDev2.QuietCli.Core.PoSh.psm1'),"throw 'TagExecutedModule'`n",[Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText([IO.Path]::Combine($moduleRoot,'FrenchExDev2.QuietCli.Core.PoSh.psm1'),"throw 'TagExecutedModule'`n",[Text.UTF8Encoding]::new($false))
     $null = Invoke-TagFixtureGit @('add', '--', '.')
     $null = Invoke-TagFixtureGit @('-c', 'commit.gpgSign=false', 'commit', '--quiet', '--no-verify', '-m', 'Owned fixture')
-    $script = Join-Path $WorkspaceRoot 'scripts/New-QuietPreviewTag.ps1'
+    $script = [IO.Path]::Combine($WorkspaceRoot,'scripts/New-QuietPreviewTag.ps1')
     $stamp = [DateTimeOffset]::Parse('2026-11-08T14:30:00.1234567+01:00')
     $before = Invoke-TagFixtureGit @('rev-parse', 'HEAD')
     $plan = & $script -WorkspaceRoot $directory -Timestamp $stamp -WhatIf
@@ -96,7 +96,7 @@ function Invoke-QuietPreviewTagTests {
     $rejected = $false
     try { $null = & $script -WorkspaceRoot $directory -Timestamp $stamp -Confirm:$false } catch { $rejected = $_.Exception.Message -like 'PreviewTagAlreadyExists:*' }
     if (!$rejected) { throw 'TagCollisionNotRejected' }
-    [void][IO.File]::WriteAllTextAsync((Join-Path $directory 'dirty.txt'), "uncommitted`n", [Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+    [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($directory,'dirty.txt'), "uncommitted`n", [Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
     $rejected = $false
     try { $null = & $script -WorkspaceRoot $directory -Timestamp ($stamp.AddSeconds(1)) -Confirm:$false } catch { $rejected = $_.Exception.Message -like 'PreviewTagDirtyCheckout:*' }
     if (!$rejected) { throw 'TagDirtyCheckoutAccepted' }
@@ -112,7 +112,7 @@ function Invoke-QuietPreviewTagTests {
     $rejected=$false
     try{$null=& $script -WorkspaceRoot $directory -Release -Confirm:$false}catch{$rejected=$_.Exception.Message -like 'PreviewTagDirtyCheckout:*'}
     if(!$rejected){throw 'ReleaseTagDirtyCheckoutAccepted'}
-    Remove-Item -LiteralPath (Join-Path $directory 'dirty.txt')
+    Remove-Item -LiteralPath ([IO.Path]::Combine($directory,'dirty.txt'))
     $releaseTag=& $script -WorkspaceRoot $directory -Release -Confirm:$false
     if(!$releaseTag.Created -or (Invoke-TagFixtureGit @('cat-file','-t',"refs/tags/$($releaseTag.Tag)")) -cne 'tag' -or (Invoke-TagFixtureGit @('rev-parse',"$($releaseTag.Tag)^{commit}")) -cne $before){throw 'ReleaseTagCreationInvalid'}
     $rejected=$false
@@ -143,6 +143,6 @@ function Invoke-QuietPreviewTagTests {
         }
     }
     $report = @{ Seed = 81126; GeneratedInputs = 128; MalformedInputs = 77; Lifecycle = 'Passed'; Mutations = $mutants.ToArray(); ExternalPublication = $false }
-    Write-WorkspaceJson (Join-Path $RunDirectory 'preview-tags.json') $report
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'preview-tags.json')) $report
     if (@($mutants | Where-Object Outcome -NE Killed).Count) { throw 'TagMutationSurvived' }
 }

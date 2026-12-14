@@ -10,13 +10,14 @@ Exports/synchronizes a repository-tracked inventory of VS Code (Stable or Inside
 
 ## Usage
 
-Exported functions (`Export-ModuleMember`, line 205): `Resolve-DevelopmentEditorCli`, `ConvertFrom-EditorExtensionList`, `Read-EditorExtensionManifest`, `Export-EditorExtensionManifest`, `Sync-EditorExtensionManifest`.
+Exported functions (`Export-ModuleMember`, line 220): `Resolve-DevelopmentEditorCli`, `ConvertFrom-EditorExtensionList`, `Read-EditorExtensionManifest`, `Export-EditorExtensionManifest`, `Sync-EditorExtensionManifest`.
 
 Key signatures:
+- `Find-DevelopmentEditor [-Insiders] -Windows <bool> [-UserPrograms <string>] [-MachinePrograms <string>]` (private, line 46) — discovery seam: on Windows prefers the per-user installation under `UserPrograms\Programs`, then the machine one under `MachinePrograms`; elsewhere returns the first `code`/`code-insiders` application on PATH. `Resolve-DevelopmentEditorCli` passes `$IsWindows`, `LOCALAPPDATA` and `ProgramFiles`.
 - `Resolve-DevelopmentEditorCli [-Insiders] [-EditorPath <string>]` — locates the Stable/Insiders native executable and, on Windows, the versioned `cli.js` entry point (parsed out of the `.cmd` wrapper if not found at the default relative path); throws `EditorExecutableNotFound`/`EditorNativeExecutableRequired`/`EditorCliLayoutAmbiguous` on failure.
 - `ConvertFrom-EditorExtensionList [-Lines <string[]>]` — validates `id@version` records (regex-anchored), rejects duplicates and malformed lines, caps at 4096 lines.
 - `Read-EditorExtensionManifest -Path <string>` — reads and validates a saved JSON manifest (schema version 1, 4 MiB cap).
-- `Export-EditorExtensionManifest -Cli <obj> -Path <string> -ShouldApply <scriptblock>` — queries the real editor and writes the manifest; throws `EditorExtensionExportEmpty` rather than overwrite a good manifest with an empty one.
+- `Export-EditorExtensionManifest -Cli <obj> -Path <string> -ShouldApply <scriptblock> [-RegistryRoot <string>]` — queries the real editor and writes the manifest (`RegistryRoot`, default `$HOME`, is where the editor's `extensions.json` registry is read for pre-release preferences); throws `EditorExtensionExportEmpty` rather than overwrite a good manifest with an empty one.
 - `Sync-EditorExtensionManifest -Cli <obj> -Entries <object[]> [-AdditionalExtension <string[]>] [-Update] [-ShouldApply <scriptblock>] [-Preview]` — installs/updates extensions one at a time, each gated by `$ShouldApply`.
 
 Example:
@@ -30,7 +31,7 @@ Export-EditorExtensionManifest -Cli $cli -Path ./extensions.json -ShouldApply { 
 
 - Dot-sources `../Ci.Process.ps1` (line 3) for `Invoke-CiProcess`.
 - Shells out to the real `code`/`code-insiders`/`Code.exe`/`Code - Insiders.exe` binary (and its `cli.js` on Windows) for `--list-extensions --show-versions`, `--version`, `--install-extension` (`Invoke-DevelopmentEditorCli`, lines 53–77).
-- Reads `$HOME/.vscode(-insiders)/extensions/extensions.json` (the editor's own internal registry) to recover each extension's pre-release preference (lines 136–146).
+- Reads `<RegistryRoot>/.vscode(-insiders)/extensions/extensions.json` (the editor's own internal registry; `RegistryRoot` defaults to `$HOME`) to recover each extension's pre-release preference (line 151).
 - Filesystem: reads/writes the caller-supplied manifest JSON path.
 
 ## Side effects
@@ -45,7 +46,7 @@ Export-EditorExtensionManifest -Cli $cli -Path ./extensions.json -ShouldApply { 
 - No bug found after reviewing the regex-based `id@version` parsing (line 91), the Windows `.cmd`-wrapper regex fallback for locating `cli.js` (lines 39–41, which also validates the resolved path stays under the editor's own base directory before trusting it — a good defense against path traversal via a tampered wrapper script), and the atomic-write pattern in `Export-EditorExtensionManifest` — all are careful and defensively written.
 - DESIGN: `Sync-EditorExtensionManifest`'s per-extension install loop (lines 183–200) calls `$ShouldApply` once per extension with a composite key `$Cli.Channel+'/'+$entry.Id` (line 187) — reasonable for fine-grained confirmation, but for a workstation with dozens of extensions this means dozens of individual confirmation prompts if the caller's `$ShouldApply` is wired to an interactive `ShouldProcess`; no batch/"confirm once for all" option exists. Not a bug, but a usability smell for the common "sync everything" case.
 - CONVENTION: Line 38, `[IO.File]::ReadAllTextAsync($wrapper,[Text.Encoding]::UTF8).GetAwaiter().GetResult()` — correctly follows the async-then-block convention. The rest of the module's file I/O (`Get-Content -Raw -Encoding utf8` at lines 108, 138) uses the synchronous cmdlet instead, which is a minor inconsistency against the "always prefer async" rule, though `Get-Content` has no async PowerShell-native equivalent, so this is a soft violation at best.
-- Tests: [`unit/lib/EditorExtensions.Tests.ps1`](../../../test/scripts/unit/lib/EditorExtensions.Tests.ps1), with a seeded record property and preview checks; the entry point's previews are covered by [`integration/entrypoints/Sync-DevelopmentEditorExtensions.Tests.ps1`](../../../test/scripts/integration/entrypoints/Sync-DevelopmentEditorExtensions.Tests.ps1). Both moved from the Tooling companion.
+- Tests: [`unit/lib/EditorExtensions.Tests.ps1`](../../../test/scripts/unit/lib/EditorExtensions.Tests.ps1), with a seeded record property and preview checks; the entry point's previews are covered by [`integration/entrypoints/Sync-DevelopmentEditorExtensions.Tests.ps1`](../../../test/scripts/integration/entrypoints/Sync-DevelopmentEditorExtensions.Tests.ps1). Both moved from the Tooling companion. The `EditorExtensions` mutation target (Break 100) runs on Windows; its only equivalent is the `$IsWindows` → `$true` mutant of `Resolve-DevelopmentEditorCli` on Windows. Linux/macOS mutation evidence for the PATH discovery branch is not collected locally.
 - Security: extension IDs/versions are strictly regex-validated before being used in any command argument (lines 91, 177), and the Windows CLI-path resolution validates the candidate path is contained within the editor's own directory (line 40) before trusting it — no injection surface found.
 
 ## Verdict

@@ -41,7 +41,7 @@ stand-alone "reopen a finished report" tool: `docs/README-container-runtime-diag
 Example:
 
 ```powershell
-pwsh -File ./scripts/Watch-Tests.ps1 -RunDirectory C:\...\artifacts\tests\host-stable-fixed
+pwsh -NoProfile -File ./scripts/Watch-Tests.ps1 -RunDirectory C:\...\artifacts\tests\host-stable-fixed
 ```
 
 ## Dependencies

@@ -36,7 +36,8 @@ function Get-QuietCiImpact {
         $reasons.Add([pscustomobject]@{Input='MSBuildEvaluation';Package=$null;Project=$project.Path;Companion='*';Action='full';Reason=('EvaluationUnavailable: '+$project.EvaluationFailure)})
     }
     foreach($path in $ChangedPaths){
-        if($path -match '^docs/|\.md$|^icons/|^\.github/workflows/(?:scripts-docs|sync-credits)-(?:check|apply)\.yml$' -or [IO.Path]::GetFileName($path) -ceq '.gitignore'){continue}
+        # Editor and search settings (.vscode/, the root .ignore and workspace file) are read by no build, test or check.
+        if($path -match '^docs/|\.md$|^icons/|^\.github/workflows/(?:scripts-docs|sync-credits)-(?:check|apply)\.yml$' -or [IO.Path]::GetFileName($path) -ceq '.gitignore' -or $path -cmatch '\A(?:\.vscode/.+|\.ignore|[^/]+\.code-workspace)\z'){continue}
         # Repository scripts and their tests never ship in a companion product: only the script tests and mutation
         # targets they reach qualify them (ScriptPaths). Products and the full tooling are a manual dispatch.
         if($path.StartsWith('scripts/',[StringComparison]::Ordinal) -or $path.StartsWith('test/scripts/',[StringComparison]::Ordinal)){$scripts.Add($path);continue}
@@ -81,6 +82,10 @@ function Get-QuietCiImpact {
                         })
                     }
                 }
+            }elseif($path -cnotmatch '\.(?:cs|csproj)\z' -and $path -cmatch '\Asrc/(?<group>[^/]+)/scripts/.' -and $Matches.group -cin $configuration.Companions.Keys){
+                # A companion's own automation is qualified by its suite and is never loaded by a dependent: no smoke.
+                [void]$selected.Add($Matches.group)
+                $reasons.Add([pscustomobject]@{Input=$path;Package=$null;Project=$null;Companion=$Matches.group;Action='full';Reason='CompanionAutomationChanged'})
             }elseif($path -ceq '.github/workflows/distribution-ci.yml'){
                 $distribution=$true
             }elseif($path -ceq '.github/workflows/tooling-component-ci.yml'){

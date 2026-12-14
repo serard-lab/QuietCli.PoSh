@@ -24,13 +24,14 @@ BeforeAll {
     $pr={param([long]$Number,[string]$Head,[string]$Oid,[string]$Base='develop',[AllowNull()][string]$MergedAt='2026-11-18T10:00:00Z',[bool]$Fork=$false)
         [ordered]@{number=$Number;headRefName=$Head;headRefOid=$Oid;baseRefName=$Base;mergedAt=$MergedAt;isCrossRepository=$Fork}
     }
-    # One fixture per test: every rule of the policy has a branch, and the work clone is on a merged branch.
-    $newFixture={param([string]$Label)
-        $root=[IO.Path]::Combine($TestDrive,$Label)
-        $fixture=@{Root=$root;Origin=[IO.Path]::Combine($root,'origin.git');Work=[IO.Path]::Combine($root,'work');Prs=[IO.Path]::Combine($root,'prs.json')}
-        [void][IO.Directory]::CreateDirectory($root)
-        $null=& $git $root @('init','-q','--bare','-b','develop',$fixture.Origin)
-        $null=& $git $root @('init','-q','-b','develop',$fixture.Work)
+    # Every rule of the policy has a branch, and the work clone is on a merged branch. The repositories are built once;
+    # each test gets its own copy.
+    $layout={param([string]$Root)@{Root=$Root;Origin=[IO.Path]::Combine($Root,'origin.git');Work=[IO.Path]::Combine($Root,'work');Prs=[IO.Path]::Combine($Root,'prs.json')}}
+    $buildTemplate={param([string]$Root)
+        $fixture=& $layout $Root
+        [void][IO.Directory]::CreateDirectory($Root)
+        $null=& $git $Root @('init','-q','--bare','-b','develop',$fixture.Origin)
+        $null=& $git $Root @('init','-q','-b','develop',$fixture.Work)
         foreach($setting in @(@('user.name','quiet-test'),@('user.email','quiet-test@invalid'),@('commit.gpgsign','false'),@('core.autocrlf','false'))){
             $null=& $git $fixture.Work (@('config')+$setting)
         }
@@ -47,7 +48,6 @@ BeforeAll {
         $null=& $git $fixture.Work @('config','branch.feature/merged.remote','origin')
         $null=& $git $fixture.Work @('config','branch.feature/merged.merge','refs/heads/feature/merged')
         $null=& $git $fixture.Work @('switch','-q','feature/current')
-        $null=& $git $fixture.Work @('worktree','add','-q',[IO.Path]::Combine($root,'elsewhere'),'feature/elsewhere')
         $aheadParent=& $git $fixture.Work @('rev-parse','feature/ahead~1')
         $prs=@(
             & $pr 1 'feature/merged' $tips['feature/merged']
@@ -63,7 +63,16 @@ BeforeAll {
             & $pr 10 'chore/no-pr' $tips['chore/no-pr'] -Base 'main'
         )
         $null=New-QuietTestFile $fixture.Prs (ConvertTo-Json -InputObject $prs -Depth 3)
-        $fixture.Tips=$tips
+        $tips
+    }
+    $template=[IO.Path]::Combine($TestDrive,'template')
+    $templateTips=& $buildTemplate $template
+    $newFixture={param([string]$Label)
+        $fixture=& $layout (Copy-QuietTestDirectory -Source $template -Destination ([IO.Path]::Combine($TestDrive,$Label)))
+        # The copied clone still names the template's origin; the worktree records absolute paths, so it is added here.
+        $null=& $git $fixture.Work @('remote','set-url','origin',$fixture.Origin)
+        $null=& $git $fixture.Work @('worktree','add','-q',[IO.Path]::Combine($fixture.Root,'elsewhere'),'feature/elsewhere')
+        $fixture.Tips=$templateTips
         $fixture
     }
     $run={param($Fixture,[string[]]$Arguments)
@@ -74,6 +83,13 @@ BeforeAll {
     }
     $branches={param($Fixture)@((& $git $Fixture.Work @('for-each-ref','--format=%(refname:short)','refs/heads/')).Split("`n")|Sort-Object)}
     $all=@('chore/in-base','chore/no-pr','develop','feature/ahead','feature/current','feature/elsewhere','feature/fork','feature/merged','fix/behind','fix/unknown-head','fix/unmerged','main')
+}
+
+AfterAll {
+    # Git writes its objects read-only on Windows, in the template and in its copies; clear the flag so TestDrive can be removed.
+    if([IO.Directory]::Exists($TestDrive)){
+        foreach($file in [IO.Directory]::EnumerateFiles($TestDrive,'*',[IO.SearchOption]::AllDirectories)){[IO.File]::SetAttributes($file,[IO.FileAttributes]::Normal)}
+    }
 }
 
 Describe 'Remove-QuietMergedBranches.ps1' {

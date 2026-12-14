@@ -18,6 +18,9 @@ pull_request or push recompute their own selective impact plan from the diff; wo
 workflow_dispatch only: companion names, as items or comma-separated, or all.
 .PARAMETER PullRequestBody
 Raw Markdown from a pull request, also accepted for a working-tree preview.
+.PARAMETER Draft
+pull_request only: the pull request is a draft. The plan explains every selection, but its outputs start no campaign:
+only the plan, the source checks and the layout tests run until the pull request is ready for review.
 .PARAMETER OutputPath
 GitHub job output file and standard report bundle.
 .PARAMETER MarkdownPath
@@ -37,6 +40,7 @@ param(
     [Parameter(ParameterSetName='Revision')][Alias('Event')][ValidateSet('pull_request','push','workflow_dispatch')][string]$processEvent='pull_request',
     [Parameter(ParameterSetName='Revision')][string[]]$Suite,
     [AllowNull()][AllowEmptyString()][string]$PullRequestBody,
+    [Parameter(ParameterSetName='Revision')][switch]$Draft,
     [AllowNull()][AllowEmptyString()][string]$OutputPath,
     [ValidateNotNullOrWhiteSpace()][string]$MarkdownPath,
     [switch]$AsObject,
@@ -53,6 +57,7 @@ if($dispatch -and $Base){throw 'CiImpactDispatchTakesNoBase'}
 if(!$dispatch -and !$Base){throw 'CiImpactBaseRequired'}
 if(!$dispatch -and $PSBoundParameters.ContainsKey('Suite')){throw 'CiImpactSuiteRequiresDispatch'}
 if($processEvent -cne 'pull_request' -and $PSBoundParameters.ContainsKey('PullRequestBody')){throw 'CiImpactBodyRequiresPullRequest'}
+if($processEvent -cne 'pull_request' -and $Draft){throw 'CiImpactDraftRequiresPullRequest'}
 $candidate=if($localPreview){'working-tree'}else{$Revision}
 $action=if($writeFiles -or $MarkdownPath){'Resolve changed suites and save the CI execution plan'}else{'Resolve changed suites'}
 if(!$PSCmdlet.ShouldProcess($candidate,$action)){return}
@@ -118,6 +123,12 @@ $rows=@(foreach($name in $plan.FullSuites){
     if($preview){$projects=@()}
     [ordered]@{suite=$name;solution_path=$runProfile[0].SolutionPath;source_path=$runProfile[0].SourcePath;test_path=$runProfile[0].TestPath;collect_performance=$runProfile[0].CollectPerformance;run_preview=$preview;build_projects_json=(ConvertTo-Json -InputObject @($projects) -Compress)}
 })
+# Every reusable call companions-ci.yml makes for this plan is validated here, once and before anything is written, by
+# the command the validation job of that call would run: the workflow then passes prevalidated and that job is skipped.
+$componentCheck=[IO.Path]::Combine($PSScriptRoot,'Invoke-ComponentCheck.ps1')
+foreach($call in Get-QuietCompanionsCiComponentChecks -Products $rows -SmokeSuites @($plan.SmokeSuites|Where-Object {$_}) -CompanionChecks @($plan.CompanionChecks|Where-Object {$_}) -Distribution:$plan.RunDistribution){
+    & $componentCheck -WorkspaceRoot $sourceTree @call -ValidateOnly -Confirm:$false
+}
 $values="suite=$($plan.Suite)`nrun_products=$($plan.RunProducts.ToString().ToLowerInvariant())`nrun_tooling=$(($scope -cne 'none').ToString().ToLowerInvariant())`n"
 # ReadyToRun also consumes Core. A renewal-only PR prepares every declared image chain.
 $imageSuites=@(@($plan.FullSuites)+$(if($plan.RunReadyToRun){'Core'}) | Where-Object {$_} | Sort-Object -Unique)
@@ -152,6 +163,14 @@ $outputs.tooling_requires_build=($scope -ceq 'full' -or $scriptSelection.Require
 $componentRequiresBuild=@($plan.CompanionChecks | Where-Object {$_ -and $_.campaign -cnotin @('mutation','profiled-mutation')}).Count -gt 0
 $outputs.run_shared_build=($plan.RunProducts -or $plan.SmokeSuites.Count -or $plan.RunDistribution -or $plan.RunReadyToRun -or $componentRequiresBuild -or
     $outputs.tooling_requires_build -ceq 'true').ToString().ToLowerInvariant()
+$outputs.draft=([bool]$Draft).ToString().ToLowerInvariant()
+$plan|Add-Member -NotePropertyName Draft -NotePropertyValue ([bool]$Draft)
+if($Draft){
+    # A draft still gets its plan, its source checks and its layout tests. Every campaign waits until the pull request
+    # is ready for review: the selection above stays in the report, only the outputs that start a job are turned off.
+    foreach($key in @('run_smokes','run_distribution','run_readytorun','run_companion_checks','renew_image_caches','run_shared_build')){$outputs[$key]='false'}
+    $values="suite=$($plan.Suite)`nrun_products=false`nrun_tooling=false`n"
+}
 if($localPreview -or $MarkdownPath){
     $plan|Add-Member -NotePropertyMembers ([ordered]@{
         RunScriptTooling=[bool]($scriptSelection.TestFiles.Count -or $scriptSelection.MutationTargets.Count)

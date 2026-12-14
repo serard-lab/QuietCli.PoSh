@@ -14,7 +14,7 @@ if (!$PSCmdlet.ShouldProcess($runnerPath, 'Run Vagrant fixture in a fresh PowerS
     return
 }
 
-& pwsh -NoLogo -File $runnerPath
+& pwsh -NoProfile -NoLogo -File $runnerPath
 if ($LASTEXITCODE -ne 0) {
     throw "VagrantFixtureProcessFailed: PowerShell exited with code $LASTEXITCODE."
 }

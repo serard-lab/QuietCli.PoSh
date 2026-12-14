@@ -1,8 +1,14 @@
 name: Select checksum-pinned production PowerShell
-description: Prepare the exact stable native host without changing profiles or machine installation.
+description: Prepare the exact stable native host, from a cached archive when there is one, without changing profiles or machine installation.
 runs:
   using: composite
   steps:
+    # On every runner OS: each Linux job otherwise downloads the archive again. Archives are named by their SHA-256
+    # and the script verifies that hash after a restore, so a hit only skips the download.
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .cache/powershell-hosts
+        key: serard-lab-quietcli-host-${{ runner.os }}-${{ runner.arch }}-stable-${{ hashFiles('build/powershell-hosts.lock.json') }}
     - name: Prepare the selected stable host
       shell: pwsh
       run: |

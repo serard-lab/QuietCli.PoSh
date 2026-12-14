@@ -20,7 +20,7 @@ if($Mode -eq 'CmdletOperations'){
     $protocolPath=[IO.Path]::Combine($root,'protocol.json')
     $protocolText=[IO.File]::ReadAllTextAsync($protocolPath,$utf8).GetAwaiter().GetResult()
     $operations=[ordered]@{
-        JoinPath={Join-Path $root 'protocol.json'}
+        JoinPath={[IO.Path]::Combine($root,'protocol.json')}
         GetContent={Get-Content -LiteralPath $protocolPath -Encoding utf8 -Raw}
         ConvertFromJson={ConvertFrom-Json -InputObject $protocolText}
         SetAlias={Set-Alias -Name quiet-diagnostic -Value Get-Module}
@@ -58,7 +58,7 @@ if($Mode -eq 'CmdletOperations'){
     $null=New-Module -Name QuietImportDiagnostic -ArgumentList $root,$Mode,$rows -ScriptBlock {
         param($root,$mode,$rows)
         foreach($name in @('Protocol','Invoke')){
-            $path=Join-Path $root "src/$name.ps1"
+            $path=[IO.Path]::Combine($root,"src/$name.ps1")
             $watch=[Diagnostics.Stopwatch]::StartNew()
             switch($mode){
                 Read {$null=[IO.File]::ReadAllTextAsync($path,[Text.Encoding]::UTF8).GetAwaiter().GetResult()}

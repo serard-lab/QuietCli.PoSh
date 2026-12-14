@@ -1,4 +1,33 @@
 #requires -Version 7.6
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'Ci.Process.psm1')) -DisableNameChecking -ErrorAction Stop
+function Start-QuietCiCompanionProcess {
+    <#
+    .SYNOPSIS
+    Starts one companion worker process with inherited streams (adapter replaced by test doubles).
+    .PARAMETER Runner
+    PowerShell executable.
+    .PARAMETER Arguments
+    Complete argument vector.
+    .PARAMETER WorkingDirectory
+    Checkout the worker runs from.
+    #>
+    param([string]$Runner,[string[]]$Arguments,[string]$WorkingDirectory)
+    Start-CiProcess -FilePath $Runner -ArgumentList $Arguments -WorkingDirectory $WorkingDirectory -Confirm:$false
+}
+function Get-QuietCiCompanionRunner {
+    <#
+    .SYNOPSIS
+    Returns the PowerShell executable of this host (adapter: each platform has its own name).
+    #>
+    [IO.Path]::Combine($PSHOME,$(if($IsWindows){'pwsh.exe'}else{'pwsh'}))
+}
+function Wait-QuietCiCompanionPoll {
+    <#
+    .SYNOPSIS
+    Pauses between two scheduler passes (adapter replaced by test doubles).
+    #>
+    [void][Threading.Tasks.Task]::Delay(100).GetAwaiter().GetResult()
+}
 function Read-QuietCiCompanionProgress {
     <#
     .SYNOPSIS
@@ -53,8 +82,8 @@ function Invoke-QuietCiCompanionWorkers {
         [ValidateRange(1,32)][int]$MaxConcurrency=2,[ValidateRange(1,7200)][int]$TimeoutSeconds=1800,
         [scriptblock]$OnProgress,[string]$WorkerPath=([IO.Path]::Combine($PSScriptRoot,'../Invoke-TestWorker.ps1')),[ValidateRange(0,32)][int]$WorkerBudget=0)
     if(!$PSCmdlet.ShouldProcess($WorkspaceRoot,'Run isolated companion suites after Core')){return}
-    if($null -eq $CoreSummary -or !$CoreSummary.PSObject.Properties['Failed'] -or $CoreSummary.Failed -ne 0 -or $CoreSummary.Partial -or $CoreSummary.Incomplete){throw 'CompanionFanoutRequiresSuccessfulCompleteCore'}
-Import-Module ([IO.Path]::Combine($PSScriptRoot,'Ci.Process.psm1')) -DisableNameChecking -ErrorAction Stop
+    # CoreSummary is mandatory: parameter binding already refuses null.
+    if(!$CoreSummary.PSObject.Properties['Failed'] -or $CoreSummary.Failed -ne 0 -or $CoreSummary.Partial -or $CoreSummary.Incomplete){throw 'CompanionFanoutRequiresSuccessfulCompleteCore'}
     $names=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach($selection in $Selections){
         if($selection.Name -cnotmatch '\A[A-Z][A-Za-z0-9]*\z' -or $selection.Name -ieq 'Core' -or !$names.Add($selection.Name)){throw 'CompanionWorkerSelectionInvalid'}
@@ -67,19 +96,19 @@ Import-Module ([IO.Path]::Combine($PSScriptRoot,'Ci.Process.psm1')) -DisableName
     foreach($selection in $Selections){$pending.Enqueue($selection)}
     $active=[Collections.Generic.List[object]]::new()
     $completed=[Collections.Generic.List[object]]::new()
-    $runner=[IO.Path]::Combine($PSHOME,$(if($IsWindows){'pwsh.exe'}else{'pwsh'}))
+    $runner=Get-QuietCiCompanionRunner
     try{
-        while($pending.Count -or $active.Count){
+        while($true){
             while($pending.Count -and $active.Count -lt $MaxConcurrency){
                 $selection=$pending.Dequeue()
                 $directory=[IO.Path]::Combine($RunDirectory,('companions/'+$selection.Name))
                 if(Test-Path -LiteralPath $directory){throw 'CompanionWorkerDirectoryExists'}
                 [void][IO.Directory]::CreateDirectory($directory)
                 # Streams remain inherited: no automatic capture, spool or business-output history.
-                $arguments=@('-File',$WorkerPath,'-WorkspaceRoot',$WorkspaceRoot,'-RunDirectory',$directory,'-Suite',$selection.Name,'-MaxConcurrency',[string]$internalConcurrency)
+                $arguments=@('-NoProfile','-File',$WorkerPath,'-WorkspaceRoot',$WorkspaceRoot,'-RunDirectory',$directory,'-Suite',$selection.Name,'-MaxConcurrency',[string]$internalConcurrency)
                 if($SkipTty){$arguments+='-SkipTty'}
                 if($ExpectedRuntimeIdentifier){$arguments+=@('-ExpectedRuntimeIdentifier',$ExpectedRuntimeIdentifier)}
-                $process=Start-CiProcess -FilePath $runner -ArgumentList $arguments -WorkingDirectory $WorkspaceRoot -Confirm:$false
+                $process=Start-QuietCiCompanionProcess -Runner $runner -Arguments $arguments -WorkingDirectory $WorkspaceRoot
                 $active.Add([pscustomobject]@{Name=$selection.Name;Directory=$directory;Process=$process;Started=[DateTimeOffset]::UtcNow;Receipts=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal);CaseStates=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)})
             }
             foreach($worker in @($active.ToArray())){
@@ -101,12 +130,14 @@ Import-Module ([IO.Path]::Combine($PSScriptRoot,'Ci.Process.psm1')) -DisableName
                 }
                 $null=& $OnProgress $passed $failed
             }
-            if($active.Count){[void][Threading.Tasks.Task]::Delay(100).GetAwaiter().GetResult()}
+            if(!$pending.Count -and !$active.Count){break}
+            Wait-QuietCiCompanionPoll
         }
         # Preserve declarative suite order independently of completion order.
         foreach($selection in $Selections){($completed|Where-Object Name -CEQ $selection.Name).Summary}
     }finally{
-        foreach($worker in $active){try{if(!$worker.Process.HasExited){$worker.Process.Kill($true);$worker.Process.WaitForExit()}}finally{$worker.Process.Dispose()}}
+        # Kill does nothing for a worker that already exited.
+        foreach($worker in $active){try{$worker.Process.Kill($true);$worker.Process.WaitForExit()}finally{$worker.Process.Dispose()}}
     }
 }
 Export-ModuleMember -Function Invoke-QuietCiCompanionWorkers

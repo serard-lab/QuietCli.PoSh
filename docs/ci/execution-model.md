@@ -34,7 +34,7 @@ GitHub direct execution has no desktop monitor or extra local supervision proces
 
 ## Linux selection
 
-[Select-GitHubCiMatrix](../scripts/Select-GitHubCiMatrix.md) saves selection atomically, creating missing parents. Its matrices are disjoint and cover four native targets. Selection failure/cancellation blocks execution; a skipped PR image producer does not implicitly skip tests.
+[Select-GitHubCiMatrix](../scripts/Select-GitHubCiMatrix.md) saves selection atomically, creating missing parents. Its matrices are disjoint and cover four native targets. With `-TargetsOnly` it writes those targets alone, for the image and report jobs. Selection failure/cancellation blocks execution; a skipped PR image producer does not implicitly skip tests.
 
 ```mermaid
 flowchart TD

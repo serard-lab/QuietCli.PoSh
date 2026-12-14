@@ -57,7 +57,7 @@ See [the complete review](../preview-support.md) for orchestration guards, deleg
 
 ## Explicit library dependencies
 
-Copy-QuietRuntimeProbeInputs -ScriptsRoot <scripts> -Destination <owned directory> stages exactly the probe entry point and six library files under their original lib paths, including `TextLines.psm1`, which `Probe-ContainerRuntime.psm1` imports for its LF normalization. It supports standard WhatIf/Confirm, validates all source files before copying, and includes BinaryHeaders without staging product assemblies or private configuration. The orchestration library uses this helper; the Tooling regression checks no-write preview, exact membership and hashes.
+Copy-QuietRuntimeProbeInputs -ScriptsRoot <scripts> -Destination <owned directory> stages exactly the probe entry point, its library closure (`Probe-ContainerRuntime.psm1`, `BinaryHeaders.psm1`, `TextLines.psm1`) and this module, which the host re-imports from the stage to analyse the staged evidence, under their original lib paths. It supports standard WhatIf/Confirm, validates all source files before copying, and stages no product assemblies or private configuration. The orchestration library uses this helper. [`unit/lib/RuntimeDiagnosis.Tests.ps1`](../../../test/scripts/unit/lib/RuntimeDiagnosis.Tests.ps1) checks no-write preview, exact membership and hashes, and parses every staged file to fail when one imports a library that is not staged. That last check guards the defect fixed here: the stage once omitted `WorkspaceLayout.psm1`, imported through `RuntimeTargets.psm1`, so the probe could not load inside the container.
 
 <!-- credits:begin -->
 ## Credits

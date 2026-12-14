@@ -17,7 +17,7 @@ BeforeAll {
         foreach($group in @($Rows|Group-Object {$_.Shard})){
             $targets=@($group.Group|ForEach-Object {& $entryOf $_.Name $_.Break $(if($_.ContainsKey('Score')){$_.Score}else{100}) 4 $(if($_.ContainsKey('Cached')){$_.Cached}else{0})})
             $report=[ordered]@{SchemaVersion=1;Seed=7;Passed=(@($targets|Where-Object {!$_.Passed}).Count -eq 0);Targets=$targets}
-            $null=New-QuietTestFile ([IO.Path]::Combine($root,'quietcli-script-mutation-shard'+$group.Name,'report.json')) ($report|ConvertTo-Json -Depth 6)
+            $null=New-QuietTestFile ([IO.Path]::Combine($root,'serard-lab-quietcli-script-mutation-shard'+$group.Name,'report.json')) ($report|ConvertTo-Json -Depth 6)
         }
         $root
     }

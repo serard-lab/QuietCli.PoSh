@@ -8,10 +8,10 @@ function New-QuietGitRepositoryFixture {
     Isolated Git environment passed to every setup invocation.
     #>
     param([string]$Root,[hashtable]$Environment)
-    $path=Join-Path $Root ('repository-'+[guid]::NewGuid().ToString('N').Substring(0,8))
+    $path=[IO.Path]::Combine($Root,'repository-'+[guid]::NewGuid().ToString('N').Substring(0,8))
     [void][IO.Directory]::CreateDirectory($path)
     Invoke-GitFixture $path @('init','--initial-branch=main') $Environment
-    [void][IO.File]::WriteAllTextAsync((Join-Path $path 'file.txt'),"base`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+    [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($path,'file.txt'),"base`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
     Invoke-GitFixture $path @('add','file.txt') $Environment
     Invoke-GitFixture $path @('commit','-m','baseline') $Environment
     return $path
@@ -51,8 +51,8 @@ function Initialize-QuietPersistentConfiguration {
     $env:QUIETCLI_CONFIG_DIRECTORY=$Directory
     $file=New-QuietCliConfiguration -Confirm:$false
     $text=[IO.File]::ReadAllTextAsync($file.FullName,[Text.Encoding]::UTF8).GetAwaiter().GetResult()
-    $database=ConvertTo-Json (Join-Path $Directory 'gains.sqlite') -Compress
-    $recall=ConvertTo-Json (Join-Path $Directory 'recall') -Compress
+    $database=ConvertTo-Json ([IO.Path]::Combine($Directory,'gains.sqlite')) -Compress
+    $recall=ConvertTo-Json ([IO.Path]::Combine($Directory,'recall')) -Compress
     $text=[regex]::Replace($text,'(?m)^  database:.*$', [Text.RegularExpressions.MatchEvaluator]{param($match)'  database: '+$database})
     $text=[regex]::Replace($text,'(?m)^  root:.*$', [Text.RegularExpressions.MatchEvaluator]{param($match)'  root: '+$recall})
     [void][IO.File]::WriteAllTextAsync($file.FullName,$text,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()

@@ -52,9 +52,9 @@ function Test-QuietNuGetCacheLifecycle {
     Owned contract evidence directory.
     #>
     param([string]$WorkspaceRoot,[string]$RunDirectory)
-    $null=[Reflection.Assembly]::LoadFrom((Join-Path $WorkspaceRoot 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/yaml/YamlDotNet.dll'))
+    $null=[Reflection.Assembly]::LoadFrom([IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/yaml/YamlDotNet.dll'))
     $yaml=[YamlDotNet.Serialization.DeserializerBuilder]::new().Build()
-    $workflow=$yaml.Deserialize([IO.File]::ReadAllText((Join-Path $WorkspaceRoot '.github/workflows/ci.yml'),[Text.Encoding]::UTF8))
+    $workflow=$yaml.Deserialize([IO.File]::ReadAllText([IO.Path]::Combine($WorkspaceRoot,'.github/workflows/ci.yml'),[Text.Encoding]::UTF8))
     $baseline=Assert-QuietNuGetCacheLifecycle $workflow
     $serialized=$workflow|ConvertTo-Json -Depth 60 -Compress
     $restoreIndex=$baseline.RestoreIndex;$saveIndex=$baseline.SaveIndex
@@ -93,5 +93,5 @@ function Test-QuietNuGetCacheLifecycle {
         $rejected=$false;try{$null=Assert-QuietNuGetCacheLifecycle $candidate}catch{$rejected=$true}
         if(!$rejected){throw ('NuGetCacheWorkflowMutantSurvived: '+$damage)}
     }
-    Write-WorkspaceJson (Join-Path $RunDirectory 'nuget-cache-lifecycle.json') @{DecisionProperties=$properties;WorkflowMutantsRejected=$damages.Count;LateHashEvaluationRequired=$false;HostedContainerPostJobExecuted=$false}
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'nuget-cache-lifecycle.json')) @{DecisionProperties=$properties;WorkflowMutantsRejected=$damages.Count;LateHashEvaluationRequired=$false;HostedContainerPostJobExecuted=$false}
 }

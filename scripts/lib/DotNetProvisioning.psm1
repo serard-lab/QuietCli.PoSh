@@ -61,12 +61,14 @@ function Get-DotNetGlobalJsonPlan {
         if([IO.Path]::GetFileName($target) -cne 'global.json'){throw 'Targets must be exact global.json paths.'}
         $parent=Split-Path $target -Parent
         if(!(Test-Path -LiteralPath $parent -PathType Container)){throw "Missing target parent: $parent"}
-        $exists=Test-Path -LiteralPath $target -PathType Leaf
+        # Links are refused before the file test, so a directory link named global.json is refused as well.
+        $item=Get-Item -LiteralPath $target -Force -ErrorAction Ignore
+        if($item -and $item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'A global.json target cannot be a symbolic link.'}
+        $exists=$item -is [IO.FileInfo]
         if(!$exists -and !$Create){throw "Missing global.json; use -Create to create it: $target"}
         $original=$null
         $originalHash=$null
         if($exists) {
-            if((Get-Item -LiteralPath $target).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'A global.json target cannot be a symbolic link.'}
             $bytes=[IO.File]::ReadAllBytes($target)
             $originalHash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
             $original=[Text.UTF8Encoding]::new($false,$true).GetString($bytes).TrimStart([char]0xFEFF)
@@ -96,9 +98,9 @@ function Get-DotNetGlobalJsonPlan {
         if($SdkDirectory) {
             $relative=[IO.Path]::GetRelativePath($parent,$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($SdkDirectory)).Replace('\','/')
             if($sdk.Contains('paths') -and $sdk['paths'] -isnot [array]){throw 'sdk.paths must be a JSON array.'}
-            $oldPaths=if($sdk.Contains('paths')){@($sdk['paths'])}else{@()}
+            $oldPaths=@(if($sdk.Contains('paths')){$sdk['paths']})
             if(@($oldPaths|Where-Object {$_ -isnot [string]}).Count){throw 'sdk.paths must contain strings.'}
-            $sdk['paths']=@(@($relative)+@($oldPaths)+@('$host$')|Select-Object -Unique)
+            $sdk['paths']=[string[]]@(@($relative)+@($oldPaths)+@('$host$')|Select-Object -Unique)
         }
         $after=$data|ConvertTo-Json -Depth 64 -Compress
         [pscustomobject]@{Path=$target;Version=$Version;PreviousVersion=$previous;Changed=(!$exists -or $before -cne $after);
@@ -163,10 +165,10 @@ function Update-DotNetGlobalJson {
         [ValidateSet('patch','feature','minor','major','latestPatch','latestFeature','latestMinor','latestMajor','disable')][string]$RollForward,
         [string]$SdkDirectory,[string]$DotNetPath='dotnet',[switch]$SkipInstalledCheck,[switch]$Create,[switch]$AllowDowngrade,
         [string]$QuietCliRoot=([IO.Path]::Combine($PSScriptRoot,'../..')))
-    $planOptions=@{Path=$Path;Channel=$Channel;Preleases=$Preleases;Create=$Create;AllowDowngrade=$AllowDowngrade}
-    if($SdkDirectory){$planOptions.SdkDirectory=$SdkDirectory}
+    $planOptions=@{Path=$Path;Channel=$Channel;Preleases=$Preleases;Create=$Create;AllowDowngrade=$AllowDowngrade;SdkDirectory=$SdkDirectory}
     if($RollForward){$planOptions.RollForward=$RollForward}
-    $plans=if($Version){@(Get-DotNetGlobalJsonPlan @planOptions -Version $Version)}else{@()}
+    # An explicit version validates the whole batch offline, before the preview.
+    if($Version){$plans=@(Get-DotNetGlobalJsonPlan @planOptions -Version $Version)}
     if(!$PSCmdlet.ShouldProcess(($Path -join ', '),"Verify SDK $(if($Version){$Version}else{"latest eligible $Channel"}); back up and update global.json")) {
         foreach($target in $Path){[pscustomobject]@{Path=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($target);Version=$Version;Status='NotApplied';BackupPath=$null}}
         return
@@ -223,6 +225,22 @@ function Assert-DotNetInstalledPayload {
     foreach($name in $required) {
         if(!@($inventory.Runtime.Records|Where-Object {$_.Name -eq $name -and $_.Version -eq $RuntimeVersion}).Count){throw "Required runtime not verified: $name $RuntimeVersion"}
     }
+}
+
+function Remove-DotNetSdkStaging {
+    <#
+    .SYNOPSIS
+    Removes one installation staging directory, refusing any path that is not a direct .staging-<guid> child of the root.
+    .PARAMETER Root
+    Normalized installation root that owns the staging directory.
+    .PARAMETER Staging
+    Staging directory to remove; an already absent directory is accepted.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Root,[Parameter(Mandatory)][string]$Staging)
+    $resolved=[IO.Path]::GetFullPath($Staging)
+    if((Split-Path $resolved -Parent) -ne $Root -or (Split-Path $resolved -Leaf) -notmatch '^\.staging-[a-f0-9]{32}$'){throw 'Unsafe staging cleanup target.'}
+    if(Test-Path -LiteralPath $resolved){Remove-Item -LiteralPath $resolved -Recurse -Force}
 }
 
 function Resolve-DotNetContainerRuntime {
@@ -338,9 +356,7 @@ function Install-DotNetEnvironment {
         }
         finally {
             Write-Progress -Activity '.NET SDK installation' -Completed
-            $resolved=[IO.Path]::GetFullPath($staging)
-            if((Split-Path $resolved -Parent) -ne $root -or (Split-Path $resolved -Leaf) -notmatch '^\.staging-[a-f0-9]{32}$'){throw 'Unsafe staging cleanup target.'}
-            if(Test-Path -LiteralPath $resolved){Remove-Item -LiteralPath $resolved -Recurse -Force}
+            Remove-DotNetSdkStaging -Root $root -Staging $staging
         }
     }
     $images=@()

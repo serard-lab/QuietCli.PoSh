@@ -15,7 +15,7 @@ function Invoke-QuietDistributionTests {
     $distributionRoot=$PSScriptRoot
     & (Get-Module FrenchExDev2.QuietCli.Core.Tests.PoSh) {
         param($WorkspaceRoot,$RunDirectory,$OnProgress,$distributionRoot)
-        . (Join-Path $distributionRoot 'Cases.ps1')
+        . ([IO.Path]::Combine($distributionRoot,'Cases.ps1'))
         $galleryEvidence=[Collections.Generic.List[object]]::new()
         $cases=[ordered]@{}
         $cases['all six embedded engines have matching native and managed architectures']={Test-QuietEmbeddedDistributions $WorkspaceRoot $RunDirectory}
@@ -27,11 +27,11 @@ function Invoke-QuietDistributionTests {
             'Recall companion development tools work in source-free packages'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess','EngineState')}
         }
         Assert-QuietTestCaseMetadata -CaseNames @($cases.Keys) -Metadata $caseMetadata
-        $policy=Get-QuietTestExecutionPolicy -ManifestPath (Join-Path $distributionRoot 'FrenchExDev2.QuietCli.Distribution.Tests.PoSh.psd1') -CaseNames @($cases.Keys)
+        $policy=Get-QuietTestExecutionPolicy -ManifestPath ([IO.Path]::Combine($distributionRoot,'FrenchExDev2.QuietCli.Distribution.Tests.PoSh.psd1')) -CaseNames @($cases.Keys)
         $selected=@($cases.Keys|Where-Object {!$env:QUIETCLI_TEST_CASE -or $_ -like $env:QUIETCLI_TEST_CASE})
         $plan=Get-QuietTestExecutionPlan -CaseNames $selected -Policy $policy -MaxConcurrency 1
         if(@($plan.Stages|Where-Object Mode -CNE Ordered).Count){throw 'DistributionExecutionMustRemainOrdered'}
-        Write-WorkspaceJson (Join-Path $RunDirectory 'distribution-execution-plan.json') $plan
+        Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'distribution-execution-plan.json')) $plan
         $results=[Collections.Generic.List[object]]::new();$passed=0;$failed=0;$stoppedAt=$null
         foreach($name in $selected){
             if($stoppedAt){continue}

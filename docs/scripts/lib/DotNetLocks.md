@@ -45,8 +45,15 @@ per-file replacement. Import itself performs no business I/O.
   remain unqualified until package compatibility and real image execution are tested.
 - :210 edits only validated runtime property spans. DTDs, links, out-of-root files,
   unresolved/ambiguous framework conditions and implicit downgrades are rejected.
+- :240 discovers `.csproj`/`.props` files through a recursive `DirectoryInfo` enumeration:
+  hidden entries are included, generated/tool directories are pruned, and any reparse point
+  (junction or symbolic link) fails the plan instead of being followed. Recursion depth is
+  bounded by the source tree depth.
 - Offline Locks fixtures cover real files/hashes and byte-digest checks with stubbed metadata,
-  deterministic XML properties, malformed inputs and assertion-killed mutants. Internal workspace
+  deterministic XML properties, malformed inputs and assertion-killed mutants (target
+  `DotNetLocks` in `test/scripts/mutation.targets.psd1`, Break 100; the BOM flag of a
+  decoding-only `UTF8Encoding`, an empty reader-dispose block and the Windows-only
+  `$IsWindows`/ordinal-comparison branches are documented equivalents). Internal workspace
   source-lock labels are not generated; SDK/runtime source declarations remain authoritative.
 
 ## Verdict

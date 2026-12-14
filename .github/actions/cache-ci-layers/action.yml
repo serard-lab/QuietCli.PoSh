@@ -35,7 +35,7 @@ runs:
       with:
         path: .cache/ci-buildkit
         key: ${{ inputs.key }}
-        restore-keys: quietcli-buildkit-v2-${{ inputs.rid }}-
+        restore-keys: serard-lab-quietcli-buildkit-v2-${{ inputs.rid }}-
     - name: Enable the checkout-owned intermediate cache
       id: enable
       if: inputs.mode == 'restore'

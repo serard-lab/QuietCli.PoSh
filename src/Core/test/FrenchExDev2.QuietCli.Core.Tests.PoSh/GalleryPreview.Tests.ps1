@@ -50,35 +50,35 @@ function Invoke-QuietGalleryPreviewTests {
     Existing visible-monitor progress callback.
     #>
     param([string]$WorkspaceRoot,[string]$RunDirectory,[switch]$Mutation,[scriptblock]$OnProgress)
-    Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/Common.psm1') -DisableNameChecking -ErrorAction Stop
-    Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/Gallery.psm1')
-    $previewRoot=Join-Path $RunDirectory 'gallery-preview';[void][IO.Directory]::CreateDirectory($previewRoot)
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/Common.psm1')) -DisableNameChecking -ErrorAction Stop
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/Gallery.psm1'))
+    $previewRoot=[IO.Path]::Combine($RunDirectory,'gallery-preview');[void][IO.Directory]::CreateDirectory($previewRoot)
     $cases=[ordered]@{};$results=[Collections.Generic.List[object]]::new();$mutants=[Collections.Generic.List[object]]::new()
     $identityEvidence=[Collections.Generic.List[object]]::new()
     $cases['GitHub releases publish exact Gallery assets after tag-bound draft verification']={
-        . (Join-Path $WorkspaceRoot 'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/GitHubRelease.Tests.ps1')
+        . ([IO.Path]::Combine($WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/GitHubRelease.Tests.ps1'))
         Test-QuietGitHubReleaseLifecycle -WorkspaceRoot $WorkspaceRoot -RunDirectory $previewRoot
     }
     $cases['public QuietCli staging preserves sources and rejects executable manifests']={
-        . (Join-Path $WorkspaceRoot 'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/GalleryIdentity.Tests.ps1')
+        . ([IO.Path]::Combine($WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/GalleryIdentity.Tests.ps1'))
         $identity=Invoke-QuietGalleryIdentityTests -RunDirectory $previewRoot -Mutation:$Mutation
         $identityEvidence.Add($identity)
         foreach($mutant in $identity.Mutations){$mutants.Add($mutant)}
     }
     $cases['timestamp preview tags preserve manifest versions and enforce local creation boundaries']={
-        . (Join-Path $WorkspaceRoot 'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/PreviewTag.Tests.ps1')
+        . ([IO.Path]::Combine($WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/PreviewTag.Tests.ps1'))
         Invoke-QuietPreviewTagTests -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory -Mutation:$Mutation
     }
     $cases['preview identities have deterministic ordering, uniqueness and strict generated boundaries']={
         Test-QuietPreviewVersionProperties -Create (Get-Command New-QuietGalleryPreviewVersion)
     }
     $cases['qualified preview checkpoints remain publishable when develop advances']={
-        $directory=Join-Path $previewRoot 'checkpoint';[void][IO.Directory]::CreateDirectory($directory)
-        $script=Join-Path $WorkspaceRoot 'scripts/Assert-GalleryCheckpoint.ps1'
+        $directory=[IO.Path]::Combine($previewRoot,'checkpoint');[void][IO.Directory]::CreateDirectory($directory)
+        $script=[IO.Path]::Combine($WorkspaceRoot,'scripts/Assert-GalleryCheckpoint.ps1')
         $revision='a'*40;$version='0.2.0-preview00000042a0001'
         $preview=@{SourceRevision=$revision;QualifiedRevision=$revision;Version=$version}
-        Write-WorkspaceJson (Join-Path $directory preview.json) $preview
-        Write-WorkspaceJson (Join-Path $directory package-set.json) @{Version=$version}
+        Write-WorkspaceJson ([IO.Path]::Combine($directory,'preview.json')) $preview
+        Write-WorkspaceJson ([IO.Path]::Combine($directory,'package-set.json')) @{Version=$version}
         $previous=$env:GITHUB_SHA
         try{
             foreach($index in 1..64){
@@ -89,28 +89,28 @@ function Invoke-QuietGalleryPreviewTests {
         }finally{$env:GITHUB_SHA=$previous}
         foreach($field in @('SourceRevision','QualifiedRevision','Version')){
             $damaged=$preview.Clone();$damaged[$field]='mismatch'
-            Write-WorkspaceJson (Join-Path $directory preview.json) $damaged
+            Write-WorkspaceJson ([IO.Path]::Combine($directory,'preview.json')) $damaged
             $rejected=$false;try{$null=& $script -PackageDirectory $directory -QualifiedRevision $revision -Version $version}catch{$rejected=$true}
             if(!$rejected){throw 'WrongGalleryCheckpointAccepted'}
         }
         foreach($bad in @('[]','[{},{}]','null','{"broken":')){
-            [void][IO.File]::WriteAllTextAsync((Join-Path $directory preview.json),$bad,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+            [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($directory,'preview.json'),$bad,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
             $rejected=$false;try{$null=& $script -PackageDirectory $directory -QualifiedRevision $revision -Version $version}catch{$rejected=$true}
             if(!$rejected){throw 'MalformedGalleryCheckpointAccepted'}
         }
-        Write-WorkspaceJson (Join-Path $directory preview.json) $preview
+        Write-WorkspaceJson ([IO.Path]::Combine($directory,'preview.json')) $preview
         $source=[IO.File]::ReadAllText($script,[Text.Encoding]::UTF8)
         $mutant=[scriptblock]::Create($source.Replace("if(`$preview.SourceRevision -cne `$QualifiedRevision -or `$preview.QualifiedRevision -cne `$QualifiedRevision)",'if($false)'))
-        $damaged=$preview.Clone();$damaged.SourceRevision='b'*40;Write-WorkspaceJson (Join-Path $directory preview.json) $damaged
+        $damaged=$preview.Clone();$damaged.SourceRevision='b'*40;Write-WorkspaceJson ([IO.Path]::Combine($directory,'preview.json')) $damaged
         $accepted=$false;try{$null=& $mutant -PackageDirectory $directory -QualifiedRevision $revision -Version $version;$accepted=$true}catch{}
         if(!$accepted){throw 'GalleryCheckpointInvalidMutant'}
-        $workflow=[IO.File]::ReadAllText((Join-Path $WorkspaceRoot '.github/workflows/publish-psgallery.yml'),[Text.Encoding]::UTF8)
+        $workflow=[IO.File]::ReadAllText([IO.Path]::Combine($WorkspaceRoot,'.github/workflows/publish-psgallery.yml'),[Text.Encoding]::UTF8)
         if($workflow.Contains('/git/ref/heads/develop') -or $workflow.Contains('steps.current.outputs.allowed') -or !$workflow.Contains('Get-QuietReleasePlan.ps1')){throw 'GalleryPublicationStillDependsOnCurrentHead'}
-        Write-WorkspaceJson (Join-Path $directory campaign.json) @{BranchAdvanceProperties=64;DamagedFields=3;MalformedMetadata=4;MutantsKilled=1;ExternalPublication=$false}
+        Write-WorkspaceJson ([IO.Path]::Combine($directory,'campaign.json')) @{BranchAdvanceProperties=64;DamagedFields=3;MalformedMetadata=4;MutantsKilled=1;ExternalPublication=$false}
     }
     $cases['staged labels preserve numeric version, GUID, Unicode metadata and source bytes']={
-        $directory=Join-Path $previewRoot 'manifest';[void][IO.Directory]::CreateDirectory($directory)
-        $path=Join-Path $directory 'Sample.psd1';$module=Join-Path $directory 'Sample.psm1'
+        $directory=[IO.Path]::Combine($previewRoot,'manifest');[void][IO.Directory]::CreateDirectory($directory)
+        $path=[IO.Path]::Combine($directory,'Sample.psd1');$module=[IO.Path]::Combine($directory,'Sample.psm1')
         [void][IO.File]::WriteAllTextAsync($module,'Export-ModuleMember',[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
         $text="@{RootModule='Sample.psm1';ModuleVersion='2.3.4';GUID='36a6a091-2740-4a82-b834-4d61a0291507';Author='Test';Description='é 漢';PrivateData=@{PSData=@{Prerelease='preview';Tags=@('sample')}}}`n"
         [void][IO.File]::WriteAllTextAsync($path,$text,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
@@ -125,11 +125,11 @@ function Invoke-QuietGalleryPreviewTests {
         if($bytes[0] -eq 0xEF -or ([Text.UTF8Encoding]::new($false,$true).GetString($bytes)).Contains("`r")){throw 'StagedEncodingChanged'}
     }
     $cases['invalid preview counters, output boundaries and qualification identities fail before packaging']={
-        $scriptPath=Join-Path $WorkspaceRoot 'scripts/New-QuietPreviewPackage.ps1'
+        $scriptPath=[IO.Path]::Combine($WorkspaceRoot,'scripts/New-QuietPreviewPackage.ps1')
         foreach($options in @(
-            @{OutputDirectory=(Join-Path $previewRoot 'invalid-counter');BuildNumber='0'},
-            @{OutputDirectory=(Join-Path $WorkspaceRoot 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/unexpected-preview-output');BuildNumber='1'},
-            @{OutputDirectory=(Join-Path $previewRoot 'invalid-revision');BuildNumber='1';QualifiedRevision=('0'*40)}
+            @{OutputDirectory=[IO.Path]::Combine($previewRoot,'invalid-counter');BuildNumber='0'},
+            @{OutputDirectory=[IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/unexpected-preview-output');BuildNumber='1'},
+            @{OutputDirectory=[IO.Path]::Combine($previewRoot,'invalid-revision');BuildNumber='1';QualifiedRevision=('0'*40)}
         )){
             $rejected=$false;try{$null=& $scriptPath -WorkspaceRoot $WorkspaceRoot @options}catch{$rejected=$true}
             if(!$rejected -or [IO.Directory]::Exists($options.OutputDirectory)){throw 'InvalidPreviewCreatedPackages'}
@@ -142,16 +142,16 @@ function Invoke-QuietGalleryPreviewTests {
         $expectedVersion=[string]$sourceManifest.ModuleVersion+'-preview00000042a0003'
         $expectedSourceVersion=[string]$sourceManifest.ModuleVersion
         if($sourceManifest.PrivateData.PSData.ContainsKey('Prerelease') -and $sourceManifest.PrivateData.PSData.Prerelease){$expectedSourceVersion+='-'+$sourceManifest.PrivateData.PSData.Prerelease}
-        $prepared=& (Join-Path $WorkspaceRoot 'scripts/New-QuietPreviewPackage.ps1') -WorkspaceRoot $WorkspaceRoot -OutputDirectory (Join-Path $previewRoot 'packages') -BuildNumber 42 -Attempt 3
+        $prepared=& ([IO.Path]::Combine($WorkspaceRoot,'scripts/New-QuietPreviewPackage.ps1')) -WorkspaceRoot $WorkspaceRoot -OutputDirectory ([IO.Path]::Combine($previewRoot,'packages')) -BuildNumber 42 -Attempt 3
         if($prepared.Version -cne $expectedVersion -or $prepared.Published){throw 'PreparedPreviewIdentity'}
         for($i=0;$i -lt $sourceFiles.Count;$i++){if((Get-FileHash -LiteralPath $sourceFiles[$i]).Hash -cne $before[$i]){throw 'SourceManifestChanged'}}
-        $plan=Test-QuietGalleryPackageSet (Join-Path $previewRoot 'packages') -Version $prepared.Version
+        $plan=Test-QuietGalleryPackageSet ([IO.Path]::Combine($previewRoot,'packages')) -Version $prepared.Version
         if($plan.SourceVersion -cne $expectedSourceVersion){throw 'PreviewSourceVersionLost'}
-        $preview=Get-Content -LiteralPath (Join-Path $previewRoot 'packages/preview.json') -Raw -Encoding utf8|ConvertFrom-Json
-        $hasRepository=Test-Path -LiteralPath (Join-Path $WorkspaceRoot '.git')
+        $preview=Get-Content -LiteralPath ([IO.Path]::Combine($previewRoot,'packages/preview.json')) -Raw -Encoding utf8|ConvertFrom-Json
+        $hasRepository=Test-Path -LiteralPath ([IO.Path]::Combine($WorkspaceRoot,'.git'))
         if($preview.Published -or ($hasRepository -and $preview.SourceRevision -cnotmatch '^[a-f0-9]{40}\z') -or (!$hasRepository -and $null -ne $preview.SourceRevision)){throw 'PreviewProvenanceMissing'}
         foreach($package in $plan.Packages){
-            $zip=[IO.Compression.ZipFile]::OpenRead((Join-Path $previewRoot ('packages/'+$package.File)))
+            $zip=[IO.Compression.ZipFile]::OpenRead([IO.Path]::Combine($previewRoot,'packages/'+$package.File))
             try{
                 $entry=$zip.GetEntry($package.Module+'.psd1');$reader=[IO.StreamReader]::new($entry.Open(),[Text.UTF8Encoding]::new($false,$true))
                 try{$body=$reader.ReadToEndAsync().GetAwaiter().GetResult()}finally{$reader.Dispose()}
@@ -162,37 +162,37 @@ function Invoke-QuietGalleryPreviewTests {
         }
     }
     $cases['prepared previews import and execute from an isolated installation']={
-        $probe=Join-Path $WorkspaceRoot 'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/audit/Probe-GalleryInstall.ps1'
+        $probe=[IO.Path]::Combine($WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/audit/Probe-GalleryInstall.ps1')
         $capture=@{Report=$null;Lines=[Collections.Generic.Queue[object]]::new()}
-        $execution=Invoke-CiProcess -FilePath (Join-Path $PSHOME $(if($IsWindows){'pwsh.exe'}else{'pwsh'})) -WorkingDirectory $WorkspaceRoot -ArgumentList @('-NoProfile','-File',$probe,'-PackageDirectory',(Join-Path $previewRoot 'packages'),'-InstallationDirectory',(Join-Path $previewRoot 'installed')) -State $capture -OnOutput {
+        $execution=Invoke-CiProcess -FilePath ([IO.Path]::Combine($PSHOME,$(if($IsWindows){'pwsh.exe'}else{'pwsh'}))) -WorkingDirectory $WorkspaceRoot -ArgumentList @('-NoProfile','-File',$probe,'-PackageDirectory',([IO.Path]::Combine($previewRoot,'packages')),'-InstallationDirectory',([IO.Path]::Combine($previewRoot,'installed'))) -State $capture -OnOutput {
             param($line,$data)
             if($data.Lines.Count -ge 16){$null=$data.Lines.Dequeue()}
             $data.Lines.Enqueue(@{Stream=$line.Stream;Text=$line.Text.Substring(0,[Math]::Min(2048,$line.Text.Length))})
             if($line.Stream -eq 'stdout' -and $line.Text.StartsWith('{')){$data.Report=$line.Text|ConvertFrom-Json}
         }
-        $expected=Get-Content -LiteralPath (Join-Path $previewRoot 'packages/package-set.json') -Raw -Encoding utf8|ConvertFrom-Json
-        Write-WorkspaceJson (Join-Path $RunDirectory 'gallery-install-diagnostics.json') @{Outcome=$execution.Outcome;ExitCode=$execution.ExitCode;Lines=@($capture.Lines);Report=$capture.Report}
+        $expected=Get-Content -LiteralPath ([IO.Path]::Combine($previewRoot,'packages/package-set.json')) -Raw -Encoding utf8|ConvertFrom-Json
+        Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'gallery-install-diagnostics.json')) @{Outcome=$execution.Outcome;ExitCode=$execution.ExitCode;Lines=@($capture.Lines);Report=$capture.Report}
         if($execution.Outcome -cne 'Success' -or $capture.Report.ModuleName -cne $expected.Packages[0].Module -or !$capture.Report.GeneratedScript -or $capture.Report.ScaffoldDependency -cne $expected.Packages[0].Module -or $capture.Report.GitModuleLoaded -or $capture.Report.NativeExecution -cne 'Success' -or !$capture.Report.Installed -or $capture.Report.PackageVersion -cne $expected.Version){throw ('PreviewInstallationFailed: '+((@($capture.Lines)|ConvertTo-Json -Compress -Depth 3)))}
     }
     $cases['Git package keeps the Core dependency and imports compiled handlers from an isolated installation']={
-        $gitDirectory=Join-Path $previewRoot 'git-packages'
-        $prepared=& (Join-Path $WorkspaceRoot scripts/New-QuietGalleryPackage.ps1) -WorkspaceRoot $WorkspaceRoot -Module Git -OutputDirectory $gitDirectory
+        $gitDirectory=[IO.Path]::Combine($previewRoot,'git-packages')
+        $prepared=& ([IO.Path]::Combine($WorkspaceRoot,'scripts/New-QuietGalleryPackage.ps1')) -WorkspaceRoot $WorkspaceRoot -Module Git -OutputDirectory $gitDirectory
         if($prepared.Packages.Count -ne 1 -or $prepared.Packages[0].Module -cne 'FrenchExDev2.QuietCli.Git.PoSh'){throw 'IndependentGitPackageIdentityChanged'}
-        $probe=Join-Path $WorkspaceRoot 'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/audit/Probe-GalleryInstall.ps1'
+        $probe=[IO.Path]::Combine($WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/audit/Probe-GalleryInstall.ps1')
         $capture=@{Report=$null;Lines=[Collections.Generic.Queue[object]]::new()}
-        $execution=Invoke-CiProcess -FilePath (Join-Path $PSHOME $(if($IsWindows){'pwsh.exe'}else{'pwsh'})) -WorkingDirectory $WorkspaceRoot -ArgumentList @('-NoProfile','-File',$probe,'-PackageDirectory',(Join-Path $previewRoot packages),'-CompanionPackageDirectory',$gitDirectory,'-InstallationDirectory',(Join-Path $previewRoot git-installed)) -State $capture -OnOutput {
+        $execution=Invoke-CiProcess -FilePath ([IO.Path]::Combine($PSHOME,$(if($IsWindows){'pwsh.exe'}else{'pwsh'}))) -WorkingDirectory $WorkspaceRoot -ArgumentList @('-NoProfile','-File',$probe,'-PackageDirectory',([IO.Path]::Combine($previewRoot,'packages')),'-CompanionPackageDirectory',$gitDirectory,'-InstallationDirectory',([IO.Path]::Combine($previewRoot,'git-installed'))) -State $capture -OnOutput {
             param($line,$data)
             if($data.Lines.Count -ge 16){$null=$data.Lines.Dequeue()}
             $data.Lines.Enqueue(@{Stream=$line.Stream;Text=$line.Text.Substring(0,[Math]::Min(2048,$line.Text.Length))})
             if($line.Stream -eq 'stdout' -and $line.Text.StartsWith('{')){$data.Report=$line.Text|ConvertFrom-Json}
         }
-        Write-WorkspaceJson (Join-Path $RunDirectory git-gallery-install-diagnostics.json) @{Outcome=$execution.Outcome;ExitCode=$execution.ExitCode;Lines=@($capture.Lines);Report=$capture.Report}
+        Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'git-gallery-install-diagnostics.json')) @{Outcome=$execution.Outcome;ExitCode=$execution.ExitCode;Lines=@($capture.Lines);Report=$capture.Report}
         if($execution.Outcome -cne 'Success' -or !$capture.Report.GitModuleLoaded -or $capture.Report.GitNativeExecution -cne 'Success'){throw 'IndependentGitPackageInstallationFailed'}
-        Import-Module (Join-Path $WorkspaceRoot scripts/lib/GalleryRelease.psm1)
+        Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/GalleryRelease.psm1'))
         $targets=@(Select-QuietGalleryReleaseTargets $WorkspaceRoot -Module Core,Git)
         $tags=@($targets|ForEach-Object {$_.Module+'/v'+$_.Version})
-        $options=@{WorkspaceRoot=$WorkspaceRoot;ReleaseTagsJson=($tags|ConvertTo-Json -Compress -AsArray);TriggerTag=$tags[0];Revision=('a'*40);PackageDirectory=(Join-Path $previewRoot release-batch)}
-        $operator=Join-Path $WorkspaceRoot scripts/Invoke-QuietGalleryRelease.ps1
+        $options=@{WorkspaceRoot=$WorkspaceRoot;ReleaseTagsJson=($tags|ConvertTo-Json -Compress -AsArray);TriggerTag=$tags[0];Revision=('a'*40);PackageDirectory=[IO.Path]::Combine($previewRoot,'release-batch')}
+        $operator=[IO.Path]::Combine($WorkspaceRoot,'scripts/Invoke-QuietGalleryRelease.ps1')
         $null=& $operator @options -Operation Prepare -WhatIf
         if(Test-Path -LiteralPath $options.PackageDirectory){throw 'GalleryBatchPreviewWroteOutput'}
         $null=& $operator @options -Operation Prepare -Confirm:$false
@@ -223,7 +223,7 @@ function Invoke-QuietGalleryPreviewTests {
         Set-Alias Get-PSResourceRepository Get-BatchFixtureRepository -Scope Local
         Set-Alias Get-QuietGalleryRemoteIdentity Get-BatchFixtureIdentity -Scope Local
         Set-Alias Publish-PSResource Send-BatchFixturePublication -Scope Local
-        $archive=Get-ChildItem -LiteralPath (Join-Path $options.PackageDirectory $targets[-1].Module) -Filter '*.nupkg'|Select-Object -First 1
+        $archive=Get-ChildItem -LiteralPath ([IO.Path]::Combine($options.PackageDirectory,$targets[-1].Module)) -Filter '*.nupkg'|Select-Object -First 1
         $original=[IO.File]::ReadAllBytes($archive.FullName);$savedKey=$env:PSGALLERY_API_KEY
         try{
             $env:PSGALLERY_API_KEY='non-secret-fixture'
@@ -266,16 +266,16 @@ function Invoke-QuietGalleryPreviewTests {
         $savedKey=$env:PSGALLERY_API_KEY
         try{
             $env:PSGALLERY_API_KEY='non-secret-fixture'
-            $expected=Get-Content -LiteralPath (Join-Path $previewRoot 'packages/package-set.json') -Raw -Encoding utf8|ConvertFrom-Json
-            $publication=& (Join-Path $WorkspaceRoot 'scripts/Publish-QuietGallery.ps1') -PackageDirectory (Join-Path $previewRoot 'packages') -Version $expected.Version -Confirm:$false
+            $expected=Get-Content -LiteralPath ([IO.Path]::Combine($previewRoot,'packages/package-set.json')) -Raw -Encoding utf8|ConvertFrom-Json
+            $publication=& ([IO.Path]::Combine($WorkspaceRoot,'scripts/Publish-QuietGallery.ps1')) -PackageDirectory ([IO.Path]::Combine($previewRoot,'packages')) -Version $expected.Version -Confirm:$false
             if($publication.State -cne 'Published' -or $previewPublicationCalls.Count -ne 1){throw 'PreviewPublicationFixtureFailed'}
         }finally{$env:PSGALLERY_API_KEY=$savedKey}
     }
     $cases['public package validation rejects Git and unexpected archives before any network or credential use']={
-        $directory=Join-Path $previewRoot 'packages'
-        $path=Join-Path $directory 'package-set.json'
+        $directory=[IO.Path]::Combine($previewRoot,'packages')
+        $path=[IO.Path]::Combine($directory,'package-set.json')
         $original=[IO.File]::ReadAllTextAsync($path,[Text.Encoding]::UTF8).GetAwaiter().GetResult()
-        $extra=Join-Path $directory 'FrenchExDev2.QuietCli.Git.PoSh.fixture.nupkg'
+        $extra=[IO.Path]::Combine($directory,'FrenchExDev2.QuietCli.Git.PoSh.fixture.nupkg')
         try{
             foreach($variant in @('extra-archive','git-identity','source-identity','extra-plan-entry')){
                 $plan=$original|ConvertFrom-Json
@@ -285,7 +285,7 @@ function Invoke-QuietGalleryPreviewTests {
                 else{$plan.Packages+=@{Module='FrenchExDev2.QuietCli.Git.PoSh';File='forbidden.nupkg'}}
                 Write-WorkspaceJson $path $plan
                 $rejected=$false
-                try{$null=& (Join-Path $WorkspaceRoot 'scripts/Publish-QuietGallery.ps1') -PackageDirectory $directory -Version $plan.Version -ValidateOnly}catch{$rejected=$_.Exception.Message -in @('GalleryPackageSetInvalid','GalleryPackageIdentityInvalid')}
+                try{$null=& ([IO.Path]::Combine($WorkspaceRoot,'scripts/Publish-QuietGallery.ps1')) -PackageDirectory $directory -Version $plan.Version -ValidateOnly}catch{$rejected=$_.Exception.Message -in @('GalleryPackageSetInvalid','GalleryPackageIdentityInvalid')}
                 if(!$rejected){throw ('GitPublicationWasNotRejected: '+$variant)}
                 if(Test-Path -LiteralPath $extra){Remove-Item -LiteralPath $extra}
             }
@@ -296,14 +296,14 @@ function Invoke-QuietGalleryPreviewTests {
     }
     if($Mutation){
         $cases['compiled module identity mutations are detected without changing source projects']={
-            . (Join-Path $WorkspaceRoot 'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/ConfigurationDelivery.Mutation.ps1')
-            $directory=Join-Path $previewRoot 'compiled-identity';[void][IO.Directory]::CreateDirectory($directory)
+            . ([IO.Path]::Combine($WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/ConfigurationDelivery.Mutation.ps1'))
+            $directory=[IO.Path]::Combine($previewRoot,'compiled-identity');[void][IO.Directory]::CreateDirectory($directory)
             $compiled=Invoke-QuietConfigurationDeliveryEngine -WorkspaceRoot $WorkspaceRoot -RunDirectory $directory -Mutation -MutationName @('module-session-identity','module-session-validation','script-module-identity','scaffold-module-identity')
-            Write-WorkspaceJson (Join-Path $directory 'summary.json') $compiled
+            Write-WorkspaceJson ([IO.Path]::Combine($directory,'summary.json')) $compiled
             if($compiled.Failed -or $compiled.Mutations.Count -ne 4 -or @($compiled.Mutations|Where-Object State -CNE Killed).Count){throw 'CompiledModuleIdentityMutationFailed'}
         }
         $cases['version mutations are all detected by independent examples, properties and malformed inputs']={
-            $path=Join-Path $WorkspaceRoot 'scripts/lib/Gallery.psm1';$source=[IO.File]::ReadAllTextAsync($path,[Text.Encoding]::UTF8).GetAwaiter().GetResult()
+            $path=[IO.Path]::Combine($WorkspaceRoot,'scripts/lib/Gallery.psm1');$source=[IO.File]::ReadAllTextAsync($path,[Text.Encoding]::UTF8).GetAwaiter().GetResult()
             $source=[regex]::Replace($source,'(?m)^Export-ModuleMember[^\r\n]*$','')
             $catalogue=@(
                 @{Name='build-minimum';From='$build -lt 1';To='$build -lt 0'},
@@ -330,7 +330,7 @@ function Invoke-QuietGalleryPreviewTests {
                 }
                 $mutants.Add([pscustomobject]@{Name=$mutant.Name;Outcome=$outcome;Error=$message})
             }
-            Write-WorkspaceJson (Join-Path $previewRoot 'mutations.json') @{Seed=82719;Iterations=64;Results=$mutants.ToArray()}
+            Write-WorkspaceJson ([IO.Path]::Combine($previewRoot,'mutations.json')) @{Seed=82719;Iterations=64;Results=$mutants.ToArray()}
             if(@($mutants|Where-Object Outcome -CNE Killed).Count){throw 'PreviewMutationQualificationFailed'}
         }
     }
@@ -342,6 +342,6 @@ function Invoke-QuietGalleryPreviewTests {
         if($OnProgress){$null=& $OnProgress $entry.Key $state $passed $failed}
     }
     $summary=[pscustomobject]@{Project='GalleryPreview';Passed=$passed;Failed=$failed;Seed=82719;GeneratedInputs=128;PublicIdentity=$identityEvidence.ToArray();Cases=$results.ToArray();Mutations=$mutants.ToArray();ExternalPublication=$false}
-    Write-WorkspaceJson (Join-Path $previewRoot 'summary.json') $summary
+    Write-WorkspaceJson ([IO.Path]::Combine($previewRoot,'summary.json')) $summary
     return $summary
 }

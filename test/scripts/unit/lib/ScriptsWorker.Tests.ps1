@@ -1,7 +1,15 @@
 #requires -Version 7.6
 BeforeAll {
     Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','TestWorkspace.psm1')) -DisableNameChecking -ErrorAction Stop
-    $null=Import-QuietTestLibrary -Name 'ScriptsWorker'
+    $script:module=Import-QuietTestLibrary -Name 'ScriptsWorker'
+    # The mutation worker loads its own ScriptsWorker, so doubles replace adapters inside the imported module itself.
+    $script:replace={param([string]$Name,[scriptblock]$Body) & $script:module {param($Name,$Body) if(!$script:originals){$script:originals=@{}}; if(!$script:originals.ContainsKey($Name)){$script:originals[$Name]=(Get-Item -LiteralPath ('Function:'+$Name)).ScriptBlock}; Set-Item -LiteralPath ('Function:script:'+$Name) -Value $Body} $Name $Body}
+    # Starts only a worker (-EncodedCommand) and records anything else, the monitor included. Keying on the worker rather
+    # than on the monitor means that a mutant that opens the monitor of a headless run, or breaks the monitor options,
+    # never starts a real window that outlives the test and holds its files.
+    $script:started=[Collections.Generic.List[hashtable]]::new()
+    $script:safeStart={param([hashtable]$Options) if ($Options.ArgumentList -ccontains '-EncodedCommand') { return Start-Process @Options } $script:started.Add($Options)}
+    $script:restore={& $script:module {if($script:originals){foreach($entry in @($script:originals.GetEnumerator())){Set-Item -LiteralPath ('Function:script:'+$entry.Key) -Value $entry.Value}; $script:originals=@{}}}}
     # A worker module in the test drive, so the real hidden pwsh worker runs a known function; the quote checks path escaping.
     $script:workerModule=New-QuietTestFile ([IO.Path]::Combine($TestDrive,"worker's lib",'Fake.Worker.psm1')) @'
 function Invoke-FakeWorker {
@@ -24,7 +32,61 @@ Export-ModuleMember -Function Invoke-FakeWorker
     }
 }
 
+Describe 'Launch options' {
+    AfterEach { & $restore }
+
+    It 'runs workers and monitors with the pwsh of this installation: <Case>' -ForEach @(
+        @{ Case = 'Windows'; Windows = $true; Name = 'pwsh.exe' }
+        @{ Case = 'another platform'; Windows = $false; Name = 'pwsh' }
+    ) {
+        & $replace 'Test-QuietScriptsWindowsHost' ([scriptblock]::Create('$' + $Windows.ToString().ToLowerInvariant()))
+        & $module { Get-QuietScriptsRunnerPath } | Should -BeExactly ([IO.Path]::Combine($PSHOME, $Name))
+    }
+
+    It 'starts a worker without profile or prompts, in UTF-8, logging to two files, hidden only on Windows: <Case>' -ForEach @(
+        @{ Case = 'Windows'; Windows = $true }
+        @{ Case = 'another platform'; Windows = $false }
+    ) {
+        & $replace 'Test-QuietScriptsWindowsHost' ([scriptblock]::Create('$' + $Windows.ToString().ToLowerInvariant()))
+        $options = & $module { New-QuietScriptsWorkerStartOptions -ModulePath "C:\it's\lib.psm1" -WorkerFunction 'Invoke-Fake' -RequestPath "C:\run's\request.json" -StandardOutput 'out.log' -StandardError 'err.log' }
+        @($options.Keys | Sort-Object) | Should -Be @(@('ArgumentList', 'FilePath', 'PassThru', 'RedirectStandardError', 'RedirectStandardOutput') + @(if ($Windows) { 'WindowStyle' }) | Sort-Object)
+        $options.FilePath | Should -BeExactly (& $module { Get-QuietScriptsRunnerPath })
+        $options.ArgumentList[0..4] | Should -Be @('-NoProfile', '-NonInteractive', '-OutputFormat', 'Text', '-EncodedCommand')
+        $options.ArgumentList.Count | Should -Be 6
+        [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($options.ArgumentList[5])) | Should -BeExactly "[Console]::OutputEncoding=[Text.UTF8Encoding]::new(`$false); `$OutputEncoding=[Console]::OutputEncoding; Import-Module 'C:\it''s\lib.psm1' -DisableNameChecking -ErrorAction Stop; Invoke-Fake -RequestPath 'C:\run''s\request.json'"
+        $options.PassThru | Should -BeTrue
+        $options.RedirectStandardOutput, $options.RedirectStandardError | Should -Be @('out.log', 'err.log')
+        if ($Windows) { $options.WindowStyle | Should -BeExactly 'Hidden' }
+    }
+
+    It 'opens the visible monitor on the run directory without profile' {
+        $run = [IO.Path]::Combine($TestDrive, 'run one')
+        $options = & $module { param($run) New-QuietScriptsMonitorStartOptions -RunDirectory $run } $run
+        $monitorPath = [IO.Path]::Combine([IO.Path]::GetDirectoryName([IO.Path]::GetDirectoryName($module.Path)), 'Watch-Tests.ps1')
+        $options.FilePath | Should -BeExactly (& $module { Get-QuietScriptsRunnerPath })
+        $options.WindowStyle | Should -BeExactly 'Normal'
+        $options.ArgumentList | Should -Be @('-NoProfile', '-File', ('"' + $monitorPath + '"'), '-RunDirectory', ('"' + $run + '"'))
+        $options.RedirectStandardError | Should -BeExactly ([IO.Path]::Combine($run, 'monitor.stderr.log'))
+        $options.PassThru | Should -BeTrue
+    }
+
+    It 'opens the monitor only without -Headless: <Case>' -ForEach @(
+        @{ Case = 'interactive'; Headless = $false; Monitors = 1 }
+        @{ Case = 'headless'; Headless = $true; Monitors = 0 }
+    ) {
+        $fixture = & $script:newRun 'success'
+        $script:started.Clear()
+        & $replace 'Start-QuietScriptsProcess' $safeStart
+        $summary = Invoke-QuietScriptsSupervisedWorker -ModulePath $script:workerModule -WorkerFunction 'Invoke-FakeWorker' -RequestPath $fixture.Request -RunDirectory $fixture.Run -WorkspaceRoot $TestDrive -Headless:$Headless -TimeoutSeconds 120
+        $summary.State.State | Should -BeExactly 'Success'
+        $started.Count | Should -Be $Monitors
+        if ($Monitors) { ($started[0].ArgumentList -join ' ') | Should -BeExactly ((& $module { param($run) New-QuietScriptsMonitorStartOptions -RunDirectory $run } $fixture.Run).ArgumentList -join ' ') }
+    }
+}
+
 Describe 'Invoke-QuietScriptsSupervisedWorker' {
+    BeforeEach { $script:started.Clear(); & $replace 'Start-QuietScriptsProcess' $safeStart }
+    AfterEach { & $restore; $script:started.Count | Should -Be 0 -Because 'a headless run opens no monitor' }
     It 'runs the worker function in a hidden UTF-8 pwsh and returns its saved summary' {
         $fixture=& $script:newRun 'success'
         $summary=Invoke-QuietScriptsSupervisedWorker -ModulePath $script:workerModule -WorkerFunction 'Invoke-FakeWorker' -RequestPath $fixture.Request -RunDirectory $fixture.Run -WorkspaceRoot $TestDrive -Headless -TimeoutSeconds 120
@@ -49,5 +111,35 @@ Describe 'Invoke-QuietScriptsSupervisedWorker' {
     It 'rejects a worker function name that could inject code: <Name>' -ForEach @(@{Name='Invoke-Fake;Remove-Item x'},@{Name='1Invoke'},@{Name='Invoke Fake'}) {
         $fixture=& $script:newRun 'success'
         {Invoke-QuietScriptsSupervisedWorker -ModulePath $script:workerModule -WorkerFunction $Name -RequestPath $fixture.Request -RunDirectory $fixture.Run -WorkspaceRoot $TestDrive -Headless -TimeoutSeconds 5}|Should -Throw
+    }
+}
+
+Describe 'Start-QuietScriptsWorkerProcess' {
+    BeforeEach { $script:started.Clear(); & $replace 'Start-QuietScriptsProcess' $safeStart }
+    AfterEach { & $restore; $script:started.Count | Should -Be 0 -Because 'only the worker starts' }
+    It 'starts the worker function in a hidden pwsh that writes UTF-8 to the two given logs' {
+        $paths=& $script:newRun 'start'
+        $output=[IO.Path]::Combine($paths.Run,'out.log');$errors=[IO.Path]::Combine($paths.Run,'err.log')
+        $process=Start-QuietScriptsWorkerProcess -ModulePath $script:workerModule -WorkerFunction 'Invoke-FakeWorker' -RequestPath $paths.Request -StandardOutput $output -StandardError $errors
+        try{$process.WaitForExit(60000)|Should -BeTrue}finally{$process.Dispose()}
+        [IO.File]::ReadAllText($output,[Text.UTF8Encoding]::new($false,$true))|Should -Match 'é worker output'
+        [IO.File]::Exists($errors)|Should -BeTrue
+        (Get-Content -LiteralPath ([IO.Path]::Combine($paths.Run,'summary.json')) -Raw|ConvertFrom-Json).State.Passed|Should -Be 2
+    }
+
+    It 'rejects a worker function name that could inject code' {
+        {Start-QuietScriptsWorkerProcess -ModulePath $script:workerModule -WorkerFunction 'Invoke-Fake;exit' -RequestPath 'r' -StandardOutput 'o' -StandardError 'e'}|Should -Throw
+    }
+}
+
+Describe 'Remove-QuietScriptsTemporaryDirectory' {
+    It 'deletes a tree holding read-only files and ignores a missing directory' {
+        $root = [IO.Path]::Combine($TestDrive, 'tree')
+        $nested = New-QuietTestFile -Path ([IO.Path]::Combine($root, 'a', 'b', 'object')) -Text 'x'
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($root, 'plain.txt')) -Text 'y'
+        [IO.File]::SetAttributes($nested, [IO.FileAttributes]::ReadOnly -bor [IO.FileAttributes]::Hidden)
+        Remove-QuietScriptsTemporaryDirectory -Path $root
+        [IO.Directory]::Exists($root) | Should -Be $false
+        { Remove-QuietScriptsTemporaryDirectory -Path $root } | Should -Not -Throw
     }
 }

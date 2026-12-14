@@ -28,9 +28,73 @@
         @{
             Name = 'FixWindowsDefender'
             Module = 'lib/Fix-WindowsDefender.psm1'
-            Functions = @('Invoke-QuietScriptFixWindowsDefender')
+            Functions = @('Invoke-QuietScriptFixWindowsDefender', 'Add-QuietDefenderRunExclusion', 'Test-QuietDefenderExclusionSupported', 'Enter-QuietDefenderTemporaryExclusion', 'Invoke-QuietDefenderExclusionGuardian', 'Start-QuietDetachedProcess', 'Invoke-QuietDefenderGuardianStarter', 'Exit-QuietDefenderTemporaryExclusion')
             UnitTestFiles = @('unit/lib/Fix-WindowsDefender.Tests.ps1')
             Break = 100
+            Equivalent = @(
+                @{Function = 'Enter-QuietDefenderTemporaryExclusion'; Mutator = 'MethodExpression'; Original = '$owned.Add($guardian)'; Replacement = ''; Reason = 'Disposing the Process object of a guardian that failed only closes this process handle early; it changes neither the guardian, the Defender preferences nor the thrown error, and the handle is closed at the latest when the launcher exits.'}
+                @{Function = 'Invoke-QuietDefenderExclusionGuardian'; Mutator = 'MethodExpression'; Original = '$owned.Add($owner)'; Replacement = ''; Reason = 'Disposing the Process object of the owner only closes the guardian''s handle to it; the guardian ends right after, which closes every handle it holds, so no preference, file or event changes.'}
+            )
+        }
+        @{
+            Name = 'Common'
+            Module = 'lib/Common.psm1'
+            Functions = @('Resolve-QuietVirtEngine', 'Invoke-WorkspaceNative', 'ConvertTo-QuietByteCount', 'Stop-WorkspaceWorker', 'Wait-WorkspaceWorker', 'Write-WorkspaceFailureDiagnostics')
+            UnitTestFiles = @('unit/lib/Common.Tests.ps1')
+            Break = 100
+            Equivalent = @(
+                @{Function='Wait-WorkspaceWorker';Mutator='EqualityOperator';Original='-le';Replacement='-lt';Reason='The first heartbeat compares the start time with the clock read just after; equality to the exact tick cannot be observed, so -lt and -le behave alike.'}
+                @{Function='Wait-WorkspaceWorker';Mutator='EqualityOperator';Original='-gt';Replacement='-ge';Reason='The deadline compares two clock readings; equality to the exact tick cannot be observed, so -ge and -gt behave alike.'}
+            )
+        }
+        @{
+            Name = 'CiCompanionWorkers'
+            Module = 'lib/CiCompanionWorkers.psm1'
+            Functions = @('Read-QuietCiCompanionProgress', 'Invoke-QuietCiCompanionWorkers')
+            UnitTestFiles = @('unit/lib/CiCompanionWorkers.Tests.ps1')
+            Break = 100
+            Equivalent = @(
+                @{ Function = 'Invoke-QuietCiCompanionWorkers'; Mutator = 'EqualityOperator'; Original = '-gt'; Replacement = '-ge'; Reason = 'The deadline compares two clock readings; equality to the exact tick cannot be observed, so -ge and -gt behave alike.' }
+            )
+        }
+        @{
+            Name = 'TestCaseScheduling'
+            Module = 'lib/TestCaseScheduling.psm1'
+            Functions = @('Get-QuietTestExecutionPolicy', 'Get-QuietTestExecutionPlan', 'Invoke-QuietTestCaseWorkers')
+            UnitTestFiles = @('unit/lib/TestCaseScheduling.Tests.ps1')
+            Break = 100
+            Equivalent = @(
+                @{ Function = 'Invoke-QuietTestCaseWorkers'; Mutator = 'EqualityOperator'; Original = '-le'; Replacement = '-lt'; Reason = 'The case deadline compares two clock readings; equality to the exact tick cannot be observed, so -lt and -le behave alike.' }
+            )
+        }
+        @{
+            Name = 'ScriptsWorker'
+            Module = 'lib/ScriptsWorker.psm1'
+            Functions = @('Get-QuietScriptsRunnerPath', 'New-QuietScriptsWorkerStartOptions', 'New-QuietScriptsMonitorStartOptions', 'Start-QuietScriptsWorkerProcess', 'Invoke-QuietScriptsSupervisedWorker', 'Remove-QuietScriptsTemporaryDirectory')
+            UnitTestFiles = @('unit/lib/ScriptsWorker.Tests.ps1')
+            Break = 100
+            Equivalent = @(
+                @{Function = 'Remove-QuietScriptsTemporaryDirectory'; Mutator = 'StringLiteral'; Original = "'*'"; Replacement = "''"; Reason = '.NET treats an empty search pattern as *: EnumerateFiles with an empty pattern lists the same files, so every attribute is still reset before the deletion.'}
+            )
+        }
+        @{
+            Name = 'InvokeScriptsTests'
+            Module = 'lib/Invoke-ScriptsTests.psm1'
+            Functions = @('Invoke-QuietScriptInvokeScriptsTests', 'Invoke-QuietScriptsTestWorker', 'Set-QuietScriptsTestTemporaryDirectory', 'Write-QuietScriptsTestFailures', 'Invoke-QuietScriptsParallelTestWorker')
+            UnitTestFiles = @('unit/lib/Invoke-ScriptsTests.Tests.ps1')
+            Break = 100
+        }
+        @{
+            Name = 'ScriptsTestShards'
+            Module = 'lib/ScriptsTestShards.psm1'
+            Functions = @('Get-QuietScriptsTestWorkerCount', 'ConvertTo-QuietScriptsTestKey', 'Read-QuietScriptsTestDurations', 'Get-QuietScriptsTestLines', 'Get-QuietScriptsTestShardPlan', 'Get-QuietScriptsCoverageGroups', 'New-QuietScriptsTestShardRequest', 'Read-QuietScriptsTestShard', 'Merge-QuietScriptsTestShardReports', 'Merge-QuietScriptsCoverageGroupReports', 'Format-QuietScriptsCoverageSummary', 'Merge-QuietScriptsJUnitDocuments', 'Invoke-QuietScriptsTestShards')
+            UnitTestFiles = @('unit/lib/ScriptsTestShards.Tests.ps1')
+            Break = 100
+            Equivalent = @(
+                @{Function = 'Read-QuietScriptsTestDurations'; Mutator = 'BooleanLiteral'; Original = '$false'; Replacement = '$true'; Reason = 'The first UTF8Encoding argument only decides whether a preamble is emitted when writing; this encoding is used only to read, so the decoded text and the strict invalid-byte rejection are unchanged.'}
+                @{Function = 'Read-QuietScriptsTestShard'; Mutator = 'BlockStatement'; Original = '{$junit=$null}'; Replacement = '{}'; Reason = 'The JUnit document starts as null; an unreadable one leaves it null whether or not the catch block assigns null again.'}
+                @{Function = 'Read-QuietScriptsTestShard'; Mutator = 'BlockStatement'; Original = '{$null}'; Replacement = '{}'; Reason = 'A catch block that outputs nothing assigns null to the saved error, and to the coverage commands, exactly like one that outputs null.'}
+            )
         }
         @{
             Name = 'CiPlanReport'
@@ -160,7 +224,7 @@
         @{
             Name = 'ScriptsTests'
             Module = 'lib/ScriptsTests.psm1'
-            Functions = @('ConvertTo-QuietScriptsXmlText','Protect-QuietScriptsTestResult','Get-QuietScriptsTestPlan','Get-QuietScriptsTestValue','Test-QuietScriptsPathWithin','Resolve-QuietScriptsTestPath','Get-QuietScriptsCoverageTargets','New-QuietScriptsPesterConfiguration','ConvertTo-QuietScriptsTestCount','ConvertTo-QuietScriptsTestReport','New-QuietScriptsTestStatus','Update-QuietScriptsTestStatus','Get-QuietScriptsTestExitCode','Test-QuietScriptsTestsApplicable')
+            Functions = @('ConvertTo-QuietScriptsCoverageCommands','ConvertTo-QuietScriptsXmlText','Protect-QuietScriptsTestResult','Get-QuietScriptsTestPlan','Get-QuietScriptsTestValue','Test-QuietScriptsPathWithin','Resolve-QuietScriptsTestPath','Get-QuietScriptsCoverageTargets','New-QuietScriptsPesterConfiguration','ConvertTo-QuietScriptsTestCount','ConvertTo-QuietScriptsTestReport','New-QuietScriptsTestStatus','Update-QuietScriptsTestStatus','Get-QuietScriptsTestExitCode','Test-QuietScriptsTestsApplicable')
             UnitTestFiles = @('unit/lib/ScriptsTests.Tests.ps1')
             Break = 100
             Equivalent = @(
@@ -258,7 +322,7 @@
         @{
             Name = 'CompanionWorkflows'
             Module = 'lib/CompanionWorkflows.psm1'
-            Functions = @('Get-QuietCompanionProfiles','Get-QuietCompanionWorkflowDefinitions','Sync-QuietCompanionWorkflows','Assert-QuietCompanionProfile')
+            Functions = @('Get-QuietCompanionProfiles','Get-QuietCompanionWorkflowDefinitions','Sync-QuietCompanionWorkflows','Assert-QuietCompanionProfile','Get-QuietCompanionsCiComponentChecks')
             UnitTestFiles = @('unit/lib/CompanionWorkflows.Tests.ps1')
             Equivalent = @(
                 @{Function='Sync-QuietCompanionWorkflows';Mutator='StringLiteral';Original="'Synchronize the companion checkboxes'";Replacement="''";Reason='The ShouldProcess action text changes only the prompt label. Preview still writes nothing and an accepted operation writes the same bytes.'}
@@ -302,14 +366,14 @@
         @{
             Name = 'ScriptsImpact'
             Module = 'lib/ScriptsImpact.psm1'
-            Functions = @('Get-QuietScriptsTestFiles','Get-QuietScriptsImpact','Resolve-QuietScriptsCiSelection')
+            Functions = @('Get-QuietScriptsTestFiles','Get-QuietScriptsImpact','Get-QuietScriptMutationBatches','Resolve-QuietScriptsCiSelection')
             UnitTestFiles = @('unit/lib/ScriptsImpact.Tests.ps1')
             Break = 100
         }
         @{
             Name = 'ScriptMutationCache'
             Module = 'lib/ScriptMutationCache.psm1'
-            Functions = @('Get-QuietScriptMutationSha256','Get-QuietScriptMutationFilesDigest','Get-QuietScriptMutationTreeFiles','Get-QuietScriptMutationTestFingerprint','Get-QuietScriptMutationSourceFingerprint','Get-QuietScriptMutationSourceFiles','Get-QuietScriptMutationInputsFingerprint','Get-QuietScriptMutationInputFiles','Get-QuietScriptMutationTargetFingerprint','Get-QuietScriptMutantCacheKeys','Get-QuietScriptMutantCachePath','Read-QuietScriptMutationCacheDocument','Get-QuietScriptMutationCacheValue','Read-QuietScriptMutantCache','Write-QuietScriptMutantCache','Get-QuietScriptMutationBaselineKey','Read-QuietScriptMutationBaseline','Write-QuietScriptMutationBaseline','Remove-QuietScriptMutantCacheUnused')
+            Functions = @('Get-QuietScriptMutationSha256','Get-QuietScriptMutationFilesDigest','Get-QuietScriptMutationTreeFiles','Get-QuietScriptMutationTestFingerprint','Get-QuietScriptMutationSourceFingerprint','Get-QuietScriptMutationReferences','Get-QuietScriptMutationSourceFiles','Get-QuietScriptMutationInputsFingerprint','ConvertTo-QuietScriptMutationInputRegex','Test-QuietScriptMutationInputMatch','Get-QuietScriptMutationInputFiles','Get-QuietScriptMutationTargetFingerprint','Get-QuietScriptMutantCacheKeys','Get-QuietScriptMutantCachePath','Read-QuietScriptMutationCacheDocument','Get-QuietScriptMutationCacheValue','Read-QuietScriptMutantCache','Write-QuietScriptMutantCache','Get-QuietScriptMutationBaselineKey','Read-QuietScriptMutationBaseline','Write-QuietScriptMutationBaseline','Remove-QuietScriptMutantCacheUnused')
             UnitTestFiles = @('unit/lib/ScriptMutationCache.Tests.ps1')
             Break = 100
             Equivalent = @(
@@ -333,7 +397,6 @@
                 @{Function = 'Restore-QuietScriptsMutationSlotState'; Mutator = 'BlockStatement'; Original = '{[StringComparison]::OrdinalIgnoreCase}'; Replacement = '{}'; Reason = 'The OrdinalIgnoreCase branch only runs on Windows; elsewhere it is unreachable.'; Platform = 'Linux'}
                 @{Function = 'Restore-QuietScriptsMutationSlotState'; Mutator = 'ConditionalExpression'; Original = '!$State.Environment.ContainsKey([string]$entry.Key)'; Replacement = '$true'; Reason = 'Deleting a captured variable too is undone by the restore loop that follows, which sets every captured variable back.'}
                 @{Function = 'Restore-QuietScriptsMutationSlotState'; Mutator = 'ConditionalExpression'; Original = '[Environment]::GetEnvironmentVariable($pair.Key) -cne $pair.Value'; Replacement = '$true'; Reason = 'Setting a variable to the value it already holds is a no-op; the comparison only skips the call.'}
-                @{Function = 'Receive-QuietScriptsMutationJob'; Mutator = 'BlockStatement'; Original = '{$null}'; Replacement = '{}'; Reason = 'A failed read assigns nothing, which leaves the saved result null exactly as the catch value does.'}
                 @{Function = 'Receive-QuietScriptsMutationJob'; Mutator = 'BlockStatement'; Original = '{Write-Verbose (''Slot worker already stopped: ''+$_.Exception.Message)}'; Replacement = '{}'; Reason = 'Write-Verbose only feeds the -Verbose stream; no result or state depends on its text.'}
                 @{Function = 'Receive-QuietScriptsMutationJob'; Mutator = 'StringLiteral'; Original = '''Slot worker already stopped: '''; Replacement = ''''''; Reason = 'Write-Verbose only feeds the -Verbose stream; no result or state depends on its text.'}
                 @{Function = 'Stop-QuietScriptsMutationSlot'; Mutator = 'BlockStatement'; Original = '{Write-Verbose (''Slot worker already stopped: ''+$_.Exception.Message)}'; Replacement = '{}'; Reason = 'Write-Verbose only feeds the -Verbose stream; no result or state depends on its text.'}
@@ -598,6 +661,92 @@
             )
         }
         @{
+            Name = 'DotNetLocks'
+            Module = 'lib/DotNetLocks.psm1'
+            Functions = @('Get-DotNetBaseImageTags', 'Get-DotNetRuntimeFrameworkPlan', 'Resolve-DotNetBaseImage', 'Update-DotNetCiLock', 'Update-DotNetRuntimeFrameworkVersion')
+            UnitTestFiles = @('unit/lib/DotNetLocks.Tests.ps1')
+            Break = 100
+            Equivalent = @(
+                @{Function = 'Get-DotNetRuntimeFrameworkPlan'; Mutator = 'BooleanLiteral'; Original = '$false'; Replacement = '$true'; Reason = 'The first UTF8Encoding argument only controls the preamble emitted when encoding; decoding with GetString is unchanged.'}
+                @{Function = 'Get-DotNetRuntimeFrameworkPlan'; Mutator = 'BlockStatement'; Original = '{$reader.Dispose()}'; Replacement = '{}'; Reason = 'The XmlReader reads an in-memory StringReader and holds no operating-system resource; disposal has no observable effect.'}
+                @{Function = 'Get-DotNetRuntimeFrameworkPlan'; Mutator = 'ConditionalExpression'; Original = '$IsWindows'; Replacement = '$true'; Reason = 'On Windows $IsWindows is already true, so forcing it changes nothing.'; Platform = 'Windows'}
+                @{Function = 'Get-DotNetRuntimeFrameworkPlan'; Mutator = 'BlockStatement'; Original = '{[StringComparison]::Ordinal}'; Replacement = '{}'; Reason = 'The Ordinal branch only runs off Windows; on Windows it is unreachable.'; Platform = 'Windows'}
+            )
+        }
+        @{
+            Name = 'DotNetProvisioning'
+            Module = 'lib/DotNetProvisioning.psm1'
+            Functions = @('Get-DotNetGlobalJsonPlan', 'Install-DotNetEnvironment', 'Remove-DotNetSdkStaging', 'Update-DotNetGlobalJson')
+            UnitTestFiles = @('unit/lib/DotNetProvisioning.Tests.ps1')
+            Break = 100
+            Equivalent = @(
+                @{Function = 'Get-DotNetGlobalJsonPlan'; Mutator = 'BooleanLiteral'; Original = '$false'; Replacement = '$true'; Reason = 'The first UTF8Encoding argument only controls the preamble emitted when encoding; decoding with GetString is unchanged.'}
+                @{Function = 'Get-DotNetGlobalJsonPlan'; Mutator = 'BlockStatement'; Original = '{$document.Dispose()}'; Replacement = '{}'; Reason = 'The JsonDocument parses an in-memory string; disposal only returns pooled buffers and has no observable effect.'}
+                @{Function = 'Install-DotNetEnvironment'; Mutator = 'ConditionalExpression'; Original = '$IsWindows'; Replacement = '$true'; Reason = 'On Windows $IsWindows is already true, so forcing it changes nothing.'; Platform = 'Windows'}
+                @{Function = 'Install-DotNetEnvironment'; Mutator = 'BlockStatement'; Original = "{'.tar.gz'}"; Replacement = '{}'; Reason = 'The tar.gz branch only runs off Windows; on Windows it is unreachable.'; Platform = 'Windows'}
+                @{Function = 'Install-DotNetEnvironment'; Mutator = 'StringLiteral'; Original = "'.tar.gz'"; Replacement = "''"; Reason = 'The tar.gz branch only runs off Windows; on Windows it is unreachable.'; Platform = 'Windows'}
+                @{Function = 'Install-DotNetEnvironment'; Mutator = 'BlockStatement'; Original = "{'dotnet'}"; Replacement = '{}'; Reason = 'The dotnet host name branch only runs off Windows; on Windows it is unreachable.'; Platform = 'Windows'}
+                @{Function = 'Install-DotNetEnvironment'; Mutator = 'StringLiteral'; Original = "'dotnet'"; Replacement = "''"; Reason = 'The dotnet host name branch only runs off Windows; on Windows it is unreachable.'; Platform = 'Windows'}
+                @{Function = 'Install-DotNetEnvironment'; Mutator = 'ConditionalExpression'; Original = '$IsWindows'; Replacement = '$false'; Reason = 'Off Windows $IsWindows is already false, so forcing it changes nothing.'; Platform = 'Linux'}
+                @{Function = 'Install-DotNetEnvironment'; Mutator = 'BlockStatement'; Original = "{'.zip'}"; Replacement = '{}'; Reason = 'The zip branch only runs on Windows; elsewhere it is unreachable.'; Platform = 'Linux'}
+                @{Function = 'Install-DotNetEnvironment'; Mutator = 'StringLiteral'; Original = "'.zip'"; Replacement = "''"; Reason = 'The zip branch only runs on Windows; elsewhere it is unreachable.'; Platform = 'Linux'}
+                @{Function = 'Install-DotNetEnvironment'; Mutator = 'BlockStatement'; Original = "{'dotnet.exe'}"; Replacement = '{}'; Reason = 'The dotnet.exe host name branch only runs on Windows; elsewhere it is unreachable.'; Platform = 'Linux'}
+                @{Function = 'Install-DotNetEnvironment'; Mutator = 'StringLiteral'; Original = "'dotnet.exe'"; Replacement = "''"; Reason = 'The dotnet.exe host name branch only runs on Windows; elsewhere it is unreachable.'; Platform = 'Linux'}
+            )
+        }
+        @{
+            Name = 'DotNetReadiness'
+            Module = 'lib/DotNetReadiness.psm1'
+            Functions = @('Get-DotNetInstallation', 'Get-DotNetReadiness', 'Get-DotNetRuntimeRelease', 'Get-DotNetSdkRelease', 'Invoke-DotNetContainerPull')
+            UnitTestFiles = @('unit/lib/DotNetReadiness.Tests.ps1')
+            Break = 100
+        }
+        @{
+            Name = 'EditorExtensions'
+            Module = 'lib/EditorExtensions.psm1'
+            Functions = @('ConvertFrom-EditorExtensionList', 'Export-EditorExtensionManifest', 'Find-DevelopmentEditor', 'Read-EditorExtensionManifest', 'Resolve-DevelopmentEditorCli', 'Sync-EditorExtensionManifest')
+            UnitTestFiles = @('unit/lib/EditorExtensions.Tests.ps1')
+            Break = 100
+            Equivalent = @(
+                @{Function = 'Resolve-DevelopmentEditorCli'; Mutator = 'ConditionalExpression'; Original = '$IsWindows'; Replacement = '$true'; Reason = 'On Windows $IsWindows is already true, so forcing it changes nothing.'; Platform = 'Windows'}
+            )
+        }
+        @{
+            Name = 'EnvFileEditor'
+            Module = 'lib/EnvFile.psm1'
+            Functions = @('ConvertFrom-QuietEnvLiteral', 'Get-QuietEnvEncoding', 'Get-QuietEnvValue', 'Read-QuietEnvText', 'Set-QuietEnvValue')
+            UnitTestFiles = @('unit/lib/EnvFile.Tests.ps1')
+            Break = 100
+            Equivalent = @(
+                @{Function='ConvertFrom-QuietEnvLiteral';Mutator='EqualityOperator';Original='-lt';Replacement='-le';Reason='Indexing a string one past its end reads $null in PowerShell, which matches neither a quote nor an escape, so the extra pass appends nothing and the unclosed-quote error is unchanged.'}
+                @{Function='Set-QuietEnvValue';Mutator='ConditionalExpression';Original='[IO.File]::Exists($temporary)';Replacement='$true';Reason='The temporary file sits in a directory that was just created; File.Delete of an absent file there returns without error, so deleting unconditionally has the same effect.'}
+                @{Function='Set-QuietEnvValue';Mutator='ConditionalExpression';Original='!$IsWindows';Replacement='$false';Platform='Windows';Reason='On Windows !$IsWindows is already false, so forcing it skips the same Unix file mode call.'}
+                @{Function='Set-QuietEnvValue';Mutator='BlockStatement';Original='{[IO.File]::SetUnixFileMode($temporary,([IO.UnixFileMode]::UserRead -bor [IO.UnixFileMode]::UserWrite))}';Replacement='{}';Platform='Windows';Reason='The Unix file mode is never set on Windows, so emptying that branch cannot change a Windows run.'}
+            )
+        }
+        @{
+            Name = 'PowerShellReleases'
+            Module = 'lib/PowerShellReleases.psm1'
+            Functions = @('Get-QuietAlpinePowerShellPackage', 'Get-QuietPowerShellReleaseResources', 'New-QuietPowerShellResourcePlan', 'Update-QuietPowerShellCiLock')
+            UnitTestFiles = @('unit/lib/PowerShellReleases.Tests.ps1')
+            Break = 100
+            Equivalent = @(
+                @{Function = 'Get-QuietAlpinePowerShellPackage'; Mutator = 'BooleanLiteral'; Original = '$false'; Replacement = '$true'; Reason = 'The first UTF8Encoding argument only controls the preamble emitted when encoding; the StreamReader decodes the same text.'}
+                @{Function = 'Get-QuietAlpinePowerShellPackage'; Mutator = 'BlockStatement'; Original = '{$reader.Dispose()}'; Replacement = '{}'; Reason = 'The reader wraps an in-memory tar entry stream and holds no operating-system resource; disposal has no observable effect.'}
+                @{Function = 'Get-QuietAlpinePowerShellPackage'; Mutator = 'BlockStatement'; Original = '{$tar.Dispose();$gzip.Dispose();$inputStream.Dispose()}'; Replacement = '{}'; Reason = 'The archive streams read an in-memory byte array and hold no operating-system resource; disposal has no observable effect.'}
+                @{Function = 'Get-QuietPowerShellReleaseResources'; Mutator = 'EqualityOperator'; Original = '-gt'; Replacement = '-ge'; Reason = 'A preview or rc tag always carries a prerelease label, so its version never equals the stable version.'}
+                @{Function = 'Get-QuietPowerShellReleaseResources'; Mutator = 'EqualityOperator'; Original = '-le'; Replacement = '-lt'; Reason = 'A preview or rc tag always carries a prerelease label, so its version never equals the stable version.'}
+                @{Function = 'New-QuietPowerShellResourcePlan'; Mutator = 'EqualityOperator'; Original = '-le'; Replacement = '-lt'; Reason = 'A preview or rc version always carries a prerelease label, so it never equals the stable version.'}
+            )
+        }
+        @{
+            Name = 'WorkspaceJson'
+            Module = 'lib/WorkspaceJson.psm1'
+            Functions = @('Write-WorkspaceJson')
+            UnitTestFiles = @('unit/lib/WorkspaceJson.Tests.ps1')
+            Break = 100
+        }
+        @{
             Name = 'ToolingResults'
             Module = 'lib/ToolingResults.psm1'
             Functions = @('Get-QuietToolingResults')
@@ -616,9 +765,58 @@
             )
         }
         @{
+            Name = 'ContainerRuntimeProbe'
+            Module = 'lib/Probe-ContainerRuntime.psm1'
+            Functions = @('Invoke-QuietScriptProbeContainerRuntime', 'Read-QuietRuntimeHostLines', 'Get-QuietRuntimeLibc', 'ConvertFrom-QuietOsRelease', 'New-QuietRuntimeProbeReport', 'Save-QuietRuntimeProbe', 'Get-QuietNativeExportString', 'Invoke-QuietRuntimeNativeProbe')
+            UnitTestFiles = @('unit/lib/Probe-ContainerRuntime.Tests.ps1')
+            Break = 100
+        }
+        @{
+            Name = 'BinaryHeaders'
+            Module = 'lib/BinaryHeaders.psm1'
+            Functions = @('Get-QuietPeMachine', 'Get-QuietElfHeader')
+            UnitTestFiles = @('unit/lib/BinaryHeaders.Tests.ps1')
+            Break = 100
+        }
+        @{
+            Name = 'PowerShellHostUnblock'
+            Module = 'lib/Unblock-PowerShellHost.psm1'
+            Functions = @('Invoke-QuietScriptUnblockPowerShellHost', 'Resolve-QuietPowerShellHostDirectory', 'Get-QuietMarkedHostFiles')
+            UnitTestFiles = @('unit/lib/Unblock-PowerShellHost.Tests.ps1')
+            Break = 100
+            Equivalent = @(
+                @{Function = 'Invoke-QuietScriptUnblockPowerShellHost'; Mutator = 'StringLiteral'; Original = "'Stop'"; Replacement = "''"; Reason = 'Every failure path is already terminating: named throws, .NET directory and file calls, and the adapters, whose Remove-Item runs with -ErrorAction Stop and whose Get-Item silences its own absence.'}
+            )
+        }
+        @{
+            Name = 'GalleryPackaging'
+            Module = 'lib/Gallery.psm1'
+            Functions = @('Copy-QuietGalleryCoreModule', 'Get-QuietGalleryModuleIdentity', 'Get-QuietGalleryModuleVersion', 'Get-QuietGalleryRemoteIdentity', 'Get-QuietGalleryVersion', 'New-QuietGalleryPreviewVersion', 'Read-QuietGalleryManifest', 'Read-QuietGalleryXml', 'Set-QuietGalleryStagedPrerelease', 'Test-QuietGalleryPackageSet', 'Read-QuietGalleryEntryBytes', 'Read-QuietGalleryEntryText', 'Get-QuietGalleryEntryHash', 'Read-QuietGalleryPackagePlan', 'Assert-QuietGalleryTargetSet', 'Get-QuietGalleryArchiveNames', 'ConvertTo-QuietGalleryDependency', 'Assert-QuietGalleryDependencies', 'Assert-QuietGalleryBuildOutputs', 'Assert-QuietGalleryReadyToRunImage', 'Assert-QuietGalleryReadyToRun', 'Assert-QuietGalleryCorePayload')
+            UnitTestFiles = @('unit/lib/Gallery.Tests.ps1')
+            Break = 100
+            Equivalent = @(
+                @{Function = 'Read-QuietGalleryEntryBytes'; Mutator = 'BlockStatement'; Original = '{$stream.Dispose()}'; Replacement = '{}'; Reason = 'Disposing the read-only archive in the caller releases the file; an entry stream of a read-mode archive holds no other resource.'}
+                @{Function = 'Get-QuietGalleryEntryHash'; Mutator = 'BlockStatement'; Original = '{$stream.Dispose()}'; Replacement = '{}'; Reason = 'Disposing the read-only archive in the caller releases the file; an entry stream of a read-mode archive holds no other resource.'}
+                @{Function = 'Read-QuietGalleryEntryText'; Mutator = 'BlockStatement'; Original = '{$reader.Dispose()}'; Replacement = '{}'; Reason = 'The reader decodes an in-memory byte array and holds no operating-system resource; disposal has no observable effect.'}
+                @{Function = 'Read-QuietGalleryEntryText'; Mutator = 'BooleanLiteral'; Original = '$false'; Replacement = '$true'; Reason = 'The first UTF8Encoding argument only controls the preamble emitted when encoding; the StreamReader decodes the same text.'}
+                @{Function = 'Read-QuietGalleryXml'; Mutator = 'BlockStatement'; Original = '{$xmlReader.Dispose()}'; Replacement = '{}'; Reason = 'The XmlReader reads an in-memory StringReader and holds no operating-system resource; disposal has no observable effect.'}
+                @{Function = 'Assert-QuietGalleryReadyToRunImage'; Mutator = 'BlockStatement'; Original = '{$pe.Dispose()}'; Replacement = '{}'; Reason = 'The PEReader reads an in-memory byte array and holds no operating-system resource; disposal has no observable effect.'}
+            )
+        }
+        @{
+            Name = 'CorePerformanceReport'
+            Module = 'lib/New-CorePerformanceReport.psm1'
+            Functions = @('Invoke-QuietScriptNewCorePerformanceReport', 'ConvertTo-QuietReportCell', 'Format-QuietReportRow', 'Format-QuietReportNumber', 'Get-QuietReportMedian', 'Format-QuietReportP95', 'Format-QuietReportRange', 'Get-QuietPerformanceManifestFiles', 'New-QuietPerformanceEvidence', 'Select-QuietPerformanceSummaryEntries', 'Add-QuietPerformanceManifest', 'Get-QuietPerformanceHostMode', 'New-QuietPerformanceRow', 'Add-QuietPerformanceScenarioLines', 'Add-QuietPerformanceProfiling', 'Add-QuietPerformanceWorkloads', 'Add-QuietPerformanceSummary', 'Add-QuietReportChart', 'Add-QuietReportWorkloadSections', 'New-QuietPerformanceReportDocument', 'Get-QuietPerformanceHtmlHead', 'Write-QuietPerformanceReportFiles', 'Write-QuietPerformanceReportManifest')
+            UnitTestFiles = @('unit/lib/New-CorePerformanceReport.Tests.ps1')
+            Break = 100
+            Equivalent = @(
+                @{Function = 'Invoke-QuietScriptNewCorePerformanceReport'; Mutator = 'StringLiteral'; Original = "'All'"; Replacement = "''"; Reason = 'The suite is only ever compared with Git, so the All default and an empty default select the same rows, gaps and sections.'}
+            )
+        }
+        @{
             Name = 'RuntimeTargets'
             Module = 'lib/RuntimeTargets.psm1'
-            Functions = @('Get-QuietRuntimeTargets', 'Get-QuietElfHeader', 'Test-QuietReadyToRunImage', 'Assert-QuietRuntimePublication', 'Assert-QuietPtyPublications')
+            Functions = @('Get-QuietRuntimeTargets', 'Test-QuietReadyToRunImage', 'Assert-QuietRuntimePublication', 'Assert-QuietPtyPublications')
             UnitTestFiles = @('unit/lib/RuntimeTargets.Tests.ps1')
             Break = 100
         }
@@ -761,6 +959,34 @@
             Functions = @('Read-QuietCampaignEvidence','Get-QuietCampaignCharts')
             UnitTestFiles = @('unit/lib/CampaignReports.Tests.ps1')
             Inputs = @('lib/PerformanceCharts.psm1','lib/ScriptMutation.psm1')
+            Break = 100
+        }
+        @{
+            Name = 'AgentInstructions'
+            Module = 'lib/AgentInstructions.psm1'
+            Functions = @('Get-QuietAgentInstructionLimits','Get-QuietAgentInstructionFiles','Test-QuietAgentInstructionFiles','Format-QuietAgentInstructionTable')
+            UnitTestFiles = @('unit/lib/AgentInstructions.Tests.ps1')
+            Break = 100
+        }
+        @{
+            Name = 'MutationCaches'
+            Module = 'lib/MutationCaches.psm1'
+            Functions = @('ConvertFrom-QuietMutationCacheKey','Get-QuietMutationCacheField','ConvertFrom-QuietMutationCacheListing','Read-QuietMutationCacheListing','Measure-QuietMutationCaches')
+            UnitTestFiles = @('unit/lib/MutationCaches.Tests.ps1')
+            Break = 100
+        }
+        @{
+            Name = 'PullRequestCaches'
+            Module = 'lib/PullRequestCaches.psm1'
+            Functions = @('Get-QuietPullRequestCaches','Remove-QuietPullRequestCaches')
+            UnitTestFiles = @('unit/lib/PullRequestCaches.Tests.ps1')
+            Break = 100
+        }
+        @{
+            Name = 'GitHubCiLinuxMatrix'
+            Module = 'lib/GitHubCi.psm1'
+            Functions = @('Get-GitHubCiLinuxMatrix')
+            UnitTestFiles = @('unit/lib/GitHubCi.Tests.ps1')
             Break = 100
         }
     )

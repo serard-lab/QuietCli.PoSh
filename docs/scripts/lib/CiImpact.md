@@ -14,6 +14,12 @@ Test-QuietDevelopReceipt requires explicit booleans, exact tree/run/attempt iden
 
 The root and nested `.gitignore` files appear in `ChangedPaths` and have no effect on CI selection.
 
+Editor and search settings also appear in `ChangedPaths` and select nothing: any file below the root `.vscode/` directory, the root `.ignore` file and a root `*.code-workspace` file. No build, test or check reads them. The match is case-sensitive and limited to the repository root: `.VSCODE/`, `build/.ignore` or `src/Core/.vscode/` keep the rule of their own location.
+
+## Companion automation selects its companion
+
+A change below `src/<Companion>/scripts/`, where `<Companion>` is a companion declared in `build/companions.yaml` with its exact case, fully qualifies that companion and records the reason `CompanionAutomationChanged`. It selects no other companion, no dependent smoke, no build project and no tooling campaign: this automation is exercised by the companion's own suite (for example `GitCommandReference.Tests.ps1` for `src/Git/scripts/`) and is never loaded by a dependent. A `.cs` or `.csproj` file there, and the same directory under a group that is not a companion (`src/Tooling/scripts/`), keep the conservative full plan.
+
 C# changes match the owning project directory and its descendants using the graph's slash-separated repository paths on Windows and Linux. Directories that only share the same name prefix are excluded.
 
 ## Repository scripts select only their script tests
@@ -22,13 +28,13 @@ A change below the exact, case-sensitive `scripts/` or `test/scripts/` prefix se
 
 Repository scripts never ship in a companion product. So a change to a CI library, an entry point or a run profile no longer qualifies every companion, Core without Git or the run profiles on a pull request or a develop push. To qualify them after such a change, run `companions-ci.yml` manually (see below).
 
-Look-alike paths keep the conservative full plan: `Scripts/`, `scriptsx/`, `src/<group>/scripts/` (owned by its group), `Test/scripts/` and `test/scriptsx/`. Combining a tooling path with a product or shared path unions both requirements, independently of path order.
+Look-alike paths never inherit this scope: `Scripts/`, `scriptsx/`, `Test/scripts/` and `test/scriptsx/` keep the conservative full plan, and `src/<Companion>/scripts/` belongs to its companion (see above). Combining a tooling path with a product or shared path unions both requirements, independently of path order.
 
 The `scripts-docs-check` and `sync-credits-check` workflows run their own path-filtered checks; edits to their manual apply workflows also do not select product suites or the full tooling campaign. Other unrecognized workflow or shared inputs keep the conservative full plan.
 
 Tests:
 - `CiScalability.Tests` exercises generated profile names, look-alike prefixes, mixed scopes and a targeted resolver mutation;
-- `test/scripts/unit/lib/CiImpact.Tests.ps1` covers these rows, monotonicity, order invariance and path fuzzing.
+- `test/scripts/unit/lib/CiImpact.Tests.ps1` covers these rows, the neutrality of editor settings, companion automation and its look-alikes, monotonicity, order invariance and path fuzzing.
 
 ## Manual dispatch
 

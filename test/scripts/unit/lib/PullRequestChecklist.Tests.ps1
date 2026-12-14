@@ -233,6 +233,23 @@ Describe 'Pull request CI checklist' {
         }
     }
 
+    It 'matches evidence with draft <Evidence> to a pull request with draft <Snapshot>: <Expected>' -ForEach @(
+        @{Evidence=$true;Snapshot=$true;Expected=$true}
+        @{Evidence=$true;Snapshot=$false;Expected=$false}
+        @{Evidence=$false;Snapshot=$true;Expected=$false}
+        @{Evidence=$false;Snapshot=$false;Expected=$true}
+        @{Evidence='<absent>';Snapshot=$false;Expected=$true}
+        @{Evidence='<absent>';Snapshot=$true;Expected=$false}
+        @{Evidence=$true;Snapshot='<absent>';Expected=$false}
+        @{Evidence=$false;Snapshot='<absent>';Expected=$true}
+    ) {
+        $current=@{number=7;head=@{sha='a'*40};base=@{sha='b'*40};merge_commit_sha='c'*40;body=$template}
+        $proof=@{Number=7;Head='a'*40;Base='b'*40;Revision='c'*40;Options=@()}
+        if($Snapshot -isnot [string]){$current['draft']=$Snapshot}
+        if($Evidence -isnot [string]){$proof['Draft']=$Evidence}
+        (Test-QuietPullRequestCiSelection $current $proof) | Should -Be $Expected -Because 'a draft run starts no campaign, so it never stands for a full run'
+    }
+
     It 'adds Preview, ReadyToRun and full Tooling without replacing the mandatory suite and distribution' {
         $plan=Get-QuietCiDispatchImpact -WorkspaceRoot $root -Suite Git
         $plan.RunDistribution=$true
@@ -265,6 +282,7 @@ Describe 'Freshness of the PR CI receipt' {
         $script:runBranch='chore/work'
         $script:runEvent='pull_request'
         $script:runPulls=@(7)
+        $script:newerRuns=@()
         $script:apiOverride=@{}
         $script:editDuringDownload=$false
         $script:captureDirectory=$null
@@ -275,7 +293,7 @@ Describe 'Freshness of the PR CI receipt' {
             if($FilePath -cne 'gh'){throw 'Unexpected executable'}
             if($ArgumentList[1] -ceq 'download'){
                 $headArguments=$ArgumentList[0..7] -join '|'
-                if($headArguments -cne "run|download|123|--repo|example/QuietCli|--name|quietcli-ci-plan-results-attempt-$script:attempt|--dir"){throw 'Unexpected download arguments'}
+                if($headArguments -cne "run|download|123|--repo|example/QuietCli|--name|serard-lab-quietcli-ci-plan-results-attempt-$script:attempt|--dir"){throw 'Unexpected download arguments'}
                 $script:captureDirectory=$ArgumentList[-1]
                 $receipt=@{
                     Result=@{Ready=$true};RunId='123';RunAttempt=$script:receiptAttempt;Revision=$script:merge
@@ -290,7 +308,7 @@ Describe 'Freshness of the PR CI receipt' {
                 if(($ArgumentList[0..10] -join '|') -cne "api|--method|GET|repos/example/QuietCli/actions/workflows/companions-ci.yml/runs|-f|event=pull_request|-f|head_sha=$script:head|-f|per_page=30|--jq" -or !$ArgumentList[11]){
                     throw 'Unexpected workflow lookup arguments'
                 }
-                ConvertTo-Json -InputObject @(@{id=$script:runId;head_sha=$script:runHead;head_branch=$script:runBranch;event=$script:runEvent;status=$script:runStatus;conclusion=$script:conclusion;run_attempt=$script:attempt;pulls=$script:runPulls})
+                ConvertTo-Json -InputObject @(@($script:newerRuns)+@(@{id=$script:runId;head_sha=$script:runHead;head_branch=$script:runBranch;event=$script:runEvent;status=$script:runStatus;conclusion=$script:conclusion;run_attempt=$script:attempt;pulls=$script:runPulls}))
             }else{
                 if(($ArgumentList[0..2] -join '|') -cne 'api|repos/example/QuietCli/pulls/7|--jq' -or !$ArgumentList[3]){throw 'Unexpected pull request lookup arguments'}
                 $data=@{number=7;state=$script:apiState;draft=$script:draft;body=$script:apiBody;merge_commit_sha=$script:merge;head=@{sha=$script:head;ref='chore/work'};base=@{sha=$script:base;ref='develop'}}
@@ -368,6 +386,13 @@ Describe 'Freshness of the PR CI receipt' {
         {Assert-QuietPullRequestCiEvidence $root 'example/QuietCli' 7 $script:head} | Should -Throw '*PullRequestCiReceiptStale*'
     }
 
+    It 'rejects the receipt of a draft run once the pull request is ready, and accepts one that records a full run' {
+        $script:receiptOverride['PullRequest']=@{Number=7;Head=$script:head;Base=$script:base;Revision=$script:merge;Options=$script:receiptOptions;Draft=$true}
+        {Assert-QuietPullRequestCiEvidence $root 'example/QuietCli' 7 $script:head} | Should -Throw '*PullRequestCiReceiptStale*'
+        $script:receiptOverride['PullRequest'].Draft=$false
+        {Assert-QuietPullRequestCiEvidence $root 'example/QuietCli' 7 $script:head} | Should -Not -Throw
+    }
+
     It 'rejects a green run for a different checklist or a different attempt' {
         $script:apiBody=New-QuietPullRequestBody -Body '' -Template $template -CiOption preview
         {Assert-QuietPullRequestCiEvidence $root 'example/QuietCli' 7 $script:head} | Should -Throw '*PullRequestCiReceiptStale*'
@@ -380,6 +405,15 @@ Describe 'Freshness of the PR CI receipt' {
         $script:conclusion='cancelled'
         {Assert-QuietPullRequestCiEvidence $root 'example/QuietCli' 7 $script:head} | Should -Throw '*PullRequestCiLatestRunNotSuccessful*'
         Should -Invoke Invoke-QuietPullRequestTool -ModuleName PullRequestCi -Exactly -Times 0 -ParameterFilter {$ArgumentList[1] -ceq 'download'}
+    }
+
+    It 'ignores the skipped run of a title-only edit, and still requires a run that qualified' {
+        $script:newerRuns=@(@{id=456;head_sha=$script:head;head_branch='chore/work';event='pull_request';status='completed';conclusion='skipped';run_attempt=1;pulls=@(7)})
+        {Assert-QuietPullRequestCiEvidence $root 'example/QuietCli' 7 $script:head} | Should -Not -Throw
+        Should -Invoke Invoke-QuietPullRequestTool -ModuleName PullRequestCi -Exactly -Times 1 -ParameterFilter {$ArgumentList[1] -ceq 'download'}
+        $script:conclusion='skipped'
+        {Assert-QuietPullRequestCiEvidence $root 'example/QuietCli' 7 $script:head} | Should -Throw '*PullRequestCiLatestRunNotSuccessful*'
+        Should -Invoke Invoke-QuietPullRequestTool -ModuleName PullRequestCi -Exactly -Times 1 -ParameterFilter {$ArgumentList[1] -ceq 'download'}
     }
 
     It 'rejects <Field> on a superficially similar successful run' -ForEach @(

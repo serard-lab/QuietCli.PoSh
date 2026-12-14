@@ -19,40 +19,40 @@ function Get-QuietTestSourceWorkspace {
 }
 $sourceWorkspace=Get-QuietTestSourceWorkspace -ModuleRoot $PSScriptRoot
 if($sourceWorkspace){Import-Module ([IO.Path]::Combine($sourceWorkspace,'scripts/lib/Common.psm1')) -DisableNameChecking -ErrorAction Stop}
-. (Join-Path $PSScriptRoot 'Script.Tests.ps1')
-. (Join-Path $PSScriptRoot 'Configuration.TestSupport.ps1')
-. (Join-Path $PSScriptRoot 'Recall.Large.Tests.ps1')
-. (Join-Path $PSScriptRoot 'Recall.Rtk.ps1')
-. (Join-Path $PSScriptRoot 'Recall.Tools.ps1')
-. (Join-Path $PSScriptRoot 'Recall.Tests.ps1')
-. (Join-Path $PSScriptRoot 'GitHubCi.Tests.ps1')
-. (Join-Path $PSScriptRoot 'CiCompanions.Tests.ps1')
-. (Join-Path $PSScriptRoot 'CiOptimization.Tests.ps1')
-. (Join-Path $PSScriptRoot 'CiScalability.Tests.ps1')
-. (Join-Path $PSScriptRoot 'TestCaseMetadata.Tests.ps1')
-. (Join-Path $PSScriptRoot 'TestCaseScheduling.Tests.ps1')
+. ([IO.Path]::Combine($PSScriptRoot,'Script.Tests.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'Configuration.TestSupport.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'Recall.Large.Tests.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'Recall.Rtk.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'Recall.Tools.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'Recall.Tests.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'GitHubCi.Tests.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'CiCompanions.Tests.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'CiOptimization.Tests.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'CiScalability.Tests.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'TestCaseMetadata.Tests.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'TestCaseScheduling.Tests.ps1'))
 if($sourceWorkspace){
     Import-Module ([IO.Path]::Combine($sourceWorkspace,'scripts/lib/TestCaseMetadata.psm1')) -DisableNameChecking -ErrorAction Stop
     Import-Module ([IO.Path]::Combine($sourceWorkspace,'scripts/lib/TestCaseScheduling.psm1')) -DisableNameChecking -ErrorAction Stop
 }
-. (Join-Path $PSScriptRoot 'ReadyToRun.Tests.ps1')
-. (Join-Path $PSScriptRoot 'AutomationContracts.Tests.ps1')
-. (Join-Path $PSScriptRoot 'DevelopmentWorkstation.Tests.ps1')
-. (Join-Path $PSScriptRoot 'Emit.Tests.ps1')
-. (Join-Path $PSScriptRoot 'WorkspaceProjects.Tests.ps1')
-. (Join-Path $PSScriptRoot 'CommitWorkspace.Tests.ps1')
-. (Join-Path $PSScriptRoot 'CiImageRecipe.Tests.ps1')
-. (Join-Path $PSScriptRoot 'Performance.Tests.ps1')
-. (Join-Path $PSScriptRoot 'Import.Tests.ps1')
-. (Join-Path $PSScriptRoot 'Status.Aggregation.ps1')
-. (Join-Path $PSScriptRoot 'Status.Controlled.Tests.ps1')
-. (Join-Path $PSScriptRoot 'Evidence.Tests.ps1')
-. (Join-Path $PSScriptRoot 'SecondPass.Tests.ps1')
-. (Join-Path $PSScriptRoot 'Control.Tests.ps1')
+. ([IO.Path]::Combine($PSScriptRoot,'ReadyToRun.Tests.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'AutomationContracts.Tests.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'DevelopmentWorkstation.Tests.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'Emit.Tests.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'WorkspaceProjects.Tests.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'CommitWorkspace.Tests.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'CiImageRecipe.Tests.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'Performance.Tests.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'Import.Tests.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'Status.Aggregation.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'Status.Controlled.Tests.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'Evidence.Tests.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'SecondPass.Tests.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'Control.Tests.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot,'Watch.Tests.ps1'))
-. (Join-Path $PSScriptRoot 'CoreMigration.Tests.ps1')
-. (Join-Path $PSScriptRoot 'ConfigurationDelivery.Tests.ps1')
-. (Join-Path $PSScriptRoot 'AgentInstructions.Tests.ps1')
+. ([IO.Path]::Combine($PSScriptRoot,'CoreMigration.Tests.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'ConfigurationDelivery.Tests.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'AgentInstructions.Tests.ps1'))
 function Assert-QuietEqual {
     <#
 .SYNOPSIS
@@ -94,12 +94,12 @@ Executes independent native byte and object invariants in a companion module.
     #>
     [CmdletBinding()]param([Parameter(Mandatory)][string]$WorkspaceRoot,[scriptblock]$OnProgress,[string]$RunDirectory)
     if(!$RunDirectory){
-        Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/ReportPaths.psm1') -DisableNameChecking -ErrorAction Stop
-        $RunDirectory=Join-Path (Get-QuietReportRoot $WorkspaceRoot 'integration') ([guid]::NewGuid().ToString('N'))
+        Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/ReportPaths.psm1')) -DisableNameChecking -ErrorAction Stop
+        $RunDirectory=[IO.Path]::Combine((Get-QuietReportRoot $WorkspaceRoot 'integration'),[guid]::NewGuid().ToString('N'))
         [void][IO.Directory]::CreateDirectory($RunDirectory)
     }
     $integration=[Collections.Generic.List[object]]::new()
-    $fixture=Join-Path $PSScriptRoot 'lib/fixture/QuietCli.Fixture.dll'
+    $fixture=[IO.Path]::Combine($PSScriptRoot,'lib/fixture/QuietCli.Fixture.dll')
     if(!(Test-Path -LiteralPath $fixture)){throw 'Build the independent C# fixture first.'}
     $dotnet=(Get-Command dotnet -CommandType Application|Select-Object -First 1).Source
     $performance=[Collections.Generic.List[object]]::new()
@@ -128,7 +128,7 @@ Executes independent native byte and object invariants in a companion module.
             param($tests,$workspace)
             . $tests
             Test-QuietProtocolSpecification -WorkspaceRoot $workspace
-        } (Join-Path $PSScriptRoot 'ProtocolSpecification.Tests.ps1') $WorkspaceRoot))
+        } ([IO.Path]::Combine($PSScriptRoot,'ProtocolSpecification.Tests.ps1')) $WorkspaceRoot))
     }
     $cases['direct status callbacks preserve generated Unicode record digests']={$performance.Add((Test-QuietStatusAggregation))}
     $cases['fresh sessions measure inert Core import against a paired baseline']={
@@ -170,9 +170,9 @@ Executes independent native byte and object invariants in a companion module.
     }
 
     $cases['explicit event collection compiled properties and targeted mutations']={
-        . (Join-Path $PSScriptRoot ConfigurationDelivery.Mutation.ps1)
-        $result=Invoke-QuietConfigurationDeliveryEngine -WorkspaceRoot $WorkspaceRoot -RunDirectory (Join-Path $RunDirectory event-collection) -Mutation -MutationName @('emit-events-not-recorded','emit-unrequested-recording','emit-type-lost','emit-data-lost') -OnProgress {param($name,$state,$passed,$failed)Write-Host ('Mutation: '+$name+'; state='+$state+'; assertions='+$passed+'; failures='+$failed)}
-        Write-WorkspaceJson (Join-Path $RunDirectory event-collection/campaign.json) $result
+        . ([IO.Path]::Combine($PSScriptRoot,'ConfigurationDelivery.Mutation.ps1'))
+        $result=Invoke-QuietConfigurationDeliveryEngine -WorkspaceRoot $WorkspaceRoot -RunDirectory ([IO.Path]::Combine($RunDirectory,'event-collection')) -Mutation -MutationName @('emit-events-not-recorded','emit-unrequested-recording','emit-type-lost','emit-data-lost') -OnProgress {param($name,$state,$passed,$failed)Write-Host ('Mutation: '+$name+'; state='+$state+'; assertions='+$passed+'; failures='+$failed)}
+        Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'event-collection/campaign.json')) $result
         if($result.Failed){throw 'ExplicitEventCollectionMutationFailed'}
     }
     $cases['invocation modes, stream routing and Recall argv detect targeted mutations']={
@@ -204,8 +204,8 @@ Executes independent native byte and object invariants in a companion module.
     }
 
     $cases['C# protocol and concurrent SQLite assertions']={
-        $assembly=Join-Path $PSScriptRoot 'lib/engine-tests/QuietCli.Engine.Tests.dll'
-        $nativeDirectory=Join-Path $WorkspaceRoot ('src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/runtime/runtimes/'+[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier+'/native')
+        $assembly=[IO.Path]::Combine($PSScriptRoot,'lib/engine-tests/QuietCli.Engine.Tests.dll')
+        $nativeDirectory=[IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/runtime/runtimes/'+[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier+'/native')
         $r=quiet -AsObject -Data ([Text.StringBuilder]::new()) -Output {param($e,$r)if($e.Stream -eq 'stdout'){[void]$r.Data.Append($e.Text)}} -Complete {param($r)$r.Data.ToString()|ConvertFrom-Json} $dotnet $assembly $nativeDirectory
         Assert-QuietEqual $r.Outcome Success
         Assert-QuietEqual $r.Data.Passed 81
@@ -473,22 +473,22 @@ Executes independent native byte and object invariants in a companion module.
         if($agentReport.Failed){throw ('AgentInstructionQualificationFailed: '+($agentReport.Cases|Where-Object State -EQ Failed|ConvertTo-Json -Compress))}
     }
     $cases['module scaffolding creates inert handlers and independent failing test companions']={
-        $parent=Join-Path $WorkspaceRoot ('artifacts/scaffold-tests/'+[guid]::NewGuid().ToString('N'))
+        $parent=[IO.Path]::Combine($WorkspaceRoot,'artifacts/scaffold-tests/'+[guid]::NewGuid().ToString('N'))
         $name='Sample.QuietTool.PoSh'
         $generated=New-QuietModule -Name $name -Binary quietfixture -OutputPath $parent
-        $manifest=Import-PowerShellDataFile (Join-Path $generated.Module ($name+'.psd1'))
+        $manifest=Import-PowerShellDataFile ([IO.Path]::Combine($generated.Module,$name+'.psd1'))
         Assert-QuietEqual $manifest.RequiredModules.Count 1
         Assert-QuietEqual $manifest.RequiredModules[0].ModuleName FrenchExDev2.QuietCli.Core.PoSh
         $testName='Sample.QuietTool.Tests.PoSh'
-        $testManifest=Import-PowerShellDataFile (Join-Path $generated.Tests ($testName+'.psd1'))
+        $testManifest=Import-PowerShellDataFile ([IO.Path]::Combine($generated.Tests,$testName+'.psd1'))
         Assert-QuietEqual $testManifest.RequiredModules.Count 2
-        $module=Import-Module (Join-Path $generated.Module ($name+'.psd1')) -PassThru
+        $module=Import-Module ([IO.Path]::Combine($generated.Module,$name+'.psd1')) -PassThru
         try{
             $catalogue=@(Get-QuietHandler -Binary quietfixture)
             Assert-QuietEqual $catalogue.Count 1
             Assert-QuietEqual $catalogue[0].Qualification NotImplemented
             $errors=$null;$tokens=$null
-            $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $generated.Tests ($testName+'.psm1')),[ref]$tokens,[ref]$errors)
+            $ast=[Management.Automation.Language.Parser]::ParseFile([IO.Path]::Combine($generated.Tests,$testName+'.psm1'),[ref]$tokens,[ref]$errors)
             Assert-QuietEqual $errors.Count 0
             $function=$ast.Find({param($n)$n -is [Management.Automation.Language.FunctionDefinitionAst]},$true)
             if(!$function.GetHelpContent()){throw 'Generated test entry point has no readable help'}
@@ -523,18 +523,18 @@ Register-QuietHandler -Id 'Sample.QuietStatus.PoSh' -Definition @{
     }
 }
 '@
-        [IO.File]::WriteAllText((Join-Path $statusModule.Module 'src/Handler.ps1'),$handler,[Text.UTF8Encoding]::new($false))
-        $repo=Join-Path $parent 'status-repository';[void][IO.Directory]::CreateDirectory($repo)
-        $gitEnvironment=@{GIT_CONFIG_NOSYSTEM='1';GIT_CONFIG_GLOBAL=(Join-Path $parent 'empty.gitconfig');GIT_CONFIG_COUNT='0'}
+        [IO.File]::WriteAllText([IO.Path]::Combine($statusModule.Module,'src/Handler.ps1'),$handler,[Text.UTF8Encoding]::new($false))
+        $repo=[IO.Path]::Combine($parent,'status-repository');[void][IO.Directory]::CreateDirectory($repo)
+        $gitEnvironment=@{GIT_CONFIG_NOSYSTEM='1';GIT_CONFIG_GLOBAL=[IO.Path]::Combine($parent,'empty.gitconfig');GIT_CONFIG_COUNT='0'}
         $init=quiet -AsObject -WorkingDirectory $repo -Environment $gitEnvironment -Output {param($e,$r)} git init
         Assert-QuietEqual $init.Outcome Success
-        $module=Import-Module (Join-Path $statusModule.Module ($statusName+'.psd1')) -PassThru
+        $module=Import-Module ([IO.Path]::Combine($statusModule.Module,$statusName+'.psd1')) -PassThru
         try{
             $clean=quiet -AsObject -WorkingDirectory $repo -Environment $gitEnvironment git status --porcelain=v1 -z
             Invoke-QuietConformance $clean
             Assert-QuietEqual $clean.Outcome Success
             Assert-QuietEqual $clean.Data.Count 0
-            [IO.File]::WriteAllText((Join-Path $repo 'é file 漢.txt'),'synthetic',[Text.UTF8Encoding]::new($false))
+            [IO.File]::WriteAllText([IO.Path]::Combine($repo,'é file 漢.txt'),'synthetic',[Text.UTF8Encoding]::new($false))
             $dirty=quiet -AsObject -WorkingDirectory $repo -Environment $gitEnvironment git status --porcelain=v1 -z
             Invoke-QuietConformance $dirty
             Assert-QuietEqual $dirty.Outcome Success
@@ -548,9 +548,9 @@ Register-QuietHandler -Id 'Sample.QuietStatus.PoSh' -Definition @{
     }
 
     $cases['security audit counterexamples are closed with independent evidence']={
-        $run=Join-Path $WorkspaceRoot ('artifacts/security-regressions/'+[guid]::NewGuid().ToString('N'))
-        $worker=Join-Path $PSScriptRoot 'audit/Invoke-AuditWorker.ps1'
-        $r=quiet -AsObject -Role Infrastructure -TimeoutSeconds 120 -Data ([Text.StringBuilder]::new()) -Output {param($e,$r)if($e.Stream -eq 'stdout'){[void]$r.Data.Append($e.Text)}} -Complete {param($r)$r.Data.ToString()|ConvertFrom-Json} pwsh -File $worker -WorkspaceRoot $WorkspaceRoot -RunDirectory $run
+        $run=[IO.Path]::Combine($WorkspaceRoot,'artifacts/security-regressions/'+[guid]::NewGuid().ToString('N'))
+        $worker=[IO.Path]::Combine($PSScriptRoot,'audit/Invoke-AuditWorker.ps1')
+        $r=quiet -AsObject -Role Infrastructure -TimeoutSeconds 120 -Data ([Text.StringBuilder]::new()) -Output {param($e,$r)if($e.Stream -eq 'stdout'){[void]$r.Data.Append($e.Text)}} -Complete {param($r)$r.Data.ToString()|ConvertFrom-Json} pwsh -NoProfile -File $worker -WorkspaceRoot $WorkspaceRoot -RunDirectory $run
         Assert-QuietEqual $r.Outcome Success ('Audit regression failed: '+$run)
         Assert-QuietEqual $r.Data.State Success
         Assert-QuietEqual $r.Data.Failed 0
@@ -619,12 +619,12 @@ Register-QuietHandler -Id 'Sample.QuietStatus.PoSh' -Definition @{
         if($casePattern -and $entry.Key -notlike $casePattern){$skipped++;continue}
         $selected.Add($entry.Key)
     }
-    $policy=Get-QuietTestExecutionPolicy -ManifestPath (Join-Path $PSScriptRoot 'FrenchExDev2.QuietCli.Core.Tests.PoSh.psd1') -CaseNames @($cases.Keys)
+    $policy=Get-QuietTestExecutionPolicy -ManifestPath ([IO.Path]::Combine($PSScriptRoot,'FrenchExDev2.QuietCli.Core.Tests.PoSh.psd1')) -CaseNames @($cases.Keys)
     $budget=1
     if($env:QUIETCLI_TEST_MAX_CONCURRENCY -and (![int]::TryParse($env:QUIETCLI_TEST_MAX_CONCURRENCY,[ref]$budget) -or $budget -lt 1 -or $budget -gt 32)){throw 'TestMaxConcurrencyInvalid'}
     $caseWorker=$env:QUIETCLI_TEST_CASE_WORKER -ceq '1'
     $plan=Get-QuietTestExecutionPlan -CaseNames $selected.ToArray() -Policy $policy -MaxConcurrency $budget
-    Write-WorkspaceJson (Join-Path $RunDirectory 'core-execution-plan.json') $plan
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'core-execution-plan.json')) $plan
     $batches=[Collections.Generic.List[object]]::new()
     foreach($stage in $plan.Stages){
         if($stoppedAt){$skipped+=$stage.Cases.Count;continue}

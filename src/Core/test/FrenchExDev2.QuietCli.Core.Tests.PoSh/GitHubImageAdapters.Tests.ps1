@@ -8,9 +8,9 @@ function Test-QuietDockerRegistryDaemon {
     Owned fixture directory; no daemon or registry is contacted.
     #>
     param([string]$WorkspaceRoot,[string]$RunDirectory)
-    $null=[Reflection.Assembly]::LoadFrom((Join-Path $WorkspaceRoot 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/yaml/YamlDotNet.dll'))
+    $null=[Reflection.Assembly]::LoadFrom([IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/yaml/YamlDotNet.dll'))
     $yaml=[YamlDotNet.Serialization.DeserializerBuilder]::new().Build()
-    $action=$yaml.Deserialize([IO.File]::ReadAllText((Join-Path $WorkspaceRoot '.github/actions/cache-ci-layers/action.yml'),[Text.Encoding]::UTF8))
+    $action=$yaml.Deserialize([IO.File]::ReadAllText([IO.Path]::Combine($WorkspaceRoot,'.github/actions/cache-ci-layers/action.yml'),[Text.Encoding]::UTF8))
     $setup=@($action['runs']['steps']|Where-Object {$_['uses'] -like 'docker/setup-docker-action@*'})
     if($setup.Count -ne 1){throw 'DockerSetupActionRequired'}
     $setHost=[string]$setup[0]['with']['set-host'] -ieq 'true'
@@ -20,12 +20,12 @@ function Test-QuietDockerRegistryDaemon {
     foreach($rid in @('linux-x64','linux-arm64','linux-musl-x64','linux-musl-arm64')){foreach($cached in @($false,$true)){
         & $imageModule {
             param($WorkspaceRoot,$RunDirectory,$rid,$cached,$setHost)
-            Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/CiImages.psm1') -DisableNameChecking -ErrorAction Stop
+            Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/CiImages.psm1')) -DisableNameChecking -ErrorAction Stop
             $plan=Get-QuietCiImagePlan $WorkspaceRoot $rid
-            $fixture=Join-Path $RunDirectory ('docker-publication-'+$rid+'-'+$cached)
+            $fixture=[IO.Path]::Combine($RunDirectory,'docker-publication-'+$rid+'-'+$cached)
             $names=@('DOCKER_CONFIG','DOCKER_HOST','DOCKER_CONTEXT','QUIETCLI_REGISTRY_TOKEN','QUIETCLI_BUILDKIT_CACHE_DIR','GITHUB_ACTIONS','GITHUB_REPOSITORY','GITHUB_REF','GITHUB_EVENT_NAME','GITHUB_ACTOR')
             $previous=@{};foreach($name in $names){$previous[$name]=[Environment]::GetEnvironmentVariable($name)}
-            $originalConfig=Join-Path $fixture 'original-docker-config'
+            $originalConfig=[IO.Path]::Combine($fixture,'original-docker-config')
             $expectedHost='unix:///fixture/setup-docker-action.sock'
             $observed=@{BuildHost=$null;Pushed=$false;AuthDirectory=$null;DigestReads=0}
             function script:Get-QuietFixtureDockerHost {
@@ -54,7 +54,7 @@ function Test-QuietDockerRegistryDaemon {
                     login {
                         $observed.AuthDirectory=$env:DOCKER_CONFIG
                         if($InputText -cne 'synthetic-credential' -or $env:QUIETCLI_REGISTRY_TOKEN){throw 'DockerCredentialBoundaryChanged'}
-                        [IO.File]::WriteAllText((Join-Path $env:DOCKER_CONFIG 'config.json'),'{}',[Text.UTF8Encoding]::new($false))
+                        [IO.File]::WriteAllText([IO.Path]::Combine($env:DOCKER_CONFIG,'config.json'),'{}',[Text.UTF8Encoding]::new($false))
                         return [pscustomobject]@{Outcome='Success';ExitCode=0;ElapsedMs=1}
                     }
                     context {$null=& $OnOutput ([pscustomobject]@{Stream='stdout';Text='setup-docker-action'}) $State;return [pscustomobject]@{Outcome='Success'}}
@@ -76,7 +76,7 @@ function Test-QuietDockerRegistryDaemon {
                         $option=$Arguments[[array]::IndexOf($Arguments,'--cache-to')+1]
                         $destination=($option -split ','|Where-Object { $_.StartsWith('dest=') }).Substring(5)
                         [void][IO.Directory]::CreateDirectory($destination)
-                        [IO.File]::WriteAllText((Join-Path $destination 'index.json'),'{}',[Text.UTF8Encoding]::new($false))
+                        [IO.File]::WriteAllText([IO.Path]::Combine($destination,'index.json'),'{}',[Text.UTF8Encoding]::new($false))
                     }
                 }elseif($Arguments[0] -ceq 'push'){
                     if((Get-QuietFixtureDockerHost) -cne $observed.BuildHost){throw 'DockerPublicationChangedDaemon'}
@@ -89,15 +89,15 @@ function Test-QuietDockerRegistryDaemon {
                 $env:DOCKER_HOST=if($setHost){$expectedHost}else{$null}
                 $env:QUIETCLI_REGISTRY_TOKEN='synthetic-credential';$env:GITHUB_ACTIONS='true'
                 $env:GITHUB_REPOSITORY='FrenchExDev2/QuietCli.PoSh';$env:GITHUB_REF='refs/heads/develop';$env:GITHUB_EVENT_NAME='push';$env:GITHUB_ACTOR='fixture'
-                $env:QUIETCLI_BUILDKIT_CACHE_DIR=if($cached){Join-Path $fixture '.cache/ci-buildkit'}else{$null}
-                $receipt=Invoke-QuietCiImageBuild -Plan $plan -ContextDirectory (Join-Path $WorkspaceRoot '.github/containers') -WorkspaceRoot $fixture -ArtifactPrefix $rid -ContainerRuntime docker -RegistryCache -PublishCache
+                $env:QUIETCLI_BUILDKIT_CACHE_DIR=if($cached){[IO.Path]::Combine($fixture,'.cache/ci-buildkit')}else{$null}
+                $receipt=Invoke-QuietCiImageBuild -Plan $plan -ContextDirectory ([IO.Path]::Combine($WorkspaceRoot,'.github/containers')) -WorkspaceRoot $fixture -ArtifactPrefix $rid -ContainerRuntime docker -RegistryCache -PublishCache
                 if(!$observed.Pushed -or !$receipt.Published -or $observed.BuildHost -cne $expectedHost -or $observed.DigestReads -ne 2){throw 'DockerPublicationIncomplete'}
                 if($env:DOCKER_CONFIG -cne $originalConfig -or (Test-Path -LiteralPath $observed.AuthDirectory)){throw 'DockerPublicationConfigurationNotRestored'}
             }finally{foreach($name in $names){[Environment]::SetEnvironmentVariable($name,$previous[$name])}}
         } $WorkspaceRoot $RunDirectory $rid $cached $setHost
     }}
     }finally{& $imageModule {param($saved) foreach($name in $saved.Keys){Set-Item ('Function:script:'+$name) $saved[$name]};Remove-Item Function:script:Get-QuietFixtureDockerHost -ErrorAction SilentlyContinue} $adapters}
-    Write-WorkspaceJson (Join-Path $RunDirectory 'docker-publication-regression.json') @{RuntimeIdentifiers=4;CachedAndUncachedPublicationCases=8;IsolatedCredentials=$true;NativeDockerExecuted=$false;RegistryContacted=$false}
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'docker-publication-regression.json')) @{RuntimeIdentifiers=4;CachedAndUncachedPublicationCases=8;IsolatedCredentials=$true;NativeDockerExecuted=$false;RegistryContacted=$false}
 }
 
 function Test-QuietGitHubImageAdapters {
@@ -110,7 +110,7 @@ function Test-QuietGitHubImageAdapters {
     Private fixture root for generated recipes and receipts.
     #>
     param([string]$WorkspaceRoot,[string]$RunDirectory)
-    . (Join-Path $PSScriptRoot 'CiRegistry.Tests.ps1')
+    . ([IO.Path]::Combine($PSScriptRoot,'CiRegistry.Tests.ps1'))
     Test-QuietCiRegistryProtocol -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory
     Test-QuietDockerRegistryDaemon -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory
     $imageModule=Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/CiImages.psm1')) -PassThru -DisableNameChecking -ErrorAction Stop
@@ -119,7 +119,7 @@ function Test-QuietGitHubImageAdapters {
     foreach($runtime in @('podman','docker')){foreach($rid in @('linux-x64','linux-arm64','linux-musl-x64','linux-musl-arm64')){foreach($cached in @($false,$true)){
         & $imageModule {
             param($WorkspaceRoot,$RunDirectory,$runtime,$rid,$cached)
-            Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/CiImages.psm1') -DisableNameChecking -ErrorAction Stop
+            Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/CiImages.psm1')) -DisableNameChecking -ErrorAction Stop
             $plan=Get-QuietCiImagePlan $WorkspaceRoot $rid
             $calls=[Collections.Generic.List[object]]::new()
             function script:Invoke-CiProcess {
@@ -174,13 +174,13 @@ function Test-QuietGitHubImageAdapters {
                     $destination=($cacheOption -split ',')|Where-Object { $_.StartsWith('dest=') }
                     $destination=$destination.Substring(5)
                     [void][IO.Directory]::CreateDirectory($destination)
-                    [IO.File]::WriteAllText((Join-Path $destination 'index.json'),'{}',[Text.UTF8Encoding]::new($false))
+                    [IO.File]::WriteAllText([IO.Path]::Combine($destination,'index.json'),'{}',[Text.UTF8Encoding]::new($false))
                 }
             }
             $previous=$env:QUIETCLI_REGISTRY_TOKEN;$previousCache=$env:QUIETCLI_BUILDKIT_CACHE_DIR;$previousActions=$env:GITHUB_ACTIONS
             $env:QUIETCLI_REGISTRY_TOKEN=$null;$env:GITHUB_ACTIONS='true'
-            $env:QUIETCLI_BUILDKIT_CACHE_DIR=if($cached){Join-Path $RunDirectory 'image-adapters/.cache/ci-buildkit'}else{$null}
-            try{$receipt=Invoke-QuietCiImageBuild -Plan $plan -ContextDirectory (Join-Path $WorkspaceRoot '.github/containers') -WorkspaceRoot (Join-Path $RunDirectory 'image-adapters') -ArtifactPrefix ($runtime+'-'+$rid) -ContainerRuntime $runtime}
+            $env:QUIETCLI_BUILDKIT_CACHE_DIR=if($cached){[IO.Path]::Combine($RunDirectory,'image-adapters/.cache/ci-buildkit')}else{$null}
+            try{$receipt=Invoke-QuietCiImageBuild -Plan $plan -ContextDirectory ([IO.Path]::Combine($WorkspaceRoot,'.github/containers')) -WorkspaceRoot ([IO.Path]::Combine($RunDirectory,'image-adapters')) -ArtifactPrefix ($runtime+'-'+$rid) -ContainerRuntime $runtime}
             finally{$env:QUIETCLI_REGISTRY_TOKEN=$previous;$env:QUIETCLI_BUILDKIT_CACHE_DIR=$previousCache;$env:GITHUB_ACTIONS=$previousActions}
             $build=@($calls|Where-Object {$_.Arguments[0] -in @('build','buildx')})
             if($build.Count -ne 1 -or @($calls|Where-Object File -NE $runtime).Count -or $receipt.Image -cne ('sha256:'+('1'*64))){throw 'ContainerAdapterSelectionChanged'}
@@ -190,18 +190,18 @@ function Test-QuietGitHubImageAdapters {
         } $WorkspaceRoot $RunDirectory $runtime $rid $cached
     }}}
     }finally{& $imageModule {param($saved) foreach($name in $saved.Keys){Set-Item ('Function:script:'+$name) $saved[$name]}} $adapters}
-    $fixture=Join-Path $RunDirectory 'derived-image-credential';[void][IO.Directory]::CreateDirectory($fixture)
-    Copy-Item -LiteralPath (Join-Path $WorkspaceRoot 'scripts/New-CiModuleImage.ps1') -Destination $fixture
+    $fixture=[IO.Path]::Combine($RunDirectory,'derived-image-credential');[void][IO.Directory]::CreateDirectory($fixture)
+    Copy-Item -LiteralPath ([IO.Path]::Combine($WorkspaceRoot,'scripts/New-CiModuleImage.ps1')) -Destination $fixture
     $common='function Invoke-WorkspaceNative { param($FilePath,$Arguments,$WorkingDirectory,$TimeoutSeconds); if($FilePath -ne "docker" -or $Arguments[0] -ne "tag"){throw "UnexpectedFixtureNativeOperation"} }'
     $images='function Get-QuietCiImagePlan { param($WorkspaceRoot,$RuntimeIdentifier); @{Platform="debian";Architecture="x64";Fingerprint=("a"*64)} }; function Get-QuietCiModuleImagePlan { param($WorkspaceRoot,$RuntimeIdentifier,$Module,$ContainerfileFragment,$ModuleArguments,$ModuleInputPaths); @{Arguments=@{};ParentReference=("localhost/quietcli2-ci-core-debian-x64:"+("a"*64))} }; function Invoke-QuietCiImageBuild { param($Plan,$ContextDirectory,$WorkspaceRoot,$ArtifactPrefix,[switch]$RegistryCache,[switch]$PublishCache,[switch]$CacheOnly,$ContainerRuntime); if($CacheOnly){return}; [pscustomobject]@{CredentialPreserved=($env:QUIETCLI_REGISTRY_TOKEN -ceq "synthetic-ephemeral-credential");Runtime=$ContainerRuntime} }'
     $core='$env:QUIETCLI_REGISTRY_TOKEN=$null; [pscustomobject]@{Image=("sha256:"+("1"*64))}'
     [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($fixture,'lib'))
     foreach($name in 'scripts/lib/WorkspaceLayout.psm1','scripts/lib/TextLines.psm1'){Copy-Item -LiteralPath ([IO.Path]::Combine($WorkspaceRoot,$name)) -Destination ([IO.Path]::Combine($fixture,'lib'))}
-    foreach($entry in @{ 'lib/Common.psm1'=$common;'lib/CiImages.psm1'=$images;'New-CiImage.ps1'=$core }.GetEnumerator()){[void][IO.File]::WriteAllTextAsync((Join-Path $fixture $entry.Key),$entry.Value,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()}
+    foreach($entry in @{ 'lib/Common.psm1'=$common;'lib/CiImages.psm1'=$images;'New-CiImage.ps1'=$core }.GetEnumerator()){[void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($fixture,$entry.Key),$entry.Value,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()}
     $previous=$env:QUIETCLI_REGISTRY_TOKEN
     try{
         $env:QUIETCLI_REGISTRY_TOKEN='synthetic-ephemeral-credential'
-        $result=& (Join-Path $fixture 'New-CiModuleImage.ps1') -WorkspaceRoot $WorkspaceRoot -RuntimeIdentifier linux-x64 -Module Git -ContainerRuntime docker -RegistryCache
+        $result=& ([IO.Path]::Combine($fixture,'New-CiModuleImage.ps1')) -WorkspaceRoot $WorkspaceRoot -RuntimeIdentifier linux-x64 -Module Git -ContainerRuntime docker -RegistryCache
         if(!$result.CredentialPreserved -or $result.Runtime -cne 'docker'){throw 'DerivedImageCredentialLostBetweenCoreAndConsumer'}
     }finally{$env:QUIETCLI_REGISTRY_TOKEN=$previous}
 }

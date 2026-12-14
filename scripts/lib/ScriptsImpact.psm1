@@ -120,17 +120,63 @@ function Get-QuietScriptsImpact {
             if(!$allTargets){$allTargets=$path+': '+$reason}
         }else{$changed[$full]=$path}
     }
-    $closure={param([string]$Module,[string[]]$Tests)@(Get-QuietScriptMutationSourceFiles -ScriptsRoot $scriptsRoot -Module $Module -TestsRoot $testsRoot -UnitTestFiles $Tests)}
-    $hit={param([string[]]$Paths)foreach($candidate in $Paths){if($changed.ContainsKey($candidate)){return $changed[$candidate]}}}
+    # A start reaches a changed script when the scripts closure of the start (Get-QuietScriptMutationSourceFiles) holds
+    # it. That is computed backwards, once: from each changed file to every scanned file that names it, directly or
+    # through other scripts, instead of one closure per test file and per target.
+    $references=[Collections.Generic.Dictionary[string,string[]]]::new([StringComparer]::Ordinal)
+    $support=[string[]]@(Get-QuietScriptMutationTreeFiles ([IO.Path]::Combine($testsRoot,'support')))
+    $runnerPath=[IO.Path]::GetFullPath([IO.Path]::Combine($scriptsRoot,'Invoke-ScriptsTests.ps1'))
+    $enginePath=[IO.Path]::GetFullPath([IO.Path]::Combine($scriptsRoot,'Invoke-ScriptsMutation.ps1'))
+    $order=[string[]]@($changed.Keys);[Array]::Sort($order,[StringComparer]::Ordinal)
+    $reachers=[Collections.Generic.Dictionary[string,Collections.Generic.HashSet[string]]]::new([StringComparer]::Ordinal)
+    $everywhere=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     if($changed.Count){
-        $runner=& $hit (& $closure 'Invoke-ScriptsTests.ps1' @())
-        if($runner){
-            if(!$allTests){$allTests=$runner+': TestRunnerChanged'}
-            if(!$allTargets){$allTargets=$runner+': TestRunnerChanged'}
+        foreach($path in $runnerPath,$enginePath){if(![IO.File]::Exists($path)){throw ('ScriptMutationCacheModuleMissing: '+[IO.Path]::GetFileName($path))}}
+        # Every closure starts from a test, a support module, a target module, the runner or the engine: those files and
+        # everything they reach are scanned once, and each reference is recorded backwards.
+        $namedBy=[Collections.Generic.Dictionary[string,Collections.Generic.List[string]]]::new([StringComparer]::Ordinal)
+        $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        $pending=[Collections.Generic.Queue[string]]::new()
+        $starts=@($support)+@(foreach($file in $testFiles){[IO.Path]::GetFullPath([IO.Path]::Combine($testsRoot,$file))})+@(foreach($target in $targets){[IO.Path]::GetFullPath([IO.Path]::Combine($scriptsRoot,[string]$target.Module))})+@($runnerPath,$enginePath)
+        foreach($start in $starts){if($seen.Add($start)){$pending.Enqueue($start)}}
+        [string]$node=$null
+        while($pending.TryDequeue([ref]$node)){
+            foreach($reference in (Get-QuietScriptMutationReferences -ScriptsRoot $scriptsRoot -Path $node -ReferenceCache $references)){
+                $list=$null
+                if(!$namedBy.TryGetValue($reference,[ref]$list)){$list=[Collections.Generic.List[string]]::new();$namedBy[$reference]=$list}
+                $list.Add($node)
+                if($seen.Add($reference)){$pending.Enqueue($reference)}
+            }
         }
-        $engine=& $hit (& $closure 'Invoke-ScriptsMutation.ps1' @())
-        if($engine -and !$allTargets){$allTargets=$engine+': MutationEngineChanged'}
+        foreach($target in $order){
+            $found=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+            $pending.Enqueue($target)
+            while($pending.TryDequeue([ref]$node)){
+                $list=$null
+                if($namedBy.TryGetValue($node,[ref]$list)){foreach($name in $list){if($found.Add($name)){$pending.Enqueue($name)}}}
+            }
+            $reachers[$target]=$found
+            # The support modules start every closure.
+            if($found.Overlaps($support)){[void]$everywhere.Add($target)}
+        }
     }
+    # The changed path, in ordinal order of the full paths, that the closure of Starts and of ModulePath (itself
+    # included) holds.
+    $closureHit={param([string[]]$Starts,[string]$ModulePath)
+        foreach($target in $order){
+            $found=$reachers[$target]
+            if($everywhere.Contains($target) -or $ModulePath -ceq $target -or $found.Contains($ModulePath)){return $changed[$target]}
+            foreach($start in $Starts){if($found.Contains($start)){return $changed[$target]}}
+        }
+    }
+    $hit={param([string[]]$Paths)foreach($candidate in $Paths){if($changed.ContainsKey($candidate)){return $changed[$candidate]}}}
+    $runner=& $closureHit @() $runnerPath
+    if($runner){
+        if(!$allTests){$allTests=$runner+': TestRunnerChanged'}
+        if(!$allTargets){$allTargets=$runner+': TestRunnerChanged'}
+    }
+    $engine=& $closureHit @() $enginePath
+    if($engine -and !$allTargets){$allTargets=$engine+': MutationEngineChanged'}
     $selectedTests=[Collections.Generic.List[string]]::new()
     foreach($file in $testFiles){
         $full=[IO.Path]::GetFullPath([IO.Path]::Combine($testsRoot,$file))
@@ -138,7 +184,7 @@ function Get-QuietScriptsImpact {
             elseif($changed.ContainsKey($full)){$changed[$full]+': TestChanged'}
             elseif($file -cin $catalogueTests){$cataloguePath+': MutationTargetChanged'}
             elseif($changed.Count){
-                $reached=& $hit (& $closure '' @($file))
+                $reached=& $closureHit @($full)
                 if($reached){$reached+': ReachesScript'}
                 elseif([IO.File]::ReadAllText($full) -cmatch '(?m)^#ScriptsImpact: AllScripts\s*$'){@($changed.Values)[0]+': ReadsEveryScript'}
             }
@@ -148,15 +194,59 @@ function Get-QuietScriptsImpact {
     foreach($target in $targets){
         $why=if($allTargets){$allTargets}
             elseif($target.Name -cin $catalogueTargets){$cataloguePath+': MutationTargetChanged'}
-            elseif($changed.Count){
-                $observed=@(& $closure ([string]$target.Module) @($target.UnitTestFiles))+@(foreach($file in @($target.UnitTestFiles)){[IO.Path]::GetFullPath([IO.Path]::Combine($testsRoot,$file))})+@(Get-QuietScriptMutationInputFiles -WorkspaceRoot $root -Inputs @($target.Inputs|Where-Object {$_}))
-                $reached=& $hit $observed
+            else{
+                $unitTests=[string[]]@(foreach($file in @($target.UnitTestFiles)){[IO.Path]::GetFullPath([IO.Path]::Combine($testsRoot,$file))})
+                $reached=& $closureHit $unitTests ([IO.Path]::GetFullPath([IO.Path]::Combine($scriptsRoot,[string]$target.Module)))
+                if(!$reached){$reached=& $hit $unitTests}
+                # The Inputs globs are matched against the changed paths themselves: walking their trees costs seconds.
+                if(!$reached){$inputs=@($target.Inputs|Where-Object {$_});$reached=foreach($path in $changed.Values){if(Test-QuietScriptMutationInputMatch -Inputs $inputs -RelativePath $path){$path;break}}}
                 if($reached){$reached+': ReachesTarget'}
             }
         if($why){$selectedTargets.Add([string]$target.Name);$reasons.Add([pscustomobject]@{Selection='script-mutation';Name=[string]$target.Name;Reason=$why})}
     }
     [pscustomobject]@{SchemaVersion=1;AllTests=[bool]$allTests;AllTargets=[bool]$allTargets;TestFiles=[string[]]$selectedTests.ToArray();MutationTargets=[string[]]$selectedTargets.ToArray();Reasons=$reasons.ToArray()}
 }
+function Get-QuietScriptMutationBatches {
+    <#
+    .SYNOPSIS
+    Deals the mutation targets of the catalogue into a fixed number of batches and returns the selected targets of each.
+    .DESCRIPTION
+    One batch is one CI job with one incremental cache, so a target must keep its batch from one run to the next: the
+    batch of a target depends on the catalogue alone, never on the selection. Each Alone target owns a batch, in
+    catalogue order; the other targets are dealt in catalogue order over the remaining batches, one after the other,
+    so appending a target to the catalogue moves no other target. Batches are named batch-01, batch-02 and so on; a
+    batch without a selected target is left out. Errors: ScriptMutationBatchTargetDuplicate for a name given twice,
+    ScriptMutationBatchTargetUnknown for an Alone or Selected name outside the catalogue and
+    ScriptMutationBatchCountInvalid when Count leaves no batch for a target that is not alone.
+    .PARAMETER Catalogue
+    Every target name, in catalogue order.
+    .PARAMETER Selected
+    Target names to run.
+    .PARAMETER Count
+    Number of batches of the whole catalogue.
+    .PARAMETER Alone
+    Heavy targets that each own a batch.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string[]]$Catalogue,[Parameter(Mandatory)][AllowEmptyCollection()][string[]]$Selected,[ValidateRange(1,99)][int]$Count=8,[AllowEmptyCollection()][string[]]$Alone=@())
+    foreach($names in @(,$Catalogue)+@(,$Selected)+@(,$Alone)){
+        if([Collections.Generic.HashSet[string]]::new([string[]]$names,[StringComparer]::Ordinal).Count -ne $names.Count){throw 'ScriptMutationBatchTargetDuplicate'}
+    }
+    foreach($name in @($Alone)+@($Selected)){if($name -cnotin $Catalogue){throw ('ScriptMutationBatchTargetUnknown: '+$name)}}
+    $shared=$Count-$Alone.Count
+    if($shared -lt 0 -or ($shared -eq 0 -and $Catalogue.Count -gt $Alone.Count)){throw 'ScriptMutationBatchCountInvalid'}
+    $batchOf=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+    $own=0;$dealt=0
+    foreach($name in $Catalogue){
+        if($name -cin $Alone){$batchOf[$name]=$own;$own++}
+        else{$batchOf[$name]=$Alone.Count+($dealt % $shared);$dealt++}
+    }
+    foreach($number in 1..$Count){
+        $targets=[string[]]@($Catalogue|Where-Object {$batchOf[$_] -eq $number-1 -and $_ -cin $Selected})
+        if($targets.Count){[pscustomobject]@{Name='batch-{0:00}' -f $number;Targets=$targets}}
+    }
+}
+
 function Resolve-QuietScriptsCiSelection {
     <#
     .SYNOPSIS
@@ -165,7 +255,8 @@ function Resolve-QuietScriptsCiSelection {
     Scope full runs every campaign and accepts only 'all' selections; scope scripts runs only the selected ones. Each
     selection is 'all' or a JSON array of names. Tests stay 'all' (one qualifying run with coverage) or become the
     validated test files; targets always become the validated target names, 'all' expanding to the whole catalogue in
-    its order. RequiresBuild is true when the tests include one declaring '#ScriptsImpact: RequiresBuild' on a line of
+    its order. MutationBatches deals the selected targets into the CI jobs of Get-QuietScriptMutationBatches, whose
+    errors pass through. RequiresBuild is true when the tests include one declaring '#ScriptsImpact: RequiresBuild' on a line of
     its own (an entry point that drives the built quiet engine). Errors: ToolingScopeInvalid, ToolingFullScopeSelectsAll,
     ScriptsCiSelectionInvalid for a value that is neither, ScriptsCiTestUnknown and ScriptsCiTargetUnknown for a name
     outside the catalogue.
@@ -177,9 +268,13 @@ function Resolve-QuietScriptsCiSelection {
     'all' or a JSON array of test files relative to test/scripts.
     .PARAMETER Targets
     'all' or a JSON array of mutation target names.
+    .PARAMETER MutationBatchCount
+    Number of mutation batches of the whole catalogue.
+    .PARAMETER MutationAlone
+    Heavy mutation targets that each own a batch.
     #>
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$WorkspaceRoot,[Parameter(Mandatory)][string]$Scope,[Parameter(Mandatory)][string]$Tests,[Parameter(Mandatory)][string]$Targets)
+    param([Parameter(Mandatory)][string]$WorkspaceRoot,[Parameter(Mandatory)][string]$Scope,[Parameter(Mandatory)][string]$Tests,[Parameter(Mandatory)][string]$Targets,[ValidateRange(1,99)][int]$MutationBatchCount=8,[AllowEmptyCollection()][string[]]$MutationAlone=@())
     $ErrorActionPreference='Stop'
     if($Scope -cnotin @('full','scripts')){throw 'ToolingScopeInvalid'}
     if($Scope -ceq 'full' -and ($Tests -cne 'all' -or $Targets -cne 'all')){throw 'ToolingFullScopeSelectsAll'}
@@ -205,7 +300,8 @@ function Resolve-QuietScriptsCiSelection {
         AllTests=$null -eq $testNames
         TestFiles=[string[]]@($selectedTests)
         MutationTargets=[string[]]@($selectedTargets)
+        MutationBatches=@(Get-QuietScriptMutationBatches -Catalogue $catalogue -Selected @($selectedTargets) -Count $MutationBatchCount -Alone $MutationAlone)
         RequiresBuild=$build
     }
 }
-Export-ModuleMember -Function Get-QuietScriptsTestFiles,Get-QuietScriptsImpact,Resolve-QuietScriptsCiSelection
+Export-ModuleMember -Function Get-QuietScriptsTestFiles,Get-QuietScriptsImpact,Get-QuietScriptMutationBatches,Resolve-QuietScriptsCiSelection

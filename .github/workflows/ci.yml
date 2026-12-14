@@ -54,6 +54,11 @@ on:
         type: boolean
         required: false
         default: false
+      prevalidated:
+        description: The plan job of the caller already ran this profile validation on the same checkout
+        type: boolean
+        required: false
+        default: false
   workflow_dispatch:
     inputs:
       images_only:
@@ -109,16 +114,16 @@ env:
 jobs:
   validate:
     name: Validate component profile
-    runs-on: ubuntu-latest
+    # companions-ci.yml validates every call of its plan once, in its plan job, and says so with prevalidated. A job
+    # downstream of this one names the results it accepts: a skipped job otherwise skips every job that needs it.
+    if: ${{ !inputs.prevalidated }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Initialize deterministic GitHub environment
-        shell: pwsh
-        run: ./scripts/Initialize-CiEnvironment.ps1 -Target GitHub -ContainerRuntime docker -Confirm:$false
-      - uses: ./.github/actions/cache-resources
-      - uses: ./.github/actions/setup-powershell
+      - uses: ./.github/actions/bootstrap
       - name: Validate mode and catalogue paths without building
         shell: pwsh
         env:
@@ -130,9 +135,10 @@ jobs:
         run: ./scripts/Invoke-ComponentCheck.ps1 -Suite $env:SUITE -QualificationMode $env:MODE -SolutionPath $env:SOLUTION -SourcePath $env:SOURCE -TestPath $env:TEST -ValidateOnly
   component-check:
     needs: validate
-    if: inputs.qualification_mode == 'smoke' || inputs.qualification_mode == 'build'
+    if: ${{ !cancelled() && (needs.validate.result == 'success' || (inputs.prevalidated && needs.validate.result == 'skipped')) && (inputs.qualification_mode == 'smoke' || inputs.qualification_mode == 'build') }}
     uses: ./.github/workflows/workspace-component-ci.yml
     with:
+      prevalidated: ${{ inputs.prevalidated == true }}
       suite: ${{ inputs.suite || 'All' }}
       qualification_mode: ${{ inputs.qualification_mode }}
       solution_path: ${{ inputs.solution_path }}
@@ -143,7 +149,7 @@ jobs:
     name: QuietCli2 qualification gate
     needs: [linux-matrix, windows, linux-result, performance-results, tooling]
     if: ${{ always() && !inputs.images_only && (inputs.qualification_mode == '' || inputs.qualification_mode == 'full') }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:
       qualified_sha: ${{ steps.gate.outputs.qualified_sha }}
@@ -174,7 +180,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: ${{ (inputs.suite == '' || inputs.suite == 'All') && 'quietcli2-qualification-gate' || format('quietcli2-qualification-gate-{0}', inputs.suite) }}
+          name: ${{ (inputs.suite == '' || inputs.suite == 'All') && 'serard-lab-quietcli-qualification-gate' || format('serard-lab-quietcli-qualification-gate-{0}', inputs.suite) }}
           path: artifacts/qualification-gate
   tooling:
     if: inputs.run_tooling && !inputs.images_only && (inputs.qualification_mode == '' || inputs.qualification_mode == 'full')
@@ -184,9 +190,11 @@ jobs:
   windows:
     name: Windows (${{ matrix.rid }}, ${{ matrix.channel }}, ${{ matrix.mode }})
     needs: linux-matrix
-    if: ${{ !inputs.images_only && (inputs.qualification_mode == '' || inputs.qualification_mode == 'full') }}
+    if: ${{ !cancelled() && needs.linux-matrix.result == 'success' && !inputs.images_only && (inputs.qualification_mode == '' || inputs.qualification_mode == 'full') }}
     env:
       QUIETCLI_SUITE_HAS_CORE: ${{ needs.linux-matrix.outputs.has_core }}
+      # Read by the build steps instead of an expression pasted into their script text.
+      MATRIX_RID: ${{ matrix.rid }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.linux-matrix.outputs.windows_matrix) }}
@@ -202,12 +210,7 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-          cache: true
-          cache-dependency-path: |
-            **/*.csproj
-            Directory.Packages.props
-            Directory.Build.props
-            global.json
+      - uses: ./.github/actions/cache-nuget
       - uses: ./.github/actions/cache-resources
         with:
           host-channel: ${{ matrix.channel }}
@@ -239,7 +242,7 @@ jobs:
       - name: Build all required distributions in Release
         if: inputs.build_artifact == ''
         shell: pwsh
-        run: ./scripts/Build-Workspace.ps1 -Project @(ConvertFrom-Json $env:QUIETCLI_BUILD_PROJECTS) -ReuseVerifiedBuild -Suite $env:QUIETCLI_SUITE -Configuration Release -ReadyToRun -RuntimeIdentifier '${{ matrix.rid }}' -ReadyToRunRuntimeIdentifier '${{ matrix.rid }}'
+        run: ./scripts/Build-Workspace.ps1 -Project @(ConvertFrom-Json $env:QUIETCLI_BUILD_PROJECTS) -ReuseVerifiedBuild -Suite $env:QUIETCLI_SUITE -Configuration Release -ReadyToRun -RuntimeIdentifier $env:MATRIX_RID -ReadyToRunRuntimeIdentifier $env:MATRIX_RID
       - uses: ./.github/actions/load-ci-build
         if: inputs.build_artifact != ''
         with:
@@ -247,12 +250,13 @@ jobs:
       - name: Require the shared RID build and restore the selected package graph
         if: inputs.build_artifact != ''
         shell: pwsh
-        run: ./scripts/Build-Workspace.ps1 -RequireVerifiedBuild -Suite $env:QUIETCLI_SUITE -ReadyToRun -RuntimeIdentifier '${{ matrix.rid }}' -ReadyToRunRuntimeIdentifier '${{ matrix.rid }}'
+        run: ./scripts/Build-Workspace.ps1 -RequireVerifiedBuild -Suite $env:QUIETCLI_SUITE -ReadyToRun -RuntimeIdentifier $env:MATRIX_RID -ReadyToRunRuntimeIdentifier $env:MATRIX_RID
       - name: Resolve declared companion qualification controls
         shell: pwsh
         env:
           QUIETCLI_SUITE: ${{ inputs.suite || 'All' }}
-        run: ./scripts/Initialize-CiCompanions.ps1 -Suite $env:QUIETCLI_SUITE -RuntimeIdentifier '${{ matrix.rid }}' -RuntimeMajor ${{ matrix.runtime_major }} -EnvironmentPath $env:GITHUB_ENV
+          RUNTIME_MAJOR: ${{ matrix.runtime_major }}
+        run: ./scripts/Initialize-CiCompanions.ps1 -Suite $env:QUIETCLI_SUITE -RuntimeIdentifier $env:MATRIX_RID -RuntimeMajor ([int]$env:RUNTIME_MAJOR) -EnvironmentPath $env:GITHUB_ENV
       - name: Prepare checksum-pinned PowerShell and CLR profilers
         if: needs.linux-matrix.outputs.has_core == 'true' && inputs.collect_performance
         shell: pwsh
@@ -300,7 +304,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: quietcli-core-evidence-${{ matrix.rid }}-${{ matrix.channel }}-${{ matrix.mode }}-${{ github.sha }}-${{ inputs.suite || 'All' }}
+          name: serard-lab-quietcli-core-evidence-${{ matrix.rid }}-${{ matrix.channel }}-${{ matrix.mode }}-${{ github.sha }}-${{ inputs.suite || 'All' }}
           path: artifacts/evidence
           include-hidden-files: true
           if-no-files-found: error
@@ -316,16 +320,16 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: quietcli-failure-${{ matrix.rid }}-${{ matrix.channel }}-${{ matrix.mode }}-${{ github.sha }}-attempt${{ github.run_attempt }}-${{ inputs.suite || 'All' }}
+          name: serard-lab-quietcli-failure-${{ matrix.rid }}-${{ matrix.channel }}-${{ matrix.mode }}-${{ github.sha }}-attempt${{ github.run_attempt }}-${{ inputs.suite || 'All' }}
           path: artifacts/failure-diagnostics
           if-no-files-found: warn
           retention-days: 14
           compression-level: 6
   linux-matrix:
     needs: validate
-    if: inputs.qualification_mode == '' || inputs.qualification_mode == 'full'
+    if: ${{ !cancelled() && (needs.validate.result == 'success' || (inputs.prevalidated && needs.validate.result == 'skipped')) && (inputs.qualification_mode == '' || inputs.qualification_mode == 'full') }}
     name: Linux matrix
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
@@ -357,24 +361,17 @@ jobs:
           Import-Module ./scripts/lib/GitHubCi.psm1 -DisableNameChecking -ErrorAction Stop
           Assert-GitHubCiImagePreparationContext -ImagesOnly:($env:QUIETCLI_IMAGES_ONLY -ceq 'true') -Event $env:GITHUB_EVENT_NAME -Ref $env:GITHUB_REF -Repository $env:GITHUB_REPOSITORY
           ./scripts/Initialize-CiCompanions.ps1 -Suite $env:QUIETCLI_SUITE -OutputPath $env:GITHUB_OUTPUT
-          # Objective: single source of truth shared by image and execution jobs,
-          # instead of three hand-duplicated YAML copies of the same four native targets.
-          $rows=@(
-            [ordered]@{platform='debian';rid='linux-x64';runner='ubuntu-latest'},
-            [ordered]@{platform='alpine';rid='linux-musl-x64';runner='ubuntu-latest'},
-            [ordered]@{platform='debian';rid='linux-arm64';runner='ubuntu-24.04-arm'},
-            [ordered]@{platform='alpine';rid='linux-musl-arm64';runner='ubuntu-24.04-arm'}
-          )
-          $json=(@{include=$rows}|ConvertTo-Json -Depth 4 -Compress)
-          [void][IO.File]::AppendAllTextAsync($env:GITHUB_OUTPUT,"matrix=$json`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+          # The four native targets are named once, in scripts/lib/GitHubCi.psm1; the image and execution jobs read them.
+          ./scripts/Select-GitHubCiMatrix.ps1 -TargetsOnly -OutputPath $env:GITHUB_OUTPUT
   linux-images:
     name: Prepare standalone Linux images
     needs: linux-matrix
-    if: ${{ !inputs.images_prepared && (inputs.images_only || inputs.qualification_mode == '' || inputs.qualification_mode == 'full') }}
+    if: ${{ !cancelled() && needs.linux-matrix.result == 'success' && !inputs.images_prepared && (inputs.images_only || inputs.qualification_mode == '' || inputs.qualification_mode == 'full') }}
     permissions: {contents: read, packages: write}
     uses: ./.github/workflows/linux-images.yml
     with:
       suites_json: ${{ format('["{0}"]', inputs.suite || 'All') }}
+      matrix_json: ${{ needs.linux-matrix.outputs.matrix }}
       artifact_scope: standalone
       publish_cache: ${{ github.repository == 'FrenchExDev2/QuietCli.PoSh' && github.ref == 'refs/heads/develop' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
       images_only: ${{ inputs.images_only == true }}
@@ -384,6 +381,8 @@ jobs:
     if: ${{ !cancelled() && !inputs.images_only && (inputs.qualification_mode == '' || inputs.qualification_mode == 'full') && needs.linux-matrix.result == 'success' && (needs.linux-images.result == 'success' || (inputs.images_prepared && needs.linux-images.result == 'skipped')) }}
     env:
       QUIETCLI_SUITE_HAS_CORE: ${{ needs.linux-matrix.outputs.has_core }}
+      # Read by the build steps instead of an expression pasted into their script text.
+      MATRIX_RID: ${{ matrix.rid }}
     permissions: {contents: read, packages: read}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
@@ -394,20 +393,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Initialize deterministic GitHub environment
-        shell: pwsh
-        run: ./scripts/Initialize-CiEnvironment.ps1 -Target GitHub -ContainerRuntime docker -Confirm:$false
-      - uses: ./.github/actions/setup-powershell
+      - uses: ./.github/actions/bootstrap
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-      - uses: ./.github/actions/cache-resources
       - name: Restore NuGet packages before build and tests
         id: nuget-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
-          key: ${{ runner.os }}-${{ runner.arch }}-quietcli-nuget-${{ hashFiles('**/*.csproj', 'Directory.Packages.props', 'Directory.Build.props', 'global.json') }}
+          key: serard-lab-quietcli-nuget-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/*.csproj', 'Directory.Packages.props', 'Directory.Build.props', 'global.json') }}
       - name: Verify monorepo structure and external resources
         shell: pwsh
         run: ./scripts/Initialize-Workspace.ps1 -Restore
@@ -427,7 +422,7 @@ jobs:
       - name: Build engines for the six distributions
         if: inputs.build_artifact == ''
         shell: pwsh
-        run: ./scripts/Build-Workspace.ps1 -Project @(ConvertFrom-Json $env:QUIETCLI_BUILD_PROJECTS) -ReuseVerifiedBuild -Suite $env:QUIETCLI_SUITE -Configuration Release -ReadyToRun -RuntimeIdentifier '${{ matrix.rid }}' -ReadyToRunRuntimeIdentifier '${{ matrix.rid }}'
+        run: ./scripts/Build-Workspace.ps1 -Project @(ConvertFrom-Json $env:QUIETCLI_BUILD_PROJECTS) -ReuseVerifiedBuild -Suite $env:QUIETCLI_SUITE -Configuration Release -ReadyToRun -RuntimeIdentifier $env:MATRIX_RID -ReadyToRunRuntimeIdentifier $env:MATRIX_RID
       - uses: ./.github/actions/load-ci-build
         if: inputs.build_artifact != ''
         with:
@@ -435,7 +430,7 @@ jobs:
       - name: Require the shared RID build and restore NuGet for offline staging
         if: inputs.build_artifact != ''
         shell: pwsh
-        run: ./scripts/Build-Workspace.ps1 -RequireVerifiedBuild -Suite $env:QUIETCLI_SUITE -ReadyToRun -RuntimeIdentifier '${{ matrix.rid }}' -ReadyToRunRuntimeIdentifier '${{ matrix.rid }}'
+        run: ./scripts/Build-Workspace.ps1 -RequireVerifiedBuild -Suite $env:QUIETCLI_SUITE -ReadyToRun -RuntimeIdentifier $env:MATRIX_RID -ReadyToRunRuntimeIdentifier $env:MATRIX_RID
       - uses: ./.github/actions/load-ci-image-bundle
         id: image
         with:
@@ -480,7 +475,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: quietcli-core-evidence-${{ matrix.rid }}-Auto-${{ github.sha }}-${{ inputs.suite || 'All' }}
+          name: serard-lab-quietcli-core-evidence-${{ matrix.rid }}-Auto-${{ github.sha }}-${{ inputs.suite || 'All' }}
           path: artifacts/evidence
           include-hidden-files: true
           if-no-files-found: error
@@ -496,7 +491,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: quietcli-failure-${{ matrix.rid }}-${{ github.sha }}-attempt${{ github.run_attempt }}-${{ inputs.suite || 'All' }}
+          name: serard-lab-quietcli-failure-${{ matrix.rid }}-${{ github.sha }}-attempt${{ github.run_attempt }}-${{ inputs.suite || 'All' }}
           path: artifacts/failure-diagnostics
           if-no-files-found: warn
           retention-days: 14
@@ -511,7 +506,7 @@ jobs:
     name: Readable performance evidence for the complete matrix
     needs: [linux-matrix, windows, linux-result]
     if: ${{ always() && !inputs.images_only && (inputs.qualification_mode == '' || inputs.qualification_mode == 'full') && inputs.collect_performance && needs.linux-matrix.outputs.has_core == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -523,7 +518,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: always()
         with:
-          pattern: quietcli-core-evidence-*-${{ inputs.suite || 'All' }}
+          pattern: serard-lab-quietcli-core-evidence-*-${{ inputs.suite || 'All' }}
           path: artifacts/matrix-evidence
           merge-multiple: false
       - name: Render readable results and expose missing matrix evidence
@@ -545,7 +540,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: quietcli-performance-results-${{ github.sha }}-${{ inputs.suite || 'All' }}
+          name: serard-lab-quietcli-performance-results-${{ github.sha }}-${{ inputs.suite || 'All' }}
           path: artifacts/performance-results
           if-no-files-found: error
           retention-days: 30

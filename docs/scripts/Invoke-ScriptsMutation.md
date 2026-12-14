@@ -23,13 +23,14 @@ Stryker-style mutation testing of the `scripts/lib` libraries listed in `test/sc
 | `RecycleAfter` | Jobs after which a slot worker is replaced by a fresh process. Default 200, range 1–100000. |
 | `Seed` | Test seed shared by the baseline and every mutant run, so property and fuzz tests see the same cases each time. It is generated when omitted and recorded in the report. |
 | `Headless` | No monitor (CI). A visible monitor requires Windows. |
-| `RunDirectory`, `TimeoutSeconds` | New report directory (an existing one is rejected with `TestRunDirectoryExists`). Whole-campaign deadline, default 3600 s, range 60–86400. |
+| `RunDirectory`, `TimeoutSeconds` | New report directory (an existing one is rejected with `TestRunDirectoryExists`); a relative path is resolved against the current PowerShell location. Whole-campaign deadline, default 3600 s, range 60–86400. |
 | `WorkspaceRoot`, `ScriptsRoot`, `TestsRoot`, `TargetsPath` | Roots and targets file. `ScriptsRoot` is copied, never modified. The pinned tools and the report root come from `WorkspaceRoot`. |
 | `Offline` | Requires the pinned tools to be cached already. |
 | `CacheDirectory` | Incremental cache root. Default: `<WorkspaceRoot>/.cache/script-mutation` (ignored by Git). |
 | `NoCache` | Runs every mutant with all cache reads and writes disabled. |
 | `NoInputCache` | Runs every mutant and baseline afresh and saves fresh cache entries. Supports `-PruneCache`. Combining it with `-NoCache` is rejected. |
-| `PruneCache` | After a complete campaign, deletes every cache document this run did not key. Documents of targets left out by `Target` are deleted too, so prune a cache dedicated to the selected targets (one per CI shard). Rejected with `NoCache` (`ScriptMutationCacheOptionsConflict`). |
+| `NoDefenderExclusion` | Keeps Microsoft Defender scanning the campaign's `<run>/tmp` directory. Otherwise, on Windows, that directory is excluded while the campaign lasts, through an elevated guardian outside the campaign's process tree: started directly in an elevated session, through one elevation prompt in an interactive run, not at all in an unelevated `-Headless` run. |
+| `PruneCache` | After a complete campaign, deletes every cache document this run did not key. Documents of targets left out by `Target` are deleted too, so prune a cache dedicated to the selected targets (CI gives each target its own cache directory). Rejected with `NoCache` (`ScriptMutationCacheOptionsConflict`). |
 
 Targets file:
 
@@ -92,11 +93,13 @@ Delegates to [Invoke-ScriptsMutation.psm1](lib/Invoke-ScriptsMutation.md), which
 Side effects:
 - prepares or downloads the pinned Pester into `.cache/test-tools`;
 - creates the run directory under the `scripts-mutation` report root, with `request.json`, `status.json`, `summary.json`, `report.json`, `report.md`, `mutants.json` and the worker logs (`logs/` keeps the stderr of a slot that crashed or was killed);
-- copies `scripts/` once per slot under `<run>/slots`, and deletes the copies at the end;
+- creates `<run>/tmp`, the campaign's temporary directory: the worker and every slot worker use it as `TEMP`, `TMP` and `TMPDIR`, so Pester's `TestDrive` and the files mutant runs create stay there, and `scripts/` is copied once per slot under `<run>/tmp/slots`;
+- on Windows, unless `-NoDefenderExclusion` is set, excludes `<run>/tmp` from Defender for the campaign through [Fix-WindowsDefender.psm1](lib/Fix-WindowsDefender.md). Before this, Defender scanned every slot copy, fixture repository and mutant written, which cost about two processor cores during a campaign;
+- deletes `<run>/tmp` in a `finally` block, read-only fixture files included, then removes the exclusion, whether the campaign passes, fails, times out or is interrupted. A refused exclusion or a failed deletion or removal is reported and the campaign goes on;
 - starts the hidden worker, the visible monitor unless `-Headless` is set, and `ThrottleLimit` hidden slot workers, restarted after a crash or timeout and recycled after `RecycleAfter` jobs;
 - reads and writes `<CacheDirectory>/<xx>/<key>.json` by default. `-NoInputCache` bypasses reads and keeps writes. `-NoCache` disables both. `-PruneCache` deletes documents this campaign did not key.
 
-`-WhatIf` returns before any validation output, tool preparation, directory or process. Nothing is staged, committed or published.
+`-WhatIf` returns before any validation output, tool preparation, directory, Defender change or process. Nothing is staged, committed or published.
 
 ## Critical review and verdict
 

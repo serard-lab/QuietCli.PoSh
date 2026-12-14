@@ -233,12 +233,17 @@ function Get-DotNetRuntimeFrameworkPlan {
     if("net$($semantic.Major).$($semantic.Minor)" -ne $Framework -or ($semantic.PreReleaseLabel -and !$Preleases)){throw 'Runtime version/framework/prerelease policy mismatch.'}
     $root=[IO.Path]::TrimEndingDirectorySeparator($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($WorkspaceRoot))
     if(!$Path){
-        $found=[Collections.Generic.List[string]]::new();$pending=[Collections.Generic.Stack[string]]::new();$pending.Push($root)
-        while($pending.Count){foreach($item in Get-ChildItem -LiteralPath $pending.Pop() -Force){
-            if($item.Name -in @('.git','.dotnet','bin','obj','lib','artifacts','.cache','.vs','.profilers')){continue}
-            if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Source project links are not followed.'}
-            if($item.PSIsContainer){$pending.Push($item.FullName)}elseif($item.Extension -in @('.csproj','.props')){$found.Add($item.FullName)}
-        }}
+        # Recursion bounded by the tree depth: no loop state that a damaged body could leave spinning. DirectoryInfo
+        # enumeration includes hidden entries and refuses a file, where Get-ChildItem would return the file itself.
+        $found=[Collections.Generic.List[string]]::new()
+        $visit={param([string]$Directory)
+            foreach($item in [IO.DirectoryInfo]::new($Directory).EnumerateFileSystemInfos()){
+                if($item.Name -in @('.git','.dotnet','bin','obj','lib','artifacts','.cache','.vs','.profilers')){continue}
+                if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Source project links are not followed.'}
+                if($item -is [IO.DirectoryInfo]){& $visit $item.FullName}elseif($item.Extension -in @('.csproj','.props')){$found.Add($item.FullName)}
+            }
+        }
+        & $visit $root
         $Path=$found.ToArray()
     }
     foreach($target in @($Path|Select-Object -Unique)){
@@ -260,7 +265,6 @@ function Get-DotNetRuntimeFrameworkPlan {
         for($index=0;$index -lt $nodes.Count;$index++){
             $node=$nodes[$index];$condition=$node.GetAttribute('Condition')
             if(!$condition -and $node.ParentNode -is [Xml.XmlElement]){$condition=$node.ParentNode.GetAttribute('Condition')}
-            $selected=$false
             if($condition){
                 $pattern='^\s*[''" ]*\$\(TargetFramework\)[''" ]*\s*==\s*[''"]'+[regex]::Escape($Framework)+'[''"]\s*$'
                 $selected=$condition -match $pattern

@@ -254,7 +254,7 @@ function Invoke-WorkspaceChecksForCommit {
     $skipLiteral=(@($skips|ForEach-Object {"'"+[Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($_)+"'"}) -join ',')
     $code="`$ErrorActionPreference='Stop';try{& '"+[Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($registry)+"' -WorkspaceRoot '"+[Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($Root)+"' -SkipCheck @("+$skipLiteral+")|ForEach-Object {[Console]::Out.WriteLine('QUIET_INDEX_CHECK:'+(`$_|ConvertTo-Json -Compress -Depth 4))}}catch{[Console]::Error.WriteLine('QUIET_INDEX_ERROR:'+(`$_.Exception.Message|ConvertTo-Json -Compress));exit 1}"
     $state=@{Failure=$null;Checks=[Collections.Generic.List[object]]::new()}
-    $result=Invoke-CiProcess -FilePath (Get-Command pwsh -CommandType Application|Select-Object -First 1).Source -ArgumentList @('-NonInteractive','-OutputFormat','Text','-EncodedCommand',[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code))) -WorkingDirectory $WorkspaceRoot -TimeoutSeconds 600 -State $state -OnOutput {
+    $result=Invoke-CiProcess -FilePath (Get-Command pwsh -CommandType Application|Select-Object -First 1).Source -ArgumentList @('-NoProfile','-NonInteractive','-OutputFormat','Text','-EncodedCommand',[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code))) -WorkingDirectory $WorkspaceRoot -TimeoutSeconds 600 -State $state -OnOutput {
         param($processEvent,$state)
         foreach($line in $processEvent.Text.Split([char]10,[StringSplitOptions]::RemoveEmptyEntries)){
             if($line.StartsWith('QUIET_INDEX_ERROR:',[StringComparison]::Ordinal)){$state.Failure=$line.Substring(18)|ConvertFrom-Json}
@@ -470,7 +470,7 @@ function Write-QuietCommitCiPlan {
         $planner = [IO.Path]::Combine([IO.Path]::GetDirectoryName($PSScriptRoot),'New-CiImpactPlan.ps1')
         # Loading the snapshot's YAML parser in a child releases its file before Windows cleanup.
         $diagnostics = [Collections.Generic.Queue[string]]::new()
-        $result = Invoke-CiProcess -FilePath pwsh -ArgumentList @('-NonInteractive','-File',$planner,'-WorkspaceRoot',$WorkspaceRoot,'-SourceRoot',$snapshot,'-Base',$base,'-Revision',$Revision,'-MarkdownPath',$planPath) -WorkingDirectory $WorkspaceRoot -State $diagnostics -OnOutput {
+        $result = Invoke-CiProcess -FilePath pwsh -ArgumentList @('-NoProfile','-NonInteractive','-File',$planner,'-WorkspaceRoot',$WorkspaceRoot,'-SourceRoot',$snapshot,'-Base',$base,'-Revision',$Revision,'-MarkdownPath',$planPath) -WorkingDirectory $WorkspaceRoot -State $diagnostics -OnOutput {
             param($record,$state)
             if ($record.Stream -ceq 'stderr') {
                 if ($state.Count -eq 8) { $null = $state.Dequeue() }

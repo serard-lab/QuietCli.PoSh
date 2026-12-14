@@ -8,7 +8,7 @@ function Test-QuietCiRegistryProtocol {
     Owned protocol evidence directory.
     #>
     param([string]$WorkspaceRoot,[string]$RunDirectory)
-    Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/CiImages.psm1') -DisableNameChecking -ErrorAction Stop
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/CiImages.psm1')) -DisableNameChecking -ErrorAction Stop
     if(!('QuietCiRegistryFixture.Handler' -as [type])){
         Add-Type -TypeDefinition @'
 using System;
@@ -166,5 +166,5 @@ namespace QuietCiRegistryFixture {
         if(!$detected){throw 'RegistryDigestMutantSurvived'}
         $killed++
     }finally{& $reader.Module {param($body) Set-Item Function:script:Read-QuietCiRegistryDocument $body} $reader}
-    Write-WorkspaceJson (Join-Path $RunDirectory 'ci-registry-protocol.json') @{Seed=$seed;ValidProperties=$properties;MalformedCases=$damages.Count;CacheMissStatuses=3;MutantsKilled=$killed;RealNetwork=$false;ImageLayersDownloaded=$false}
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'ci-registry-protocol.json')) @{Seed=$seed;ValidProperties=$properties;MalformedCases=$damages.Count;CacheMissStatuses=3;MutantsKilled=$killed;RealNetwork=$false;ImageLayersDownloaded=$false}
 }

@@ -114,7 +114,7 @@ $moduleRoot = [IO.Path]::GetRelativePath(
 # ---------------------------------------------------------------------------
 
 $dependencyLockRelative = "build-deps-powershell/tools-versions.$Platform.lock"
-$dependencyLockPath = Join-Path $WorkspaceRoot $dependencyLockRelative
+$dependencyLockPath = [IO.Path]::Combine($WorkspaceRoot,$dependencyLockRelative)
 
 if (-not (Test-Path -LiteralPath $dependencyLockPath -PathType Leaf)) {
     throw "CiModuleGitDependencyLockMissing: $dependencyLockPath"
@@ -306,7 +306,7 @@ function Resolve-LockedPackages {
 # ---------------------------------------------------------------------------
 
 $lock = Get-Content (
-    Join-Path $WorkspaceRoot "$moduleRoot/metadata/locks/ci-image.lock.json"
+    [IO.Path]::Combine($WorkspaceRoot,"$moduleRoot/metadata/locks/ci-image.lock.json")
 ) -Encoding utf8 -Raw | ConvertFrom-Json
 
 if ($lock.SchemaVersion -ne 1) {
@@ -314,7 +314,7 @@ if ($lock.SchemaVersion -ne 1) {
 }
 
 $upstream = Get-Content (
-    Join-Path $WorkspaceRoot "$moduleRoot/metadata/locks/UpstreamSources.json"
+    [IO.Path]::Combine($WorkspaceRoot,"$moduleRoot/metadata/locks/UpstreamSources.json")
 ) -Encoding utf8 -Raw | ConvertFrom-Json
 
 $source = @(

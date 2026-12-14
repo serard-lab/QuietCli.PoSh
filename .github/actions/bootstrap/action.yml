@@ -1,0 +1,11 @@
+name: Bootstrap a QuietCli job
+description: Select the GitHub container runtime, reuse the pinned resource archives and prepare the exact stable PowerShell host.
+runs:
+  using: composite
+  steps:
+    # First, so that no later step of the job reads an unselected container runtime.
+    - name: Initialize deterministic GitHub environment
+      shell: pwsh
+      run: ./scripts/Initialize-CiEnvironment.ps1 -Target GitHub -ContainerRuntime docker -Confirm:$false
+    - uses: ./.github/actions/cache-resources
+    - uses: ./.github/actions/setup-powershell

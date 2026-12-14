@@ -19,6 +19,36 @@ BeforeAll {
         [pscustomobject]@{Status=200;Bytes=$memory.ToArray();Length=$memory.Length}
     }
     $script:index="C:Q1aaa=`nP:bash`nV:5.2.37-r0`n`nC:Q1bbb=`nP:powershell`nV:7.6.9-r0`nD:icu-libs so:libc.musl-x86_64.so.1`n`n"
+    # An archive of raw entries, for indexes that are not text or not small.
+    $script:apkArchive={
+        param([object[]]$Entries)
+        $memory=[IO.MemoryStream]::new()
+        $gzip=[IO.Compression.GZipStream]::new($memory,[IO.Compression.CompressionLevel]::Fastest,$true)
+        $tar=[Formats.Tar.TarWriter]::new($gzip,[Formats.Tar.TarEntryFormat]::Ustar,$true)
+        foreach($entry in $Entries){
+            $item=[Formats.Tar.UstarTarEntry]::new([Formats.Tar.TarEntryType]::RegularFile,$entry.Name)
+            $item.DataStream=[IO.MemoryStream]::new([byte[]]$entry.Bytes)
+            $tar.WriteEntry($item)
+        }
+        $tar.Dispose();$gzip.Dispose()
+        [pscustomobject]@{Status=200;Bytes=$memory.ToArray();Length=$memory.Length}
+    }
+    # An index of exactly 64 MiB: the valid package block, then one padding block.
+    $limitBytes=[byte[]]::new(64MB)
+    $head=[Text.Encoding]::UTF8.GetBytes($script:index+"P:padding`nX:")
+    [Array]::Fill($limitBytes,[byte][char]'a')
+    [Array]::Copy($head,$limitBytes,$head.Length)
+    $script:limitIndex=& $script:apkArchive @(@{Name='APKINDEX';Bytes=$limitBytes})
+    $oversized=[byte[]]::new(64MB+1);[Array]::Copy($limitBytes,$oversized,$limitBytes.Length);$oversized[-1]=[byte][char]'a'
+    $script:oversizedIndex=& $script:apkArchive @(@{Name='APKINDEX';Bytes=$oversized})
+    $limitBytes=$null;$oversized=$null
+    $script:whatIfText={
+        param([scriptblock]$Action)
+        $transcript=[IO.Path]::Combine($TestDrive,'whatif-'+[guid]::NewGuid().ToString('N')+'.txt')
+        $null=Start-Transcript -LiteralPath $transcript
+        try{$null=& $Action}finally{$null=Stop-Transcript}
+        [IO.File]::ReadAllText($transcript)
+    }
     $script:alpine={param([string]$Architecture) "https://dl-cdn.alpinelinux.org/alpine/v3.24/community/$Architecture"}
     $script:stableAsset={param([string]$Name) @{name=$Name;digest="sha256:$($script:sha)";browser_download_url="$($script:download)/v7.6.9/$Name"}}
     $script:stableNames=@('PowerShell-7.6.9-win-x64.zip','PowerShell-7.6.9-win-arm64.zip','powershell-7.6.9-linux-x64.tar.gz','powershell-7.6.9-linux-arm64.tar.gz','powershell-7.6.9-linux-musl-x64.tar.gz','powershell-7.6.9-linux-musl-arm64.tar.gz')
@@ -116,6 +146,27 @@ Describe 'PowerShell release resolution' {
             {Get-QuietAlpinePowerShellPackage -Architecture x86_64}|Should -Throw -ExpectedMessage $Error
         }
 
+        It 'reads an index of exactly 64 MiB and rejects a larger one' {
+            $script:responses['GET '+(& $script:alpine 'x86_64')+'/APKINDEX.tar.gz']=$script:limitIndex
+            (Get-QuietAlpinePowerShellPackage -Architecture x86_64).Version|Should -BeExactly '7.6.9-r0'
+            $script:responses['GET '+(& $script:alpine 'x86_64')+'/APKINDEX.tar.gz']=$script:oversizedIndex
+            {Get-QuietAlpinePowerShellPackage -Architecture x86_64}|Should -Throw -ExpectedMessage 'AlpinePackageIndexOversized'
+        }
+
+        It 'reads only the first index of the archive' {
+            $script:responses['GET '+(& $script:alpine 'x86_64')+'/APKINDEX.tar.gz']=& $script:apkArchive @(
+                @{Name='APKINDEX';Bytes=[Text.Encoding]::UTF8.GetBytes($script:index)}
+                @{Name='APKINDEX';Bytes=[Text.Encoding]::UTF8.GetBytes("P:powershell`nV:7.6.8-r0`n`n")}
+            )
+            (Get-QuietAlpinePowerShellPackage -Architecture x86_64).Version|Should -BeExactly '7.6.9-r0'
+        }
+
+        It 'rejects an index that is not UTF-8' {
+            $bytes=[byte[]](@([Text.Encoding]::UTF8.GetBytes("P:powershell`nV:7.6.9-r0`nT:"))+@(0xFF)+@([Text.Encoding]::UTF8.GetBytes("`n`n")))
+            $script:responses['GET '+(& $script:alpine 'x86_64')+'/APKINDEX.tar.gz']=& $script:apkArchive @(@{Name='APKINDEX';Bytes=$bytes})
+            {Get-QuietAlpinePowerShellPackage -Architecture x86_64}|Should -Throw -ExpectedMessage '*Unable to translate bytes*'
+        }
+
         It 'accepts only repository branches and native architectures' {
             {Get-QuietAlpinePowerShellPackage -Branch 'latest-stable' -Architecture x86_64}|Should -Throw
             {Get-QuietAlpinePowerShellPackage -Architecture armv7}|Should -Throw
@@ -139,6 +190,32 @@ Describe 'PowerShell release resolution' {
             @($resources.Alpine.Architecture)|Should -Be @('x86_64','aarch64')
             $resources.AutomationPackage.Available|Should -BeTrue
             $script:requested|Should -Contain 'HEAD https://api.nuget.org/v3-flatcontainer/system.management.automation/7.6.9/system.management.automation.7.6.9.nupkg'
+            $resources.MetadataSource|Should -BeExactly 'https://raw.githubusercontent.com/PowerShell/PowerShell/master/tools/metadata.json'
+        }
+
+        It 'ignores a newer published prerelease that is neither a preview nor a release candidate' {
+            $listing=[Text.Encoding]::UTF8.GetString($script:responses['GET https://api.github.com/repos/PowerShell/PowerShell/releases?per_page=50'].Bytes)|ConvertFrom-Json
+            $script:responses['GET https://api.github.com/repos/PowerShell/PowerShell/releases?per_page=50']=& $script:json (@($listing)+@([pscustomobject]@{draft=$false;prerelease=$true;tag_name='v7.9.0-beta.1'}))
+            (Get-QuietPowerShellReleaseResources -Confirm:$false).NextPreview.Version|Should -BeExactly '7.7.0-preview.2'
+        }
+
+        It 'rejects a declared next tag that is not a preview' {
+            $script:responses['GET https://api.github.com/repos/PowerShell/PowerShell/releases?per_page=50']=& $script:json @()
+            $script:responses['GET https://raw.githubusercontent.com/PowerShell/PowerShell/master/tools/metadata.json']=& $script:json @{StableReleaseTag='v7.6.9';NextReleaseTag='v7.8.0'}
+            {Get-QuietPowerShellReleaseResources -Confirm:$false}|Should -Throw -ExpectedMessage 'PowerShellNextPreviewInvalid'
+        }
+
+        It 'rejects a preview whose Windows archive is <Case>' -ForEach @(
+            @{Case='missing';Assets={@(@{name='PowerShell-7.7.0-preview.2-win-x64.zip';digest="sha256:$($script:sha)";browser_download_url="$($script:download)/v7.7.0-preview.2/PowerShell-7.7.0-preview.2-win-x64.zip"})}}
+            @{Case='published elsewhere';Assets={@(foreach($rid in 'win-x64','win-arm64'){@{name="PowerShell-7.7.0-preview.2-$rid.zip";digest="sha256:$($script:sha)";browser_download_url="https://github.com/fork/PowerShell/releases/download/v7.7.0-preview.2/PowerShell-7.7.0-preview.2-$rid.zip"}})}}
+        ) {
+            $script:responses['GET https://api.github.com/repos/PowerShell/PowerShell/releases/tags/v7.7.0-preview.2']=& $script:json @{draft=$false;prerelease=$true;tag_name='v7.7.0-preview.2';assets=(& $Assets)}
+            {Get-QuietPowerShellReleaseResources -Confirm:$false}|Should -Throw -ExpectedMessage 'PowerShellPreviewAssetUnavailable'
+        }
+
+        It 'names the operation under WhatIf' {
+            $text=& $script:whatIfText {Get-QuietPowerShellReleaseResources -WhatIf}
+            $text|Should -Match ([regex]::Escape('"Read release metadata and probe archive/package availability" on target "Official PowerShell resources"'))
         }
 
         It 'falls back to the declared next tag and reports an unpublished preview' {
@@ -230,6 +307,13 @@ Describe 'New-QuietPowerShellResourcePlan' {
         @{Label='a missing image platform';Change={param($a,$i) $i.Platforms=@($i.Platforms[0])};Error='PowerShellImageTargetInvalid'}
         @{Label='one Alpine architecture';Change={param($a,$i) $a.Alpine=@($a.Alpine[0])};Error='AlpinePowerShellArchitecturesInvalid'}
         @{Label='an Alpine runtime of another major';Change={param($a,$i) $i.AlpineRuntime='9.0.1'};Error='AlpinePowerShellRuntimeUpgradeRequired'}
+        @{Label='an Alpine runtime that only ends with the major';Change={param($a,$i) $i.AlpineRuntime='110.0.5'};Error='AlpinePowerShellRuntimeUpgradeRequired'}
+        @{Label='an Alpine runtime of another minor';Change={param($a,$i) $i.AlpineRuntime='10.1.0'};Error='AlpinePowerShellRuntimeUpgradeRequired'}
+        @{Label='a stable tag instead of a version';Change={param($a,$i) $a.Stable='v7.6.9'};Error='PowerShellProductionResourcesUnavailable'}
+        @{Label='a stable of another major with a matching automation package';Change={param($a,$i) $a.Stable='8.0.0';$a.AutomationPackage.Version='8.0.0'};Error='PowerShellProductionResourcesUnavailable'}
+        @{Label='a next version that is not a preview';Change={param($a,$i) $a.NextPreview.Version='7.8.0'};Error='PowerShellNextPreviewInvalid'}
+        @{Label='a missing preview archive';Change={param($a,$i) $a.NextPreview.Release.assets=@($a.NextPreview.Release.assets[0])};Error='PowerShellPreviewAssetUnavailable'}
+        @{Label='a preview archive published elsewhere';Change={param($a,$i) $a.NextPreview.Release.assets[1].browser_download_url='https://github.com/fork/PowerShell/releases/download/v7.7.0-preview.2/PowerShell-7.7.0-preview.2-win-arm64.zip'};Error='PowerShellPreviewAssetUnavailable'}
     ) {
         $availability=& $script:availability;$image=& $script:imageLock
         & $Change $availability $image
@@ -251,6 +335,35 @@ Describe 'New-QuietPowerShellResourcePlan' {
         $unpublished=New-QuietPowerShellResourcePlan -Availability $availability -ImageLock (& $script:imageLock)
         (Get-GitHubCiWindowsMatrix -HostLock $unpublished.HostLock).WindowsTargets|Should -Be 4
         {Get-GitHubCiWindowsMatrix -HostLock $unpublished.HostLock -IncludePreview $true}|Should -Throw -ExpectedMessage 'PowerShellPreviewNotPublished*'
+    }
+
+    It 'requires the GA lag exception for native packages of <Case>' -ForEach @(
+        @{Case='a version that only ends with the GA version';Versions=@('17.6.9-r0','17.6.9-r0')}
+        @{Case='a version without a package release';Versions=@('7.6.9-x','7.6.9-x')}
+        @{Case='two different package releases';Versions=@('7.6.9-r0','7.6.9-r1')}
+    ) {
+        $availability=& $script:availability
+        $availability.Alpine[0].Version=$Versions[0];$availability.Alpine[1].Version=$Versions[1]
+        {New-QuietPowerShellResourcePlan -Availability $availability -ImageLock (& $script:imageLock)}|Should -Throw -ExpectedMessage 'AlpinePowerShellGaUnavailable*'
+    }
+
+    It 'records the source, drops a resolved exception and accepts a preview on runtime 10' {
+        $availability=& $script:availability
+        $availability.NextPreview.RuntimeMajor=10
+        $image=& $script:imageLock
+        $image|Add-Member -NotePropertyName PowerShellException -NotePropertyValue ([pscustomobject]@{Requested='7.6.8'})
+        $plan=New-QuietPowerShellResourcePlan -Availability $availability -ImageLock $image
+        $plan.HostLock.Source|Should -BeExactly 'https://github.com/PowerShell/PowerShell/releases'
+        $plan.ImageLock.Contains('PowerShellException')|Should -BeFalse
+        @($plan.HostLock.Hosts|Where-Object Channel -ceq 'preview').RuntimeMajor|Should -Be @(10,10)
+    }
+
+    It 'describes the retained Alpine package of a lag exception' {
+        $availability=& $script:availability
+        foreach($package in $availability.Alpine){$package.Version='7.6.8-r0'}
+        $exception=(New-QuietPowerShellResourcePlan -Availability $availability -ImageLock (& $script:imageLock) -AllowAlpineVersionLag).ImageLock.PowerShellException
+        $exception.Platform|Should -BeExactly 'alpine'
+        $exception.Reason|Should -BeExactly 'Official musl ARM64 archive and native GA APK are not published; retain the available native package explicitly.'
     }
 
     It 'refuses a lag exception when the retained package is unavailable' {
@@ -297,6 +410,42 @@ Describe 'Update-QuietPowerShellCiLock' {
         {Update-QuietPowerShellCiLock -WorkspaceRoot $root -Confirm:$false}|Should -Throw -ExpectedMessage 'PowerShellProductionResourcesUnavailable'
         & $backups|Should -Be 0
         [IO.File]::ReadAllText($hostPath)|Should -BeExactly "{}`n"
+    }
+
+    It 'declines confirmation for the resource query and ends each lock with LF' {
+        $null=Update-QuietPowerShellCiLock -WorkspaceRoot $root -Confirm:$false
+        Should -Invoke Get-QuietPowerShellReleaseResources -ModuleName PowerShellReleases -Exactly 1 -ParameterFilter {$PesterBoundParameters.ContainsKey('Confirm') -and !$PesterBoundParameters['Confirm']}
+        [IO.File]::ReadAllBytes($hostPath)[-1]|Should -Be 0x0A
+        [IO.File]::ReadAllBytes($imagePath)[-1]|Should -Be 0x0A
+        [IO.File]::ReadAllText($hostPath).EndsWith("}`n")|Should -BeTrue
+    }
+
+    It 'replaces each lock through a uniquely named temporary file' {
+        # A unique source identifier and queued events: no action job whose subscription another runspace could remove.
+        $created=[Collections.Generic.List[string]]::new()
+        $watcher=[IO.FileSystemWatcher]::new([IO.Path]::Combine($root,'build'))
+        $source='locks-'+[guid]::NewGuid().ToString('N')
+        $null=Register-ObjectEvent -InputObject $watcher -EventName Created -SourceIdentifier $source
+        $watcher.EnableRaisingEvents=$true
+        try{
+            $null=Update-QuietPowerShellCiLock -WorkspaceRoot $root -Confirm:$false
+            while($raised=Wait-Event -SourceIdentifier $source -Timeout 2){$created.Add($raised.SourceEventArgs.Name);Remove-Event -EventIdentifier $raised.EventIdentifier}
+        }finally{Unregister-Event -SourceIdentifier $source;$watcher.Dispose()}
+        $temporaries=@($created|Where-Object {$_ -clike '*.tmp-*'})
+        $temporaries|Should -HaveCount 2
+        foreach($name in $temporaries){$name|Should -Match '^(powershell-hosts|ci-images)\.lock\.json\.tmp-[0-9a-f]{32}$'}
+    }
+
+    It 'removes its temporary file when a lock cannot be replaced' -Skip:(!$IsWindows) {
+        [IO.File]::SetAttributes($hostPath,[IO.FileAttributes]::ReadOnly)
+        try{{Update-QuietPowerShellCiLock -WorkspaceRoot $root -Confirm:$false}|Should -Throw}
+        finally{[IO.File]::SetAttributes($hostPath,[IO.FileAttributes]::Normal)}
+        @(Get-ChildItem -LiteralPath ([IO.Path]::Combine($root,'build')) -Filter '*.tmp-*')|Should -HaveCount 0
+    }
+
+    It 'names the checkout under WhatIf' {
+        $text=& $script:whatIfText {Update-QuietPowerShellCiLock -WorkspaceRoot $root -WhatIf}
+        $text|Should -Match ([regex]::Escape("`"Verify published PowerShell resources and update selected locks`" on target `"$root`""))
     }
 
     It 'queries and writes nothing under WhatIf' {

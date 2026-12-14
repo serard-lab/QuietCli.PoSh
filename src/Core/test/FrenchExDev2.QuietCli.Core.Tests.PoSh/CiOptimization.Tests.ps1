@@ -75,8 +75,8 @@ function Test-QuietCiFailureRegression {
     Owned evidence directory.
     #>
     param([string]$WorkspaceRoot,[string]$RunDirectory)
-    Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/Common.psm1') -DisableNameChecking -ErrorAction Stop
-    Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/CiImages.psm1') -DisableNameChecking -ErrorAction Stop
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/Common.psm1')) -DisableNameChecking -ErrorAction Stop
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/CiImages.psm1')) -DisableNameChecking -ErrorAction Stop
     $assertRecipe={
         param($text,$parent)
         $default=[regex]::Match($text,'(?m)^ARG CORE_IMAGE=(\S+)$')
@@ -85,7 +85,7 @@ function Test-QuietCiFailureRegression {
     $plans=0
     foreach($rid in @('linux-x64','linux-arm64','linux-musl-x64','linux-musl-arm64')){
         foreach($suite in @('Core','Git','All')){
-            $plan=& (Join-Path $WorkspaceRoot 'scripts/New-CiSuiteImage.ps1') -WorkspaceRoot $WorkspaceRoot -Suite $suite -RuntimeIdentifier $rid -PlanOnly
+            $plan=& ([IO.Path]::Combine($WorkspaceRoot,'scripts/New-CiSuiteImage.ps1')) -WorkspaceRoot $WorkspaceRoot -Suite $suite -RuntimeIdentifier $rid -PlanOnly
             if($suite -ceq 'Core'){
                 if($plan.ContainerfileText.Contains('${CORE_IMAGE}') -or $plan.Fingerprint -cnotmatch '\A[a-f0-9]{64}\z'){throw 'CoreImageDependsOnBusinessOverlay'}
             }else{
@@ -109,20 +109,20 @@ function Test-QuietCiFailureRegression {
     $rendered=& $mutant -Platform debian -Objective fixture -Stages $stages -DefaultCoreImage $reference
     $rejected=$false;try{& $assertRecipe $rendered $reference}catch{$rejected=$_.Exception.Message -ceq 'DockerParentDefaultInvalid'}
     if(!$rejected){throw 'DockerEmptyDefaultMutantSurvived'}
-    $null=[Reflection.Assembly]::LoadFrom((Join-Path $WorkspaceRoot 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/yaml/YamlDotNet.dll'))
+    $null=[Reflection.Assembly]::LoadFrom([IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/yaml/YamlDotNet.dll'))
     $yaml=[YamlDotNet.Serialization.DeserializerBuilder]::new().Build()
-    $workflow=$yaml.Deserialize([IO.File]::ReadAllText((Join-Path $WorkspaceRoot '.github/workflows/tooling-ci.yml'),[Text.Encoding]::UTF8))
+    $workflow=$yaml.Deserialize([IO.File]::ReadAllText([IO.Path]::Combine($WorkspaceRoot,'.github/workflows/tooling-ci.yml'),[Text.Encoding]::UTF8))
     $functional=@($workflow['jobs']['tooling']['steps'])
-    $toolingUpload=@($functional|Where-Object {$_['with'] -and $_['with']['name'] -clike 'quietcli-tooling-*'})[0]
+    $toolingUpload=@($functional|Where-Object {$_['with'] -and $_['with']['name'] -clike 'serard-lab-quietcli-tooling-*'})[0]
     $reportPaths=@(([string]$toolingUpload['with']['path']).Trim().Split("`n")|ForEach-Object {$_.Trim()})
     foreach($required in @('artifacts/tooling/tests/*.json','artifacts/tooling/tests/*.log','artifacts/run-profiles/tests/*.json','artifacts/core-independence/*/independence.json')){
         if($required -cnotin $reportPaths){throw 'ToolingReportEvidenceMissing'}
     }
     foreach($path in $reportPaths){if($path -cnotmatch '\.(json|log)\z'){throw 'ToolingFixtureTreeUploadedOnSuccess'}}
-    $failureUpload=@($functional|Where-Object {$_['with'] -and $_['with']['name'] -clike 'quietcli-failed-tooling-fixtures-*'})
+    $failureUpload=@($functional|Where-Object {$_['with'] -and $_['with']['name'] -clike 'serard-lab-quietcli-failed-tooling-fixtures-*'})
     if($failureUpload.Count -ne 1 -or [string]$failureUpload[0]['if'] -cnotmatch '^failure\(\) && ' -or $failureUpload[0]['with']['retention-days'] -ne 7){throw 'ToolingFailureFixturesNotBounded'}
     $mutation=@($workflow['jobs']['run-profiles-mutation']['steps'])
-    $product=$yaml.Deserialize([IO.File]::ReadAllText((Join-Path $WorkspaceRoot '.github/workflows/ci.yml'),[Text.Encoding]::UTF8))
+    $product=$yaml.Deserialize([IO.File]::ReadAllText([IO.Path]::Combine($WorkspaceRoot,'.github/workflows/ci.yml'),[Text.Encoding]::UTF8))
     $profilerContract=Assert-QuietCiProfilerPreparation $product $workflow
     $productText=$product|ConvertTo-Json -Depth 60 -Compress
     $toolingText=$workflow|ConvertTo-Json -Depth 60 -Compress
@@ -175,7 +175,7 @@ function Test-QuietCiFailureRegression {
     }
     if(@($functional|Where-Object {$_['id'] -ceq 'run_profiles'}).Count -ne 1 -or @($mutation|Where-Object {$_['id'] -ceq 'run_profiles_mutation'}).Count -ne 1){throw 'RunProfileEvidenceContractChanged'}
     $properties=0
-    foreach($spec in @(@{Steps=$functional;Name='quietcli-tooling-*';Dual=$true},@{Steps=$mutation;Name='quietcli-run-profiles-mutation-*';Dual=$false})){
+    foreach($spec in @(@{Steps=$functional;Name='serard-lab-quietcli-tooling-*';Dual=$true},@{Steps=$mutation;Name='serard-lab-quietcli-run-profiles-mutation-*';Dual=$false})){
         $upload=@($spec.Steps|Where-Object {$_['with'] -and $_['with']['name'] -like $spec.Name})
         if($upload.Count -ne 1 -or $upload[0]['with']['if-no-files-found'] -cne 'error'){throw 'RunProfileEvidenceContractChanged'}
         $expression=([string]$upload[0]['if']).Replace('always()','$true').Replace('steps.tooling_tests.outcome','$toolingOutcome').Replace('steps.run_profiles_mutation.outcome','$mutationOutcome').Replace('steps.run_profiles.outcome','$functionalOutcome').Replace('&&','-and').Replace('||','-or').Replace('!=','-cne')
@@ -192,7 +192,7 @@ function Test-QuietCiFailureRegression {
         $toolingOutcome='skipped';$functionalOutcome='skipped';$mutationOutcome='skipped'
         if([bool](& $evaluate)){throw 'RunProfileSkippedUploadMutantNotDetected'}
     }
-    Write-WorkspaceJson (Join-Path $RunDirectory 'ci-failure-regression.json') @{ImagePlans=$plans;InvalidParentDefaults=5;UploadDecisionProperties=$properties;MutantsKilled=2;ProfilerScopeProperties=($profilerProperties+$profilerContract.ProductScopeProperties);ProfilerWorkflowMutationsRejected=$damages.Count;MalformedProfilerConditionsRejected=$conditionDamages.Count;ProfilerSeed=$seed;DockerBuildExecuted=$false;RemoteWorkflowExecuted=$false}
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'ci-failure-regression.json')) @{ImagePlans=$plans;InvalidParentDefaults=5;UploadDecisionProperties=$properties;MutantsKilled=2;ProfilerScopeProperties=($profilerProperties+$profilerContract.ProductScopeProperties);ProfilerWorkflowMutationsRejected=$damages.Count;MalformedProfilerConditionsRejected=$conditionDamages.Count;ProfilerSeed=$seed;DockerBuildExecuted=$false;RemoteWorkflowExecuted=$false}
 }
 
 function Test-QuietCiOptimization {
@@ -205,13 +205,13 @@ function Test-QuietCiOptimization {
     Owned output tree for fixtures and receipts.
     #>
     param([string]$WorkspaceRoot,[string]$RunDirectory)
-    Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/Common.psm1') -DisableNameChecking -ErrorAction Stop
-    $fixture=Join-Path $RunDirectory 'ci-optimization'
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/Common.psm1')) -DisableNameChecking -ErrorAction Stop
+    $fixture=[IO.Path]::Combine($RunDirectory,'ci-optimization')
     [void][IO.Directory]::CreateDirectory($fixture)
     $revision='a'*40
     $receipt=[ordered]@{Ready=$true;Revision=$revision;Suite='All';Windows='success';Linux='success';Performance='success';PerformanceRequired=$true;Mutation='skipped';MutationRequired=$false;TtyQualification='Excluded';RunId='42';RunAttempt='2'}
-    $path=Join-Path $fixture receipt.json;$output=Join-Path $fixture outputs.txt
-    $validator=Join-Path $WorkspaceRoot scripts/Assert-QualificationReceipt.ps1
+    $path=[IO.Path]::Combine($fixture,'receipt.json');$output=[IO.Path]::Combine($fixture,'outputs.txt')
+    $validator=[IO.Path]::Combine($WorkspaceRoot,'scripts/Assert-QualificationReceipt.ps1')
     Write-WorkspaceJson $path $receipt
     & $validator -ReceiptPath $path -Revision $revision -RunId 42 -RunAttempt 2 -OutputPath $output
     if((Get-Content $output -Raw -Encoding utf8) -cne "qualified_sha=$revision`n"){throw 'QualificationReceiptOutputChanged'}
@@ -230,23 +230,23 @@ function Test-QuietCiOptimization {
         try{& $validator -ReceiptPath $path -Revision $revision -RunId 42 -RunAttempt 2 -OutputPath $output}catch{$rejected=$true}
         if(!$rejected){throw 'MalformedQualificationReceiptAccepted'};$rejections++
     }
-    & $validator -ReceiptPath (Join-Path $fixture absent.json) -Revision $revision -RunId 42 -RunAttempt 2 -OutputPath (Join-Path $fixture preview.txt) -WhatIf
-    if(Test-Path (Join-Path $fixture preview.txt)){throw 'QualificationPreviewWroteOutput'}
-    Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/CiCompanionWorkers.psm1') -Force
-    $worker=Join-Path $fixture 'parallel-worker.ps1'
+    & $validator -ReceiptPath ([IO.Path]::Combine($fixture,'absent.json')) -Revision $revision -RunId 42 -RunAttempt 2 -OutputPath ([IO.Path]::Combine($fixture,'preview.txt')) -WhatIf
+    if(Test-Path ([IO.Path]::Combine($fixture,'preview.txt'))){throw 'QualificationPreviewWroteOutput'}
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/CiCompanionWorkers.psm1')) -Force
+    $worker=[IO.Path]::Combine($fixture,'parallel-worker.ps1')
     $workerText=@'
 param($WorkspaceRoot,$RunDirectory,$Suite,$MaxConcurrency,$ExpectedRuntimeIdentifier,[switch]$SkipTty)
 Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/WorkspaceJson.psm1')) -DisableNameChecking -ErrorAction Stop
 $started=[DateTimeOffset]::UtcNow.ToString('o')
 $parent=Split-Path $RunDirectory -Parent
-Write-WorkspaceJson (Join-Path $RunDirectory started.json) @{PID=$PID;Started=$started}
+Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'started.json')) @{PID=$PID;Started=$started}
 $other=if($Suite -eq 'Git'){'Vagrant'}else{'Git'}
 $deadline=[DateTimeOffset]::UtcNow.AddSeconds(15)
-while(!(Test-Path (Join-Path $parent "$other/started.json"))){
+while(!(Test-Path ([IO.Path]::Combine($parent,"$other/started.json")))){
     if([DateTimeOffset]::UtcNow -gt $deadline){throw 'SiblingDidNotStartConcurrently'}
     [void][Threading.Tasks.Task]::Delay(25).GetAwaiter().GetResult()
 }
-if(Test-Path (Join-Path (Split-Path $parent -Parent) fail.txt)){exit 3}
+if(Test-Path ([IO.Path]::Combine((Split-Path $parent -Parent),'fail.txt'))){exit 3}
 $status=[IO.File]::Open(([IO.Path]::Combine($RunDirectory,'status.json')),[IO.FileMode]::Create,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
 try{
     # A supervisor that opens mutable status must fail deterministically under this lease.
@@ -259,13 +259,13 @@ try{
             [void][Threading.Tasks.Task]::Delay(25).GetAwaiter().GetResult()
         }
     }
-    Write-WorkspaceJson (Join-Path $RunDirectory summary.json) @{State=@{State='Success';Passed=1;Failed=0};Suites=@(@{Name=$Suite;PID=$PID;MaxConcurrency=$MaxConcurrency;SkipTty=[bool]$SkipTty;Rid=$ExpectedRuntimeIdentifier});Started=$started}
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'summary.json')) @{State=@{State='Success';Passed=1;Failed=0};Suites=@(@{Name=$Suite;PID=$PID;MaxConcurrency=$MaxConcurrency;SkipTty=[bool]$SkipTty;Rid=$ExpectedRuntimeIdentifier});Started=$started}
 }finally{$status.Dispose()}
 '@
     [IO.File]::WriteAllText($worker,$workerText,[Text.UTF8Encoding]::new($false))
     $selections=@([pscustomobject]@{Name='Git'},[pscustomobject]@{Name='Vagrant'})
     $core=[pscustomobject]@{Failed=0;Partial=$false;Incomplete=$false}
-    $runs=Join-Path $fixture parallel
+    $runs=[IO.Path]::Combine($fixture,'parallel')
     [void][IO.Directory]::CreateDirectory($runs)
     [IO.File]::WriteAllText(([IO.Path]::Combine($runs,'expect-progress.txt')),'owned fixture',[Text.UTF8Encoding]::new($false))
     $progress=@{Samples=0;Observed=[IO.Path]::Combine($runs,'observed-progress.txt')}
@@ -273,44 +273,44 @@ try{
     $children=@(Invoke-QuietCiCompanionWorkers -WorkspaceRoot $WorkspaceRoot -RunDirectory $runs -CoreSummary $core -Selections $selections -WorkerPath $worker -MaxConcurrency 2 -SkipTty -ExpectedRuntimeIdentifier fixture-rid -OnProgress $observer)
     if($progress.Samples -lt 2 -or !(Test-Path -LiteralPath $progress.Observed)){throw 'CompanionProgressWasNotObserved'}
     if($children.Count -ne 2 -or @($children.Suites.PID|Select-Object -Unique).Count -ne 2 -or @($children.Suites|Where-Object {$_.PID -eq $PID -or $_.MaxConcurrency -ne 1 -or !$_.SkipTty -or $_.Rid -cne 'fixture-rid'}).Count){throw 'CompanionProcessIsolationChanged'}
-    $budgeted=@(Invoke-QuietCiCompanionWorkers -WorkspaceRoot $WorkspaceRoot -RunDirectory (Join-Path $fixture budgeted) -CoreSummary $core -Selections $selections -WorkerPath $worker -MaxConcurrency 2 -WorkerBudget 4)
+    $budgeted=@(Invoke-QuietCiCompanionWorkers -WorkspaceRoot $WorkspaceRoot -RunDirectory ([IO.Path]::Combine($fixture,'budgeted')) -CoreSummary $core -Selections $selections -WorkerPath $worker -MaxConcurrency 2 -WorkerBudget 4)
     if($budgeted.Count -ne 2 -or @($budgeted.Suites|Where-Object MaxConcurrency -NE 2).Count -or ($budgeted.Suites.MaxConcurrency|Measure-Object -Sum).Sum -gt 4){throw 'CompanionSharedBudgetNotDistributed'}
     foreach($field in @('Failed','Partial','Incomplete')){
         $bad=[pscustomobject]@{Failed=0;Partial=$false;Incomplete=$false};$bad.$field=1
-        $target=Join-Path $fixture ('blocked-'+$field);$rejected=$false
+        $target=[IO.Path]::Combine($fixture,'blocked-'+$field);$rejected=$false
         try{$null=Invoke-QuietCiCompanionWorkers -WorkspaceRoot $WorkspaceRoot -RunDirectory $target -CoreSummary $bad -Selections $selections -WorkerPath $worker}catch{$rejected=$true}
         if(!$rejected -or (Test-Path $target)){throw 'FailedCoreStartedCompanions'}
     }
-    $null=Invoke-QuietCiCompanionWorkers -WorkspaceRoot $WorkspaceRoot -RunDirectory (Join-Path $fixture preview) -CoreSummary $core -Selections $selections -WorkerPath $worker -WhatIf
-    if(Test-Path (Join-Path $fixture preview)){throw 'CompanionPreviewCreatedWorkers'}
-    $failed=Join-Path $fixture failed;[void][IO.Directory]::CreateDirectory($failed)
-    [IO.File]::WriteAllText((Join-Path $failed fail.txt),'fail',[Text.UTF8Encoding]::new($false))
+    $null=Invoke-QuietCiCompanionWorkers -WorkspaceRoot $WorkspaceRoot -RunDirectory ([IO.Path]::Combine($fixture,'preview')) -CoreSummary $core -Selections $selections -WorkerPath $worker -WhatIf
+    if(Test-Path ([IO.Path]::Combine($fixture,'preview'))){throw 'CompanionPreviewCreatedWorkers'}
+    $failed=[IO.Path]::Combine($fixture,'failed');[void][IO.Directory]::CreateDirectory($failed)
+    [IO.File]::WriteAllText([IO.Path]::Combine($failed,'fail.txt'),'fail',[Text.UTF8Encoding]::new($false))
     $rejected=$false
     try{$null=Invoke-QuietCiCompanionWorkers -WorkspaceRoot $WorkspaceRoot -RunDirectory $failed -CoreSummary $core -Selections $selections -WorkerPath $worker}catch{$rejected=$_.Exception.Message -like 'CompanionWorker*'}
     if(!$rejected){throw 'ChildFailureAccepted'}
     # An independently constructed ZIP proves the host can be prepared with no HTTP request.
-    $hostRoot=Join-Path $fixture host;[void][IO.Directory]::CreateDirectory((Join-Path $hostRoot build))
-    $zipInput=Join-Path $fixture zip;[void][IO.Directory]::CreateDirectory($zipInput)
-    [IO.File]::WriteAllText((Join-Path $zipInput pwsh.exe),'owned fixture',[Text.UTF8Encoding]::new($false))
-    $zip=Join-Path $fixture host.zip;[IO.Compression.ZipFile]::CreateFromDirectory($zipInput,$zip)
+    $hostRoot=[IO.Path]::Combine($fixture,'host');[void][IO.Directory]::CreateDirectory([IO.Path]::Combine($hostRoot,'build'))
+    $zipInput=[IO.Path]::Combine($fixture,'zip');[void][IO.Directory]::CreateDirectory($zipInput)
+    [IO.File]::WriteAllText([IO.Path]::Combine($zipInput,'pwsh.exe'),'owned fixture',[Text.UTF8Encoding]::new($false))
+    $zip=[IO.Path]::Combine($fixture,'host.zip');[IO.Compression.ZipFile]::CreateFromDirectory($zipInput,$zip)
     $hash=(Get-FileHash $zip).Hash
-    Write-WorkspaceJson (Join-Path $hostRoot build/powershell-hosts.lock.json) @{SchemaVersion=1;Hosts=@(@{Channel='stable';Rid='win-x64';Version='7.6.7';SHA256=$hash;RuntimeMajor=10})}
-    $cache=Join-Path $hostRoot '.cache/powershell-hosts';[void][IO.Directory]::CreateDirectory($cache)
-    Copy-Item $zip (Join-Path $cache ($hash+'.zip'))
+    Write-WorkspaceJson ([IO.Path]::Combine($hostRoot,'build/powershell-hosts.lock.json')) @{SchemaVersion=1;Hosts=@(@{Channel='stable';Rid='win-x64';Version='7.6.7';SHA256=$hash;RuntimeMajor=10})}
+    $cache=[IO.Path]::Combine($hostRoot,'.cache/powershell-hosts');[void][IO.Directory]::CreateDirectory($cache)
+    Copy-Item $zip ([IO.Path]::Combine($cache,$hash+'.zip'))
     foreach($index in 1..2){
-        $hostInfo=& (Join-Path $WorkspaceRoot scripts/Initialize-PowerShellHost.ps1) -WorkspaceRoot $hostRoot -Channel stable -RuntimeIdentifier win-x64 -OutputDirectory (Join-Path $hostRoot "output-$index")
+        $hostInfo=& ([IO.Path]::Combine($WorkspaceRoot,'scripts/Initialize-PowerShellHost.ps1')) -WorkspaceRoot $hostRoot -Channel stable -RuntimeIdentifier win-x64 -OutputDirectory ([IO.Path]::Combine($hostRoot,"output-$index"))
         if([IO.File]::ReadAllText($hostInfo.Executable) -cne 'owned fixture'){throw 'HostArchiveCacheChangedPayload'}
     }
-    [IO.File]::WriteAllText((Join-Path $cache ($hash+'.zip')),'tampered',[Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText([IO.Path]::Combine($cache,$hash+'.zip'),'tampered',[Text.UTF8Encoding]::new($false))
     $rejected=$false
-    try{$null=& (Join-Path $WorkspaceRoot scripts/Initialize-PowerShellHost.ps1) -WorkspaceRoot $hostRoot -Channel stable -RuntimeIdentifier win-x64 -OutputDirectory (Join-Path $hostRoot damaged)}catch{$rejected=$_.Exception.Message -ceq 'PowerShellHostCacheChecksumMismatch'}
+    try{$null=& ([IO.Path]::Combine($WorkspaceRoot,'scripts/Initialize-PowerShellHost.ps1')) -WorkspaceRoot $hostRoot -Channel stable -RuntimeIdentifier win-x64 -OutputDirectory ([IO.Path]::Combine($hostRoot,'damaged'))}catch{$rejected=$_.Exception.Message -ceq 'PowerShellHostCacheChecksumMismatch'}
     if(!$rejected){throw 'DamagedHostCacheAccepted'}
     $cacheModule=Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/CiImages.psm1')) -PassThru -DisableNameChecking -ErrorAction Stop
     $cacheAdapters=& $cacheModule { $saved=@{};foreach($name in @('Resolve-QuietVirtEngine','Get-QuietCiRegistryDigest','Invoke-CiProcess','Invoke-WorkspaceNative')){$saved[$name]=(Get-Command $name).ScriptBlock};$saved }
     try {
     $cacheChecks=& $cacheModule {
         param($WorkspaceRoot,$fixture)
-        Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/CiImages.psm1') -DisableNameChecking -ErrorAction Stop
+        Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/CiImages.psm1')) -DisableNameChecking -ErrorAction Stop
         $script:ciCacheCalls=[Collections.Generic.List[string]]::new()
         $plan=[pscustomobject]@{Rid='linux-x64';Architecture='x64';Fingerprint=('a'*64);RegistryPath='fixture/image';Source='https://example.invalid/source';Base=$null;Dockerfile='fixture';Arguments=@{}}
         function script:Resolve-QuietVirtEngine {
@@ -402,17 +402,17 @@ try{
     $source=[IO.File]::ReadAllText($validator,[Text.Encoding]::UTF8)
     $mutant=[scriptblock]::Create($source.Replace('$receipt.Revision -cne $Revision','$false'))
     $damaged=[ordered]@{};foreach($key in $receipt.Keys){$damaged[$key]=$receipt[$key]};$damaged.Revision='b'*40;Write-WorkspaceJson $path $damaged
-    $mutantOutput=Join-Path $fixture mutant-output.txt
+    $mutantOutput=[IO.Path]::Combine($fixture,'mutant-output.txt')
     & $mutant -ReceiptPath $path -Revision $revision -RunId 42 -RunAttempt 2 -OutputPath $mutantOutput
     if(!(Test-Path $mutantOutput)){throw 'QualificationRevisionMutantNotExercised'}
-    $warmRoot=Join-Path $fixture warm;$warmScripts=Join-Path $warmRoot scripts
-    [void][IO.Directory]::CreateDirectory((Join-Path $warmScripts lib))
-    Copy-Item (Join-Path $WorkspaceRoot scripts/lib/CiCompanions.psm1) (Join-Path $warmScripts lib/CiCompanions.psm1)
+    $warmRoot=[IO.Path]::Combine($fixture,'warm');$warmScripts=[IO.Path]::Combine($warmRoot,'scripts')
+    [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($warmScripts,'lib'))
+    Copy-Item ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/CiCompanions.psm1')) ([IO.Path]::Combine($warmScripts,'lib/CiCompanions.psm1'))
     $common='function Write-WorkspaceJson {param($Path,$Value); [void][IO.Directory]::CreateDirectory((Split-Path $Path -Parent));[IO.File]::WriteAllText($Path,($Value|ConvertTo-Json -Depth 8),[Text.UTF8Encoding]::new($false))}'
     $images='function Get-QuietCiRegistryDigest {param($Plan,$Token,$Actor,[switch]$IncludeConfiguration); if(!$IncludeConfiguration){throw "ConfigurationNotVerified"}; [pscustomobject]@{Digest=("sha256:"+("b"*64));Reference=("ghcr.io/fixture@sha256:"+("b"*64))}}; function Invoke-QuietCiImageBuild {param($Plan,$ContextDirectory,$WorkspaceRoot,$ArtifactPrefix,[switch]$RegistryCache,[switch]$CacheOnly,$ContainerRuntime);if(!$CacheOnly){throw "UnexpectedBuild"};[pscustomobject]@{Image="verified-final-local";CacheHit=$true}}'
     $plan='param($WorkspaceRoot,$RuntimeIdentifier,$Module,$ParentPlan,[switch]$PlanOnly);if(!$PlanOnly){throw "ParentPreparedOnFinalHit"};[pscustomobject]@{Fingerprint=("a"*64);Rid=$RuntimeIdentifier}'
-    foreach($entry in @{'lib/Common.psm1'=$common;'lib/CiImages.psm1'=$images;'New-CiImage.ps1'=$plan;'New-CiModuleImage.ps1'=$plan}.GetEnumerator()){[IO.File]::WriteAllText((Join-Path $warmScripts $entry.Key),$entry.Value,[Text.UTF8Encoding]::new($false))}
-    $module=Import-Module (Join-Path $warmScripts lib/CiCompanions.psm1) -PassThru -Force
+    foreach($entry in @{'lib/Common.psm1'=$common;'lib/CiImages.psm1'=$images;'New-CiImage.ps1'=$plan;'New-CiModuleImage.ps1'=$plan}.GetEnumerator()){[IO.File]::WriteAllText([IO.Path]::Combine($warmScripts,$entry.Key),$entry.Value,[Text.UTF8Encoding]::new($false))}
+    $module=Import-Module ([IO.Path]::Combine($warmScripts,'lib/CiCompanions.psm1')) -PassThru -Force
     try{
         $selection=[pscustomobject]@{Images=@('Core','Git')}
         $resolved=& $module {param($root,$selection) Invoke-QuietCiSuiteImage -WorkspaceRoot $root -Selection $selection -RuntimeIdentifier linux-x64 -RegistryCache -ResolveOnly -ContainerRuntime docker} $warmRoot $selection
@@ -449,10 +449,10 @@ $source=if($RegistryCache){'cache'}else{'local'}
             if($overlayImage.Image -cne 'Git/local' -or $overlayImage.ParentImage -cne 'Core/cache'){throw 'OverlayFallbackDidNotReuseAvailableParent'}
         } $warmRoot $selection
     }finally{Remove-Module -ModuleInfo $module -Force}
-    $null=[Reflection.Assembly]::LoadFrom((Join-Path $WorkspaceRoot 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/yaml/YamlDotNet.dll'))
+    $null=[Reflection.Assembly]::LoadFrom([IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/yaml/YamlDotNet.dll'))
     $yaml=[YamlDotNet.Serialization.DeserializerBuilder]::new().Build()
     $workflows=@{}
-    foreach($name in @('ci','companions-ci','linux-images','preview-psgallery','publish-psgallery','release-tags')){$workflows[$name]=$yaml.Deserialize([IO.File]::ReadAllText((Join-Path $WorkspaceRoot ".github/workflows/$name.yml"),[Text.Encoding]::UTF8))}
+    foreach($name in @('ci','companions-ci','linux-images','preview-psgallery','publish-psgallery','release-tags')){$workflows[$name]=$yaml.Deserialize([IO.File]::ReadAllText([IO.Path]::Combine($WorkspaceRoot,".github/workflows/$name.yml"),[Text.Encoding]::UTF8))}
     $jobs=$workflows.ci['jobs']
     if($jobs.ContainsKey('linux-suite-images') -or @($jobs['linux-images']['needs']).Count -ne 1 -or @($jobs['linux-images']['needs'])[0] -cne 'linux-matrix'){throw 'DuplicateImageProducerMatrix'}
     $producer=$jobs['linux-images']
@@ -465,18 +465,18 @@ $source=if($RegistryCache){'cache'}else{'local'}
     if($workflows['preview-psgallery']['on'].ContainsKey('push') -or $workflows['companions-ci']['jobs'].ContainsKey('preview') -or $workflows['preview-psgallery']['jobs']['preview']['with']['publish'] -cne 'false'){throw 'DevelopStillPublishesGalleryPackages'}
     $publication=$workflows['publish-psgallery']['jobs']
     if($publication['qualification']['if'] -cne "inputs.qualified_sha == ''" -or $publication['reuse-qualification']['steps'][-1]['run'] -notmatch 'Assert-QualificationReceipt.ps1' -or $publication['package']['needs'] -cne 'checkpoint'){throw 'UnverifiedQualificationReuse'}
-    Import-Module (Join-Path $WorkspaceRoot scripts/lib/GalleryRelease.psm1) -Force
-    $releaseFixture=Join-Path $fixture release-policy
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/GalleryRelease.psm1')) -Force
+    $releaseFixture=[IO.Path]::Combine($fixture,'release-policy')
     foreach($entry in @(@('Core','3.4.5'),@('Git','1.2.3'),@('Vagrant','8.9.0'))){
-        $project="FrenchExDev2.QuietCli.$($entry[0]).PoSh";$root=Join-Path $releaseFixture $project
+        $project="FrenchExDev2.QuietCli.$($entry[0]).PoSh";$root=[IO.Path]::Combine($releaseFixture,$project)
         [void][IO.Directory]::CreateDirectory($root)
-        [IO.File]::WriteAllText((Join-Path $root "$project.psm1"),"throw 'ReleasePlanExecutedModule'`n",[Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllText([IO.Path]::Combine($root,"$project.psm1"),"throw 'ReleasePlanExecutedModule'`n",[Text.UTF8Encoding]::new($false))
         $text="@{RootModule='$project.psm1';ModuleVersion='$($entry[1])';PrivateData=@{PSData=@{Prerelease='preview'};QuietCli=@{Publishable=`$"+$(if($entry[0] -ceq 'Core'){'true'}else{'false'})+"}}}`n"
-        [IO.File]::WriteAllText((Join-Path $root "$project.psd1"),$text,[Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllText([IO.Path]::Combine($root,"$project.psd1"),$text,[Text.UTF8Encoding]::new($false))
     }
     $releasePlan=Resolve-QuietGalleryReleaseTag $releaseFixture 'FrenchExDev2.QuietCli.Core.PoSh/v3.4.5-preview'
     if($releasePlan.Module -cne 'FrenchExDev2.QuietCli.Core.PoSh' -or $releasePlan.Component -cne 'Core' -or $releasePlan.Version -cne '3.4.5-preview'){throw 'ReleasePlanIdentityChanged'}
-    $coreManifest=Join-Path $releaseFixture 'FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psd1'
+    $coreManifest=[IO.Path]::Combine($releaseFixture,'FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psd1')
     $savedManifest=[IO.File]::ReadAllText($coreManifest,[Text.Encoding]::UTF8)
     try{
         [IO.File]::WriteAllText($coreManifest,"@{RootModule='FrenchExDev2.QuietCli.Core.PoSh.psm1';ModuleVersion='3.4.5';PrivateData=@{PSData=@{};QuietCli=@{Publishable=`$true}}}`n",[Text.UTF8Encoding]::new($false))
@@ -488,7 +488,7 @@ $source=if($RegistryCache){'cache'}else{'local'}
         }
     }finally{[IO.File]::WriteAllText($coreManifest,$savedManifest,[Text.UTF8Encoding]::new($false))}
     foreach($component in @('Git','Vagrant')){
-        $project="FrenchExDev2.QuietCli.$component.PoSh";$companionManifest=Join-Path $releaseFixture "$project/$project.psd1"
+        $project="FrenchExDev2.QuietCli.$component.PoSh";$companionManifest=[IO.Path]::Combine($releaseFixture,"$project/$project.psd1")
         $data=[IO.File]::ReadAllText($companionManifest,[Text.Encoding]::UTF8)
         try{
             [IO.File]::WriteAllText($companionManifest,$data.Replace('Publishable=$false','Publishable=$true'),[Text.UTF8Encoding]::new($false))
@@ -502,8 +502,8 @@ $source=if($RegistryCache){'cache'}else{'local'}
         $rejected=$false;try{$null=Resolve-QuietGalleryReleaseTag $releaseFixture $tag}catch{$rejected=$true}
         if(!$rejected){throw ('InvalidReleaseTagAccepted: '+$tag)};$releaseRejections++
     }
-    $planScript=Join-Path $WorkspaceRoot scripts/Get-QuietReleasePlan.ps1
-    $planOutput=Join-Path $releaseFixture outputs.txt
+    $planScript=[IO.Path]::Combine($WorkspaceRoot,'scripts/Get-QuietReleasePlan.ps1')
+    $planOutput=[IO.Path]::Combine($releaseFixture,'outputs.txt')
     $null=& $planScript -WorkspaceRoot $releaseFixture -Tag 'FrenchExDev2.QuietCli.Core.PoSh/v3.4.5-preview' -OutputPath $planOutput -WhatIf
     if(Test-Path -LiteralPath $planOutput){throw 'ReleasePlanPreviewWroteOutput'}
     $null=& $planScript -WorkspaceRoot $releaseFixture -Tag 'FrenchExDev2.QuietCli.Core.PoSh/v3.4.5-preview' -OutputPath $planOutput -Confirm:$false
@@ -519,17 +519,17 @@ $source=if($RegistryCache){'cache'}else{'local'}
         $expected=$eventName -ceq 'push' -and $releaseRef.StartsWith('refs/tags/FrenchExDev2.QuietCli.',[StringComparison]::Ordinal) -and $requestPublish -and !$previewBuild -and $repository -ceq 'FrenchExDev2/QuietCli.PoSh' -and !$cancelled -and $checkpointResult -ceq 'success' -and $qualifiedSha -ceq $checkoutSha
         if([bool](& $evaluate) -ne $expected){throw 'ReleasePublicationBoundaryChanged'};$releaseProperties++
     }}}}}}}}
-    . (Join-Path $WorkspaceRoot src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/PreviewTag.Tests.ps1)
+    . ([IO.Path]::Combine($WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/PreviewTag.Tests.ps1'))
     Invoke-QuietPreviewTagTests -WorkspaceRoot $WorkspaceRoot -RunDirectory $releaseFixture
-    . (Join-Path $WorkspaceRoot src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/ReleaseTags.Tests.ps1)
+    . ([IO.Path]::Combine($WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/ReleaseTags.Tests.ps1'))
     Test-QuietReleaseTags -WorkspaceRoot $WorkspaceRoot -RunDirectory $releaseFixture
-    . (Join-Path $WorkspaceRoot src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/ReleaseFlow.Tests.ps1)
+    . ([IO.Path]::Combine($WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/ReleaseFlow.Tests.ps1'))
     Test-QuietReleaseFlow -WorkspaceRoot $WorkspaceRoot -RunDirectory $releaseFixture
-    Write-WorkspaceJson (Join-Path $releaseFixture campaign.json) @{MalformedOrUnavailableTags=$releaseRejections;PublicationProperties=$releaseProperties;RealLocalTagLifecycle=$true;RemotePublication=$false}
+    Write-WorkspaceJson ([IO.Path]::Combine($releaseFixture,'campaign.json')) @{MalformedOrUnavailableTags=$releaseRejections;PublicationProperties=$releaseProperties;RealLocalTagLifecycle=$true;RemotePublication=$false}
     foreach($rid in @('linux-x64','linux-arm64','linux-musl-x64','linux-musl-arm64')){
-        $declaration=& (Join-Path $WorkspaceRoot src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/ci/Get-CiImageArguments.ps1) -WorkspaceRoot $WorkspaceRoot -RuntimeIdentifier $rid
+        $declaration=& ([IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/ci/Get-CiImageArguments.ps1')) -WorkspaceRoot $WorkspaceRoot -RuntimeIdentifier $rid
         $packages=@($declaration.Containerfile.Stages|Where-Object Name -CEQ ci)[0].Packages.Split(' ')
         if(@($packages|Where-Object {$_ -match '^tar='}).Count -ne 1 -or @($packages|Where-Object {$_ -match '^zstd='}).Count -ne 1){throw 'ContainerCacheArchiveToolsMissing'}
     }
-    Write-WorkspaceJson (Join-Path $fixture campaign.json) @{QualificationRejections=$rejections;RealParallelProcesses=2;MutableStatusesExclusivelyLocked=$true;ImmutableCaseReportsObserved=$true;ProgressObservations=$progress.Samples;CorePrerequisiteRejections=3;ChildFailureRejected=$true;HostCacheHits=2;DamagedCacheRejected=$true;CacheOnlyCases=$cacheChecks;WarmFinalImageCases=2;MutantsKilled=2;NetworkRequests=0;ExternalPublication=$false}
+    Write-WorkspaceJson ([IO.Path]::Combine($fixture,'campaign.json')) @{QualificationRejections=$rejections;RealParallelProcesses=2;MutableStatusesExclusivelyLocked=$true;ImmutableCaseReportsObserved=$true;ProgressObservations=$progress.Samples;CorePrerequisiteRejections=3;ChildFailureRejected=$true;HostCacheHits=2;DamagedCacheRejected=$true;CacheOnlyCases=$cacheChecks;WarmFinalImageCases=2;MutantsKilled=2;NetworkRequests=0;ExternalPublication=$false}
 }

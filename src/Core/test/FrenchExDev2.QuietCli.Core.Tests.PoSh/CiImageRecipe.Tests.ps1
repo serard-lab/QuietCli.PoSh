@@ -8,18 +8,18 @@ function Test-QuietCiImageRecipe {
     Owned property/fuzz/mutation evidence directory.
     #>
     param([string]$WorkspaceRoot,[string]$RunDirectory)
-    Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/CiImages.psm1') -DisableNameChecking -ErrorAction Stop
-    $sourcePath=Join-Path $WorkspaceRoot 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/ci/Get-CiImageArguments.ps1'
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/CiImages.psm1')) -DisableNameChecking -ErrorAction Stop
+    $sourcePath=[IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/ci/Get-CiImageArguments.ps1')
     $source=[IO.File]::ReadAllTextAsync($sourcePath,[Text.UTF8Encoding]::new($false,$true)).GetAwaiter().GetResult()
-    $fixture=Join-Path $RunDirectory 'ci-image-recipe'
-    [void][IO.Directory]::CreateDirectory((Join-Path $fixture 'build'))
-    [void][IO.Directory]::CreateDirectory((Join-Path $fixture '.github/containers'))
-    Copy-Item -LiteralPath (Join-Path $WorkspaceRoot 'global.json') -Destination $fixture
-    $lockText=[IO.File]::ReadAllTextAsync((Join-Path $WorkspaceRoot 'build/ci-images.lock.json'),[Text.UTF8Encoding]::new($false,$true)).GetAwaiter().GetResult()
-    $lockPath=Join-Path $fixture 'build/ci-images.lock.json'
+    $fixture=[IO.Path]::Combine($RunDirectory,'ci-image-recipe')
+    [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($fixture,'build'))
+    [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($fixture,'.github/containers'))
+    Copy-Item -LiteralPath ([IO.Path]::Combine($WorkspaceRoot,'global.json')) -Destination $fixture
+    $lockText=[IO.File]::ReadAllTextAsync([IO.Path]::Combine($WorkspaceRoot,'build/ci-images.lock.json'),[Text.UTF8Encoding]::new($false,$true)).GetAwaiter().GetResult()
+    $lockPath=[IO.Path]::Combine($fixture,'build/ci-images.lock.json')
     [void][IO.File]::WriteAllTextAsync($lockPath,$lockText,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
     foreach($rid in 'linux-x64','linux-arm64','linux-musl-x64','linux-musl-arm64'){
-        Copy-Item -LiteralPath (Join-Path $WorkspaceRoot ("build/core-ci-packages.$rid.lock")) -Destination (Join-Path $fixture ("build/core-ci-packages.$rid.lock"))
+        Copy-Item -LiteralPath ([IO.Path]::Combine($WorkspaceRoot,"build/core-ci-packages.$rid.lock")) -Destination ([IO.Path]::Combine($fixture,"build/core-ci-packages.$rid.lock"))
     }
     function Assert-RecipeContract {
         <# .SYNOPSIS
@@ -58,7 +58,7 @@ function Test-QuietCiImageRecipe {
         $lock=$lockText|ConvertFrom-Json;$lock.AlpinePowerShellPackage=$version
         Write-WorkspaceJson $lockPath $lock
         foreach($rid in 'linux-musl-x64','linux-musl-arm64'){
-            $packageLockPath=Join-Path $fixture ('build/core-ci-packages.'+$rid+'.lock')
+            $packageLockPath=[IO.Path]::Combine($fixture,'build/core-ci-packages.'+$rid+'.lock')
             $packageLockText=[IO.File]::ReadAllText($packageLockPath,[Text.Encoding]::UTF8)
             $packageLockText=[regex]::Replace($packageLockText,'(?m)^alpine[\t]powershell[\t].+$',('alpine'+[char]9+'powershell'+[char]9+$version))
             [IO.File]::WriteAllText($packageLockPath,$packageLockText,[Text.UTF8Encoding]::new($false))
@@ -68,7 +68,7 @@ function Test-QuietCiImageRecipe {
     }
     # The random loop rewrites the Alpine package locks; restore them so later mutants see the committed versions.
     foreach($rid in 'linux-musl-x64','linux-musl-arm64'){
-        Copy-Item -LiteralPath (Join-Path $WorkspaceRoot ("build/core-ci-packages.$rid.lock")) -Destination (Join-Path $fixture ("build/core-ci-packages.$rid.lock")) -Force
+        Copy-Item -LiteralPath ([IO.Path]::Combine($WorkspaceRoot,"build/core-ci-packages.$rid.lock")) -Destination ([IO.Path]::Combine($fixture,"build/core-ci-packages.$rid.lock")) -Force
     }
     $malformed=@('','latest','7.5.9-r0','7.10.0-r0','7.6.9','7.6.9-r0;echo injected',"7.6.9-r0`nnext", "7.6.9-r0`n",'7.6.9-r999999999999999999999999999999999999999x')
     foreach($version in $malformed){
@@ -88,7 +88,7 @@ function Test-QuietCiImageRecipe {
     )
     $outcomes=@(foreach($mutant in $mutants){
         if(([regex]::Matches($source,[regex]::Escape($mutant.From))).Count -ne 1){throw ('CiRecipeMutationAnchorInvalid: '+$mutant.Name)}
-        $path=Join-Path $fixture ($mutant.Name+'.ps1')
+        $path=[IO.Path]::Combine($fixture,$mutant.Name+'.ps1')
         [void][IO.File]::WriteAllTextAsync($path,$source.Replace($mutant.From,$mutant.To),[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
         $killed=$false
         if($mutant.Name -eq 'package-final-newline-accepted'){
@@ -103,5 +103,5 @@ function Test-QuietCiImageRecipe {
         if(!$killed){throw ('CiImageRecipeMutantSurvived: '+$mutant.Name)}
         @{Name=$mutant.Name;Outcome='Killed'}
     })
-    Write-WorkspaceJson (Join-Path $fixture 'summary.json') @{Seed=$seed;TargetExamples=4;GeneratedPlans=200;MalformedInputs=$malformed.Count;Mutations=$outcomes;SourceSHA256=(Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash}
+    Write-WorkspaceJson ([IO.Path]::Combine($fixture,'summary.json')) @{Seed=$seed;TargetExamples=4;GeneratedPlans=200;MalformedInputs=$malformed.Count;Mutations=$outcomes;SourceSHA256=(Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash}
 }

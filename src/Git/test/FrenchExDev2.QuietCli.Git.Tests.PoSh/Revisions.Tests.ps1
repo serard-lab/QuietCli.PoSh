@@ -37,7 +37,7 @@ function Get-QuietGitRevisionCases {
         & $prepare $path @('commit','--allow-empty','-m','after tag') $Environment
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment git describe
         & $success $r;& $assert $r.Data.Descriptions[0].Tag 'réf-1-gabc';& $assert $r.Data.Descriptions[0].Distance 1
-        [void][IO.File]::AppendAllTextAsync((Join-Path $path 'file.txt'),'dirty',[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+        [void][IO.File]::AppendAllTextAsync([IO.Path]::Combine($path,'file.txt'),'dirty',[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment git describe --dirty
         & $success $r;& $assert $r.Data.OutputMode RequestedFormat
     }.GetNewClosure()

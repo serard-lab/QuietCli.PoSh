@@ -8,9 +8,9 @@ function Test-QuietAutomationContracts {
     Owned fixtures, seeds and campaign evidence.
     #>
     param([string]$WorkspaceRoot,[string]$RunDirectory)
-    Import-Module (Join-Path $WorkspaceRoot scripts/lib/Common.psm1) -DisableNameChecking -ErrorAction Stop
-    Import-Module (Join-Path $WorkspaceRoot scripts/lib/ScriptShouldProcess.psm1) -DisableNameChecking -ErrorAction Stop
-    Import-Module (Join-Path $WorkspaceRoot scripts/lib/WorkflowDocumentation.psm1) -DisableNameChecking -ErrorAction Stop
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/Common.psm1')) -DisableNameChecking -ErrorAction Stop
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/ScriptShouldProcess.psm1')) -DisableNameChecking -ErrorAction Stop
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/WorkflowDocumentation.psm1')) -DisableNameChecking -ErrorAction Stop
     $resolverSource=(Get-Command Resolve-QuietVirtEngine).ScriptBlock.ToString()
     $engineAvailability=@{}
     function Get-Command {
@@ -28,7 +28,7 @@ function Test-QuietAutomationContracts {
         if($engineAvailability.ContainsKey($Name) -and $engineAvailability[$Name]){[pscustomobject]@{Name=$Name;CommandType='Application'}}
     }
     $runtimeCases=0
-    $runtimeFixture=Join-Path $RunDirectory 'runtime-discovery'
+    $runtimeFixture=[IO.Path]::Combine($RunDirectory,'runtime-discovery')
     $platformResolver=[scriptblock]::Create($resolverSource)
     if($resolverSource.Contains('$IsWindows') -or $resolverSource.Contains('$IsLinux')){throw 'ContainerRuntimePreferenceMustBePlatformIndependent'}
     foreach($docker in @($false,$true)){foreach($podman in @($false,$true)){
@@ -49,31 +49,31 @@ function Test-QuietAutomationContracts {
     $mutant=[scriptblock]::Create($resolverSource.Replace("@('podman','docker')","@('docker','podman')"))
     if((& $mutant -Available -WorkspaceRoot $runtimeFixture) -ceq $preferred){throw 'ContainerRuntimePreferenceMutantSurvived'}
     foreach($configured in @('podman','docker')){
-        $null=Set-QuietEnvValue -Path (Join-Path $runtimeFixture '.env') -Key QUIET_CONTAINER_RUNTIME -Value $configured -Confirm:$false
+        $null=Set-QuietEnvValue -Path ([IO.Path]::Combine($runtimeFixture,'.env')) -Key QUIET_CONTAINER_RUNTIME -Value $configured -Confirm:$false
             if((& $platformResolver -Available -WorkspaceRoot $runtimeFixture) -cne $configured){throw 'ContainerRuntimeIgnoredEnvConfiguration'}
             $override=if($configured -eq 'podman'){'docker'}else{'podman'}
             if((& $platformResolver -Available -WorkspaceRoot $runtimeFixture -ContainerRuntime $override) -cne $override){throw 'ContainerRuntimeIgnoredExplicitOverride'}
     }
     foreach($invalid in @('invalid','','Docker')){
-        $null=Set-QuietEnvValue -Path (Join-Path $runtimeFixture '.env') -Key QUIET_CONTAINER_RUNTIME -Value $invalid -Confirm:$false
+        $null=Set-QuietEnvValue -Path ([IO.Path]::Combine($runtimeFixture,'.env')) -Key QUIET_CONTAINER_RUNTIME -Value $invalid -Confirm:$false
         $rejected=$false;try{$null=& $platformResolver -WorkspaceRoot $runtimeFixture}catch{$rejected=$_.Exception.Message -like 'QuietVirtEngineConfigurationInvalid:*'}
         if(!$rejected){throw 'ContainerRuntimeInvalidConfigurationFellBackSilently'}
         if((& $platformResolver -WorkspaceRoot $runtimeFixture -ContainerRuntime docker -Available) -cne 'docker'){throw 'ExplicitRuntimeDidNotOverrideInvalidEnv'}
     }
-    $null=Set-QuietEnvValue -Path (Join-Path $runtimeFixture '.env') -Key QUIET_CONTAINER_RUNTIME -Value podman -Confirm:$false
+    $null=Set-QuietEnvValue -Path ([IO.Path]::Combine($runtimeFixture,'.env')) -Key QUIET_CONTAINER_RUNTIME -Value podman -Confirm:$false
     $engineAvailability=@{docker=$true;podman=$false}
     $rejected=$false;try{$null=& $platformResolver -WorkspaceRoot $runtimeFixture -Available}catch{$rejected=$_.Exception.Message -eq 'QuietVirtEngineUnavailable: podman'}
     if(!$rejected -or (& $platformResolver -WorkspaceRoot $runtimeFixture) -cne 'podman'){throw 'ConfiguredUnavailableRuntimeFellBackSilently'}
-    [void][IO.File]::WriteAllTextAsync((Join-Path $runtimeFixture '.env'),"QUIET_CONTAINER_RUNTIME=podman`nQUIET_CONTAINER_RUNTIME=docker`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+    [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($runtimeFixture,'.env'),"QUIET_CONTAINER_RUNTIME=podman`nQUIET_CONTAINER_RUNTIME=docker`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
     $rejected=$false;try{$null=Resolve-QuietVirtEngine -WorkspaceRoot $runtimeFixture}catch{$rejected=$_.Exception.Message -like 'EnvKeyDuplicate:*'}
     if(!$rejected){throw 'DuplicateRuntimeConfigurationAccepted'}
     Remove-Item Function:Get-Command
-    $fixture=Join-Path $RunDirectory automation-contracts
-    [void][IO.Directory]::CreateDirectory((Join-Path $fixture build))
+    $fixture=[IO.Path]::Combine($RunDirectory,'automation-contracts')
+    [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($fixture,'build'))
     $policy=@{SchemaVersion=1;LegacyPaths=@();ReadOnlyExceptions=@()}
-    Write-WorkspaceJson (Join-Path $fixture build/script-shouldprocess.json) $policy
-    $target=Join-Path $fixture target.ps1
-    $artifact=Join-Path $fixture forbidden.txt
+    Write-WorkspaceJson ([IO.Path]::Combine($fixture,'build/script-shouldprocess.json')) $policy
+    $target=[IO.Path]::Combine($fixture,'target.ps1')
+    $artifact=[IO.Path]::Combine($fixture,'forbidden.txt')
     $random=[Random]::new(20261110)
     foreach($index in 0..127){
         $value=$random.Next()
@@ -98,37 +98,37 @@ function Test-QuietAutomationContracts {
     [void][IO.File]::WriteAllTextAsync($target,$bad[0],[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
     if((& $mutant $target) -cne 'ShouldProcess'){throw 'ScriptSafetyMutantInvalid'}
     $policy.ReadOnlyExceptions=@(@{Path='target.ps1';SHA256=('0'*64);Reason='Read-only fixture exception with intentionally wrong source identity.'})
-    Write-WorkspaceJson (Join-Path $fixture build/script-shouldprocess.json) $policy
+    Write-WorkspaceJson ([IO.Path]::Combine($fixture,'build/script-shouldprocess.json')) $policy
     $rejected=$false;try{$null=Test-QuietScriptShouldProcessPolicy $fixture}catch{$rejected=$_.Exception.Message -like 'ScriptShouldProcessExceptionStale*'}
     if(!$rejected){throw 'ScriptSafetyStaleExceptionAccepted'}
     $policy.ReadOnlyExceptions=@()
-    Write-WorkspaceJson (Join-Path $fixture build/script-shouldprocess.json) $policy
+    Write-WorkspaceJson ([IO.Path]::Combine($fixture,'build/script-shouldprocess.json')) $policy
     [void][IO.File]::WriteAllTextAsync($target,'function Get-ReadOnlyFixture { 1 }',[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
-    $authoredLib=Join-Path $fixture scripts/lib;[void][IO.Directory]::CreateDirectory($authoredLib)
-    $unsafeLibrary=Join-Path $authoredLib Unsafe.psm1
+    $authoredLib=[IO.Path]::Combine($fixture,'scripts/lib');[void][IO.Directory]::CreateDirectory($authoredLib)
+    $unsafeLibrary=[IO.Path]::Combine($authoredLib,'Unsafe.psm1')
     [void][IO.File]::WriteAllTextAsync($unsafeLibrary,'Set-Content forbidden unsafe',[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
     $rejected=$false;try{$null=Test-QuietScriptShouldProcessPolicy $fixture}catch{$rejected=$_.Exception.Message -like 'ScriptShouldProcessRequired: scripts/lib/Unsafe.psm1*'}
     if(!$rejected){throw 'AuthoredScriptLibEscapedPreviewPolicy'}
-    $workflows=Join-Path $fixture .github/workflows
-    $docs=Join-Path $fixture docs/ci/github
+    $workflows=[IO.Path]::Combine($fixture,'.github/workflows')
+    $docs=[IO.Path]::Combine($fixture,'docs/ci/github')
     [void][IO.Directory]::CreateDirectory($workflows);[void][IO.Directory]::CreateDirectory($docs)
     $yaml="name: Fixture`non:`n  workflow_dispatch:`njobs:`n  build:`n    runs-on: ubuntu-latest`n  verify:`n    needs: build`n    runs-on: ubuntu-latest`n    steps:`n      - run: Import-Module ./scripts/lib/Runner.psm1`n"
-    $workflow=Join-Path $workflows fixture.yml
+    $workflow=[IO.Path]::Combine($workflows,'fixture.yml')
     [void][IO.File]::WriteAllTextAsync($workflow,$yaml,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
     $hash=(Get-FileHash $workflow).Hash
-    $document=Join-Path $docs script-fixture.md
+    $document=[IO.Path]::Combine($docs,'script-fixture.md')
     $text=@(('# Fixture'),'',('<!-- workflow-source-sha256: '+$hash+' -->'),'','## Purpose','','Owned validation fixture.','','## Triggers','','Manual only.','','<!-- workflow-generated:begin -->','<!-- workflow-generated:end -->','','## Scripts and effects','','No business execution.','','## Validation and limits','','Fixture only.','') -join "`n"
     [void][IO.File]::WriteAllTextAsync($document,$text,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
-    $sync=Join-Path $WorkspaceRoot scripts/Sync-GitHubWorkflowsReadme.ps1
+    $sync=[IO.Path]::Combine($WorkspaceRoot,'scripts/Sync-GitHubWorkflowsReadme.ps1')
     $null=& $sync -WorkspaceRoot $fixture -Apply -WhatIf
-    if(Test-Path (Join-Path $docs README.md)){throw 'WorkflowDocsWhatIfWroteIndex'}
+    if(Test-Path ([IO.Path]::Combine($docs,'README.md'))){throw 'WorkflowDocsWhatIfWroteIndex'}
     $null=& $sync -WorkspaceRoot $fixture -Apply -Confirm:$false
     $original=Get-Content $document -Raw -Encoding utf8
     if(!$original.Contains('job_build --> job_verify')){throw 'WorkflowDiagramDoesNotMatchNeeds'}
     if(!$original.Contains('./scripts/lib/Runner.psm1')){throw 'WorkflowModuleEntrypointTruncated'}
-    $null=& (Join-Path $WorkspaceRoot scripts/Invoke-WorkspaceChecks.ps1) -WorkspaceRoot $fixture -Check GitHubWorkflowDocs
+    $null=& ([IO.Path]::Combine($WorkspaceRoot,'scripts/Invoke-WorkspaceChecks.ps1')) -WorkspaceRoot $fixture -Check GitHubWorkflowDocs
     foreach($variant in @('graph','receipt','section','index','source')){
-        $indexPath=Join-Path $docs README.md;$indexText=Get-Content $indexPath -Raw -Encoding utf8
+        $indexPath=[IO.Path]::Combine($docs,'README.md');$indexText=Get-Content $indexPath -Raw -Encoding utf8
         $changed=switch($variant){
             graph {$original.Replace('job_build --> job_verify','job_verify --> job_build')}
             receipt {$original.Replace($hash,('F'*64))}
@@ -145,24 +145,24 @@ function Test-QuietAutomationContracts {
         [void][IO.File]::WriteAllTextAsync($workflow,$yaml,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
     }
     [void][IO.File]::WriteAllTextAsync($document,$original,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
-    $skipped=@(& (Join-Path $WorkspaceRoot scripts/Invoke-WorkspaceChecks.ps1) -WorkspaceRoot $fixture -Check ScriptShouldProcess -SkipCheck ScriptShouldProcess)
+    $skipped=@(& ([IO.Path]::Combine($WorkspaceRoot,'scripts/Invoke-WorkspaceChecks.ps1')) -WorkspaceRoot $fixture -Check ScriptShouldProcess -SkipCheck ScriptShouldProcess)
     if($skipped.Count -ne 1 -or $skipped[0].State -cne 'Skipped'){throw 'WorkspacePipelineSkipReportedAsSuccess'}
-    $rejected=$false;try{$null=& (Join-Path $WorkspaceRoot scripts/Invoke-WorkspaceChecks.ps1) -WorkspaceRoot $fixture -Check unknown}catch{$rejected=$true}
+    $rejected=$false;try{$null=& ([IO.Path]::Combine($WorkspaceRoot,'scripts/Invoke-WorkspaceChecks.ps1')) -WorkspaceRoot $fixture -Check unknown}catch{$rejected=$true}
     if(!$rejected){throw 'WorkspacePipelineUnknownCheckAccepted'}
-    $isolatedScripts=Join-Path $fixture tooling/scripts
+    $isolatedScripts=[IO.Path]::Combine($fixture,'tooling/scripts')
     [void][IO.Directory]::CreateDirectory($isolatedScripts)
     $isolatedLibrary=[IO.Path]::Combine($isolatedScripts,'lib')
     [void][IO.Directory]::CreateDirectory($isolatedLibrary)
     Get-ChildItem -LiteralPath ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib')) -File -Filter *.psm1 | Copy-Item -Destination $isolatedLibrary
-    $isolatedResources=Join-Path $fixture tooling/FrenchExDev2.QuietCli.Core.PoSh/resources
-    [void][IO.Directory]::CreateDirectory((Join-Path $isolatedResources yaml))
-    Copy-Item -LiteralPath (Join-Path $WorkspaceRoot src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/dependencies.lock.json) -Destination $isolatedResources
+    $isolatedResources=[IO.Path]::Combine($fixture,'tooling/FrenchExDev2.QuietCli.Core.PoSh/resources')
+    [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($isolatedResources,'yaml'))
+    Copy-Item -LiteralPath ([IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/dependencies.lock.json')) -Destination $isolatedResources
     foreach($variant in @('missing','tampered')){
-        if($variant -eq 'tampered'){[IO.File]::WriteAllBytes((Join-Path $isolatedResources yaml/YamlDotNet.dll),[byte[]]@(1,2,3))}
+        if($variant -eq 'tampered'){[IO.File]::WriteAllBytes([IO.Path]::Combine($isolatedResources,'yaml/YamlDotNet.dll'),[byte[]]@(1,2,3))}
         $rejected=$false
         try{$null=& {param($helper,$root) Import-Module $helper -DisableNameChecking -ErrorAction Stop; Get-QuietWorkflowDocumentation $root -WhatIf} ([IO.Path]::Combine($isolatedLibrary,'WorkflowDocumentation.psm1')) $fixture}catch{$rejected=$_.Exception.Message -like 'WorkflowYamlResource*'}
         if(!$rejected){throw 'WorkflowParserResourceFailureAccepted'}
-        if(Test-Path (Join-Path $fixture tooling/.cache)){throw 'WorkflowParserPreviewPreparedResources'}
+        if(Test-Path ([IO.Path]::Combine($fixture,'tooling/.cache'))){throw 'WorkflowParserPreviewPreparedResources'}
     }
     $yamlCorpus=@('jobs: [broken','jobs: plain','name: no-jobs','jobs: {build: {needs: missing, runs-on: ubuntu-latest}}','jobs: {a-b: {runs-on: ubuntu-latest}, a_b: {runs-on: ubuntu-latest}}')
     foreach($round in 0..7){foreach($badYaml in $yamlCorpus){
@@ -171,33 +171,33 @@ function Test-QuietAutomationContracts {
         if(!$rejected){throw 'WorkflowMalformedCorpusAccepted'}
     }}
     [void][IO.File]::WriteAllTextAsync($workflow,$yaml,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
-    $previewRoot=Join-Path $RunDirectory 'preview-must-not-exist'
-    $null=& (Join-Path $WorkspaceRoot scripts/Export-CiFailureDiagnostics.ps1) -WorkspaceRoot $fixture -OutputDirectory $previewRoot -WhatIf
-    $null=& (Join-Path $WorkspaceRoot scripts/Select-GitHubCiMatrix.ps1) -WorkspaceRoot $WorkspaceRoot -OutputPath $previewRoot -WhatIf
+    $previewRoot=[IO.Path]::Combine($RunDirectory,'preview-must-not-exist')
+    $null=& ([IO.Path]::Combine($WorkspaceRoot,'scripts/Export-CiFailureDiagnostics.ps1')) -WorkspaceRoot $fixture -OutputDirectory $previewRoot -WhatIf
+    $null=& ([IO.Path]::Combine($WorkspaceRoot,'scripts/Select-GitHubCiMatrix.ps1')) -WorkspaceRoot $WorkspaceRoot -OutputPath $previewRoot -WhatIf
     $previous=$env:GITHUB_ACTIONS
     try{
         $env:GITHUB_ACTIONS='true'
-        $null=& (Join-Path $WorkspaceRoot scripts/Invoke-GitHubCi.ps1) -WorkspaceRoot $WorkspaceRoot -Suite Import -RunDirectory $previewRoot -WhatIf
-        $null=& (Join-Path $WorkspaceRoot src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Invoke-GitHubCiSmoke.ps1) -WorkspaceRoot $WorkspaceRoot -Image fixture -RunDirectory $previewRoot -WhatIf
+        $null=& ([IO.Path]::Combine($WorkspaceRoot,'scripts/Invoke-GitHubCi.ps1')) -WorkspaceRoot $WorkspaceRoot -Suite Import -RunDirectory $previewRoot -WhatIf
+        $null=& ([IO.Path]::Combine($WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Invoke-GitHubCiSmoke.ps1')) -WorkspaceRoot $WorkspaceRoot -Image fixture -RunDirectory $previewRoot -WhatIf
     }finally{$env:GITHUB_ACTIONS=$previous}
     if(Test-Path $previewRoot){throw 'AutomationEntryPointWhatIfProducedEffects'}
-    $resourceFixture=Join-Path $fixture resource-preview
-    [void][IO.Directory]::CreateDirectory((Join-Path $resourceFixture src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources))
-    Copy-Item -LiteralPath (Join-Path $WorkspaceRoot src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/dependencies.lock.json) -Destination (Join-Path $resourceFixture src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources)
-    $null=& (Join-Path $WorkspaceRoot scripts/Restore-CoreResources.ps1) -WorkspaceRoot $resourceFixture -IncludePackage YamlDotNet -WhatIf
-    if(Test-Path (Join-Path $resourceFixture .cache)){throw 'ResourceRestoreWhatIfWroteCache'}
-    $rejected=$false;try{$null=& (Join-Path $WorkspaceRoot scripts/Restore-CoreResources.ps1) -WorkspaceRoot $resourceFixture -IncludePackage unknown}catch{$rejected=$_.Exception.Message -like 'ResourcePackageUnknown*'}
-    if(!$rejected -or (Test-Path (Join-Path $resourceFixture .cache))){throw 'ResourceRestoreInvalidSelectionProducedEffects'}
+    $resourceFixture=[IO.Path]::Combine($fixture,'resource-preview')
+    [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($resourceFixture,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources'))
+    Copy-Item -LiteralPath ([IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/dependencies.lock.json')) -Destination ([IO.Path]::Combine($resourceFixture,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources'))
+    $null=& ([IO.Path]::Combine($WorkspaceRoot,'scripts/Restore-CoreResources.ps1')) -WorkspaceRoot $resourceFixture -IncludePackage YamlDotNet -WhatIf
+    if(Test-Path ([IO.Path]::Combine($resourceFixture,'.cache'))){throw 'ResourceRestoreWhatIfWroteCache'}
+    $rejected=$false;try{$null=& ([IO.Path]::Combine($WorkspaceRoot,'scripts/Restore-CoreResources.ps1')) -WorkspaceRoot $resourceFixture -IncludePackage unknown}catch{$rejected=$_.Exception.Message -like 'ResourcePackageUnknown*'}
+    if(!$rejected -or (Test-Path ([IO.Path]::Combine($resourceFixture,'.cache')))){throw 'ResourceRestoreInvalidSelectionProducedEffects'}
     $payload=[byte[]]@(11,23,47)
     $digest=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($payload))
     $fakeLock=@{Packages=@(@{Id='yamldotnet';Version='1.0.0';Source='https://example.invalid/not-called'},@{Id='unselected';Version='1.0.0';Source=$null});Files=@(@{Package='yamldotnet';Path='resources/yaml/YamlDotNet.dll';SHA256=$digest;Bytes=3},@{Package='unselected';Path='resources/forbidden.dll';SHA256=('0'*64);Bytes=1})}
-    Write-WorkspaceJson (Join-Path $resourceFixture src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/dependencies.lock.json) $fakeLock
-    $cache=Join-Path $resourceFixture .cache/nuget-resources;[void][IO.Directory]::CreateDirectory($cache)
-    $zip=[IO.Compression.ZipFile]::Open((Join-Path $cache yamldotnet.1.0.0.nupkg),[IO.Compression.ZipArchiveMode]::Create)
+    Write-WorkspaceJson ([IO.Path]::Combine($resourceFixture,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/dependencies.lock.json')) $fakeLock
+    $cache=[IO.Path]::Combine($resourceFixture,'.cache/nuget-resources');[void][IO.Directory]::CreateDirectory($cache)
+    $zip=[IO.Compression.ZipFile]::Open([IO.Path]::Combine($cache,'yamldotnet.1.0.0.nupkg'),[IO.Compression.ZipArchiveMode]::Create)
     try{$entry=$zip.CreateEntry('lib/YamlDotNet.dll');$stream=$entry.Open();try{[void]$stream.WriteAsync($payload).GetAwaiter().GetResult()}finally{$stream.Dispose()}}finally{$zip.Dispose()}
-    $restored=& (Join-Path $WorkspaceRoot scripts/Restore-CoreResources.ps1) -WorkspaceRoot $resourceFixture -IncludePackage YAMLDOTNET -Confirm:$false
-    if($restored.Restored -ne 1 -or $restored.Total -ne 1 -or (Get-FileHash (Join-Path $resourceFixture src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/yaml/YamlDotNet.dll)).Hash -cne $digest -or (Test-Path (Join-Path $resourceFixture src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/forbidden.dll))){throw 'SelectiveResourceRestoreContractFailed'}
-    Import-Module (Join-Path $WorkspaceRoot scripts/lib/Resources.psm1) -DisableNameChecking -ErrorAction Stop
+    $restored=& ([IO.Path]::Combine($WorkspaceRoot,'scripts/Restore-CoreResources.ps1')) -WorkspaceRoot $resourceFixture -IncludePackage YAMLDOTNET -Confirm:$false
+    if($restored.Restored -ne 1 -or $restored.Total -ne 1 -or (Get-FileHash ([IO.Path]::Combine($resourceFixture,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/yaml/YamlDotNet.dll'))).Hash -cne $digest -or (Test-Path ([IO.Path]::Combine($resourceFixture,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/forbidden.dll')))){throw 'SelectiveResourceRestoreContractFailed'}
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/Resources.psm1')) -DisableNameChecking -ErrorAction Stop
     $ensured=Ensure-QuietResource -WorkspaceRoot $resourceFixture -RelativePath resources/yaml/YamlDotNet.dll
     if($ensured.State -cne 'Ready' -or $ensured.Restored){throw 'VerifiedResourceNotReused'}
     [IO.File]::WriteAllBytes($ensured.Path,[byte[]]@(0))
@@ -205,7 +205,7 @@ function Test-QuietAutomationContracts {
     if($planned.State -cne 'Planned' -or (Get-FileHash $ensured.Path).Hash -ceq $digest){throw 'EnsureResourcePreviewWroteBytes'}
     $ensured=Ensure-QuietResource -WorkspaceRoot $resourceFixture -RelativePath resources/yaml/YamlDotNet.dll -Confirm:$false
     if(!$ensured.Restored -or (Get-FileHash $ensured.Path).Hash -cne $digest){throw 'EnsureResourceFailedOfflineRepair'}
-    Write-WorkspaceJson (Join-Path $RunDirectory automation-contracts-campaign.json) @{Seed=20261110;RuntimeProperties=$runtimeCases;ShouldProcessProperties=128;WhatIfExecutions=14;MalformedContracts=$bad.Count;AuthoredLibBoundaryChecked=$true;DocumentationDriftCases=5;ParserResourceFailures=2;YamlFuzzCases=40;OfflineSelectiveRestore=$true;MutantsKilled=2}
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'automation-contracts-campaign.json')) @{Seed=20261110;RuntimeProperties=$runtimeCases;ShouldProcessProperties=128;WhatIfExecutions=14;MalformedContracts=$bad.Count;AuthoredLibBoundaryChecked=$true;DocumentationDriftCases=5;ParserResourceFailures=2;YamlFuzzCases=40;OfflineSelectiveRestore=$true;MutantsKilled=2}
 }
 function Test-QuietAutomationCommitChecks {
     <#
@@ -217,49 +217,49 @@ function Test-QuietAutomationCommitChecks {
     Owned fixture directory.
     #>
     param([string]$WorkspaceRoot,[string]$RunDirectory)
-    Import-Module (Join-Path $WorkspaceRoot scripts/lib/Common.psm1) -DisableNameChecking -ErrorAction Stop
-    $scripts=Join-Path $WorkspaceRoot scripts
-    $root=Join-Path $RunDirectory automation-commit
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/Common.psm1')) -DisableNameChecking -ErrorAction Stop
+    $scripts=[IO.Path]::Combine($WorkspaceRoot,'scripts')
+    $root=[IO.Path]::Combine($RunDirectory,'automation-commit')
     [void][IO.Directory]::CreateDirectory($root)
     foreach($kind in @('GitHubWorkflowDocs','ScriptShouldProcess')){
         $fixture=New-QuietCommitWorkspaceFixture -Root $root -RealScriptsPath $scripts
         $fixPath=$null;$good=$null
         if($kind -eq 'GitHubWorkflowDocs'){
-            $directory=Join-Path $fixture .github/workflows;[void][IO.Directory]::CreateDirectory($directory)
-            $fixPath=Join-Path $directory owned.yml
+            $directory=[IO.Path]::Combine($fixture,'.github/workflows');[void][IO.Directory]::CreateDirectory($directory)
+            $fixPath=[IO.Path]::Combine($directory,'owned.yml')
             $good="on:`n  workflow_dispatch:`njobs:`n  owned:`n    runs-on: ubuntu-latest`n"
             [void][IO.File]::WriteAllTextAsync($fixPath,$good,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
             $hash=(Get-FileHash $fixPath).Hash
-            $doc=Join-Path $fixture docs/ci/github/script-owned.md
+            $doc=[IO.Path]::Combine($fixture,'docs/ci/github/script-owned.md')
             $text=@('# Owned','',('<!-- workflow-source-sha256: '+$hash+' -->'),'','## Purpose','','Owned test.','','## Triggers','','Manual.','','<!-- workflow-generated:begin -->','<!-- workflow-generated:end -->','','## Scripts and effects','','None.','','## Validation and limits','','Fixture.','') -join "`n"
             [void][IO.File]::WriteAllTextAsync($doc,$text,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
-            $null=& (Join-Path $scripts Sync-GitHubWorkflowsReadme.ps1) -WorkspaceRoot $fixture -Apply
+            $null=& ([IO.Path]::Combine($scripts,'Sync-GitHubWorkflowsReadme.ps1')) -WorkspaceRoot $fixture -Apply
             [void][IO.File]::WriteAllTextAsync($fixPath,($good+"# Unreviewed staged change`n"),[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
         }else{
-            $fixPath=Join-Path $fixture scripts/Test-Unsafe.ps1
+            $fixPath=[IO.Path]::Combine($fixture,'scripts/Test-Unsafe.ps1')
             $bad='[IO.File]::WriteAllText(''forbidden'',''bad'')'
             $good='[CmdletBinding(SupportsShouldProcess)]param(); if($PSCmdlet.ShouldProcess(''owned'',''write'')){[IO.File]::WriteAllText(''owned'',''safe'')}'
             [void][IO.File]::WriteAllTextAsync($fixPath,$bad,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
-            [void][IO.File]::WriteAllTextAsync((Join-Path $fixture docs/scripts/Test-Unsafe.md),"# Owned unsafe fixture`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
-            $null=& (Join-Path $scripts Sync-ScriptsReadme.ps1) -ScriptsPath (Join-Path $fixture scripts) -DocsPath (Join-Path $fixture docs/scripts) -Apply
+            [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($fixture,'docs/scripts/Test-Unsafe.md'),"# Owned unsafe fixture`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+            $null=& ([IO.Path]::Combine($scripts,'Sync-ScriptsReadme.ps1')) -ScriptsPath ([IO.Path]::Combine($fixture,'scripts')) -DocsPath ([IO.Path]::Combine($fixture,'docs/scripts')) -Apply
         }
-        $null=& (Join-Path $scripts Sync-DocsCredits.ps1) -DocsPath (Join-Path $fixture docs) -RootPath $fixture -CreditsPath (Join-Path $fixture CREDITS.md) -Apply
+        $null=& ([IO.Path]::Combine($scripts,'Sync-DocsCredits.ps1')) -DocsPath ([IO.Path]::Combine($fixture,'docs')) -RootPath $fixture -CreditsPath ([IO.Path]::Combine($fixture,'CREDITS.md')) -Apply
         $null=Invoke-WorkspaceNative git @('-C',$fixture,'add','--all','--') $fixture
         [void][IO.File]::WriteAllTextAsync($fixPath,$good,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
-        $index=(Get-FileHash (Join-Path $fixture .git/index)).Hash
+        $index=(Get-FileHash ([IO.Path]::Combine($fixture,'.git/index'))).Hash
         $head=Get-QuietCommitWorkspaceHeadRevision $fixture
         $rejected=$false
-        try{$null=& (Join-Path $scripts Commit-Workspace.ps1) -WorkspaceRoot $fixture -Message 'Reject staged contract' -NoAll -WhatIf}catch{
+        try{$null=& ([IO.Path]::Combine($scripts,'Commit-Workspace.ps1')) -WorkspaceRoot $fixture -Message 'Reject staged contract' -NoAll -WhatIf}catch{
             $rejected=$_.Exception.Message -like $(if($kind -eq 'GitHubWorkflowDocs'){'WorkflowDocumentationStale*'}else{'ScriptShouldProcessRequired*'})
         }
         if(!$rejected){throw ('StagedAutomationContractAccepted: '+$kind)}
         # Unsafe staged script bytes deliberately violate both independently reported contracts.
         $flags=@{NoGitHubWorkflowDocsCheck=($kind -eq 'GitHubWorkflowDocs');NoScriptShouldProcessCheck=($kind -eq 'ScriptShouldProcess');NoScriptContractsCheck=($kind -eq 'ScriptShouldProcess')}
-        $result=@(& (Join-Path $scripts Commit-Workspace.ps1) -WorkspaceRoot $fixture -Message 'Explicitly skip staged contract preview' -NoAll -WhatIf @flags)
+        $result=@(& ([IO.Path]::Combine($scripts,'Commit-Workspace.ps1')) -WorkspaceRoot $fixture -Message 'Explicitly skip staged contract preview' -NoAll -WhatIf @flags)
         if(@($result|Where-Object {$_.PSObject.Properties['Check'] -and $_.Check -ceq $kind -and $_.State -ceq 'Skipped'}).Count -ne 1){throw 'CommitAutomationSkipNotReported'}
-        if((Get-FileHash (Join-Path $fixture .git/index)).Hash -cne $index -or (Get-QuietCommitWorkspaceHeadRevision $fixture) -cne $head){throw 'CommitAutomationWhatIfMutatedRepository'}
+        if((Get-FileHash ([IO.Path]::Combine($fixture,'.git/index'))).Hash -cne $index -or (Get-QuietCommitWorkspaceHeadRevision $fixture) -cne $head){throw 'CommitAutomationWhatIfMutatedRepository'}
     }
-    Write-WorkspaceJson (Join-Path $RunDirectory automation-commit-campaign.json) @{StagedContracts=2;UnstagedRepairsRejected=2;ExplicitSkipsReported=2;HeadAndIndexUnchanged=$true}
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'automation-commit-campaign.json')) @{StagedContracts=2;UnstagedRepairsRejected=2;ExplicitSkipsReported=2;HeadAndIndexUnchanged=$true}
 }
 function Test-QuietReportStreaming {
     <#
@@ -271,11 +271,11 @@ function Test-QuietReportStreaming {
     Owned deterministic corpus and mutation evidence.
     #>
     param([string]$WorkspaceRoot,[string]$RunDirectory)
-    Import-Module (Join-Path $WorkspaceRoot scripts/lib/Common.psm1) -DisableNameChecking -ErrorAction Stop
-    Import-Module (Join-Path $WorkspaceRoot scripts/lib/ReportStreaming.psm1) -DisableNameChecking -ErrorAction Stop
-    $directory=Join-Path $RunDirectory report-streaming;[void][IO.Directory]::CreateDirectory($directory)
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/Common.psm1')) -DisableNameChecking -ErrorAction Stop
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/ReportStreaming.psm1')) -DisableNameChecking -ErrorAction Stop
+    $directory=[IO.Path]::Combine($RunDirectory,'report-streaming');[void][IO.Directory]::CreateDirectory($directory)
     $random=[Random]::new(20261111);$utf8=[Text.UTF8Encoding]::new($false,$true)
-    $path=Join-Path $directory owned.log
+    $path=[IO.Path]::Combine($directory,'owned.log')
     foreach($round in 0..63){
         $expected=@(1..($random.Next(2,25))|ForEach-Object { 'été漢字🙂-'+$round+'-'+$_ })
         $bytes=$utf8.GetBytes(($expected -join "`n")+"`n")
@@ -308,7 +308,7 @@ function Test-QuietReportStreaming {
     $writer=[IO.FileStream]::new($path,[IO.FileMode]::Append);try{$writer.WriteByte(169)}finally{$writer.Dispose()}
     $killed=$false;try{$null=& $mutant $state}catch{$killed=$true}
     if(!$killed){throw 'NonIncrementalReportDecoderMutantSurvived'}
-    Write-WorkspaceJson (Join-Path $RunDirectory report-streaming-campaign.json) @{Seed=20261111;GeneratedStreams=64;MalformedCorpus=3;BoundedTail=$true;TruncationReset=$true;MutantsKilled=1}
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'report-streaming-campaign.json')) @{Seed=20261111;GeneratedStreams=64;MalformedCorpus=3;BoundedTail=$true;TruncationReset=$true;MutantsKilled=1}
 }
 function Test-QuietResourceCommitChecks {
     <#
@@ -320,12 +320,12 @@ function Test-QuietResourceCommitChecks {
     Owned disposable repositories and evidence.
     #>
     param([string]$WorkspaceRoot,[string]$RunDirectory)
-    Import-Module (Join-Path $WorkspaceRoot scripts/lib/Common.psm1) -DisableNameChecking -ErrorAction Stop
-    $scripts=Join-Path $WorkspaceRoot scripts
-    $root=Join-Path $RunDirectory resource-commit;[void][IO.Directory]::CreateDirectory($root)
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/Common.psm1')) -DisableNameChecking -ErrorAction Stop
+    $scripts=[IO.Path]::Combine($WorkspaceRoot,'scripts')
+    $root=[IO.Path]::Combine($RunDirectory,'resource-commit');[void][IO.Directory]::CreateDirectory($root)
     foreach($kind in @('Resources','ScriptContracts')){
         $fixture=New-QuietCommitWorkspaceFixture -Root $root -RealScriptsPath $scripts
-        $path=Join-Path $fixture $(if($kind -eq 'Resources'){'docs/resources/README.md'}else{'scripts/Get-Tracked.ps1'})
+        $path=[IO.Path]::Combine($fixture,$(if($kind -eq 'Resources'){'docs/resources/README.md'}else{'scripts/Get-Tracked.ps1'}))
         $good=Get-Content $path -Raw -Encoding utf8
         $bad=if($kind -eq 'Resources'){
             $marker='<!-- credits:begin -->'
@@ -336,18 +336,18 @@ function Test-QuietResourceCommitChecks {
         [void][IO.File]::WriteAllTextAsync($path,$bad,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
         $null=Invoke-WorkspaceNative git @('-C',$fixture,'add','--all','--') $fixture
         [void][IO.File]::WriteAllTextAsync($path,$good,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
-        $index=(Get-FileHash (Join-Path $fixture .git/index)).Hash;$head=Get-QuietCommitWorkspaceHeadRevision $fixture
+        $index=(Get-FileHash ([IO.Path]::Combine($fixture,'.git/index'))).Hash;$head=Get-QuietCommitWorkspaceHeadRevision $fixture
         $rejected=$false
-        try{$null=& (Join-Path $scripts Commit-Workspace.ps1) -WorkspaceRoot $fixture -Message 'Reject stale staged documentation' -NoAll -WhatIf}catch{
+        try{$null=& ([IO.Path]::Combine($scripts,'Commit-Workspace.ps1')) -WorkspaceRoot $fixture -Message 'Reject stale staged documentation' -NoAll -WhatIf}catch{
             $rejected=$_.Exception.Message -like $(if($kind -eq 'Resources'){'ResourcesReadmeStale*'}else{'ScriptContractStale*'})
         }
         if(!$rejected){throw ('PreparedResourceContractAccepted: '+$kind)}
         $flags=@{NoResourcesCheck=($kind -eq 'Resources');NoScriptContractsCheck=($kind -eq 'ScriptContracts')}
-        $result=@(& (Join-Path $scripts Commit-Workspace.ps1) -WorkspaceRoot $fixture -Message 'Explicit omission preview' -NoAll -WhatIf @flags)
+        $result=@(& ([IO.Path]::Combine($scripts,'Commit-Workspace.ps1')) -WorkspaceRoot $fixture -Message 'Explicit omission preview' -NoAll -WhatIf @flags)
         if(@($result|Where-Object {$_.PSObject.Properties['Check'] -and $_.Check -ceq $kind -and $_.State -ceq 'Skipped'}).Count -ne 1){throw 'ResourceCommitSkipNotReported'}
-        if((Get-FileHash (Join-Path $fixture .git/index)).Hash -cne $index -or (Get-QuietCommitWorkspaceHeadRevision $fixture) -cne $head){throw 'ResourceCommitPreviewMutatedRepository'}
+        if((Get-FileHash ([IO.Path]::Combine($fixture,'.git/index'))).Hash -cne $index -or (Get-QuietCommitWorkspaceHeadRevision $fixture) -cne $head){throw 'ResourceCommitPreviewMutatedRepository'}
     }
-    Write-WorkspaceJson (Join-Path $RunDirectory resource-commit-campaign.json) @{PreparedContracts=2;UnstagedRepairsRejected=2;ExplicitOmissions=2;HeadAndIndexUnchanged=$true}
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'resource-commit-campaign.json')) @{PreparedContracts=2;UnstagedRepairsRejected=2;ExplicitOmissions=2;HeadAndIndexUnchanged=$true}
 }
 function Test-QuietObjectiveOutput {
     <#
@@ -359,19 +359,19 @@ function Test-QuietObjectiveOutput {
     Owned baseline and generated-comment evidence.
     #>
     param([string]$WorkspaceRoot,[string]$RunDirectory)
-    Import-Module (Join-Path $WorkspaceRoot scripts/lib/Common.psm1) -DisableNameChecking -ErrorAction Stop
-    $directory=Join-Path $RunDirectory objective-output;[void][IO.Directory]::CreateDirectory($directory)
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/Common.psm1')) -DisableNameChecking -ErrorAction Stop
+    $directory=[IO.Path]::Combine($RunDirectory,'objective-output');[void][IO.Directory]::CreateDirectory($directory)
     Copy-Item ([IO.Path]::Combine($WorkspaceRoot,'scripts/Invoke-WorkspaceChecks.ps1')) $directory
     Copy-Item ([IO.Path]::Combine($WorkspaceRoot,'scripts/Sync-Credits.ps1')) $directory
     Copy-Item ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib')) ([IO.Path]::Combine($directory,'lib')) -Recurse
-    $path=Join-Path $directory Invoke-WorkspaceChecks.ps1
+    $path=[IO.Path]::Combine($directory,'Invoke-WorkspaceChecks.ps1')
     $text=Get-Content $path -Raw -Encoding utf8
     $before=@(& $path -WorkspaceRoot $WorkspaceRoot -Check Credits 6>&1|ForEach-Object {if($_ -is [Management.Automation.InformationRecord]){[string]$_.MessageData}else{$_.Check+'='+$_.State}})
     $stripped=[regex]::Replace($text,'(?m)^#\s*Objective:[^\r\n]*(?:\r?\n|$)','')
     [void][IO.File]::WriteAllTextAsync($path,$stripped,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
     $after=@(& $path -WorkspaceRoot $WorkspaceRoot -Check Credits 6>&1|ForEach-Object {if($_ -is [Management.Automation.InformationRecord]){[string]$_.MessageData}else{$_.Check+'='+$_.State}})
     if(($before -join "`n") -cne ($after -join "`n")){throw 'RemovingCommentsChangedRealScriptOutput'}
-    $loaded=@(& {Import-Module (Join-Path $WorkspaceRoot scripts/lib/Resources.psm1) -DisableNameChecking -ErrorAction Stop;Import-Module (Join-Path $WorkspaceRoot scripts/lib/ReportStreaming.psm1) -DisableNameChecking -ErrorAction Stop} *>&1)
+    $loaded=@(& {Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/Resources.psm1')) -DisableNameChecking -ErrorAction Stop;Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/ReportStreaming.psm1')) -DisableNameChecking -ErrorAction Stop} *>&1)
     if($loaded.Count){throw 'FunctionLibraryLoadProducedOutput'}
     $random=[Random]::new(20261112)
     foreach($index in 0..63){
@@ -380,10 +380,10 @@ function Test-QuietObjectiveOutput {
         if($actual.Count -ne 1 -or $actual[0] -cne 'expected-business-value'){throw 'ObjectiveCommentProducedOutput'}
     }
     $headers=0;$writes=0
-    foreach($file in Get-ChildItem (Join-Path $WorkspaceRoot scripts) -Filter *.ps1 -File){
+    foreach($file in Get-ChildItem ([IO.Path]::Combine($WorkspaceRoot,'scripts')) -Filter *.ps1 -File){
         $tokens=$null;$errors=$null;$ast=[Management.Automation.Language.Parser]::ParseFile($file.FullName,[ref]$tokens,[ref]$errors)
         $headers+=@($tokens|Where-Object {$_.Kind -eq 'Comment' -and $_.Text -match '^#Objective:'}).Count
         $writes+=@($ast.FindAll({param($node)$node -is [Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Write-Host' -and $node.Extent.Text -match '#Objective:'},$true)).Count
     }
-    Write-WorkspaceJson (Join-Path $RunDirectory objective-output-campaign.json) @{Seed=20261112;CommentProperties=64;RootScriptHeaders=$headers;ExplicitObjectiveWrites=$writes;LibraryLoadOutput=$loaded.Count;Before=$before;After=$after;RemovingCommentsChangedOutput=$false}
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'objective-output-campaign.json')) @{Seed=20261112;CommentProperties=64;RootScriptHeaders=$headers;ExplicitObjectiveWrites=$writes;LibraryLoadOutput=$loaded.Count;Before=$before;After=$after;RemovingCommentsChangedOutput=$false}
 }

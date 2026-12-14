@@ -272,6 +272,30 @@ function ConvertTo-QuietScriptsTestReport {
     }
 }
 
+function ConvertTo-QuietScriptsCoverageCommands {
+    <#
+    .SYNOPSIS
+    Lists the commands Pester analyzed in one process, executed and missed, so that several processes can be merged.
+    .DESCRIPTION
+    A command is named by its library, relative to the scripts root, and its extent: start line and column, end line
+    and column. A result without coverage data lists no command.
+    .PARAMETER Result
+    Pester run result.
+    .PARAMETER ScriptsRoot
+    Full scripts root of the measured libraries.
+    #>
+    param($Result,[Parameter(Mandatory)][string]$ScriptsRoot)
+    $coverage=Get-QuietScriptsTestValue $Result 'CodeCoverage'
+    $lists=[ordered]@{}
+    foreach($pair in @(@('Executed','CommandsExecuted'),@('Missed','CommandsMissed'))){
+        $lists[$pair[0]]=[string[]]@(foreach($command in @(Get-QuietScriptsTestValue $coverage $pair[1])){
+            if($null -eq $command){continue}
+            (@([IO.Path]::GetRelativePath($ScriptsRoot,[string](Get-QuietScriptsTestValue $command 'File')))+@(foreach($name in @('StartLine','StartColumn','EndLine','EndColumn')){[string](Get-QuietScriptsTestValue $command $name)})) -join ':'
+        })
+    }
+    $lists
+}
+
 function ConvertTo-QuietScriptsXmlText {
     <#
     .SYNOPSIS
@@ -398,4 +422,4 @@ function Test-QuietScriptsTestsApplicable {
     return $false
 }
 
-Export-ModuleMember -Function ConvertTo-QuietScriptsXmlText,Protect-QuietScriptsTestResult,Get-QuietScriptsTestPlan,Resolve-QuietScriptsTestPath,Get-QuietScriptsCoverageTargets,New-QuietScriptsPesterConfiguration,ConvertTo-QuietScriptsTestReport,New-QuietScriptsTestStatus,Update-QuietScriptsTestStatus,Get-QuietScriptsTestExitCode,Test-QuietScriptsTestsApplicable
+Export-ModuleMember -Function ConvertTo-QuietScriptsCoverageCommands,ConvertTo-QuietScriptsXmlText,Protect-QuietScriptsTestResult,Get-QuietScriptsTestPlan,Resolve-QuietScriptsTestPath,Get-QuietScriptsCoverageTargets,New-QuietScriptsPesterConfiguration,ConvertTo-QuietScriptsTestReport,New-QuietScriptsTestStatus,Update-QuietScriptsTestStatus,Get-QuietScriptsTestExitCode,Test-QuietScriptsTestsApplicable

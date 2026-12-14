@@ -16,10 +16,10 @@ $result=[ordered]@{Name=$name;State='InfrastructureFailure';Diagnostic='Worker d
 try{
     $result.Stage='VerifyCandidate'
     $runtime=[pscustomobject]@{Data=@{WorkspaceRoot=$WorkspaceRoot;RunDirectory=$RunDirectory;CandidatePath=$CandidatePath};State=@{}}
-    $null=& (Join-Path $WorkspaceRoot 'scripts/Invoke-Quiet.ps1') -Companion Git -Runtime $runtime -Code {
+    $null=& ([IO.Path]::Combine($WorkspaceRoot,'scripts/Invoke-Quiet.ps1')) -Companion Git -Runtime $runtime -Code {
         param($context)
-        Import-Module (Join-Path $context.Data.WorkspaceRoot 'scripts/lib/Common.psm1') -DisableNameChecking -ErrorAction Stop
-        . (Join-Path $context.Data.WorkspaceRoot 'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/CommitWorkspace.Tests.ps1')
+        Import-Module ([IO.Path]::Combine($context.Data.WorkspaceRoot,'scripts/lib/Common.psm1')) -DisableNameChecking -ErrorAction Stop
+        . ([IO.Path]::Combine($context.Data.WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/CommitWorkspace.Tests.ps1'))
         Test-QuietCommitWorkspace -WorkspaceRoot $context.Data.WorkspaceRoot -RunDirectory $context.Data.RunDirectory -CandidatePath $context.Data.CandidatePath
     }
     $result.State='Survived'

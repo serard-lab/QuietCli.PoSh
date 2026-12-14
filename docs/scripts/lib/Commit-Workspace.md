@@ -41,7 +41,7 @@ retain the structured `Skipped` records used by preview and omission checks.
 
 The [shared registry](../Invoke-WorkspaceChecks.md) runs ScriptAnalyzer and validates ScriptLayout,
 TestCaseMetadata, ScriptsReadme, GitHubWorkflowDocs, ScriptShouldProcess, Resources,
-ScriptContracts, DocsCredits and Credits. Commit-Workspace allows a valid empty
+ScriptContracts, AgentInstructions, DocsCredits and Credits. Commit-Workspace allows a valid empty
 `test/scripts/ScriptAnalyzer.baseline.json`, since it records no accepted findings. A non-empty
 baseline must match `HEAD`, including in the prepared index under `-NoAll`. ScriptAnalyzer still
 fails on every finding that is not covered by the baseline.

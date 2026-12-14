@@ -32,6 +32,8 @@ scope/result mismatch in deterministic order. A failed product, tooling and dist
 therefore appear together instead of hiding behind the first rejected result. Any issue still
 throws before producing a successful receipt; skipped or incomplete required work never qualifies.
 
+The `draft` output is required (`CiPlanOutputMissing: draft`). A draft plan may select `layout-tests` only: any other selected job, or an image cache renewal, is rejected with `CiPlanDraftStartsCampaign: <job>`. Its receipt has `QualificationMode` `draft` and `Ready` false; a plan that is not a draft has `selected` and true. The receipt schema version is 2.
+
 Image preparation must succeed when the plan requests a cache renewal. For other plans, the aggregated check accepts an omitted execution scope with a successful or skipped result and rejects a failed or cancelled job (`CiPlanJobFailed: images`). Product and ReadyToRun consumers also require successful preparation before running.
 
 ## Critical review

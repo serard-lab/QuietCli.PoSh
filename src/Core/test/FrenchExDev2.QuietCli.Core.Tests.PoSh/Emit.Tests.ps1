@@ -8,7 +8,7 @@ function Test-QuietEmitListeners {
     Owned directory for reusable call regressions.
     #>
     param([string]$WorkspaceRoot,[string]$RunDirectory)
-    $fixture=Join-Path $WorkspaceRoot 'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/lib/fixture/QuietCli.Fixture.dll'
+    $fixture=[IO.Path]::Combine($WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/lib/fixture/QuietCli.Fixture.dll')
     $dotnet=(Get-Command dotnet -CommandType Application | Select-Object -First 1).Source
     $seen=[Collections.Generic.List[string]]::new()
     $text="été`n漢字`n🙂`nlast"
@@ -40,7 +40,7 @@ function Test-QuietEmitListeners {
         if($format -eq 'AsJson'){$decoded=$serialized | ConvertFrom-Json}
         else{
             # Use the shipped YAML codec, independent from the projection being asserted.
-            [void][Reflection.Assembly]::LoadFrom((Join-Path $WorkspaceRoot 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/yaml/YamlDotNet.dll'))
+            [void][Reflection.Assembly]::LoadFrom([IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/yaml/YamlDotNet.dll'))
             $reader=[IO.StringReader]::new($serialized)
             try{$decoded=[YamlDotNet.Serialization.DeserializerBuilder]::new().Build().Deserialize[object]($reader)}finally{$reader.Dispose()}
         }
@@ -79,7 +79,7 @@ function Test-QuietEmitListeners {
     $result=quiet @nested
     if($result.Outcome -ne 'Success' -or $result.Data.OuterRetained -ne 4 -or $result.Data.InnerOutcome -ne 'Success' -or $result.Data.InnerRetained -ne 0 -or $result.Data.InnerHasEvents){throw 'EmitCollectionInheritedByNestedInvocation'}
     foreach($enabled in @($false,$true)){
-        $call=@{AsObject=$true;CollectEvents=$enabled;RecordDelimiter="`n";FilePath=$dotnet;ArgumentList=@($fixture,'chunks','20261108','saved');Script=(Join-Path $RunDirectory ('saved-events-'+$enabled+'.ps1'));Output={param($event,$runtime)if($event.Stream -eq 'stdout'){$runtime.Emit('Line',$event.Text)}};Complete={param($runtime)$runtime.Events.Count}}
+        $call=@{AsObject=$true;CollectEvents=$enabled;RecordDelimiter="`n";FilePath=$dotnet;ArgumentList=@($fixture,'chunks','20261108','saved');Script=[IO.Path]::Combine($RunDirectory,'saved-events-'+$enabled+'.ps1');Output={param($event,$runtime)if($event.Stream -eq 'stdout'){$runtime.Emit('Line',$event.Text)}};Complete={param($runtime)$runtime.Events.Count}}
         $definition=quiet @call
         if((Get-Content $definition.FullName -Encoding utf8 -TotalCount 1) -like '#Objective: *'){throw 'SavedCallUnexpectedObjectiveHeader'}
         $saved=& $definition.FullName

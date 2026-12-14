@@ -28,15 +28,19 @@ The reader accepts unquoted, single-quoted and double-quoted single-line values,
 and trailing comments. Double quotes recognize escaped backslash and quote only; other backslashes
 remain literal. `$variables` and `$(commands)` remain data. A one-MiB strict UTF-8 limit bounds input
 and output; writes use UTF-8 without a BOM and LF. Multiline/NUL writes, invalid identifiers, malformed
-quotes and oversized data fail. Writes reject a linked target, clean their temporary file, and use
-atomic replacement. Existing unrelated values are not printed. `-WhatIf` creates no file/directory.
+quotes and oversized data fail. Writes reject any link at the target path (file or directory
+symbolic link, or junction) with `EnvFileWriteLinkRejected`, clean their temporary file, and use
+atomic replacement. A private `Get-QuietEnvEncoding` supplies the one strict UTF-8 encoding without
+BOM used for reads, the size check and writes. Existing unrelated values are not printed. `-WhatIf` creates no file/directory.
 
 Use [Update-EnvFile.psm1](../Update-EnvFile.md) for command-line access and
 [Initialize-CiEnvironment.ps1](../Initialize-CiEnvironment.md) for deterministic Local/GitHub presets.
 [`unit/lib/EnvFile.Tests.ps1`](../../../test/scripts/unit/lib/EnvFile.Tests.ps1) covers reading, decoding,
 writing and previews, plus a seeded Unicode round-trip property (idempotent, other lines and secrets
 untouched and unexposed), literal read examples, malformed assignments, CR/NUL rejection, duplicate repair and
-BOM/CRLF normalization that WhatIf leaves untouched.
+BOM/CRLF normalization that WhatIf leaves untouched. On Windows a junction exercises the link
+rejection without the privilege a file symbolic link requires. The `EnvFileEditor` mutation target
+(Break 100) records its equivalents in `test/scripts/mutation.targets.psd1`.
 [`integration/entrypoints/EnvFileEntryPoints.Tests.ps1`](../../../test/scripts/integration/entrypoints/EnvFileEntryPoints.Tests.ps1)
 runs `Initialize-CiEnvironment.ps1` (both presets: preview, write, idempotence) and `Update-EnvFile.ps1` in a
 child process. These moved from the Tooling companion's dotenv campaign. Availability/precedence properties

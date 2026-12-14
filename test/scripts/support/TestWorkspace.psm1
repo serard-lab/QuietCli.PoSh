@@ -47,6 +47,32 @@ function New-QuietTestFile {
     return [IO.Path]::GetFullPath($Path)
 }
 
+function Copy-QuietTestDirectory {
+    <#
+    .SYNOPSIS
+    Copies a fixture directory tree, files and empty directories, to a destination that must not exist yet.
+    .DESCRIPTION
+    Lets a test file build an expensive fixture once, in BeforeAll, and give each test its own copy. Absolute paths
+    recorded inside the copy, such as a Git remote URL or a worktree link, still name the source: the caller fixes them.
+    .PARAMETER Source
+    Directory built once.
+    .PARAMETER Destination
+    New directory receiving the copy.
+    #>
+    param([Parameter(Mandatory)][string]$Source,[Parameter(Mandatory)][string]$Destination)
+    $from=[IO.Path]::GetFullPath($Source);$to=[IO.Path]::GetFullPath($Destination)
+    if(![IO.Directory]::Exists($from)){throw "QuietTestDirectoryMissing: $from"}
+    if([IO.Directory]::Exists($to) -or [IO.File]::Exists($to)){throw "QuietTestDirectoryExists: $to"}
+    [void][IO.Directory]::CreateDirectory($to)
+    foreach($directory in [IO.Directory]::EnumerateDirectories($from,'*',[IO.SearchOption]::AllDirectories)){
+        [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($to,[IO.Path]::GetRelativePath($from,$directory)))
+    }
+    foreach($file in [IO.Directory]::EnumerateFiles($from,'*',[IO.SearchOption]::AllDirectories)){
+        [IO.File]::Copy($file,[IO.Path]::Combine($to,[IO.Path]::GetRelativePath($from,$file)))
+    }
+    return $to
+}
+
 function Invoke-QuietTestScript {
     <#
     .SYNOPSIS
@@ -75,4 +101,4 @@ function Invoke-QuietTestScript {
     }finally{$process.Dispose()}
 }
 
-Export-ModuleMember -Function Get-QuietTestScriptsRoot,Get-QuietTestWorkspaceRoot,Import-QuietTestLibrary,New-QuietTestFile,Invoke-QuietTestScript
+Export-ModuleMember -Function Get-QuietTestScriptsRoot,Get-QuietTestWorkspaceRoot,Import-QuietTestLibrary,New-QuietTestFile,Copy-QuietTestDirectory,Invoke-QuietTestScript

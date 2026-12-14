@@ -91,14 +91,17 @@ function Get-Fixture {
     $parser=[YamlDotNet.Serialization.DeserializerBuilder]::new().Build()
     $workflow=$parser.Deserialize([IO.File]::ReadAllText([IO.Path]::Combine($WorkspaceRoot,'.github/workflows/companions-ci.yml'),[Text.Encoding]::UTF8))
     $job=$workflow['jobs']['source-checks']
-    if(!$job -or $job.ContainsKey('needs') -or $job.ContainsKey('if') -or @($workflow['jobs']['ci-status']['needs']) -cnotcontains 'source-checks'){throw 'PowerShellSourceEarlyJobMissing'}
-    if((@($job['steps']|ForEach-Object {[string]$_['run']}) -join "`n") -notmatch 'Invoke-WorkspaceChecks.ps1 -Check PowerShellSources'){throw 'PowerShellSourceEarlyCheckChanged'}
+    # The only accepted condition skips the run of a title-only edit, which changes no source.
+    $titleOnly='${{ !(github.event.action == ''edited'' && github.event.changes.body == null && github.event.changes.base == null) }}'
+    if(!$job -or $job.ContainsKey('needs') -or [string]$job['if'] -cne $titleOnly -or @($workflow['jobs']['ci-status']['needs']) -cnotcontains 'source-checks'){throw 'PowerShellSourceEarlyJobMissing'}
+    # The whole registry runs there, PowerShellSources included: a selection would have to name it.
+    if(@($job['steps']|ForEach-Object {[string]$_['run']}) -cnotcontains './scripts/Invoke-WorkspaceChecks.ps1'){throw 'PowerShellSourceEarlyCheckChanged'}
     if((@($workflow['jobs']['ci-status']['steps']|ForEach-Object {[string]$_['run']}) -join "`n") -notmatch 'Assert-CiPlanResults.ps1 -NeedsJson'){throw 'PowerShellSourceSkippedJobAccepted'}
     Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/CiPlanResults.psm1')) -DisableNameChecking -ErrorAction Stop
     foreach($result in @('skipped','failure','cancelled','')){
         $rejected=$false
         # Isolate the source prerequisite: all other planning flags and job results are valid.
-        $needs=@{plan=@{result='success';outputs=@{run_products='false';run_smokes='false';run_tooling='false';run_distribution='false';run_layout='true';run_readytorun='false';run_companion_checks='false'}};'source-checks'=@{result=$result};'layout-tests'=@{result='success'};products=@{result='skipped'};smokes=@{result='skipped'};'tooling-only'=@{result='skipped'};distribution=@{result='skipped'};readytorun=@{result='skipped'};'companion-checks'=@{result='skipped'}}
+        $needs=@{plan=@{result='success';outputs=@{draft='false';run_products='false';run_smokes='false';run_tooling='false';run_distribution='false';run_layout='true';run_readytorun='false';run_companion_checks='false'}};'source-checks'=@{result=$result};'layout-tests'=@{result='success'};products=@{result='skipped'};smokes=@{result='skipped'};'tooling-only'=@{result='skipped'};distribution=@{result='skipped'};readytorun=@{result='skipped'};'companion-checks'=@{result='skipped'}}
         try{$null=Assert-QuietCiPlanResults -Needs $needs}catch{$rejected=$_.Exception.Message -ceq 'CiPlanPrerequisiteRequired: source-checks'}
         if(!$rejected){throw 'PowerShellSourceSkippedJobAccepted'}
     }

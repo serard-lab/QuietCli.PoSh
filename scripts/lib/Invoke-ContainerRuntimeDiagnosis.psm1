@@ -23,8 +23,8 @@ function Start-QuietDiagnosisMonitor {
     #>
     param([string]$Runner,[string]$ScriptsRoot,[string]$RunDirectory)
     $monitorPath=[IO.Path]::Combine($ScriptsRoot,'Watch-Tests.ps1')
-    $process=Start-Process $Runner -WindowStyle Normal -PassThru -ArgumentList @('-File',(ConvertTo-CiArgument $monitorPath),'-RunDirectory',(ConvertTo-CiArgument $RunDirectory)) -RedirectStandardError ([IO.Path]::Combine($RunDirectory,'monitor.stderr.log'))
-    [pscustomobject]@{Process=$process;Command=('Monitor: pwsh -File '+(ConvertTo-CiArgument $monitorPath)+' -RunDirectory '+(ConvertTo-CiArgument $RunDirectory))}
+    $process=Start-Process $Runner -WindowStyle Normal -PassThru -ArgumentList @('-NoProfile','-File',(ConvertTo-CiArgument $monitorPath),'-RunDirectory',(ConvertTo-CiArgument $RunDirectory)) -RedirectStandardError ([IO.Path]::Combine($RunDirectory,'monitor.stderr.log'))
+    [pscustomobject]@{Process=$process;Command=('Monitor: pwsh -NoProfile -File '+(ConvertTo-CiArgument $monitorPath)+' -RunDirectory '+(ConvertTo-CiArgument $RunDirectory))}
 }
 function Invoke-QuietScriptInvokeContainerRuntimeDiagnosis {
 <#
@@ -72,7 +72,7 @@ if(!$Worker){
     [void][IO.Directory]::CreateDirectory($RunDirectory)
     Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'request.json')) @{Image=$Image;ExpectedRuntimeIdentifier=$ExpectedRuntimeIdentifier;RuntimeRoots=$RuntimeRoots;ExpectedRuntimeMajor=$ExpectedRuntimeMajor}
     $runner=[IO.Path]::Combine($PSHOME,$(if($IsWindows){'pwsh.exe'}else{'pwsh'}))
-    $arguments=@('-File',(ConvertTo-CiArgument ([IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot,'../Invoke-ContainerRuntimeDiagnosis.ps1')))),'-WorkspaceRoot',(ConvertTo-CiArgument $WorkspaceRoot),'-RunDirectory',(ConvertTo-CiArgument $RunDirectory),'-Image',(ConvertTo-CiArgument $Image),'-ExpectedRuntimeIdentifier',$ExpectedRuntimeIdentifier,'-Worker')
+    $arguments=@('-NoProfile','-File',(ConvertTo-CiArgument ([IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot,'../Invoke-ContainerRuntimeDiagnosis.ps1')))),'-WorkspaceRoot',(ConvertTo-CiArgument $WorkspaceRoot),'-RunDirectory',(ConvertTo-CiArgument $RunDirectory),'-Image',(ConvertTo-CiArgument $Image),'-ExpectedRuntimeIdentifier',$ExpectedRuntimeIdentifier,'-Worker')
     $options=@{FilePath=$runner;ArgumentList=$arguments;PassThru=$true;RedirectStandardOutput=([IO.Path]::Combine($RunDirectory,'worker.stdout.log'));RedirectStandardError=([IO.Path]::Combine($RunDirectory,'worker.stderr.log'))}
     if($IsWindows){$options.WindowStyle='Hidden'}
     $process=Start-Process @options
@@ -139,7 +139,7 @@ try{
         $state.Case='Probe '+$variant.Name+' '+$variant.Root;Write-WorkspaceJson $status $state
         $environment=if($variant.Root){@('--env',('DOTNET_ROOT='+$variant.Root),'--env',('DOTNET_ROOT_'+$(if($imageIdentity.Architecture -eq 'arm64'){'ARM64'}else{'X64'})+'='+$variant.Root))}
         $guestPath='/diagnostic/'+$variant.Name+'.json'
-        $execution=Invoke-DiagnosisProcess (@('exec')+$environment+@($name,'pwsh','-File','/diagnostic/Probe-ContainerRuntime.ps1','-OutputPath',$guestPath,'-AssetsRoot','/diagnostic/assets','-ExpectedRuntimeIdentifier',$ExpectedRuntimeIdentifier))
+        $execution=Invoke-DiagnosisProcess (@('exec')+$environment+@($name,'pwsh','-NoProfile','-File','/diagnostic/Probe-ContainerRuntime.ps1','-OutputPath',$guestPath,'-AssetsRoot','/diagnostic/assets','-ExpectedRuntimeIdentifier',$ExpectedRuntimeIdentifier))
         $probe=$null
         $copy=Invoke-DiagnosisProcess @('cp',($name+':'+$guestPath),([IO.Path]::Combine($RunDirectory,($variant.Name+'.json'))))
         if($copy.Outcome -eq 'Success'){$probe=Get-Content -LiteralPath ([IO.Path]::Combine($RunDirectory,($variant.Name+'.json'))) -Raw -Encoding utf8|ConvertFrom-Json}

@@ -41,7 +41,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $scripts = [IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot,'../../../../scripts'))
-foreach ($module in 'RunEncoding', 'RunFormat', 'RunStatistics', 'RunProfileStore', 'RunProfiler') { Import-Module (Join-Path $scripts "lib/$module.psm1") -Force }
+foreach ($module in 'RunEncoding', 'RunFormat', 'RunStatistics', 'RunProfileStore', 'RunProfiler') { Import-Module ([IO.Path]::Combine($scripts,"lib/$module.psm1")) -Force }
 # The console encoding is a boundary setting: tables use box-drawing characters and the consumer decodes strict UTF-8.
 [void](Set-RunConsoleEncoding -Name $ConsoleEncoding)
 # Boundary self-check with an independent oracle (65001 and the culture's OEM page, not the module's own resolution).
@@ -55,8 +55,8 @@ if ([Console]::OutputEncoding.CodePage -ne $expectedCodePage -or $global:OutputE
 # Skip entries may be comma-separated, because `pwsh -File` passes an array argument as one string.
 $Skip = @($Skip | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 if ($Mutation -and $CasePattern) { throw 'RunProfileMutationCaseFilterUnsupported' }
-if ($Mutation) { & (Join-Path $PSScriptRoot 'RunProfiles.Mutation.ps1') -Seed $Seed -MutantName $MutantName -ConsoleEncoding $ConsoleEncoding; exit $LASTEXITCODE }
-$work = Join-Path ([IO.Path]::GetTempPath()) ('RunProfilesTests-' + [Guid]::NewGuid().ToString('N'))
+if ($Mutation) { & ([IO.Path]::Combine($PSScriptRoot,'RunProfiles.Mutation.ps1')) -Seed $Seed -MutantName $MutantName -ConsoleEncoding $ConsoleEncoding; exit $LASTEXITCODE }
+$work = [IO.Path]::Combine([IO.Path]::GetTempPath(),'RunProfilesTests-' + [Guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($work)
 $counters = @{ Passed = 0; Failed = 0; Skipped = 0 }
 $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -174,7 +174,7 @@ try {
     }
     Test-Case "store: property - render then load is the identity ($Iterations random profiles)" {
         $random = [Random]::new($Seed + 1)
-        $directory = Join-Path $work 'roundtrip'
+        $directory = [IO.Path]::Combine($work,'roundtrip')
         for ($i = 0; $i -lt $Iterations; $i++) {
             $profile = @{ SchemaVersion = 1; Name = "p$i"; Script = 'Target.ps1'; Parameters = (New-RandomParameters $random) }
             if ($random.Next(2) -eq 0) { $profile.Description = New-RandomText $random }
@@ -190,14 +190,14 @@ try {
         $first = ConvertTo-RunProfileSource $profile
         Assert-That ($first -ceq (ConvertTo-RunProfileSource $profile)) 'render is not deterministic'
         Assert-That (-not $first.Contains("`r")) 'CR found'
-        $path = Write-RunProfile -Profile $profile -Directory (Join-Path $work 'bytes')
+        $path = Write-RunProfile -Profile $profile -Directory ([IO.Path]::Combine($work,'bytes'))
         $bytes = [IO.File]::ReadAllBytes($path)
         Assert-That (-not ($bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB)) 'BOM found'
         Assert-That ($first.IndexOf('A = ', [StringComparison]::Ordinal) -lt $first.IndexOf('B = ', [StringComparison]::Ordinal)) 'parameters are not sorted'
     }
     Test-Case 'store: existing profile is protected unless forced' {
         $profile = @{ SchemaVersion = 1; Name = 'guard'; Script = 'Target.ps1'; Parameters = @{ A = 1 } }
-        $directory = Join-Path $work 'guard'
+        $directory = [IO.Path]::Combine($work,'guard')
         [void](Write-RunProfile -Profile $profile -Directory $directory)
         Assert-Throws { Write-RunProfile -Profile $profile -Directory $directory } 'RunProfileExists'
         $profile.Parameters.A = 2
@@ -205,7 +205,7 @@ try {
         Assert-That ((Read-RunProfile -Path (Get-RunProfilePath 'guard' $directory)).Parameters.A -eq 2) 'force did not replace'
     }
     Test-Case 'store: fuzz - code in a profile file is rejected and never executed' {
-        $marker = Join-Path $work 'pwned.txt'
+        $marker = [IO.Path]::Combine($work,'pwned.txt')
         $payloads = @(
             "@{ SchemaVersion = 1; Name = 'x'; Script = 'a.ps1'; Parameters = @{ A = (Set-Content '$marker' 1) } }",
             "@{ SchemaVersion = 1; Name = 'x'; Script = 'a.ps1'; Parameters = @{ A = `$(Set-Content '$marker' 1) } }",
@@ -214,11 +214,11 @@ try {
             "@{ SchemaVersion = 1; Name = 'x'; Script = 'a.ps1'; Parameters = @{ A = [IO.File]::WriteAllText('$marker','1') } }",
             "@{ SchemaVersion = 1; Name = 'x'; Script = 'a.ps1'; Parameters = @{ A = { Set-Content '$marker' 1 } } }",
             "& { Set-Content '$marker' 1 }", '@{ SchemaVersion = 1; Name = ', "@{ SchemaVersion = 1; Name = 'x'; Script = 'a.ps1'; Parameters = @{ A = `$unknown } }")
-        $directory = Join-Path $work 'fuzz'; [void][IO.Directory]::CreateDirectory($directory)
+        $directory = [IO.Path]::Combine($work,'fuzz'); [void][IO.Directory]::CreateDirectory($directory)
         $index = 0
         foreach ($payload in $payloads) {
             $index++
-            $file = Join-Path $directory "x.profile.psd1"
+            $file = [IO.Path]::Combine($directory,"x.profile.psd1")
             [IO.File]::WriteAllText($file, $payload)
             Assert-Throws { Read-RunProfile -Path $file } 'RunProfile'
         }
@@ -276,7 +276,7 @@ try {
         $keys = @($snapshot.Keys); Assert-That ((($keys | Sort-Object -CaseSensitive) -join ',') -ceq ($keys -join ',')) 'snapshot not sorted'
     }
     Test-Case 'logger: file sink appends UTF-8 lines with LF and a failing sink is counted, not fatal' {
-        $path = Join-Path $work 'logs/run.log'
+        $path = [IO.Path]::Combine($work,'logs/run.log')
         $logger = New-RunLogger -Level Info -NoConsole -LogPath $path
         $logger.Info('héllo 漢'); $logger.Info('second')
         $text = [IO.File]::ReadAllText($path, [Text.UTF8Encoding]::new($false, $true))
@@ -363,7 +363,7 @@ try {
     }
     Test-Case 'store: doubles keep their type, parameters are sorted, unsupported numbers are refused' {
         $profile = @{ SchemaVersion = 1; Name = 'types'; Script = 'Target.ps1'; Parameters = @{ Whole = 2.0; Big = 1e21; Neg = -0.5 } }
-        $loaded = Read-RunProfile -Path (Write-RunProfile -Profile $profile -Directory (Join-Path $work 'types'))
+        $loaded = Read-RunProfile -Path (Write-RunProfile -Profile $profile -Directory ([IO.Path]::Combine($work,'types')))
         foreach ($key in 'Whole', 'Big', 'Neg') { Assert-That ($loaded.Parameters[$key] -is [double] -and $loaded.Parameters[$key] -eq $profile.Parameters[$key]) "$key lost its type or value" }
         $sorted = @{ SchemaVersion = 1; Name = 'sorted'; Script = 'Target.ps1'; Parameters = @{} }
         foreach ($name in 'H', 'C', 'F', 'A', 'G', 'B', 'E', 'D') { $sorted.Parameters[$name] = 1 }
@@ -397,24 +397,24 @@ try {
         $counted = @(Format-RunCounters ([ordered]@{ 'a.ms' = 90000; 'a.n' = 90000 }) -Width 60)
         Assert-That ($counted[3].Contains('1m30s') -and $counted[4].Contains('90000')) 'ms formatting'
     }
-    $fixtureScripts = Join-Path $work 'fixture-scripts'; [void][IO.Directory]::CreateDirectory($fixtureScripts)
-    [IO.File]::WriteAllText((Join-Path $fixtureScripts 'Fixture.Target.ps1'), @'
+    $fixtureScripts = [IO.Path]::Combine($work,'fixture-scripts'); [void][IO.Directory]::CreateDirectory($fixtureScripts)
+    [IO.File]::WriteAllText([IO.Path]::Combine($fixtureScripts,'Fixture.Target.ps1'), @'
 [CmdletBinding()]
 param([int]$Count = 1, [string]$Word = 'x', [ValidateSet('Trace','Debug','Info','Warn','Error','Off')][string]$LogLevel = 'Info', [string]$LogPath, [switch]$Fail)
 if ($Fail) { throw 'FixtureFailed' }
 "$Count|$Word|$LogLevel"
 '@)
-    $profiles = Join-Path $work 'fixture-profiles'
+    $profiles = [IO.Path]::Combine($work,'fixture-profiles')
     Test-Case 'scripts: New-RunProfile creates a profile that Invoke-RunProfile runs with merged arguments' {
-        $path = & (Join-Path $scripts 'New-RunProfile.ps1') -Name 'fixture-a' -Script 'Fixture.Target.ps1' -Parameters @{ Count = 3; Word = 'é' } -Description 'fixture' -Directory $profiles -ScriptDirectory $fixtureScripts -LogLevel Off
+        $path = & ([IO.Path]::Combine($scripts,'New-RunProfile.ps1')) -Name 'fixture-a' -Script 'Fixture.Target.ps1' -Parameters @{ Count = 3; Word = 'é' } -Description 'fixture' -Directory $profiles -ScriptDirectory $fixtureScripts -LogLevel Off
         Assert-That (Test-Path $path) 'profile file missing'
-        $out = & (Join-Path $scripts 'Invoke-RunProfile.ps1') fixture-a -ProfilesDirectory $profiles -ScriptDirectory $fixtureScripts -LogLevel Off
+        $out = & ([IO.Path]::Combine($scripts,'Invoke-RunProfile.ps1')) fixture-a -ProfilesDirectory $profiles -ScriptDirectory $fixtureScripts -LogLevel Off
         Assert-That ($out -ceq '3|é|Off') "unexpected output '$out'"
-        $out = & (Join-Path $scripts 'Invoke-RunProfile.ps1') fixture-a -Arguments @{ Count = 9 } -ProfilesDirectory $profiles -ScriptDirectory $fixtureScripts -LogLevel Off
+        $out = & ([IO.Path]::Combine($scripts,'Invoke-RunProfile.ps1')) fixture-a -Arguments @{ Count = 9 } -ProfilesDirectory $profiles -ScriptDirectory $fixtureScripts -LogLevel Off
         Assert-That ($out -like '9|é|*') "override ignored: '$out'"
     }
     Test-Case 'scripts: unknown parameters, missing profiles, existing profiles and failing targets are rejected' {
-        $invoke = Join-Path $scripts 'Invoke-RunProfile.ps1'; $create = Join-Path $scripts 'New-RunProfile.ps1'
+        $invoke = [IO.Path]::Combine($scripts,'Invoke-RunProfile.ps1'); $create = [IO.Path]::Combine($scripts,'New-RunProfile.ps1')
         Assert-Throws { & $create -Name 'fixture-b' -Script 'Fixture.Target.ps1' -Parameters @{ Nope = 1 } -Directory $profiles -ScriptDirectory $fixtureScripts -LogLevel Off } 'RunProfileUnknownParameter'
         Assert-Throws { & $create -Name 'fixture-a' -Script 'Fixture.Target.ps1' -Directory $profiles -ScriptDirectory $fixtureScripts -LogLevel Off } 'RunProfileExists'
         Assert-Throws { & $create -Name 'fixture-c' -Script 'Missing.ps1' -Directory $profiles -ScriptDirectory $fixtureScripts -LogLevel Off } 'RunProfileTargetNotFound'
@@ -424,7 +424,7 @@ if ($Fail) { throw 'FixtureFailed' }
         Assert-Throws { & $invoke '../x' -ProfilesDirectory $profiles -LogLevel Off } 'RunProfileInvalidName'
     }
     Test-Case 'scripts: -WhatIf does not run the target; -List shows the profile; LogLevel is forwarded' {
-        $invoke = Join-Path $scripts 'Invoke-RunProfile.ps1'
+        $invoke = [IO.Path]::Combine($scripts,'Invoke-RunProfile.ps1')
         Assert-That (-not (& $invoke 'fixture-a' -WhatIf -ProfilesDirectory $profiles -ScriptDirectory $fixtureScripts -LogLevel Off)) 'WhatIf executed the target'
         $listing = @(& $invoke -List -ProfilesDirectory $profiles -LogLevel Off) -join "`n"
         Assert-That ($listing -match 'fixture-a') 'profile not listed'
@@ -432,22 +432,22 @@ if ($Fail) { throw 'FixtureFailed' }
         Assert-That ((& $invoke 'fixture-a' -ProfilesDirectory $profiles -ScriptDirectory $fixtureScripts -LogLevel Debug) -ceq '3|é|Debug') 'LogLevel not forwarded'
     }
     Test-Case 'scripts: LogLevel is not forwarded to targets that do not declare it; explicit values win' {
-        [IO.File]::WriteAllText((Join-Path $fixtureScripts 'Fixture.Plain.ps1'), "[CmdletBinding()]`nparam([int]`$Count = 1)`n`"plain|`$Count`"`n")
-        [void](& (Join-Path $scripts 'New-RunProfile.ps1') -Name 'fixture-plain' -Script 'Fixture.Plain.ps1' -Parameters @{ Count = 4 } -Directory $profiles -ScriptDirectory $fixtureScripts -LogLevel Off)
-        $invoke = Join-Path $scripts 'Invoke-RunProfile.ps1'
+        [IO.File]::WriteAllText([IO.Path]::Combine($fixtureScripts,'Fixture.Plain.ps1'), "[CmdletBinding()]`nparam([int]`$Count = 1)`n`"plain|`$Count`"`n")
+        [void](& ([IO.Path]::Combine($scripts,'New-RunProfile.ps1')) -Name 'fixture-plain' -Script 'Fixture.Plain.ps1' -Parameters @{ Count = 4 } -Directory $profiles -ScriptDirectory $fixtureScripts -LogLevel Off)
+        $invoke = [IO.Path]::Combine($scripts,'Invoke-RunProfile.ps1')
         Assert-That ((& $invoke 'fixture-plain' -ProfilesDirectory $profiles -ScriptDirectory $fixtureScripts -LogLevel Debug) -ceq 'plain|4') 'plain target'
         Assert-That ((& $invoke 'fixture-a' -Arguments @{ LogLevel = 'Warn' } -ProfilesDirectory $profiles -ScriptDirectory $fixtureScripts -LogLevel Debug) -ceq '3|é|Warn') 'explicit LogLevel overridden'
     }
-    . (Join-Path $PSScriptRoot 'RunProfiles.Benchmark.Tests.ps1')
-    . (Join-Path $PSScriptRoot 'RunProfiles.Profiler.Tests.ps1')
+    . ([IO.Path]::Combine($PSScriptRoot,'RunProfiles.Benchmark.Tests.ps1'))
+    . ([IO.Path]::Combine($PSScriptRoot,'RunProfiles.Profiler.Tests.ps1'))
     Test-Case 'encoding: files are UTF-8 without BOM with LF only; CRLF and CR input is normalized; appends follow the same contract' {
-        $path = Join-Path $work 'encoded.txt'
+        $path = [IO.Path]::Combine($work,'encoded.txt')
         Write-RunTextFile -Path $path -Text "é`r`n漢`r😀x"
         $expected = [Text.UTF8Encoding]::new($false).GetBytes("é`n漢`n😀x")
         Assert-That ([Convert]::ToHexString([IO.File]::ReadAllBytes($path)) -ceq [Convert]::ToHexString($expected)) 'written bytes differ from BOM-free UTF-8 with LF'
         Write-RunTextFile -Path $path -Text ''
         Assert-That ([IO.File]::ReadAllBytes($path).Length -eq 0) 'an empty text must produce an empty file'
-        $log = Join-Path $work 'appended.txt'
+        $log = [IO.Path]::Combine($work,'appended.txt')
         Add-RunTextLine -Path $log -Line "a`r`nb"
         Add-RunTextLine -Path $log -Line 'é'
         $expectedLog = [Text.UTF8Encoding]::new($false).GetBytes("a`nb`né`n")
@@ -456,7 +456,7 @@ if ($Fail) { throw 'FixtureFailed' }
         Assert-That ((ConvertTo-RunLf "x`r`ny`rz`n") -ceq "x`ny`nz`n") 'ConvertTo-RunLf'
     }
     Test-Case 'encoding: reading and writing are strict - malformed bytes and lone surrogates are errors, never replacements' {
-        $path = Join-Path $work 'malformed.txt'
+        $path = [IO.Path]::Combine($work,'malformed.txt')
         [IO.File]::WriteAllBytes($path, [byte[]](0x61, 0xFF, 0x62))
         $failure = $null
         try { Read-RunTextFile -Path $path | Out-Null } catch { $failure = $_.Exception.GetBaseException() }
@@ -467,13 +467,13 @@ if ($Fail) { throw 'FixtureFailed' }
         $marker = [Array]::IndexOf($sourceBytes, [byte]0x3F)
         Assert-That ($marker -ge 0) 'fixture marker not found'
         $sourceBytes[$marker] = 0xFF
-        $profilePath = Join-Path $work 'bad.profile.psd1'
+        $profilePath = [IO.Path]::Combine($work,'bad.profile.psd1')
         [IO.File]::WriteAllBytes($profilePath, $sourceBytes)
         $failure = $null
         try { Read-RunProfile -Path $profilePath | Out-Null } catch { $failure = $_.Exception.GetBaseException() }
         Assert-That ($failure -is [Text.DecoderFallbackException]) "a profile with malformed bytes must be rejected by strict decoding, got '$failure'"
         $failure = $null
-        try { Write-RunTextFile -Path (Join-Path $work 'surrogate.txt') -Text ('a' + [char]0xD800) } catch { $failure = $_.Exception.GetBaseException() }
+        try { Write-RunTextFile -Path ([IO.Path]::Combine($work,'surrogate.txt')) -Text ('a' + [char]0xD800) } catch { $failure = $_.Exception.GetBaseException() }
         Assert-That ($failure -is [Text.EncoderFallbackException]) "write of a lone surrogate must throw EncoderFallbackException, got '$failure'"
     }
     Test-Case 'encoding: console names resolve to documented encodings and Set-RunConsoleEncoding applies them' {
@@ -505,7 +505,7 @@ if ($Fail) { throw 'FixtureFailed' }
     }
     Test-Case 'profiler: PSProfiler report is exported for a script block (skipped when the pinned module is absent)' {
         try { $manifest = Resolve-RunProfilerModule } catch { $counters.Skipped++; $counters.Passed--; $script:ProfilerGap = $_.Exception.Message; return }
-        $report = Invoke-RunProfiled -ScriptBlock { 1..50 | ForEach-Object { $_ * 2 } | Out-Null } -OutputDirectory (Join-Path $work 'prof') -Label 'unit' -ProfilerModulePath $manifest
+        $report = Invoke-RunProfiled -ScriptBlock { 1..50 | ForEach-Object { $_ * 2 } | Out-Null } -OutputDirectory ([IO.Path]::Combine($work,'prof')) -Label 'unit' -ProfilerModulePath $manifest
         $json = [IO.File]::ReadAllText($report) | ConvertFrom-Json
         Assert-That ($json.Label -eq 'unit' -and $json.ProfilerVersion -eq '4.3.0' -and $json.TopLinesBySelfDuration.Count -gt 0) 'report content'
         Assert-That (-not [IO.File]::ReadAllText($report).Contains("`r")) 'CR in report'

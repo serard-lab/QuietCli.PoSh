@@ -197,8 +197,10 @@ function Get-QuietCsprojFiles {
                 Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Sort-Object)
         }
     }
+    # Matched on the path inside the checkout: a checkout that itself lies under artifacts, as a CI run directory does,
+    # still has projects.
     return @(Get-ChildItem -LiteralPath $WorkspaceRoot -Recurse -File -Filter '*.csproj' |
-        Where-Object { $_.FullName -notmatch '[\\/](\.dotnet|\.git|artifacts|bin|obj)[\\/]' } |
+        Where-Object { [IO.Path]::GetRelativePath($WorkspaceRoot, $_.FullName) -notmatch '(?:\A|[\\/])(\.dotnet|\.git|artifacts|bin|obj)[\\/]' } |
         ForEach-Object { $_.FullName } | Sort-Object)
 }
 

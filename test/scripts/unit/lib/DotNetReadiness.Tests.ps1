@@ -24,6 +24,13 @@ BeforeAll {
         @{digest='sha256:'+('1'*64);platform=@{os='linux';architecture='amd64'}}
         @{digest='sha256:'+('2'*64);platform=@{os='linux';architecture='arm64'}}
     )}|ConvertTo-Json -Depth 5)
+    $script:whatIfText={
+        param([scriptblock]$Action)
+        $transcript=[IO.Path]::Combine($TestDrive,'whatif-'+[guid]::NewGuid().ToString('N')+'.txt')
+        $null=Start-Transcript -LiteralPath $transcript
+        try{$null=& $Action}finally{$null=Stop-Transcript}
+        [IO.File]::ReadAllText($transcript)
+    }
 }
 
 Describe 'Get-DotNetSdkRelease' {
@@ -39,6 +46,21 @@ Describe 'Get-DotNetSdkRelease' {
         $release.RuntimeVersion|Should -BeExactly '11.0.1'
         $release.ReleaseDate|Should -BeExactly '2026-11-11'
         Should -Invoke Invoke-DotNetReadinessHttp -ModuleName DotNetReadiness -Exactly 1 -ParameterFilter {$Uri.OriginalString -ceq 'https://builds.dotnet.microsoft.com/dotnet/release-metadata/11.0/releases.json'}
+    }
+
+    It 'reads the 11.0 channel by default' {
+        $null=Get-DotNetSdkRelease -Confirm:$false
+        Should -Invoke Invoke-DotNetReadinessHttp -ModuleName DotNetReadiness -Exactly 1 -ParameterFilter {$Uri.OriginalString -ceq 'https://builds.dotnet.microsoft.com/dotnet/release-metadata/11.0/releases.json'}
+    }
+
+    It 'keeps only the requested SDK of a release that also lists a single sdk entry' {
+        $script:metadata.releases[0]['sdk']=@{version='11.0.101';files=(& $script:sdkFiles '11.0.101')}
+        (Get-DotNetSdkRelease -Channel '11.0' -Version '11.0.100' -Confirm:$false).Version|Should -BeExactly '11.0.100'
+    }
+
+    It 'names the channel and the operation under WhatIf' {
+        $text=& $script:whatIfText {Get-DotNetSdkRelease -Channel '11.0' -WhatIf}
+        $text|Should -Match ([regex]::Escape('"Read official SDK release metadata" on target ".NET 11.0"'))
     }
 
     It 'orders prereleases semantically with Preleases' {
@@ -88,6 +110,12 @@ Describe 'Get-DotNetRuntimeRelease' {
         $runtime=Get-DotNetRuntimeRelease -Version '11.0.1' -Confirm:$false
         $runtime.Version|Should -BeExactly '11.0.1'
         $runtime.Files[0].name|Should -BeExactly 'dotnet-runtime-linux-x64.tar.gz'
+        Should -Invoke Invoke-DotNetReadinessHttp -ModuleName DotNetReadiness -Exactly 1 -ParameterFilter {$Uri.OriginalString -ceq 'https://builds.dotnet.microsoft.com/dotnet/release-metadata/11.0/releases.json'}
+    }
+
+    It 'names the runtime and the operation under WhatIf' {
+        $text=& $script:whatIfText {Get-DotNetRuntimeRelease -Version '11.0.1' -WhatIf}
+        $text|Should -Match ([regex]::Escape('"Read official runtime metadata" on target "11.0.1"'))
     }
 
     It 'requires Preleases for a prerelease runtime' {
@@ -149,6 +177,54 @@ Describe 'Get-DotNetReadiness' {
         (& $script:select $report 'SdkArchive' 'win-x64')[0].Evidence|Should -BeExactly 'https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.101/dotnet-sdk-11.0.101-win-x64.zip'
         @(& $script:select $report 'Image').Target|Should -Be @('mcr.microsoft.com/dotnet/sdk:11.0','mcr.microsoft.com/dotnet/runtime:11.0','mcr.microsoft.com/dotnet/aspnet:11.0','mcr.microsoft.com/dotnet/runtime-deps:11.0')
         $script:requests|Should -Contain 'HEAD https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.101/dotnet-sdk-11.0.101-linux-x64.tar.gz'
+        (& $script:select $report 'Publication')[0].Detail|Should -BeExactly 'SDK 11.0.101, released 2026-11-11.'
+        (& $script:select $report 'LocalRuntime')[0].Detail|Should -BeExactly 'Microsoft.AspNetCore.App 11.0.1; Microsoft.NETCore.App 11.0.1'
+        $report.CheckedAtUtc|Should -Match '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{7}\+00:00$'
+        $report.Scope|Should -BeLike 'Availability only. Local checks accept eligible channel versions*'
+    }
+
+    It 'checks the host RID and the checkout above the module by default' {
+        $rid=[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier
+        $report=Get-DotNetReadiness -Confirm:$false
+        @(& $script:select $report 'SdkArchive').Target|Should -Be @($rid)
+        Should -Invoke Get-DotNetReadinessLocal -ModuleName DotNetReadiness -Exactly 1 -ParameterFilter {$ProjectPath -ceq $script:checkout -and [IO.Path]::GetFullPath($QuietCliRoot) -ceq $script:checkout}
+    }
+
+    It 'uses the nearest global.json' {
+        $nearest=New-QuietTestFile ([IO.Path]::Combine($project,'global.json')) '{"sdk":{"version":"11.0.100"}}'
+        (Get-DotNetReadiness -Rid 'linux-x64' -ProjectPath $project -QuietCliRoot $script:checkout -Confirm:$false).GlobalJson|Should -BeExactly $nearest
+    }
+
+    It 'is not ready when only the publication is ready' {
+        $report=Get-DotNetReadiness -Rid 'linux-x64' -SkipLocal -Confirm:$false
+        $report.PublicationReady|Should -BeTrue
+        $report.Ready|Should -BeFalse
+    }
+
+    It 'selects the SDK archive itself among other files of the RID' {
+        $script:metadata.releases[0].sdks[0].files+=@{rid='linux-x64';name='dotnet-sdk-linux-x64.pkg';url='https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.101/x.pkg';hash=('a'*128)}
+        (& $script:select (Get-DotNetReadiness -Rid 'linux-x64' -SkipLocal -Confirm:$false) 'SdkArchive' 'linux-x64')[0].Evidence|Should -BeExactly 'https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.101/dotnet-sdk-11.0.101-linux-x64.tar.gz'
+    }
+
+    It 'trusts the official archive host <ArchiveHost>' -ForEach @(@{ArchiveHost='download.visualstudio.microsoft.com'},@{ArchiveHost='ci.dot.net'},@{ArchiveHost='dotnetcli.azureedge.net'}) {
+        $script:metadata.releases[0].sdks[0].files[0].url="https://$ArchiveHost/sdk.tar.gz"
+        (& $script:select (Get-DotNetReadiness -Rid 'linux-x64' -SkipLocal -Confirm:$false) 'SdkArchive' 'linux-x64')[0].Status|Should -BeExactly 'Available'
+    }
+
+    It 'reads a relative report path from the current location' {
+        $name='readiness-'+[guid]::NewGuid().ToString('N')+'.json'
+        $null=Get-DotNetReadiness -Rid 'linux-x64' -SkipLocal -ReportPath "TestDrive:\$name" -Confirm:$false
+        $bytes=[IO.File]::ReadAllBytes([IO.Path]::Combine($TestDrive,$name))
+        $bytes[0]|Should -Be 0x7B
+        $bytes[-1]|Should -Be 0x0A
+    }
+
+    It 'names every previewed operation' {
+        $path=[IO.Path]::Combine($TestDrive,'whatif-report.json')
+        $text=& $script:whatIfText {Get-DotNetReadiness -Channel '11.0' -ProjectPath $project -ReportPath $path -WhatIf}
+        $text|Should -Match ([regex]::Escape('"Read release metadata, HEAD SDK archives and query MCR manifests" on target ".NET 11.0 (https://builds.dotnet.microsoft.com/dotnet/release-metadata/11.0/releases.json)"'))
+        $text|Should -Match ([regex]::Escape("`"Read local dotnet SDK/runtime inventories and resolve the selected SDK`" on target `"$project`""))
+        $text|Should -Match ([regex]::Escape("`"Write readiness JSON report (replace existing file)`" on target `"$path`""))
     }
 
     It 'queries preview images with the variant suffix for a prerelease SDK' {
@@ -164,6 +240,7 @@ Describe 'Get-DotNetReadiness' {
         $script:responses['https://builds.dotnet.microsoft.com/dotnet/release-metadata/12.0/releases.json']=[pscustomobject]@{StatusCode=404;Body='';Digest=$null}
         $report=Get-DotNetReadiness -Channel '12.0' -Rid 'linux-x64' -SkipLocal -Confirm:$false
         (& $script:select $report 'Publication')[0].Status|Should -BeExactly 'Missing'
+        (& $script:select $report 'Publication')[0].Detail|Should -BeExactly 'Channel metadata returned HTTP 404.'
         $report.PublicationReady|Should -BeFalse
         $script:requests|Should -HaveCount 1
     }
@@ -179,12 +256,14 @@ Describe 'Get-DotNetReadiness' {
         $script:metadata.releases=@($script:metadata.releases[1])
         $report=Get-DotNetReadiness -Rid 'linux-x64' -SkipLocal -Confirm:$false
         (& $script:select $report 'Publication')[0].Detail|Should -Match 'Use -Preleases'
+        (& $script:select $report 'Publication')[0].Status|Should -BeExactly 'Missing'
         $report.SelectedSdk|Should -BeNullOrEmpty
     }
 
     It 'classifies the archive of <Rid> as <Status>' -ForEach @(
         @{Rid='osx-arm64';Status='Missing';Detail='No SDK archive published for this RID.';Edit={}}
         @{Rid='linux-x64';Status='Missing';Detail='Archive HEAD returned HTTP 404*';Edit={$script:responses['https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.101/dotnet-sdk-11.0.101-linux-x64.tar.gz']=[pscustomobject]@{StatusCode=404}}}
+        @{Rid='linux-x64';Status='Unknown';Detail='Archive HEAD returned HTTP 300*';Edit={$script:responses['https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.101/dotnet-sdk-11.0.101-linux-x64.tar.gz']=[pscustomobject]@{StatusCode=300}}}
         @{Rid='linux-x64';Status='Unknown';Detail='Archive HEAD returned HTTP 403*';Edit={$script:responses['https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.101/dotnet-sdk-11.0.101-linux-x64.tar.gz']=[pscustomobject]@{StatusCode=403}}}
         @{Rid='linux-x64';Status='Unknown';Detail='Untrusted SDK archive URL.';Edit={$script:metadata.releases[0].sdks[0].files[0].url='https://mirror.example/sdk.tar.gz'}}
         @{Rid='linux-x64';Status='Unknown';Detail='Missing or invalid published SHA-512.';Edit={$script:metadata.releases[0].sdks[0].files[0].hash='abc'}}
@@ -225,6 +304,7 @@ Describe 'Get-DotNetReadiness' {
         $report=Get-DotNetReadiness -Rid 'linux-x64' -ProjectPath $project -QuietCliRoot $script:checkout -Confirm:$false
         (& $script:select $report 'LocalRuntime')[0].Status|Should -BeExactly 'Missing'
         (& $script:select $report 'LocalSelected')[0].Status|Should -BeExactly 'Unknown'
+        (& $script:select $report 'LocalSelected')[0].Detail|Should -BeExactly 'dotnet Selected discovery failed or was incomplete.'
         (& $script:select $report 'LocalSdk')[0].Status|Should -BeExactly 'Missing' -Because 'a preview is not eligible without Preleases'
         (& $script:select $report 'LocalSdk')[0].Detail|Should -BeExactly 'SDK 11.0.200-preview.1'
         $report.LocalReady|Should -BeFalse
@@ -255,6 +335,8 @@ Describe 'Get-DotNetReadiness' {
         $path=[IO.Path]::Combine($TestDrive,'whatif.json')
         $report=Get-DotNetReadiness -ProjectPath $project -ReportPath $path -WhatIf
         @($report.Checks.Status)|Should -Be @('NotChecked','NotChecked')
+        @($report.Checks.Category)|Should -Be @('Publication','Local')
+        @($report.Checks.Detail)|Should -Be @('Publication probes were declined or previewed.','Local probes were skipped, declined or previewed.')
         $report.Ready|Should -BeFalse
         Test-Path -LiteralPath $path|Should -BeFalse
         Should -Invoke Invoke-DotNetReadinessHttp -ModuleName DotNetReadiness -Exactly 0
@@ -301,6 +383,22 @@ Describe 'Get-DotNetInstallation' {
         Should -Invoke Invoke-CiProcess -ModuleName DotNetReadiness -ParameterFilter {$FilePath -ceq [IO.Path]::Combine($TestDrive,'dotnet','dotnet.exe')}
     }
 
+    It 'uses the dotnet host on PATH and the checkout above the module by default' {
+        $null=Get-DotNetInstallation -ProjectPath $TestDrive -Confirm:$false
+        Should -Invoke Invoke-CiProcess -ModuleName DotNetReadiness -Exactly 2 -ParameterFilter {$FilePath -ceq 'dotnet'}
+    }
+
+    It 'resolves a relative host path from the current location' {
+        Push-Location -LiteralPath $TestDrive
+        try{$null=Get-DotNetInstallation -DotNetPath 'tools/dotnet.exe' -ProjectPath $TestDrive -QuietCliRoot $script:checkout -Confirm:$false}finally{Pop-Location}
+        Should -Invoke Invoke-CiProcess -ModuleName DotNetReadiness -Exactly 2 -ParameterFilter {$FilePath -ceq [IO.Path]::Combine($TestDrive,'tools','dotnet.exe')}
+    }
+
+    It 'names the host and the operation under WhatIf' {
+        $text=& $script:whatIfText {Get-DotNetInstallation -ProjectPath $TestDrive -WhatIf}
+        $text|Should -Match ([regex]::Escape('"Read complete installed SDK and runtime inventories" on target "dotnet"'))
+    }
+
     It 'rejects an unexpected inventory record' -ForEach @(
         @{Line='11.0.100'},@{Line='SDK 11.0.100 [C:\dotnet]'},@{Line='11.0 [C:\dotnet]'}
     ) {
@@ -333,6 +431,7 @@ Describe 'Invoke-DotNetContainerPull' {
         Mock Invoke-CiProcess -ModuleName DotNetReadiness {
             & $OnOutput ([pscustomobject]@{Stream='stdout';Text='Pulling'}) $State
             & $OnOutput ([pscustomobject]@{Stream='stdout';Text=('sha256:'+('e'*64)+' ')}) $State
+            & $OnOutput ([pscustomobject]@{Stream='stdout';Text='Done'}) $State
             $script:result
         }
     }
@@ -360,5 +459,14 @@ Describe 'Invoke-DotNetContainerPull' {
     It 'pulls nothing under WhatIf' {
         Invoke-DotNetContainerPull -ContainerRuntime docker -Image 'mcr.microsoft.com/dotnet/sdk:11.0' -QuietCliRoot $script:checkout -WhatIf|Should -BeNullOrEmpty
         Should -Invoke Invoke-CiProcess -ModuleName DotNetReadiness -Exactly 0
+    }
+
+    It 'pulls with the process helper of the checkout above the module by default' {
+        (Invoke-DotNetContainerPull -ContainerRuntime docker -Image 'mcr.microsoft.com/dotnet/sdk:11.0' -Confirm:$false).Status|Should -BeExactly 'Pulled'
+    }
+
+    It 'names the image, the platform and the runtime under WhatIf' {
+        $text=& $script:whatIfText {Invoke-DotNetContainerPull -ContainerRuntime podman -Image 'mcr.microsoft.com/dotnet/sdk:11.0' -Platform 'linux/arm64' -WhatIf}
+        $text|Should -Match ([regex]::Escape('"Pull image using podman" on target "mcr.microsoft.com/dotnet/sdk:11.0 (linux/arm64)"'))
     }
 }

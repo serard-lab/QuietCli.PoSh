@@ -41,7 +41,7 @@ or `MaxTotalBytes` — callers of this script are stuck with `Test-WorkspacePack
 Example:
 
 ```powershell
-pwsh -File ./scripts/Verify-Distribution.ps1 -PackageDirectory ./artifacts/packages/20261109 -ExtractionDirectory ./tmp/verify -TestImport
+pwsh -NoProfile -File ./scripts/Verify-Distribution.ps1 -PackageDirectory ./artifacts/packages/20261109 -ExtractionDirectory ./tmp/verify -TestImport
 ```
 
 ## Dependencies

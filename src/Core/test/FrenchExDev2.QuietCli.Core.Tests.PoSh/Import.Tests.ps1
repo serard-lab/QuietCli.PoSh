@@ -79,9 +79,9 @@ function Invoke-QuietImportIntegration {
     #>
     param([string]$WorkspaceRoot,[scriptblock]$OnProgress,[ValidateRange(3,100)][int]$Iterations=7)
     $checks=Test-QuietImportStatistics
-    $manifest=Join-Path $WorkspaceRoot 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psd1'
-    $probe=Join-Path $PSScriptRoot 'Import.Probe.ps1'
-    $runner=Join-Path $PSHOME $(if($IsWindows){'pwsh.exe'}else{'pwsh'})
+    $manifest=[IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psd1')
+    $probe=[IO.Path]::Combine($PSScriptRoot,'Import.Probe.ps1')
+    $runner=[IO.Path]::Combine($PSHOME,$(if($IsWindows){'pwsh.exe'}else{'pwsh'}))
     $samples=[Collections.Generic.List[object]]::new()
     $pairs=[Collections.Generic.List[object]]::new()
     for($iteration=0;$iteration -le $Iterations;$iteration++){
@@ -242,7 +242,7 @@ function Invoke-QuietImportDiagnostics {
     Optional existing integration progress callback.
     #>
     param([string]$WorkspaceRoot,[scriptblock]$OnProgress)
-    $runner=Join-Path $PSHOME $(if($IsWindows){'pwsh.exe'}else{'pwsh'})
+    $runner=[IO.Path]::Combine($PSHOME,$(if($IsWindows){'pwsh.exe'}else{'pwsh'}))
     $diagnostics=[Collections.Generic.List[object]]::new()
     $passed=0
     foreach($mode in @('Import','Import','Import','CmdletOperations','PreloadManagement','PreloadUtility','PreloadBoth','Read','Parse','DotSource')){
@@ -256,7 +256,7 @@ function Invoke-QuietImportDiagnostics {
                 if(!$runtime.State.ContainsKey('Diagnostic')){$runtime.State.Diagnostic=''}
                 if($runtime.State.Diagnostic.Length -lt 4096){$runtime.State.Diagnostic+=$event.Text}
             }
-        } -Complete {param($runtime)if($runtime.State.ContainsKey('Diagnostic')){throw $runtime.State.Diagnostic};$runtime.Data.ToString()|ConvertFrom-Json} -FilePath $runner -ArgumentList @('-NoProfile','-NonInteractive','-File',(Join-Path $PSScriptRoot 'Import.DiagnosticProbe.ps1'),'-Manifest',(Join-Path $WorkspaceRoot 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psd1'),'-Mode',$mode)
+        } -Complete {param($runtime)if($runtime.State.ContainsKey('Diagnostic')){throw $runtime.State.Diagnostic};$runtime.Data.ToString()|ConvertFrom-Json} -FilePath $runner -ArgumentList @('-NoProfile','-NonInteractive','-File',([IO.Path]::Combine($PSScriptRoot,'Import.DiagnosticProbe.ps1')),'-Manifest',([IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psd1')),'-Mode',$mode)
         if($result.Outcome -ne 'Success' -or !$result.Completeness.Source -or !$result.Completeness.Analysis){throw ('ImportDiagnosticFailed: '+($result.Error|ConvertTo-Json -Compress))}
         $diagnostics.Add($result.Data)
     }

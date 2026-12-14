@@ -21,3 +21,4 @@ global.json.bak-*
 *.csproj.bak-*
 *.props.bak-*
 docs/roadmaps/
+shards

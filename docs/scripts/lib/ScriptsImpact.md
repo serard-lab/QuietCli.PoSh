@@ -17,7 +17,7 @@ $impact.MutationTargets  # CiPlanResults
 $selection=Resolve-QuietScriptsCiSelection -WorkspaceRoot . -Scope scripts -Tests '["unit/lib/CiPlanResults.Tests.ps1"]' -Targets '["CiPlanResults"]'
 ```
 
-[`New-CiImpactPlan.ps1`](../New-CiImpactPlan.md) calls `Get-QuietScriptsImpact` with the plan's `ScriptPaths` (see [`CiImpact.psm1`](CiImpact.md)). It writes the selection to the `script_tests` and `script_mutation_targets` outputs. The `script-selection` job of `tooling-ci.yml` validates them with `Resolve-QuietScriptsCiSelection`.
+[`New-CiImpactPlan.ps1`](../New-CiImpactPlan.md) calls `Get-QuietScriptsImpact` with the plan's `ScriptPaths` (see [`CiImpact.psm1`](CiImpact.md)). It writes the selection to the `script_tests` and `script_mutation_targets` outputs. The `script-selection` job of `tooling-ci.yml` validates them with `Resolve-QuietScriptsCiSelection`, which also deals the selected targets into the mutation jobs.
 
 ### Exported functions
 
@@ -25,7 +25,24 @@ $selection=Resolve-QuietScriptsCiSelection -WorkspaceRoot . -Scope scripts -Test
 | --- | --- |
 | `Get-QuietScriptsTestFiles -TestsRoot` | Every `*.Tests.ps1` under `unit/` and `integration/`, relative to the tests root, in ordinal order. |
 | `Get-QuietScriptsImpact -WorkspaceRoot -ChangedPaths [-PreviousMutationCatalogue]` | `{SchemaVersion=1; AllTests; AllTargets; TestFiles; MutationTargets; Reasons}`. Files and targets keep their catalogue order. Each reason is `{Selection; Name; Reason}`, where `Reason` reads `<path>: <code>`. |
-| `Resolve-QuietScriptsCiSelection -WorkspaceRoot -Scope -Tests -Targets` | `{AllTests; TestFiles; MutationTargets; RequiresBuild}`. `all` expands to every known test or target. |
+| `Get-QuietScriptMutationBatches -Catalogue -Selected [-Count] [-Alone]` | One `{Name; Targets}` per batch that holds a selected target, in batch order. `Name` reads `batch-01`, `batch-02` and so on; `Targets` keeps the catalogue order. |
+| `Resolve-QuietScriptsCiSelection -WorkspaceRoot -Scope -Tests -Targets [-MutationBatchCount] [-MutationAlone]` | `{AllTests; TestFiles; MutationTargets; MutationBatches; RequiresBuild}`. `all` expands to every known test or target. `MutationBatches` is the result of `Get-QuietScriptMutationBatches` for the selected targets. |
+
+### Mutation batches
+
+One batch is one `script-mutation` job of `tooling-ci.yml` with one incremental cache. A target must therefore keep its batch from one run to the next, or its saved outcomes are in the cache of another job.
+
+- The batch of a target depends on the catalogue, `Count` (8 by default, 1 to 99) and `Alone`. It never depends on the selection.
+- Each `Alone` target owns a batch. These batches come first, in catalogue order.
+- The other targets are dealt in catalogue order over the remaining batches, one after the other. Their batches differ by at most one target.
+- A batch without a selected target is left out, so a partial selection starts fewer jobs.
+- Appending a target to the catalogue moves no other target. Inserting or removing one moves the targets after it.
+
+| Error | Cause |
+| --- | --- |
+| `ScriptMutationBatchTargetDuplicate` | A name is given twice in the catalogue, the selection or `Alone`. |
+| `ScriptMutationBatchTargetUnknown: <name>` | A selected or `Alone` name is not in the catalogue. Names are compared with exact case. |
+| `ScriptMutationBatchCountInvalid` | `Alone` names more targets than `Count`, or leaves no batch for the other targets. |
 
 ### Selection rules
 
@@ -34,13 +51,13 @@ A test file is selected when one of these holds:
 | Reason | Condition |
 | --- | --- |
 | `TestChanged` | The test file itself changed. |
-| `ReachesScript` | A changed script is in the closure of the file's references. The closure is the one the mutation cache computes, via `Get-QuietScriptMutationSourceFiles`, from the file and the support modules. |
+| `ReachesScript` | A changed script is in the closure of the file's references. The closure is the one the mutation cache computes (`Get-QuietScriptMutationSourceFiles`) from the file and the support modules. It is evaluated backwards, once per plan: from each changed script to every test, support module, target module and script that names it, directly or through other scripts, with each file scanned once (`Get-QuietScriptMutationReferences`). One closure per test file and per target took about 10 seconds; the backward walk keeps the same selection and reasons. |
 | `ReadsEveryScript` | Any script changed, and the file declares `#ScriptsImpact: AllScripts` on a line of its own. Use this for inventories and analyzers, which read every script without importing them. |
 
 A mutation target is selected (`ReachesTarget`) when a changed path is in one of these:
 - its module closure;
 - one of its unit test files;
-- one of its `Inputs` files.
+- one of its `Inputs` globs, matched against the changed paths themselves (`Test-QuietScriptMutationInputMatch`), without walking the trees they name.
 
 A change to `test/scripts/mutation.targets.psd1` compares literal declarations by target name. Added or edited targets select their mutation shards and declared unit tests with `MutationTargetChanged`. Whitespace, comments and hashtable key order do not affect the comparison. The shared-input fallback applies if the baseline is missing or unusable, or if a target was removed.
 
@@ -71,7 +88,7 @@ A test file that declares `#ScriptsImpact: RequiresBuild` drives the built quiet
 
 ## Dependencies and side effects
 
-The module imports [`ScriptMutation.psm1`](ScriptMutation.md), which reads the targets file, and [`ScriptMutationCache.psm1`](ScriptMutationCache.md), which computes closures and `Inputs` files. It only reads files: it writes nothing and starts no process.
+The module imports [`ScriptMutation.psm1`](ScriptMutation.md), which reads the targets file, and [`ScriptMutationCache.psm1`](ScriptMutationCache.md), which scans references and matches `Inputs` globs. It only reads files: it writes nothing and starts no process.
 
 ## Critical review
 
@@ -84,7 +101,8 @@ The module imports [`ScriptMutation.psm1`](ScriptMutation.md), which reads the t
   - catalogue additions, edits, formatting changes, removals and an invalid baseline;
   - empty, unsafe and outside paths;
   - monotonicity and order invariance under a seeded property;
-  - every `Resolve-QuietScriptsCiSelection` rejection, with fuzzed selections.
+  - every `Resolve-QuietScriptsCiSelection` rejection, with fuzzed selections;
+  - the batches: the dealing order, alone targets, partial selections, every rejection, and a seeded property that no selection and no appended target moves a target to another batch.
 - `test/scripts/integration/entrypoints/New-CiImpactPlan.Tests.ps1` checks the resulting plan outputs on a real git fixture.
 
 ## Verdict

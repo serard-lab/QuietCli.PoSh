@@ -20,7 +20,33 @@ Each package set contains exactly one selected business package. Its name, versi
 
 Remote lookups accept only currently publishable discovered packages and distinguish not-found from service failure. Publication keeps Publish-PSResource's dependency checks and never passes a skip-dependency flag.
 
+## Structure
+
+`Test-QuietGalleryPackageSet` only orchestrates. Private functions carry one check each:
+
+| Function | Responsibility |
+|---|---|
+| `Read-QuietGalleryEntryBytes`, `Read-QuietGalleryEntryText`, `Get-QuietGalleryEntryHash` | Bounded reading of one archive entry: missing or oversized entries fail with the caller's error; text is strict UTF-8 |
+| `Read-QuietGalleryPackagePlan` | Bounded `package-set.json`, schema and release version (literal path, so `[` and `]` in the directory are safe) |
+| `Assert-QuietGalleryTargetSet` | Exactly the required runtime targets, each with its apphost and PTY policy |
+| `Get-QuietGalleryArchiveNames` | Unsafe paths, case-insensitive duplicates, entry count and size limits, development files |
+| `ConvertTo-QuietGalleryDependency`, `Assert-QuietGalleryDependencies` | Declared, embedded and nuspec dependencies: same names and minimum versions; pinned or bounded versions are unsupported |
+| `Assert-QuietGalleryBuildOutputs` | Build receipts of declared outputs: source project, binary sizes and SHA-256 |
+| `Assert-QuietGalleryCorePayload`, `Assert-QuietGalleryReadyToRun`, `Assert-QuietGalleryReadyToRunImage` | Core engine slots, per-target apphost/SQLite/PTY payloads, and ReadyToRun receipts and RTR native headers |
+| `Invoke-QuietGalleryHttpStatus` | Network adapter of `Get-QuietGalleryRemoteIdentity`: one bounded GET, status code only |
+
+A Core package that carries any nuspec or manifest dependency fails with `GalleryCoreDependencyUnexpected`, whatever the catalogue declares. `Get-QuietGalleryRemoteIdentity` maps 404 to absent, 200–299 to present and any other status to `GalleryPreflightHttpFailure: <status>`.
+
 ## Review and validation
+
+Fixed findings of the 2026-12 review:
+
+- The package plan was read with `Get-Content` without `-LiteralPath`, so a package directory with `[` or `]` in its path failed.
+- The nuspec was parsed by a second copy of `Read-QuietGalleryXml`; the Core branch re-read and re-checked the manifest identity already checked for every package, and a duplicate-package check could never trigger after the one-package rule. These copies are removed.
+- The Core dependency check ran after the generic one, which already failed first; it now runs before it with its own error.
+- `Read-QuietGalleryManifest` now requires one pure hashtable expression (no syntax error, assignment, other statement or redirection).
+
+Unit tests ([Gallery.Tests.ps1](../../../test/scripts/unit/lib/Gallery.Tests.ps1)) cover every private function, including exact size limits, a real ReadyToRun image (the runtime's CoreLib) and patched copies of it for the header-size and signature checks. Mutation target `GalleryPackaging` covers all functions except the HTTP adapter, which tests replace with a double; it records equivalent mutants for disposal of in-memory readers and read-mode entry streams. `Set-QuietGalleryStagedPrerelease` uses `Update-ModuleManifest`, so the tests need a PowerShell whose PowerShellGet/PSResourceGet modules load.
 
 GalleryPreview tests validate malformed manifests, unchanged identities/bytes, selected staging mutations, Core/Git preparation, isolated installation and a real Git handler call. Publication fixtures use aliases and a non-secret placeholder. Local results do not establish hosted qualification or public availability of a compatible dependency version. Source, generated resource inventory and mirrored workflow contracts are checked together.
 

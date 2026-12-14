@@ -10,30 +10,30 @@ function Test-QuietGalleryStagingProperties {
     param([scriptblock]$CopyCommand,[string]$Root)
     $random=[Random]::new(82723)
     foreach($index in 0..11){
-        $caseRoot=Join-Path $Root ("case-$index-é")
-        $source=Join-Path $caseRoot 'internal source'
+        $caseRoot=[IO.Path]::Combine($Root,"case-$index-é")
+        $source=[IO.Path]::Combine($caseRoot,'internal source')
         [void][IO.Directory]::CreateDirectory($source)
         $bytes=[byte[]]::new(16);$random.NextBytes($bytes);$guid=[guid]::new($bytes)
         $version="2.3.$index";$suffix=if($index%2){'preview'}else{''}
         $name='FrenchExDev2.QuietCli.Core.PoSh'
         $body="@{RootModule='$name.psm1';ModuleVersion='$version';GUID='$guid';Author='Fixture';Description='é 漢 $index';FunctionsToExport=@();CmdletsToExport=@();AliasesToExport=@();PrivateData=@{PSData=@{Prerelease='$suffix';Tags=@('identity','$index')}}}"+[char]10
-        $manifest=Join-Path $source ($name+'.psd1')
+        $manifest=[IO.Path]::Combine($source,$name+'.psd1')
         [void][IO.File]::WriteAllTextAsync($manifest,$body,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
-        [void][IO.File]::WriteAllTextAsync((Join-Path $source ($name+'.psm1')),"throw 'StagingExecutedModuleCode'"+[char]10,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
-        $destination=Join-Path $caseRoot $name
+        [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($source,$name+'.psm1'),"throw 'StagingExecutedModuleCode'"+[char]10,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+        $destination=[IO.Path]::Combine($caseRoot,$name)
         $output=@(& $CopyCommand -SourceDirectory $source -ModuleDirectory $destination)
-        $publicManifest=Join-Path $destination ($name+'.psd1')
+        $publicManifest=[IO.Path]::Combine($destination,$name+'.psd1')
         $data=Import-PowerShellDataFile -LiteralPath $publicManifest
         if($output.Count -or $data.RootModule -cne ($name+'.psm1') -or [string]$data.GUID -cne [string]$guid -or [string]$data.ModuleVersion -cne $version -or $data.Description -cne "é 漢 $index" -or $data.PrivateData.PSData.Prerelease -cne $suffix -or $data.PrivateData.PSData.Tags[1] -cne [string]$index){throw 'PublicStagingMetadataChanged'}
-        if(!(Test-Path -LiteralPath (Join-Path $destination ($name+'.psm1'))) -or (Test-Path -LiteralPath (Join-Path $destination 'QuietCli.psd1')) -or (Test-Path -LiteralPath (Join-Path $destination 'QuietCli.psm1'))){throw 'PublicStagingLayoutInvalid'}
+        if(!(Test-Path -LiteralPath ([IO.Path]::Combine($destination,$name+'.psm1'))) -or (Test-Path -LiteralPath ([IO.Path]::Combine($destination,'QuietCli.psd1'))) -or (Test-Path -LiteralPath ([IO.Path]::Combine($destination,'QuietCli.psm1')))){throw 'PublicStagingLayoutInvalid'}
         if([IO.File]::ReadAllTextAsync($manifest,[Text.Encoding]::UTF8).GetAwaiter().GetResult() -cne $body -or (Get-FileHash -LiteralPath $publicManifest).Hash -cne (Get-FileHash -LiteralPath $manifest).Hash){throw 'SourceManifestWasEdited'}
-        if((Get-FileHash -LiteralPath (Join-Path $source ($name+'.psm1'))).Hash -cne (Get-FileHash -LiteralPath (Join-Path $destination ($name+'.psm1'))).Hash){throw 'StagedModuleBytesChanged'}
+        if((Get-FileHash -LiteralPath ([IO.Path]::Combine($source,$name+'.psm1'))).Hash -cne (Get-FileHash -LiteralPath ([IO.Path]::Combine($destination,$name+'.psm1'))).Hash){throw 'StagedModuleBytesChanged'}
         $publicBytes=[IO.File]::ReadAllBytesAsync($publicManifest).GetAwaiter().GetResult()
         if($publicBytes[0] -eq 0xef -or [Text.Encoding]::UTF8.GetString($publicBytes).Contains([char]13)){throw 'PublicStagingEncodingInvalid'}
         $before=(Get-FileHash -LiteralPath $publicManifest).Hash
         $rejected=$false;try{& $CopyCommand -SourceDirectory $source -ModuleDirectory $destination}catch{$rejected=$true}
         if(!$rejected -or (Get-FileHash -LiteralPath $publicManifest).Hash -cne $before){throw 'StagingReplacedExistingModule'}
-        $invalid=Join-Path $caseRoot 'QuietCli'
+        $invalid=[IO.Path]::Combine($caseRoot,'QuietCli')
         $rejected=$false;try{& $CopyCommand -SourceDirectory $source -ModuleDirectory $invalid}catch{$rejected=$true}
         if(!$rejected -or (Test-Path -LiteralPath $invalid)){throw 'StagingAcceptedInternalPublicName'}
     }
@@ -50,7 +50,7 @@ function Test-QuietGalleryManifestCorpus {
     #>
     param([scriptblock]$ReadCommand,[string]$Root)
     [void][IO.Directory]::CreateDirectory($Root)
-    $sentinel=Join-Path $Root 'must-not-exist'
+    $sentinel=[IO.Path]::Combine($Root,'must-not-exist')
     $valid="@{RootModule='QuietCli.psm1';ModuleVersion='2.3.4';Description='é 漢'}"
     $attack='@{RootModule=$([IO.File]::WriteAllText(''__PATH__'',''executed''))}'.Replace('__PATH__',$sentinel.Replace("'","''"))
     $samples=[Collections.Generic.List[object]]::new()
@@ -94,11 +94,11 @@ function Test-QuietModulePackageIdentity {
     param([string]$Root)
     [void][IO.Directory]::CreateDirectory($Root)
     $encoding=[Text.UTF8Encoding]::new($false)
-    $sentinel=Join-Path $Root 'must-not-execute'
+    $sentinel=[IO.Path]::Combine($Root,'must-not-execute')
     $body="[IO.File]::WriteAllText('"+$sentinel.Replace("'","''")+"','executed')`n"
-    $entryPoint=Join-Path $PSScriptRoot '../../../../scripts/Get-ModulePackageName.ps1'
+    $entryPoint=[IO.Path]::Combine($PSScriptRoot,'../../../../scripts/Get-ModulePackageName.ps1')
     foreach($name in @('FrenchExDev2.QuietCli.Core.PoSh','FrenchExDev2.QuietCli.Git.PoSh','FrenchExDev2.QuietCli.Vagrant.PoSh','Other.Business.Module')){
-        $path=Join-Path $Root ($name+'.psm1');$manifest=Join-Path $Root ($name+'.psd1')
+        $path=[IO.Path]::Combine($Root,$name+'.psm1');$manifest=[IO.Path]::Combine($Root,$name+'.psd1')
         [IO.File]::WriteAllText($path,$body,$encoding)
         $standalone=& $entryPoint -Path $path -AsObject
         if($standalone.Name -cne $name -or $standalone.HasManifest -or $null -ne $standalone.Version){throw 'StandaloneModulePackageNameIncorrect'}
@@ -137,12 +137,12 @@ function Invoke-QuietGalleryIdentityTests {
     Executes source-checked staging and archive-reader mutants after their baseline passes.
     #>
     param([string]$RunDirectory,[switch]$Mutation)
-    $root=Join-Path $RunDirectory 'public-identity'
+    $root=[IO.Path]::Combine($RunDirectory,'public-identity')
     $copy=(Get-Command Copy-QuietGalleryCoreModule).ScriptBlock
     $read=(Get-Command Read-QuietGalleryManifest).ScriptBlock
-    Test-QuietGalleryStagingProperties -CopyCommand $copy -Root (Join-Path $root 'baseline')
-    Test-QuietGalleryManifestCorpus -ReadCommand $read -Root (Join-Path $root 'parser')
-    Test-QuietModulePackageIdentity -Root (Join-Path $root 'inferred-package-names')
+    Test-QuietGalleryStagingProperties -CopyCommand $copy -Root ([IO.Path]::Combine($root,'baseline'))
+    Test-QuietGalleryManifestCorpus -ReadCommand $read -Root ([IO.Path]::Combine($root,'parser'))
+    Test-QuietModulePackageIdentity -Root ([IO.Path]::Combine($root,'inferred-package-names'))
     foreach($name in @('QuietCli','FrenchExDev2.QuietCli.Vagrant.PoSh','quietcli',("FrenchExDev2.QuietCli.Core.PoSh"+[char]10),"QuietCli';unexpected")){
         $rejected=$false;try{$null=Get-QuietGalleryRemoteIdentity -Module $name -Version 2.3.4}catch{$rejected=$_.Exception.Message -ceq 'InvalidGalleryRemoteIdentity'}
         if(!$rejected){throw 'NonpublicRemoteIdentityAccepted'}
@@ -152,8 +152,8 @@ function Invoke-QuietGalleryIdentityTests {
         $catalogue=@(
             @{Name='public-package-name';Kind='Copy';From='if([IO.Path]::GetFileName([IO.Path]::TrimEndingDirectorySeparator($ModuleDirectory)) -cne $before.Name)';To='if($false)'},
             @{Name='source-manifest-preservation';Kind='Copy';From='Copy-Item -LiteralPath $SourceDirectory -Destination $ModuleDirectory -Recurse';To="Copy-Item -LiteralPath `$SourceDirectory -Destination `$ModuleDirectory -Recurse`n[IO.File]::WriteAllText(`$before.ManifestPath,'@{}')"},
-            @{Name='manifest-value-preservation';Kind='Read';From='return $expression.Expression.SafeGetValue()';To='return @{}'},
-            @{Name='manifest-size-bound';Kind='Read';From='$Entry.Length -gt 65536';To='$false'}
+            @{Name='manifest-value-preservation';Kind='Read';From='return $expression.SafeGetValue()';To='return @{}'},
+            @{Name='manifest-size-bound';Kind='Read';From='Read-QuietGalleryEntryText $Entry 65536';To='Read-QuietGalleryEntryText $Entry ([long]::MaxValue)'}
         )
         foreach($spec in $catalogue){
             $source=if($spec.Kind -eq 'Copy'){$copy.ToString()}else{$read.ToString()}
@@ -162,10 +162,11 @@ function Invoke-QuietGalleryIdentityTests {
                 $tokens=$null;$errors=$null
                 $changed=[Management.Automation.Language.Parser]::ParseInput($source.Replace($spec.From,$spec.To),[ref]$tokens,[ref]$errors)
                 if(!$errors.Count){
-                    $candidate=[scriptblock]::Create($changed.Extent.Text)
+                    # Bound to the Gallery module, so the mutant reaches the same private helpers as the original.
+                    $candidate=$read.Module.NewBoundScriptBlock([scriptblock]::Create($changed.Extent.Text))
                     try{
-                        if($spec.Kind -eq 'Copy'){Test-QuietGalleryStagingProperties -CopyCommand $candidate -Root (Join-Path $root $spec.Name)}
-                        else{Test-QuietGalleryManifestCorpus -ReadCommand $candidate -Root (Join-Path $root $spec.Name)}
+                        if($spec.Kind -eq 'Copy'){Test-QuietGalleryStagingProperties -CopyCommand $candidate -Root ([IO.Path]::Combine($root,$spec.Name))}
+                        else{Test-QuietGalleryManifestCorpus -ReadCommand $candidate -Root ([IO.Path]::Combine($root,$spec.Name))}
                         $state='Survived'
                     }catch{$state='Killed';$message=$_.Exception.Message}
                 }

@@ -1,5 +1,12 @@
 #requires -Version 7.6
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'TextLines.psm1')) -DisableNameChecking -ErrorAction Stop
+function Wait-QuietWorkspaceJsonRetry {
+    <#
+    .SYNOPSIS
+    Waits 20 ms before the next attempt to replace a locked destination.
+    #>
+    [void][Threading.Tasks.Task]::Delay(20).GetAwaiter().GetResult()
+}
 function Write-WorkspaceJson {
     <#
 .SYNOPSIS
@@ -20,9 +27,10 @@ Publishes UTF-8 JSON atomically, creating missing destination directories for re
             try{[IO.File]::Move($temporary,$Path,$true);break}catch{
                 $code=$_.Exception.GetBaseException().HResult -band 65535
                 if(!$IsWindows -or $attempt -eq 5 -or $code -notin @(5,32,33) -or ![IO.File]::Exists($Path)){throw}
-                [void][Threading.Tasks.Task]::Delay(20).GetAwaiter().GetResult()
+                Wait-QuietWorkspaceJsonRetry
             }
         }
-    }finally{if([IO.File]::Exists($temporary)){[IO.File]::Delete($temporary)}}
+    # File.Delete of an absent file returns without error, so the moved temporary needs no existence check.
+    }finally{[IO.File]::Delete($temporary)}
 }
 Export-ModuleMember -Function 'Write-WorkspaceJson'

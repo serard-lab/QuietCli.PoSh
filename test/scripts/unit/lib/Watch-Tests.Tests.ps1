@@ -70,7 +70,8 @@ foreach ($directory in $Directories.Split('|')) {
         if ($null -ne $current) { $frames[$current].Add($line) }
     }
     function Get-Frame([string]$Name) { @($frames[$Name] | Where-Object { $_ -ne '' }) }
-    function Format-Padded([string]$Text, [int]$Width = 110) { $Text + (' ' * ($Width - $Text.Length)) }
+    # A line longer than the frame (a deep TestDrive path) is clipped to one column less, followed by an ellipsis.
+    function Format-Padded([string]$Text, [int]$Width = 110) { if ($Text.Length -gt $Width) { $Text.Substring(0, $Width - 1) + '…' } else { $Text + (' ' * ($Width - $Text.Length)) } }
     function Format-Row([string[]]$Cells, [switch]$Data) {
         $widths = @(50, 12, 10, 12, 8, 8)
         $formatted = for ($i = 0; $i -lt 6; $i++) { if ($Data -and $i -ge 2) { $Cells[$i].PadLeft($widths[$i]) } else { $Cells[$i].PadRight($widths[$i]) } }

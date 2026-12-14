@@ -17,7 +17,9 @@ Describe 'Read-QuietEnvText' {
 
     It 'strips a BOM and normalizes CR and CRLF line endings by default' {
         $path = & $script:newFile ("`u{FEFF}A=1`r`nB=2`rC=3`n")
-        (& $envModule { param($p) Read-QuietEnvText $p } $path) | Should -BeExactly "A=1`nB=2`nC=3`n"
+        $text = & $envModule { param($p) Read-QuietEnvText $p } $path
+        # Culture-aware -ceq ignores U+FEFF, so only an ordinal comparison proves the mark is gone.
+        [string]::Equals($text, "A=1`nB=2`nC=3`n", [StringComparison]::Ordinal) | Should -BeTrue
     }
 
     It 'keeps the BOM and original line endings with -Raw' {
@@ -223,5 +225,133 @@ Describe 'dotenv round trips' {
         (& $envModule { param($p) Set-QuietEnvValue $p 'KEY' 'same' -Confirm:$false } $path).Changed | Should -BeTrue
         [IO.File]::ReadAllBytes($path)[0] | Should -Not -Be 0xEF
         [IO.File]::ReadAllText($path) | Should -BeExactly "KEY=`"same`"`nOTHER=retained`n"
+    }
+}
+
+Describe 'dotenv edits at their boundaries' {
+    BeforeAll {
+        $script:set = { param($p,$k,$v) & $envModule { param($p,$k,$v) Set-QuietEnvValue -Path $p -Key $k -Value $v -Confirm:$false } $p $k $v }
+        $script:transcribe = {
+            param([scriptblock]$Action)
+            $transcript = [IO.Path]::Combine($TestDrive,[guid]::NewGuid().ToString('N')+'.txt')
+            $null = Start-Transcript -LiteralPath $transcript
+            try { $null = & $Action } finally { $null = Stop-Transcript }
+            ([IO.File]::ReadAllText($transcript)) -replace '\s+',' '
+        }
+    }
+
+    It 'reads only whole assignments of the key, not a longer name ending with it' {
+        $path = & $script:newFile "MY_KEY=1`n# KEY=0`nKEY=2`n"
+        (& $envModule { param($p) Get-QuietEnvValue $p 'KEY' } $path) | Should -BeExactly '2'
+    }
+
+    It 'leaves keys that only contain or extend the written key untouched' {
+        $path = & $script:newFile "MY_KEY=1`nKEYS=3`n"
+        $null = & $script:set $path 'KEY' 'v'
+        [IO.File]::ReadAllText($path) | Should -BeExactly "MY_KEY=1`nKEYS=3`nKEY=`"v`"`n"
+    }
+
+    It 'rejects a value whose first character is <Name>' -ForEach @(
+        @{ Name = 'a line feed'; Value = "`nX" }
+        @{ Name = 'a carriage return'; Value = "`rX" }
+        @{ Name = 'NUL'; Value = "`0X" }
+    ) {
+        $path = & $script:newFile "KEEP=1`n"
+        { & $script:set $path 'KEY' $Value } | Should -Throw '*EnvValueMustBeSingleLine*'
+        [IO.File]::ReadAllText($path) | Should -BeExactly "KEEP=1`n"
+    }
+
+    It 'writes a single assignment into an existing empty file' {
+        $path = & $script:newFile ''
+        $null = & $script:set $path 'K' 'v'
+        [IO.File]::ReadAllText($path) | Should -BeExactly "K=`"v`"`n"
+    }
+
+    It 'keeps a last line that had no line feed' {
+        $path = & $script:newFile 'A=1'
+        $null = & $script:set $path 'B' 'v'
+        [IO.File]::ReadAllText($path) | Should -BeExactly "A=1`nB=`"v`"`n"
+    }
+
+    It 'writes exactly one MiB and refuses one byte more' {
+        # K="<value>" and its line feed add five bytes to the value.
+        $path = [IO.Path]::Combine($TestDrive,'limit-'+[guid]::NewGuid().ToString('N')+'.env')
+        $null = & $script:set $path 'K' ('x' * 1048571)
+        ([IO.FileInfo]::new($path)).Length | Should -Be 1048576
+        $over = [IO.Path]::Combine($TestDrive,'over-'+[guid]::NewGuid().ToString('N')+'.env')
+        { & $script:set $over 'K' ('x' * 1048572) } | Should -Throw '*EnvFileSizeLimit*'
+        [IO.File]::Exists($over) | Should -BeFalse
+    }
+
+    It 'refuses a value that is not valid UTF-16 before writing' {
+        $path = & $script:newFile "KEEP=1`n"
+        { & $script:set $path 'KEY' ('a' + [char]0xD800 + 'b') } | Should -Throw
+        [IO.File]::ReadAllText($path) | Should -BeExactly "KEEP=1`n"
+    }
+
+    It 'describes an unchanged key without writing' {
+        $path = & $script:newFile "KEY=`"same`"`n"
+        $result = & $script:set $path 'KEY' 'same'
+        $result.Changed | Should -BeExactly $false
+        $result.Key | Should -BeExactly 'KEY'
+        $result.Path | Should -BeExactly $path
+    }
+
+    It 'names the file and the key in its WhatIf message' {
+        $path = & $script:newFile "KEY=`"old`"`n"
+        & $script:transcribe { & $envModule { param($p) Set-QuietEnvValue -Path $p -Key 'KEY' -Value 'new' -WhatIf } $path } |
+            Should -BeLike ('*What if: Performing the operation "Set dotenv key KEY" on target "'+$path+'"*')
+    }
+
+    It 'writes through one temporary sibling named <file>.<32 hex>.tmp' {
+        $directory = [IO.Path]::Combine($TestDrive,'watch-'+[guid]::NewGuid().ToString('N'))
+        [void][IO.Directory]::CreateDirectory($directory)
+        $path = [IO.Path]::Combine($directory,'settings.env')
+        $watcher = [IO.FileSystemWatcher]::new($directory)
+        $source = 'env-'+[guid]::NewGuid().ToString('N')
+        $null = Register-ObjectEvent -InputObject $watcher -EventName Created -SourceIdentifier $source
+        $watcher.EnableRaisingEvents = $true
+        $created = [Collections.Generic.List[string]]::new()
+        try {
+            $null = & $script:set $path 'KEY' 'v'
+            while ($raised = Wait-Event -SourceIdentifier $source -Timeout 2) { $created.Add($raised.SourceEventArgs.Name); Remove-Event -EventIdentifier $raised.EventIdentifier }
+        } finally { Unregister-Event -SourceIdentifier $source; $watcher.Dispose() }
+        @($created | Where-Object { $_ -cne 'settings.env' }) | Should -HaveCount 1
+        @($created | Where-Object { $_ -cne 'settings.env' })[0] | Should -Match '\Asettings\.env\.[0-9a-f]{32}\.tmp\z'
+        @([IO.Directory]::GetFiles($directory) | ForEach-Object { [IO.Path]::GetFileName($_) }) | Should -Be @('settings.env')
+    }
+
+    It 'removes its temporary file when the destination cannot be created' {
+        $directory = [IO.Path]::Combine($TestDrive,'blocked-'+[guid]::NewGuid().ToString('N'))
+        $path = [IO.Path]::Combine($directory,'settings.env')
+        [void][IO.Directory]::CreateDirectory($path)
+        { & $script:set $path 'KEY' 'v' } | Should -Throw
+        @([IO.Directory]::GetFiles($directory)) | Should -HaveCount 0
+    }
+
+    It 'refuses to write through a symbolic link' {
+        $directory = [IO.Path]::Combine($TestDrive,'link-'+[guid]::NewGuid().ToString('N'))
+        [void][IO.Directory]::CreateDirectory($directory)
+        $target = [IO.Path]::Combine($directory,'target.env')
+        [IO.File]::WriteAllText($target,"KEY=`"old`"`n")
+        $link = [IO.Path]::Combine($directory,'link.env')
+        try { $null = [IO.File]::CreateSymbolicLink($link,$target) } catch {
+            Set-ItResult -Skipped -Because ('this account cannot create symbolic links: '+$_.Exception.Message)
+            return
+        }
+        { & $script:set $link 'KEY' 'new' } | Should -Throw '*EnvFileWriteLinkRejected*'
+        [IO.File]::ReadAllText($target) | Should -BeExactly "KEY=`"old`"`n"
+    }
+
+    It 'refuses a directory link in place of the file' -Skip:(!$IsWindows) {
+        # A junction needs no privilege on Windows, unlike a file symbolic link.
+        $directory = [IO.Path]::Combine($TestDrive,'junction-'+[guid]::NewGuid().ToString('N'))
+        $target = [IO.Path]::Combine($directory,'target')
+        [void][IO.Directory]::CreateDirectory($target)
+        $link = [IO.Path]::Combine($directory,'link.env')
+        $null = New-Item -ItemType Junction -Path $link -Target $target
+        { & $script:set $link 'KEY' 'new' } | Should -Throw '*EnvFileWriteLinkRejected*'
+        @([IO.Directory]::GetFileSystemEntries($target)).Count | Should -Be 0
+        @([IO.Directory]::GetFileSystemEntries($directory) | Sort-Object) | Should -Be @($link,$target)
     }
 }

@@ -39,6 +39,8 @@ WhatIf on orchestration returns before HTTP/import/writes; PlanOnly queries but 
 
 `scripts/lib/PowerShellReleases.psm1:1` separates transport, native package inventory, pure policy and writes. Offline tests cover malformed evidence, independent matrix cross-products, preserved pins, explicit lag, no-effect previews and guard mutants. Live inventory confirms resource availability; local GA execution and hosted cross-platform qualification remain separate evidence. No absent preview hash or musl ARM64 archive is fabricated.
 
+`Update-QuietPowerShellCiLock` (:158) encodes each lock as UTF-8 without BOM with LF endings, writes a unique `<lock>.tmp-<32 hex>` sibling, moves it over the target and always deletes the temporary file afterwards (:183), including when the move fails. The `PowerShellReleases` mutation target (Break 100) documents its equivalents: the decoding-only BOM flag and dispose-only blocks of the Alpine reader, and boundary comparisons whose equality case cannot occur because a preview or rc version always carries a prerelease label.
+
 These assertions live in `test/scripts/unit/lib/PowerShellReleases.Tests.ps1`, which also checks that a generated host lock is accepted by [`Get-GitHubCiWindowsMatrix`](GitHubCi.md) with preview still opt-in. They moved there from the former Core.Tests case `CI requires GA native hosts and explicitly optional next-version preview`.
 
 ## Line endings

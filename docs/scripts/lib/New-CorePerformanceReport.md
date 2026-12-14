@@ -22,7 +22,7 @@ EvidenceRoot contains a bundle or downloaded bundle directories. Revision must m
 
 Rechecks referenced literal-path files and SHA-256, rejects duplicate environment identities and reports missing/modified evidence. A matching count alone cannot establish distinct complete environments. Failed functional runs can still produce readable partial output; absent Core profiles are shown as Missing (phase not reached), then the step fails qualification.
 
-Outputs are `PERFORMANCES_RESULTS.html`, `.md` and `.json`, plus an updated/new checksum/provenance manifest. HTML uses installed ConvertFrom-Markdown, embedded CSS/UTF-8 and a restrictive content-security policy, without external scripts/styles/network. Download `quietcli-performance-results-<revision>` and open the HTML locally; raw traces stay in per-environment bundles.
+Outputs are `PERFORMANCES_RESULTS.html`, `.md` and `.json`, plus an updated/new checksum/provenance manifest. HTML uses installed ConvertFrom-Markdown, embedded CSS/UTF-8 and a restrictive content-security policy, without external scripts/styles/network. Download `serard-lab-quietcli-performance-results-<revision>` and open the HTML locally; raw traces stay in per-environment bundles.
 
 Reports include up to 50 source-line hotspots per environment and collector PID, trace/speedscope, size and hash provenance. Frame-name counts are not CPU percentages; overlapping wall durations are not additive CPU categories. Allocations are cumulative managed allocations, not retained memory. Instrumented passes remain separate from ordinary timing samples.
 
@@ -39,7 +39,7 @@ The **runtime note** below the matrix names each PowerShell/CLR group and its RI
 
 ## Dependencies and side effects
 
-Loads Common, PerformanceStatistics, PerformanceWorkloads and PerformanceCharts, and reads local JSON/files/hashes. Creates report output and writes all three formats before throwing PerformanceReportEvidenceIncomplete for gaps. It may extend a colocated evidence manifest. No native process, network, Git operation or publication occurs. WhatIf writes nothing.
+Loads TextLines, Common, PerformanceStatistics, PerformanceWorkloads and PerformanceCharts, and reads local JSON/files/hashes. Creates report output and writes all three formats before throwing PerformanceReportEvidenceIncomplete for gaps. It may extend a colocated evidence manifest. No native process, network, Git operation or publication occurs. WhatIf writes nothing.
 
 ## Critical review and verdict
 
@@ -56,11 +56,26 @@ Loads Common, PerformanceStatistics, PerformanceWorkloads and PerformanceCharts,
   - a Git-only scope without charts;
   - a non-finite value recorded as a gap, and a missing workload shown as a dashed box;
   - `-WhatIf`.
+- The same file pins the exact output of three reviewed renders (complete, Git-only, incomplete) by SHA-256 of the Markdown and JSON, with the `Generated` line normalized. A deliberate change of the report updates these digests in the same change, after the new output has been reviewed; an unexplained digest change is a regression.
+- `Report formatting helpers` and `Performance evidence reading` test the private functions directly (cells, numbers, median, p95, ranges, manifest reading, foreign/altered/missing evidence, guest preference, host-mode fallbacks, duplicates and failures, Core requirements, line-evidence gaps, the 50-hotspot limit, manifest update or creation, and the returned object).
 - `Evidence.Tests.ps1` `Test-QuietMatrixHtmlEvidence` covers the ten-environment matrix and the legacy single-speedscope layout.
+- Mutation target `CorePerformanceReport` in `test/scripts/mutation.targets.psd1` covers the wrapper and every private function with `Break = 100`.
+- The first `Describe` of the unit tests checks the written records directly, with `Write-WorkspaceJson` replaced by a double. A mutant that puts a script block in a record would otherwise reach `ConvertTo-Json -Depth 32`, whose expansion of a script block does not finish within the mutant deadline. The expensive synthetic render runs in the next `Describe`, which the mutation runner's bail mode skips once a test has failed.
 
+## Structure
 
+The exported wrapper only orchestrates. Private functions carry one responsibility each:
 
+| Function | Responsibility |
+|---|---|
+| `ConvertTo-QuietReportCell`, `Format-QuietReportRow`, `Format-QuietReportNumber`, `Get-QuietReportMedian`, `Format-QuietReportP95`, `Format-QuietReportRange` | Markdown cell escaping and number formatting |
+| `Get-QuietPerformanceManifestFiles`, `New-QuietPerformanceEvidence`, `Select-QuietPerformanceSummaryEntries`, `Add-QuietPerformanceManifest` | Bundle discovery and integrity checks of one evidence manifest |
+| `Get-QuietPerformanceHostMode`, `New-QuietPerformanceRow` | One matrix row per environment |
+| `Add-QuietPerformanceScenarioLines`, `Add-QuietPerformanceProfiling`, `Add-QuietPerformanceWorkloads`, `Add-QuietPerformanceSummary` | Reading one summary: scenarios, profiling, workloads and Core requirements |
+| `Add-QuietReportChart`, `Add-QuietReportWorkloadSections`, `New-QuietPerformanceReportDocument` | Markdown/HTML report body |
+| `Get-QuietPerformanceHtmlHead`, `Write-QuietPerformanceReportFiles`, `Write-QuietPerformanceReportManifest` | Writing the three outputs and the checksum manifest |
 
+The JSON report and manifest records use ordered dictionaries, so two renders of the same evidence are byte-identical in every process. A summary without a Core suite (Git-only scope) is not filtered for Core scenarios.
 
 ## Required startup and storage timings
 

@@ -6,10 +6,10 @@ function Test-QuietProtocolSpecification {
     Local monorepo used to resolve the isolated temporary report root.
     #>
     param([string]$WorkspaceRoot)
-    Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/ReportPaths.psm1') -DisableNameChecking -ErrorAction Stop
-    $directory=Join-Path (Get-QuietReportRoot $WorkspaceRoot 'protocol-specification') ([guid]::NewGuid().ToString('N'))
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/ReportPaths.psm1')) -DisableNameChecking -ErrorAction Stop
+    $directory=[IO.Path]::Combine((Get-QuietReportRoot $WorkspaceRoot 'protocol-specification'),[guid]::NewGuid().ToString('N'))
     [void][IO.Directory]::CreateDirectory($directory)
-    $path=Join-Path $directory 'protocol.json'
+    $path=[IO.Path]::Combine($directory,'protocol.json')
     $utf8=[Text.UTF8Encoding]::new($false)
     $verify={
         $random=[Random]::new(73593)
@@ -71,6 +71,6 @@ function Test-QuietProtocolSpecification {
         @{Original=$mutation[0];Replacement=$mutation[1];State='Killed'}
     })
     $evidence=[pscustomobject]@{Seed=73593;Properties=66;MalformedCases=143;Mutations=$outcomes;Directory=$directory}
-    [void][IO.File]::WriteAllTextAsync((Join-Path $directory 'summary.json'),(ConvertTo-Json $evidence -Depth 6).Replace("`r`n","`n"),$utf8).GetAwaiter().GetResult()
+    [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($directory,'summary.json'),(ConvertTo-Json $evidence -Depth 6).Replace("`r`n","`n"),$utf8).GetAwaiter().GetResult()
     $evidence
 }

@@ -41,7 +41,7 @@ Describe 'Get-GitHubCiExecutionMatrix' {
                 [pscustomobject]@{
                     Rid=$rid
                     Platform=$(if($rid.Contains('-musl-')){'alpine'}else{'debian'})
-                    Runner=$(if($rid.EndsWith('arm64')){'ubuntu-24.04-arm'}else{'ubuntu-latest'})
+                    Runner=$(if($rid.EndsWith('arm64')){'ubuntu-24.04-arm'}else{'ubuntu-26.04'})
                     Reference=$(if($WithReferences){'ghcr.io/frenchexdev2/quietcli2-ci-'+$rid+'@sha256:'+('a'*64)})
                 }
             }
@@ -74,7 +74,7 @@ Describe 'Get-GitHubCiExecutionMatrix' {
         @{Label='an unsupported target';Change={param($i) $i[1].Rid='linux-x86';$i};Error='GitHubCiMatrixTargetMissing'}
         @{Label='a target in another case';Change={param($i) $i[1].Rid='Linux-x64';$i};Error='GitHubCiMatrixTargetMissing'}
         @{Label='a wrong platform';Change={param($i) $i[1].Platform='alpine';$i};Error='GitHubCiNativeRunnerMismatch'}
-        @{Label='an emulated runner';Change={param($i) $i[3].Runner='ubuntu-latest';$i};Error='GitHubCiNativeRunnerMismatch'}
+        @{Label='an emulated runner';Change={param($i) $i[3].Runner='ubuntu-26.04';$i};Error='GitHubCiNativeRunnerMismatch'}
         @{Label='a mutable image tag';Change={param($i) $i[1].Reference='ghcr.io/frenchexdev2/quietcli2-ci-linux-x64:latest';$i};Error='GitHubCiMutableImageRejected'}
         @{Label='a foreign registry';Change={param($i) $i[1].Reference='docker.io/frenchexdev2/quietcli2-ci-x@sha256:'+('a'*64);$i};Error='GitHubCiMutableImageRejected'}
         @{Label='an uppercase digest';Change={param($i) $i[1].Reference='ghcr.io/frenchexdev2/quietcli2-ci-x@sha256:'+('A'*64);$i};Error='GitHubCiMutableImageRejected'}
@@ -122,7 +122,7 @@ Describe 'Get-GitHubCiWindowsMatrix' {
 
     It 'selects both stable hosting modes on native x64 and ARM64' {
         $matrix=Get-GitHubCiWindowsMatrix -HostLock $lock
-        @($matrix.Matrix.include|ForEach-Object {$_.rid+'/'+$_.mode+'/'+$_.image})|Should -Be @('win-x64/Process/windows-latest','win-x64/InProcess/windows-latest','win-arm64/Process/windows-11-arm','win-arm64/InProcess/windows-11-arm')
+        @($matrix.Matrix.include|ForEach-Object {$_.rid+'/'+$_.mode+'/'+$_.image})|Should -Be @('win-x64/Process/windows-2025','win-x64/InProcess/windows-2025','win-arm64/Process/windows-11-arm','win-arm64/InProcess/windows-11-arm')
         $matrix.WindowsTargets|Should -Be 4
         $matrix.ExpectedReports|Should -Be 8
         $matrix.PreviewRequested|Should -BeFalse
@@ -172,5 +172,33 @@ Describe 'Get-GitHubCiWindowsMatrix' {
     ) {
         & $Change $lock
         {Get-GitHubCiWindowsMatrix -HostLock $lock -IncludePreview $Preview}|Should -Throw -ExpectedMessage $Error
+    }
+}
+
+Describe 'Get-GitHubCiLinuxMatrix' {
+    BeforeAll {
+        $expected='{"include":[{"platform":"debian","rid":"linux-x64","runner":"ubuntu-26.04"},{"platform":"alpine","rid":"linux-musl-x64","runner":"ubuntu-26.04"},{"platform":"debian","rid":"linux-arm64","runner":"ubuntu-24.04-arm"},{"platform":"alpine","rid":"linux-musl-arm64","runner":"ubuntu-24.04-arm"}]}'
+    }
+
+    It 'names the four native targets with their platform and reviewed runner, in a fixed order' {
+        Get-GitHubCiLinuxMatrix|ConvertTo-Json -Depth 4 -Compress|Should -BeExactly $expected
+    }
+
+    It 'returns a matrix of its own on every call' {
+        $first=Get-GitHubCiLinuxMatrix
+        $first.include[0].runner='changed'
+        $first.include=@()
+        Get-GitHubCiLinuxMatrix|ConvertTo-Json -Depth 4 -Compress|Should -BeExactly $expected
+    }
+
+    It 'gives the execution matrix the platform and the runner of each target' {
+        $images=@((Get-GitHubCiLinuxMatrix).include|ForEach-Object {[pscustomobject]@{Rid=$_.rid;Platform=$_.platform;Runner=$_.runner;Reference=$null}})
+        $matrix=Get-GitHubCiExecutionMatrix -Images $images
+        (@($matrix.Fallback.include|ForEach-Object {$_.platform+'/'+$_.rid+'@'+$_.runner}|Sort-Object -CaseSensitive) -join ',')|Should -BeExactly 'alpine/linux-musl-arm64@ubuntu-24.04-arm,alpine/linux-musl-x64@ubuntu-26.04,debian/linux-arm64@ubuntu-24.04-arm,debian/linux-x64@ubuntu-26.04'
+        foreach($index in 0..3){
+            $changed=@($images|ForEach-Object {[pscustomobject]@{Rid=$_.Rid;Platform=$_.Platform;Runner=$_.Runner;Reference=$null}})
+            $changed[$index].Runner='ubuntu-26.04-other'
+            {Get-GitHubCiExecutionMatrix -Images $changed}|Should -Throw -ExpectedMessage 'GitHubCiNativeRunnerMismatch'
+        }
     }
 }

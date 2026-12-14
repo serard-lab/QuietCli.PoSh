@@ -12,7 +12,7 @@ Reuses an existing All qualification only within the same GitHub run, attempt an
 
 ## Usage
 
-The publication workflow downloads `quietcli2-qualification-gate` from the current run, then supplies `ReceiptPath`, `Revision`, `RunId`, `RunAttempt` and `OutputPath`. Manual releases without an existing receipt still execute the full qualification workflow.
+The publication workflow downloads `serard-lab-quietcli-qualification-gate` from the current run, then supplies `ReceiptPath`, `Revision`, `RunId`, `RunAttempt` and `OutputPath`. Manual releases without an existing receipt still execute the full qualification workflow.
 
 ## Dependencies
 

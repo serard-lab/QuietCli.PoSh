@@ -15,8 +15,8 @@ function Invoke-QuietToolingTests {
     $toolingRoot=$PSScriptRoot
     & (Get-Module FrenchExDev2.QuietCli.Core.Tests.PoSh) {
         param($WorkspaceRoot,$OnProgress,$RunDirectory,$toolingRoot)
-        $coreTestsRoot=Join-Path $WorkspaceRoot 'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh'
-        $fixture=Join-Path $coreTestsRoot 'lib/fixture/QuietCli.Fixture.dll'
+        $coreTestsRoot=[IO.Path]::Combine($WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh')
+        $fixture=[IO.Path]::Combine($coreTestsRoot,'lib/fixture/QuietCli.Fixture.dll')
         $dotnet=(Get-Command dotnet -CommandType Application|Select-Object -First 1).Source
         $performance=[Collections.Generic.List[object]]::new()
         $galleryEvidence=[Collections.Generic.List[object]]::new()
@@ -39,7 +39,7 @@ function Invoke-QuietToolingTests {
         $cases['CI evidence preserves binary traces and rejects tampered mandatory profiles']={$performance.Add((Test-QuietEvidenceBundle -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory))}
         $cases['development workstation host properties and installer policy mutations']={Test-QuietDevelopmentWorkstation -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory}
         $cases['Gallery previews preserve source identities, Core-only packages and offline publication boundaries']={
-        . (Join-Path $coreTestsRoot 'GalleryPreview.Tests.ps1')
+        . ([IO.Path]::Combine($coreTestsRoot,'GalleryPreview.Tests.ps1'))
         $previewSummary=Invoke-QuietGalleryPreviewTests -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory
         if($previewSummary.Failed){throw ($previewSummary.Cases|Where-Object State -EQ Failed|ConvertTo-Json -Depth 5 -Compress)}
     }
@@ -60,24 +60,24 @@ function Invoke-QuietToolingTests {
         $cases['automation resource and script review gates inspect the prepared index']={Test-QuietResourceCommitChecks -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory}
         $cases['automation commit pipeline checks staged workflow and preview contracts']={Test-QuietAutomationCommitChecks -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory}
         $cases['native mutation refuses a mismatched guest before invoking a compiler']={
-        $directory=Join-Path $WorkspaceRoot ('artifacts/mutation-platform-tests/'+[guid]::NewGuid().ToString('N'))
+        $directory=[IO.Path]::Combine($WorkspaceRoot,'artifacts/mutation-platform-tests/'+[guid]::NewGuid().ToString('N'))
         [void][IO.Directory]::CreateDirectory($directory)
         $actual=[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier
         $wrong=if($actual -ceq 'linux-arm64'){'linux-x64'}else{'linux-arm64'}
-        $script=Join-Path $WorkspaceRoot 'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/native-tests/Invoke-PtyMutation.ps1'
-        Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/Ci.Process.psm1') -DisableNameChecking -ErrorAction Stop
-        $r=Invoke-CiProcess -FilePath pwsh -ArgumentList @('-File',$script,'-WorkspaceRoot',$WorkspaceRoot,'-RunDirectory',$directory,'-CompilerPath','missing-compiler-must-not-run','-ExpectedRuntimeIdentifier',$wrong,'-Worker') -TimeoutSeconds 60 -OnOutput {param($e,$s)}
+        $script=[IO.Path]::Combine($WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/native-tests/Invoke-PtyMutation.ps1')
+        Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/Ci.Process.psm1')) -DisableNameChecking -ErrorAction Stop
+        $r=Invoke-CiProcess -FilePath pwsh -ArgumentList @('-NoProfile','-File',$script,'-WorkspaceRoot',$WorkspaceRoot,'-RunDirectory',$directory,'-CompilerPath','missing-compiler-must-not-run','-ExpectedRuntimeIdentifier',$wrong,'-Worker') -TimeoutSeconds 60 -OnOutput {param($e,$s)}
         Assert-QuietEqual $r.Outcome Failed
-        $summary=Get-Content (Join-Path $directory 'summary.json') -Raw -Encoding utf8|ConvertFrom-Json
+        $summary=Get-Content ([IO.Path]::Combine($directory,'summary.json')) -Raw -Encoding utf8|ConvertFrom-Json
         if($summary.State.Error -notlike '*NativeMutationRuntimeMismatch*'){throw 'Wrong guest was not rejected before compiler discovery'}
         Assert-QuietEqual $summary.Mutation.Selected 0
-        Assert-QuietEqual (Test-Path (Join-Path $directory 'inputs.json')) $false
+        Assert-QuietEqual (Test-Path ([IO.Path]::Combine($directory,'inputs.json'))) $false
     }
         $cases['GitHub CI excludes native TTY campaigns and has no dangling job dependencies']={
         $productWorkflow=$null;$toolingWorkflow=$null
-        $null=[Reflection.Assembly]::LoadFrom((Join-Path $WorkspaceRoot 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/yaml/YamlDotNet.dll'))
+        $null=[Reflection.Assembly]::LoadFrom([IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/yaml/YamlDotNet.dll'))
         $parser=[YamlDotNet.Serialization.DeserializerBuilder]::new().Build()
-        foreach($file in Get-ChildItem -LiteralPath (Join-Path $WorkspaceRoot '.github/workflows') -Filter '*.yml'){
+        foreach($file in Get-ChildItem -LiteralPath ([IO.Path]::Combine($WorkspaceRoot,'.github/workflows')) -Filter '*.yml'){
             $reader=[IO.StringReader]::new([IO.File]::ReadAllTextAsync($file.FullName,[Text.Encoding]::UTF8).GetAwaiter().GetResult())
             try{$workflow=$parser.Deserialize($reader,[object])}finally{$reader.Dispose()}
             $jobs=$workflow['jobs']
@@ -126,7 +126,7 @@ function Invoke-QuietToolingTests {
                     $rejected=$false;try{& $assertAggregationScope $damaged}catch{$rejected=$true}
                     if(!$rejected){throw 'PerformanceAggregationGuardMutantSurvived'}
                 }
-                Write-WorkspaceJson (Join-Path $RunDirectory 'ci-performance-aggregation-scope.json') @{ScopeProperties=80;GuardMutantsRejected=4;CachePreparationProducesQualification=$false}
+                Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'ci-performance-aggregation-scope.json')) @{ScopeProperties=80;GuardMutantsRejected=4;CachePreparationProducesQualification=$false}
                 foreach($name in @('windows','linux-result')){
                     $runs=@($jobs[$name]['steps']|ForEach-Object {[string]$_['run']}) -join "`n"
                     if($runs.Contains('if($env:QUIETCLI_SUITE -ne ''Git'')')){throw ('UnconditionalProfiling: '+$name)}
@@ -142,15 +142,15 @@ function Invoke-QuietToolingTests {
         . ([IO.Path]::Combine($toolingRoot,'PowerShellSources.Tests.ps1'))
         $policy=Test-QuietPowerShellSourcePolicy -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory
         Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'powershell-sources-campaign.json')) $policy
-        Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/Common.psm1') -DisableNameChecking -ErrorAction Stop
-        $paths=@(Get-QuietSourceFiles $WorkspaceRoot|ForEach-Object {Join-Path $WorkspaceRoot $_.Path})
+        Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/Common.psm1')) -DisableNameChecking -ErrorAction Stop
+        $paths=@(Get-QuietSourceFiles $WorkspaceRoot|ForEach-Object {[IO.Path]::Combine($WorkspaceRoot,$_.Path)})
         foreach($path in $paths){
             $bytes=[IO.File]::ReadAllBytesAsync($path).GetAwaiter().GetResult()
             if([Array]::IndexOf($bytes,[byte]0) -ge 0){continue}
             try{$text=[Text.UTF8Encoding]::new($false,$true).GetString($bytes)}catch{continue}
             if($text.Contains("`r")){throw ('RepositoryTextMustUseLF: '+[IO.Path]::GetRelativePath($WorkspaceRoot,$path))}
         }
-        $jsonPath=Join-Path $WorkspaceRoot ('artifacts/lf-writer/'+[guid]::NewGuid().ToString('N')+'.json')
+        $jsonPath=[IO.Path]::Combine($WorkspaceRoot,'artifacts/lf-writer/'+[guid]::NewGuid().ToString('N')+'.json')
         [void][IO.Directory]::CreateDirectory((Split-Path $jsonPath -Parent))
         $random=[Random]::new(72055)
         foreach($iteration in 1..64){
@@ -162,27 +162,27 @@ function Invoke-QuietToolingTests {
         $null=& ([IO.Path]::Combine($WorkspaceRoot,'scripts/Test-PowerShellSources.ps1')) -WorkspaceRoot $WorkspaceRoot
     }
         $cases['packaged modules verify and import outside source checkouts']={
-        $packageRoot=Join-Path $WorkspaceRoot ('artifacts/package-tests/'+[guid]::NewGuid().ToString('N'))
+        $packageRoot=[IO.Path]::Combine($WorkspaceRoot,'artifacts/package-tests/'+[guid]::NewGuid().ToString('N'))
         $source=Get-QuietWorkspaceIdentity $WorkspaceRoot
         Push-Location -LiteralPath $WorkspaceRoot
-        try{$null=& (Join-Path $WorkspaceRoot 'scripts/New-WorkspacePackage.ps1') -WorkspaceRoot $WorkspaceRoot -OutputDirectory ([IO.Path]::GetRelativePath($WorkspaceRoot,(Join-Path $packageRoot 'packages')))}finally{Pop-Location}
+        try{$null=& ([IO.Path]::Combine($WorkspaceRoot,'scripts/New-WorkspacePackage.ps1')) -WorkspaceRoot $WorkspaceRoot -OutputDirectory ([IO.Path]::GetRelativePath($WorkspaceRoot,[IO.Path]::Combine($packageRoot,'packages')))}finally{Pop-Location}
         foreach($project in $source.Projects){
-            $manifest=Get-Content -LiteralPath (Join-Path $packageRoot ('packages/'+$project.Name+'.manifest.json')) -Raw -Encoding utf8|ConvertFrom-Json
+            $manifest=Get-Content -LiteralPath ([IO.Path]::Combine($packageRoot,'packages/'+$project.Name+'.manifest.json')) -Raw -Encoding utf8|ConvertFrom-Json
             Assert-QuietEqual $manifest.Revision $source.Repository.Revision 'Package source revision'
             Assert-QuietEqual $manifest.Tree $source.Repository.Tree 'Package committed tree'
             Assert-QuietEqual $manifest.Dirty $source.Repository.Dirty 'Package dirty-state evidence'
             Assert-QuietEqual $manifest.SourceSHA256 $project.SourceSHA256 'Package actual project source bytes'
         }
-        if(Test-Path -LiteralPath (Join-Path $WorkspaceRoot 'repositories.lock.json')){throw 'PackagingGeneratedInternalSourceLock'}
-        $verify=Join-Path $WorkspaceRoot 'scripts/Verify-Distribution.ps1'
-        $r=quiet -AsObject -Role Infrastructure -WorkingDirectory $WorkspaceRoot -Data ([Text.StringBuilder]::new()) -Output {param($e,$r)if($e.Stream -eq 'stdout'){[void]$r.Data.Append($e.Text)}} -Complete {param($r)$r.Data.ToString()|ConvertFrom-Json} pwsh -File $verify -PackageDirectory ([IO.Path]::GetRelativePath($WorkspaceRoot,(Join-Path $packageRoot 'packages'))) -ExtractionDirectory ([IO.Path]::GetRelativePath($WorkspaceRoot,(Join-Path $packageRoot 'extracted'))) -TestImport
+        if(Test-Path -LiteralPath ([IO.Path]::Combine($WorkspaceRoot,'repositories.lock.json'))){throw 'PackagingGeneratedInternalSourceLock'}
+        $verify=[IO.Path]::Combine($WorkspaceRoot,'scripts/Verify-Distribution.ps1')
+        $r=quiet -AsObject -Role Infrastructure -WorkingDirectory $WorkspaceRoot -Data ([Text.StringBuilder]::new()) -Output {param($e,$r)if($e.Stream -eq 'stdout'){[void]$r.Data.Append($e.Text)}} -Complete {param($r)$r.Data.ToString()|ConvertFrom-Json} pwsh -NoProfile -File $verify -PackageDirectory ([IO.Path]::GetRelativePath($WorkspaceRoot,[IO.Path]::Combine($packageRoot,'packages'))) -ExtractionDirectory ([IO.Path]::GetRelativePath($WorkspaceRoot,[IO.Path]::Combine($packageRoot,'extracted'))) -TestImport
         Assert-QuietEqual $r.Outcome Success ('Package verifier: '+($r.Error|ConvertTo-Json -Compress))
         Assert-QuietEqual $r.Data.Verified $true
         Assert-QuietEqual ($r.Data.ImportedModules -join ',') (@(Get-QuietWorkspaceProjects $WorkspaceRoot | Where-Object {!$_.IsTest} | ForEach-Object Name) -join ',')
         if($r.Data.Handlers -lt 1){throw 'PackageBusinessHandlersMissing'}
     }
     $cases['local launcher imports exact business companions and restores their lifecycle']={
-        $probe=Join-Path $RunDirectory 'launcher-companions.ps1'
+        $probe=[IO.Path]::Combine($RunDirectory,'launcher-companions.ps1')
         $source=@'
 param([string]$LauncherPath)
 $ErrorActionPreference='Stop'
@@ -202,7 +202,7 @@ if (!$invalidCompanionRejected) { throw 'LauncherInvalidCompanionAccepted' }
 
 '@
         [IO.File]::WriteAllText($probe,$source,[Text.UTF8Encoding]::new($false))
-        $r=quiet -AsObject -Output {param($e,$r)} -FilePath (Join-Path $PSHOME $(if($IsWindows){'pwsh.exe'}else{'pwsh'})) -ArgumentList @('-File',$probe,'-LauncherPath',(Join-Path $WorkspaceRoot 'scripts/Invoke-Quiet.ps1'))
+        $r=quiet -AsObject -Output {param($e,$r)} -FilePath ([IO.Path]::Combine($PSHOME,$(if($IsWindows){'pwsh.exe'}else{'pwsh'}))) -ArgumentList @('-NoProfile','-File',$probe,'-LauncherPath',([IO.Path]::Combine($WorkspaceRoot,'scripts/Invoke-Quiet.ps1')))
         Assert-QuietEqual $r.Outcome Success 'Local companion launcher qualification failed'
     }
     $caseMetadata=@{
@@ -248,12 +248,12 @@ if (!$invalidCompanionRejected) { throw 'LauncherInvalidCompanionAccepted' }
         if($casePattern -and $entry.Key -notlike $casePattern){$skipped++;continue}
         $selected.Add($entry.Key)
     }
-    $policy=Get-QuietTestExecutionPolicy -ManifestPath (Join-Path $toolingRoot 'FrenchExDev2.QuietCli.Tooling.Tests.PoSh.psd1') -CaseNames @($cases.Keys)
+    $policy=Get-QuietTestExecutionPolicy -ManifestPath ([IO.Path]::Combine($toolingRoot,'FrenchExDev2.QuietCli.Tooling.Tests.PoSh.psd1')) -CaseNames @($cases.Keys)
     $budget=1
     if($env:QUIETCLI_TEST_MAX_CONCURRENCY -and (![int]::TryParse($env:QUIETCLI_TEST_MAX_CONCURRENCY,[ref]$budget) -or $budget -lt 1 -or $budget -gt 32)){throw 'TestMaxConcurrencyInvalid'}
     $caseWorker=$env:QUIETCLI_TEST_CASE_WORKER -ceq '1'
     $plan=Get-QuietTestExecutionPlan -CaseNames $selected.ToArray() -Policy $policy -MaxConcurrency $budget
-    Write-WorkspaceJson (Join-Path $RunDirectory 'tooling-execution-plan.json') $plan
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'tooling-execution-plan.json')) $plan
     $batches=[Collections.Generic.List[object]]::new()
     foreach($stage in $plan.Stages){
         if($stoppedAt){$skipped+=$stage.Cases.Count;continue}

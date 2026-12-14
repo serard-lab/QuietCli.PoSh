@@ -15,9 +15,9 @@ function Get-QuietGitAttributionCases {
     $cases['attribution blame preserves quoted Unicode paths content CR and uncommitted line IDs']={
         $path=& $factory $RootDirectory $Environment
         $name='é quoted name.txt'
-        [void][IO.File]::WriteAllTextAsync((Join-Path $path $name),"first`nsecond é`r`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+        [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($path,$name),"first`nsecond é`r`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
         & $prepare $path @('add','--',$name) $Environment;& $prepare $path @('commit','-m','attribution content') $Environment
-        [void][IO.File]::AppendAllTextAsync((Join-Path $path $name),"local`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+        [void][IO.File]::AppendAllTextAsync([IO.Path]::Combine($path,$name),"local`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
         $r=quiet -AsObject -ReadBlockBytes 1024 -WorkingDirectory $path -Environment $Environment git blame -- $name
         & $success $r;& $assert $r.Data.Lines.Count 3
         & $assert $r.Data.Lines[0].Path $name;& $assert $r.Data.Lines[0].Content first
@@ -26,7 +26,7 @@ function Get-QuietGitAttributionCases {
     }.GetNewClosure()
     $cases['attribution annotate shares the parser while preserving selected line ranges']={
         $path=& $factory $RootDirectory $Environment
-        [void][IO.File]::WriteAllTextAsync((Join-Path $path 'file.txt'),"first`nsecond`nthird`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+        [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($path,'file.txt'),"first`nsecond`nthird`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
         & $prepare $path @('commit','-am','three lines') $Environment
         $r=quiet -AsObject -ReadBlockBytes 1024 -WorkingDirectory $path -Environment $Environment git annotate -L '2,2' -- file.txt
         & $success $r;& $assert $r.Data.Command annotate;& $assert $r.Data.Lines.Count 1

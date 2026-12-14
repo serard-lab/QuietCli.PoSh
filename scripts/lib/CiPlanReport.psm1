@@ -34,6 +34,9 @@ function Write-QuietCiPlanReport {
     $lines=[Collections.Generic.List[string]]::new()
     $lines.Add('# QuietCli selective CI');$lines.Add('')
     $lines.Add('Base: '+$Base+'; candidate: '+$Revision+'.');$lines.Add('')
+    if($Plan.PSObject.Properties['Draft'] -and $Plan.Draft){
+        $lines.Add('Draft pull request: no campaign below starts until it is ready for review. This run qualifies nothing.');$lines.Add('')
+    }
     $lines.Add('Full suites: '+(@($Plan.FullSuites) -join ', ')+'.')
     $lines.Add('Smoke suites: '+(@($Plan.SmokeSuites) -join ', ')+'.')
     if($Plan.PSObject.Properties['ToolingScope']){$lines.Add('Tooling: '+$Plan.ToolingScope+'.')}

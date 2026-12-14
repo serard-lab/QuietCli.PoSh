@@ -19,7 +19,7 @@ The [Companions workflow](../.github/workflows/companions-ci.yml) plans product 
 
 ## Profiling reports and manual PR runs
 
-PR scopes declaring Core evidence request collect_performance=true. Core profiling runs across four GA Windows combinations and four Linux containers; explicitly selected next-version Preview adds two Windows combinations. A separate instrumented pass collects PowerShell line profiles and CLR traces outside the ordinary benchmark samples. The `Readable performance evidence for the complete matrix` job verifies the eight production evidence bundles (ten with Preview) and uploads `quietcli-performance-results-<sha>-<suite>`, containing standalone `PERFORMANCES_RESULTS.html`, Markdown, JSON and integrity metadata. Download the artifact from the workflow run's **Artifacts** section and open the HTML locally. Raw profiles remain in the per-environment evidence artifacts. Missing or failed evidence prevents Core qualification; a partial report does not establish a completed matrix.
+PR scopes declaring Core evidence request collect_performance=true. Core profiling runs across four GA Windows combinations and four Linux containers; explicitly selected next-version Preview adds two Windows combinations. A separate instrumented pass collects PowerShell line profiles and CLR traces outside the ordinary benchmark samples. The `Readable performance evidence for the complete matrix` job verifies the eight production evidence bundles (ten with Preview) and uploads `serard-lab-quietcli-performance-results-<sha>-<suite>`, containing standalone `PERFORMANCES_RESULTS.html`, Markdown, JSON and integrity metadata. Download the artifact from the workflow run's **Artifacts** section and open the HTML locally. Raw profiles remain in the per-environment evidence artifacts. Missing or failed evidence prevents Core qualification; a partial report does not establish a completed matrix.
 
 `RunProfiles` and `RunProfilesMutation` qualify the profiling tools themselves, in independent tooling jobs, outside the product timing runners. Mutation uses two matrix shards, each with its own green baseline and at most two isolated workers. Completion requires all 92 source-bound mutants exactly once, all Killed, with matching revision, source hashes, seed and iterations. Each shard alone is partial evidence. The GitHub entry accepts only validated partitions under explicit shard controls and retains Partial=true; complete aggregation remains required. See [the shard execution contract](scripts/Invoke-GitHubCi.md#shard-execution-and-completion). The shard design does not enable or replace Core's selected eight- or ten-target profiling evidence. `collect_performance` controls the matrix pass. Use the [local profiling procedure](README-qualification-local.md#core-performance-evidence-and-profiling) for a focused instrumented workload. Keep profiler instrumentation outside A/A and A/B timing samples to avoid measuring the profiler's overhead as product performance.
 
@@ -75,7 +75,7 @@ The worker resolves the suite through [WorkspaceProjects](../scripts/lib/Workspa
 
 ## Where Windows tests run
 
-Each selected suite has four required native Windows combinations. `run_preview=true` explicitly adds two next-version Preview combinations; the default is false. For **each** of `win-x64` on `windows-latest` and `win-arm64` on `windows-11-arm`, the workflow runs:
+Each selected suite has four required native Windows combinations. `run_preview=true` explicitly adds two next-version Preview combinations; the default is false. For **each** of `win-x64` on `windows-2025` and `win-arm64` on `windows-11-arm`, the workflow runs:
 
 - GA PowerShell 7.7.0 / CLR 11 with `Process`: the engine runs in a separate .NET 11 process.
 - GA PowerShell 7.7.0 / CLR 11 with `InProcess`: the engine uses its .NET 11 build in PowerShell.
@@ -89,8 +89,8 @@ The host CLR, engine hosting mode and compiled test executable framework are sep
 
 Each selected suite has four native Linux targets:
 
-- Debian x64, `linux-x64`, on an `ubuntu-latest` runner.
-- Alpine x64, `linux-musl-x64`, on an `ubuntu-latest` runner.
+- Debian x64, `linux-x64`, on an `ubuntu-26.04` runner.
+- Alpine x64, `linux-musl-x64`, on an `ubuntu-26.04` runner.
 - Debian ARM64, `linux-arm64`, on an `ubuntu-24.04-arm` runner.
 - Alpine ARM64, `linux-musl-arm64`, on an `ubuntu-24.04-arm` runner.
 

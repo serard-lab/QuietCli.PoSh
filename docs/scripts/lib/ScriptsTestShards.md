@@ -1,0 +1,65 @@
+# ScriptsTestShards.psm1
+
+<!-- script-source:begin -->
+Source file: [`lib/ScriptsTestShards.psm1`](../../../scripts/lib/ScriptsTestShards.psm1)
+<!-- script-source:end -->
+
+Plans, runs and merges a parallel [Invoke-ScriptsTests.ps1](../Invoke-ScriptsTests.md) run: one hidden `pwsh` worker per test file, or per part of a long file, at most `ThrottleLimit` at once. A coverage run starts one worker per group of files and merges their coverage. Import defines the functions without running anything.
+
+## Purpose and usage
+
+| Function | Role |
+| --- | --- |
+| `Get-QuietScriptsTestWorkerCount` | Workers for a run: the processor count minus one (at least 1) when `ThrottleLimit` is 0, never more than the files. |
+| `ConvertTo-QuietScriptsTestKey` | A file's path relative to the tests root, with `/`, so durations survive another checkout. |
+| `Read-QuietScriptsTestDurations` | Seconds per file from the newest `durations.json` beside the run (at most `Limit` readable ones; the newest value wins; unreadable, oversized and malformed records are skipped). |
+| `Get-QuietScriptsTestLines` | The start line of each `It` command, read from the syntax tree: the line Pester's `Filter.Line` matches (`$MyInvocation.ScriptLineNumber`), even when `-ForEach` data or a line continuation moves the script block to a later line. None for a syntax error or a body that is not a literal script block. |
+| `Get-QuietScriptsTestShardPlan` | Work items, longest first. Files without a recorded duration lead, largest first. A timed file longer than the target (the recorded total over twice the workers, at least `MinimumSeconds`) is split into parts, its `It` bodies dealt round-robin. `-NoSplit` keeps files whole. |
+| `Get-QuietScriptsCoverageGroups` | The work items of a coverage run: one group of whole files per worker, never more groups than files. The heaviest file goes to the lightest group; of two groups as light, the one with fewer files takes it. A file weighs its recorded duration, or its size at the recorded seconds per byte. `File` names a group by its first file, `Files` lists its files in plan order. |
+| `New-QuietScriptsTestShardRequest` | The request of one item's worker: the run's tools, seed and roots, its file and a Pester `Filter.Line` for a part, without coverage. For a coverage group: its files, the coverage targets of the run, `CoverageCommands` set and no threshold of its own. |
+| `Read-QuietScriptsTestShard` | An item's saved report and JUnit document, or why they cannot be used, and the commands a coverage group saved (`coverage.commands.json`). |
+| `Merge-QuietScriptsTestShardReports` | One report of the shape `ConvertTo-QuietScriptsTestReport` returns, in plan file order. |
+| `Merge-QuietScriptsCoverageGroupReports` | The report of a coverage run: the groups' tests merged as work items, and `Coverage` (`Percent`, `Target`, `Met`, `Analyzed`, `Executed`, `Missed`) computed over the commands that at least one group executed. |
+| `Format-QuietScriptsCoverageSummary` | The one line a coverage run prints: percentage, analyzed commands, target and the first three missed commands. |
+| `Merge-QuietScriptsJUnitDocuments` | One JUnit document: every suite renumbered under a root that sums them. |
+| `Invoke-QuietScriptsTestShards` | Runs the items through `Start-QuietScriptsWorkerProcess` ([ScriptsWorker.psm1](ScriptsWorker.md)), each in `<run>/shards/NNNN`, and calls `OnShard` after each one. Two private adapters wait at most 100 ms for a worker to exit (`Wait-QuietScriptsTestShardExit`) and kill a worker with its process tree (`Stop-QuietScriptsTestShardWorker`). |
+
+The worker started for each item is the ordinary `Invoke-QuietScriptsTestWorker`: it runs Pester once over its file and saves its own `report.json`, `results.junit.xml`, status and output logs.
+
+## Dependencies and side effects
+
+Imports ScriptsTests (Pester configuration, XML-safe text), ScriptsWorker and WorkspaceJson. Only `Invoke-QuietScriptsTestShards` has effects: it creates the item directories and their `request.json`, and starts and supervises the worker processes. When it ends early, for example on an exception or Ctrl+C, it kills the workers still running together with their process trees.
+
+## Critical review and verdict
+
+- **Isolation.** Each item starts from a clean process, so no test file shares session state, environment variables or loaded modules with another. A test that only passed because an earlier file prepared something now fails, which is the intended effect.
+- **Split files.** Each part discovers every test of the file and runs only its own, the rest counted as NotRun (checked against Pester 6). When no part failed, the merge requires every part to discover the same number of tests and the parts together to run each of them once. Otherwise the run is incomplete. A part whose setup fails is not checked further: it already fails the run. Name and tag filters exclude tests by themselves, so a filtered run keeps files whole.
+- **Failures stay visible.** An item without a usable report counts as one failure, makes the run incomplete, and adds one failed test case to the JUnit document.
+- **Planning is a heuristic.** Recorded durations are wall-clock seconds measured under the run's own load. The first run has none and does not split any file.
+- **Measured scope.** The unit suite (125 files) took 6 min 13 s with 12 workers and 6 min 24 s with 6, on a machine with 6 physical cores and 12 threads. Throughput stops at the physical cores, and each test runs about four times slower than alone. The longest file bounds the run unless it is split.
+- **Coverage across processes.** Pester measures coverage inside one process. A coverage group saves each analyzed command with its extent, executed or missed; the merge counts a command as executed when any group executed it. The merged percentage is therefore the one a single process would report, provided each test behaves the same in its group as in the whole run. The groups must list the same commands: a group without commands, or with other commands, leaves the coverage unknown and the run incomplete, never a guessed percentage. Measured on seven test files: one process and three groups executed the same 1 791 of 25 167 commands.
+- **Why groups and not files.** Preparing and reporting coverage of the 128 libraries (about 25 000 commands) cost a process about 40 s on the development machine, whatever it ran. One process per file would pay that for each of the 175 files.
+- **No merged JaCoCo file.** Each group writes its own partial `coverage.xml`. The commands no group executed are in `report.json` (`Coverage.Missed`).
+- **Mutation.** The `ScriptsTestShards` target covers every exported function, at Break 100. The two process adapters are outside it. The scheduler tests run it in a separate runspace with a 30-second watchdog, so a mutant that loops forever fails its test instead of timing out.
+
+Tests: [`unit/lib/ScriptsTestShards.Tests.ps1`](../../../test/scripts/unit/lib/ScriptsTestShards.Tests.ps1) covers the worker count, keys, duration history (newest wins, malformed records, limit), test lines (multi-line `-ForEach`, line continuations, syntax errors, non-literal bodies, and a contract run of the real pinned Pester in a child process proving each line selects its tests and together they select all of them), plan order and splitting, the item request, shard reading, report merging (whole files, crashes, malformed counts, missing parts, split invariant), JUnit merging, and the scheduler with a stand-in worker module: throttle, start order, callbacks, a missing report and an interruption that kills the running worker with its child process.
+
+Fixed defect: the function was named `Get-QuietScriptsTestBodyLines` and returned the line of each `It` script block. Pester filters on the `It` command line instead, so a split file never ran a test whose `-ForEach` data or line continuation spans several lines; the merge then reported the file as incomplete (`its N parts did not run each discovered test exactly once`). The function now returns the command line and was renamed `Get-QuietScriptsTestLines`.
+
+[`unit/lib/Invoke-ScriptsTests.Tests.ps1`](../../../test/scripts/unit/lib/Invoke-ScriptsTests.Tests.ps1) runs the parallel worker end to end over two files.
+
+<!-- script-contract:begin -->
+## Execution contract
+
+Purpose: Number of worker processes run at once: every processor but one unless limited, never more than the files.
+
+Boundary: **Library**. Preview API: **Library**. Guarded functions: 0.
+
+See [the complete review](../preview-support.md) for orchestration guards, delegated effects and static-analysis limits.
+<!-- script-contract:end -->
+
+<!-- credits:begin -->
+## Credits
+
+This document is covered by the mandatory [CREDITS.md](../../../CREDITS.md), which records the licenses of all softwares which have QuietCli companions
+<!-- credits:end -->

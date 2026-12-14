@@ -48,13 +48,39 @@ Describe 'Core performance evidence on PR and develop' {
 
 Describe 'Shared Linux image production' {
     It 'selects the same native targets for production and qualification' {
-        $rows=@($imageJob['strategy']['matrix']['include']|ForEach-Object {$_['rid']+'@'+$_['runner']}|Sort-Object)
-        $rows -join ','|Should -BeExactly 'linux-arm64@ubuntu-24.04-arm,linux-musl-arm64@ubuntu-24.04-arm,linux-musl-x64@ubuntu-latest,linux-x64@ubuntu-latest'
-        $definition=(& $runs $engine['jobs']['linux-matrix']) -join "`n"
-        foreach($row in $rows){
-            ($rid,$runner)=$row.Split('@')
-            $definition|Should -Match ([regex]::Escape("rid='$rid';runner='$runner'"))
-        }
+        Import-QuietTestLibrary -Name GitHubCi|Out-Null
+        $rows=@((Get-GitHubCiLinuxMatrix).include|ForEach-Object {$_.rid+'@'+$_.runner}|Sort-Object)
+        $rows -join ','|Should -BeExactly 'linux-arm64@ubuntu-24.04-arm,linux-musl-arm64@ubuntu-24.04-arm,linux-musl-x64@ubuntu-26.04,linux-x64@ubuntu-26.04'
+        # One entry point names the targets; the image workflow receives them from each of its three callers.
+        $command='./scripts/Select-GitHubCiMatrix.ps1 -TargetsOnly -OutputPath $env:GITHUB_OUTPUT'
+        [string]$imageJob['strategy']['matrix']|Should -BeExactly '${{ fromJson(inputs.matrix_json) }}'
+        $declared=(& $load 'linux-images.yml')['on']['workflow_call']['inputs']['matrix_json']
+        [string]$declared['type']|Should -BeExactly 'string'
+        [string]$declared['required']|Should -BeExactly 'true'
+        $declared.ContainsKey('default')|Should -BeFalse -Because 'a default would be a second copy of the targets'
+        # ci.yml: the Linux matrix job feeds the image producer and the test driver.
+        ((& $runs $engine['jobs']['linux-matrix']) -join "`n").Contains($command)|Should -BeTrue
+        [string]$engine['jobs']['linux-matrix']['outputs']['matrix']|Should -BeExactly '${{ steps.matrix.outputs.matrix }}'
+        [string]$producer['with']['matrix_json']|Should -BeExactly '${{ needs.linux-matrix.outputs.matrix }}'
+        [string]$engine['jobs']['linux-result']['strategy']['matrix']|Should -BeExactly '${{ fromJson(needs.linux-matrix.outputs.matrix) }}'
+        # companions-ci.yml: the plan job feeds the shared image job.
+        $named=@($companions['jobs']['plan']['steps']|Where-Object {[string]$_['id'] -ceq 'linux_matrix'})
+        $named.Count|Should -Be 1
+        [string]$named[0]['run']|Should -BeExactly $command
+        $named[0].ContainsKey('if')|Should -BeFalse
+        [string]$companions['jobs']['plan']['outputs']['linux_matrix']|Should -BeExactly '${{ steps.linux_matrix.outputs.matrix }}'
+        [string]$warm['with']['matrix_json']|Should -BeExactly '${{ needs.plan.outputs.linux_matrix }}'
+        # quietcli2-readytorun.yml: its own matrix job feeds its image call and its report job.
+        $source=$ready['jobs']['linux-matrix']
+        @(& $runs $source)|Should -Contain $command
+        [string]$source['outputs']['matrix']|Should -BeExactly '${{ steps.matrix.outputs.matrix }}'
+        $source.ContainsKey('if')|Should -BeFalse
+        @($ready['jobs']['linux-images']['needs']) -join ','|Should -BeExactly 'linux-matrix'
+        [string]$ready['jobs']['linux-images']['with']['matrix_json']|Should -BeExactly '${{ needs.linux-matrix.outputs.matrix }}'
+        $report=$ready['jobs']['readytorun-linux']
+        @($report['needs']) -join ','|Should -BeExactly 'linux-matrix,linux-images'
+        [string]$report['strategy']['matrix']|Should -BeExactly '${{ fromJson(needs.linux-matrix.outputs.matrix) }}'
+        ([string]$report['if']).Contains("!cancelled() && needs.linux-matrix.result == 'success' && (")|Should -BeTrue
     }
 
     It 'runs shared preparation for selected PR tests as well as develop' {
@@ -70,7 +96,7 @@ Describe 'Shared Linux image production' {
 
     It 'publishes the bundle after archive generation' {
         $prepare=& $stepIndex $imageJob {param($step)$step['name'] -ceq 'Prepare and archive the selected image chains'}
-        $upload=& $stepIndex $imageJob {param($step)$step['with'] -and ([string]$step['with']['name']).StartsWith('quietcli-prepared-images-')}
+        $upload=& $stepIndex $imageJob {param($step)$step['with'] -and ([string]$step['with']['name']).StartsWith('serard-lab-quietcli-prepared-images-')}
         $prepare|Should -BeGreaterOrEqual 0
         $upload|Should -BeGreaterThan $prepare
         [string]$imageJob['steps'][$upload]['with']['overwrite']|Should -BeExactly 'true'
@@ -171,7 +197,7 @@ $plan=& $env:PLAN_SCRIPT -Suite Core -RuntimeIdentifier linux-x64 -PlanOnly
         $identity=Invoke-QuietTestScript -ScriptPath $probe -Environment @{PLAN_SCRIPT=$planner;EXPORT_SCRIPT=$export}
         $identity.ExitCode|Should -Be 0 -Because $identity.Error
         $ids=$identity.Output | ConvertFrom-Json
-        $key="quietcli-ci-archive-v1-linux-x64-$($ids.ArchiveKey)-renew-315-2"
+        $key="serard-lab-quietcli-ci-archive-v1-linux-x64-$($ids.ArchiveKey)-renew-315-2"
         $directory=[IO.Path]::Combine($TestDrive,'restored-archive')
         $archive=New-QuietTestFile ([IO.Path]::Combine($directory,'images.tar')) 'Fixture image archive'
         $receipt=@{SchemaVersion=2;Revision=('a'*40);RunId='314';RuntimeIdentifier='linux-x64';ArchiveSha256=(Get-FileHash -LiteralPath $archive).Hash;Fingerprints=@($ids.Fingerprint)}
@@ -266,12 +292,12 @@ Describe 'companions-ci.yml manual qualification' {
     BeforeAll {
         $planStep=@($companions['jobs']['plan']['steps']|Where-Object {[string]$_['id'] -ceq 'plan'})[0]
         # Runs the production entry point against a stub that records the actual planner arguments.
-        $invokePlanStep={param([string]$EventName)
+        $invokePlanStep={param([string]$EventName,$DraftValue)
             $directory=[IO.Path]::Combine($TestDrive,'plan-step-'+[guid]::NewGuid().ToString('N'))
             $null=New-QuietTestFile ([IO.Path]::Combine($directory,'scripts','New-CiImpactPlan.ps1')) @'
 [CmdletBinding(SupportsShouldProcess)]
-param([string]$Base,[string]$Revision,[string]$Event,[string[]]$Suite,[string]$OutputPath,[string]$PullRequestBody)
-[IO.File]::WriteAllText($env:RECORDED_CALL,(ConvertTo-Json -Compress -InputObject ([ordered]@{Bound=@($PSBoundParameters.Keys|Where-Object {$_ -cne 'Confirm'}|Sort-Object);Base=$Base;Revision=$Revision;Event=$Event;Suite=@($Suite);Body=$PullRequestBody})))
+param([string]$Base,[string]$Revision,[string]$Event,[string[]]$Suite,[string]$OutputPath,[string]$PullRequestBody,[switch]$Draft)
+[IO.File]::WriteAllText($env:RECORDED_CALL,(ConvertTo-Json -Compress -InputObject ([ordered]@{Bound=@($PSBoundParameters.Keys|Where-Object {$_ -cne 'Confirm'}|Sort-Object);Base=$Base;Revision=$Revision;Event=$Event;Suite=@($Suite);Body=$PullRequestBody;Draft=[bool]$Draft})))
 '@
             Copy-Item -LiteralPath ([IO.Path]::Combine($root,'scripts','Invoke-GitHubCiPlan.ps1')) -Destination ([IO.Path]::Combine($directory,'scripts'))
             $step=[IO.Path]::Combine($directory,'step.ps1')
@@ -279,6 +305,7 @@ param([string]$Base,[string]$Revision,[string]$Event,[string[]]$Suite,[string]$O
             $output=[IO.Path]::Combine($directory,'called.json')
             $payloadPath=[IO.Path]::Combine($directory,'event.json')
             $data=@{before='a'*40;pull_request=@{number=42;body="Résumé`n~~~`n- [x] raw`n~~~";head=@{sha='c'*40};base=@{sha='a'*40}}}
+            if($null -ne $DraftValue){$data.pull_request.draft=$DraftValue}
             [IO.File]::WriteAllText($payloadPath,(ConvertTo-Json $data -Depth 5 -Compress))
             $run=Invoke-QuietTestScript -ScriptPath $step -Environment @{
                 GITHUB_EVENT_NAME=$EventName;GITHUB_SHA=('b'*40);GITHUB_OUTPUT=[IO.Path]::Combine($directory,'outputs.txt')
@@ -309,10 +336,67 @@ param([string]$Base,[string]$Revision,[string]$Event,[string[]]$Suite,[string]$O
 
     It 'plans <EventName> from the diff base, without a suite' -ForEach @(@{EventName='pull_request'},@{EventName='push'}) {
         $called=& $invokePlanStep $EventName
-        ($called.Bound -join ',')|Should -BeExactly $(if($EventName -ceq 'pull_request'){'Base,Event,OutputPath,PullRequestBody,Revision'}else{'Base,Event,OutputPath,Revision'})
+        ($called.Bound -join ',')|Should -BeExactly $(if($EventName -ceq 'pull_request'){'Base,Draft,Event,OutputPath,PullRequestBody,Revision'}else{'Base,Event,OutputPath,Revision'})
+        $called.Draft|Should -BeFalse -Because 'a payload without a draft state plans the full selection'
         if($EventName -ceq 'pull_request'){$called.Body|Should -BeExactly "Résumé`n~~~`n- [x] raw`n~~~"}
         $called.Base|Should -BeExactly ('a'*40)
         $called.Event|Should -BeExactly $EventName
+    }
+
+    It 'plans a draft only when the pull request payload says <Label>' -ForEach @(
+        @{Label='draft: true';Value=$true;Expected=$true},@{Label='draft: false';Value=$false;Expected=$false},
+        @{Label='a draft that is not a boolean';Value='yes';Expected=$false},@{Label='draft: 0';Value=0;Expected=$false}
+    ) {
+        $called=& $invokePlanStep 'pull_request' $Value
+        $called.Draft|Should -Be $Expected
+        ($called.Bound -join ',')|Should -BeExactly 'Base,Draft,Event,OutputPath,PullRequestBody,Revision'
+    }
+
+    It 'replans a pull request that leaves the draft state, and never reports the required check for a draft' {
+        (@($companions['on']['pull_request']['types']) -join ',')|Should -BeExactly 'opened,synchronize,reopened,edited,ready_for_review'
+        [string]$companions['jobs']['plan']['outputs']['draft']|Should -BeExactly '${{ steps.plan.outputs.draft }}'
+        $status=$companions['jobs']['ci-status']
+        $titleOnly="github.event.action == 'edited' && github.event.changes.body == null && github.event.changes.base == null"
+        [string]$status['name']|Should -BeExactly ('${{ ('+$titleOnly+') && ''QuietCli unchanged CI'' || needs.plan.outputs.draft == ''true'' && ''QuietCli draft CI'' || ''QuietCli required CI'' }}')
+        @($status['needs'])|Should -Contain 'plan'
+        [string]$status['if']|Should -BeExactly ('${{ always() && !('+$titleOnly+') }}')
+        # No job may read the draft state on its own: the planner turns it into the run_* flags, the gate checks them.
+        foreach($name in @($companions['jobs'].Keys|Where-Object {$_ -cne 'ci-status'})){
+            ([string]$companions['jobs'][$name]['if'])|Should -Not -Match 'draft' -Because "$name follows the plan flags"
+        }
+    }
+
+    It 'skips every job of a title-only edit, in a group that cancels no run' {
+        $titleOnly="github.event.action == 'edited' && github.event.changes.body == null && github.event.changes.base == null"
+        [string]$companions['concurrency']['group']|Should -BeExactly ('quietcli-companions-${{ github.event_name == ''pull_request'' && !('+$titleOnly+') && github.ref || github.run_id }}')
+        [string]$companions['concurrency']['cancel-in-progress']|Should -BeExactly '${{ github.event_name == ''pull_request'' }}'
+        # A job without needs starts on its own, so it carries the condition; every other job stops on a skipped plan.
+        $roots=@($companions['jobs'].Keys|Where-Object {!$companions['jobs'][$_].ContainsKey('needs')}|Sort-Object -CaseSensitive)
+        $roots -join ','|Should -BeExactly 'plan,source-checks'
+        foreach($name in $roots){[string]$companions['jobs'][$name]['if']|Should -BeExactly ('${{ !('+$titleOnly+') }}')}
+        foreach($name in @($companions['jobs'].Keys|Where-Object {$_ -cnotin $roots -and $_ -cne 'ci-status'})){
+            $job=$companions['jobs'][$name]
+            @($job['needs'])|Should -Contain 'plan' -Because "$name stops when the plan is skipped"
+            $condition=[string]$job['if']
+            # A status function replaces the default success condition: such a job must name the plan result itself.
+            if($condition -cmatch 'always\(\)|cancelled\(\)'){$condition|Should -Match ([regex]::Escape("needs.plan.result == 'success'")) -Because "$name overrides the default success condition"}
+        }
+    }
+
+    It 'runs the whole check registry before any campaign, prepared like the docs check' {
+        $shapeOf={param($Job)@($Job['steps']|ForEach-Object {if($_['uses']){([string]$_['uses']) -creplace '@.*\z',''}else{[string]$_['run']}}) -join ' | '}
+        $job=$companions['jobs']['source-checks']
+        $job.ContainsKey('needs')|Should -BeFalse -Because 'it runs alongside planning'
+        [string]$job['runs-on']|Should -BeExactly 'ubuntu-26.04'
+        $shape=& $shapeOf $job
+        $shape|Should -BeExactly 'actions/checkout | ./.github/actions/setup-powershell | ./.github/actions/cache-resources | ./.github/actions/cache-test-tools | actions/cache/restore | ./scripts/Invoke-WorkspaceChecks.ps1'
+        $analysis=@($job['steps'])[4]['with']
+        [string]$analysis['path']|Should -BeExactly '.cache/script-analysis/*.json'
+        ([string]$analysis['restore-keys']).Trim()|Should -BeExactly 'serard-lab-quietcli-script-analysis-${{ runner.os }}-'
+        # Same registry and same preparation as the docs check, which alone stores the findings.
+        $docs=(& $load 'scripts-docs-check.yml')['jobs']['check']
+        (& $shapeOf $docs)|Should -BeExactly $shape.Replace('actions/cache/restore','actions/cache')
+        [int]$job['timeout-minutes']|Should -Be ([int]$docs['timeout-minutes'])
     }
 
     It 'replans edits and gates the strict ReadyToRun call' {
@@ -388,7 +472,7 @@ Describe 'companions-ci.yml qualification ordering' {
 Describe 'companions-ci.yml script-only plans' {
     It 'exposes the plan output <Name> from the plan step' -ForEach @(
         @{Name='run_layout'},@{Name='tooling_scope'},@{Name='script_tests'},@{Name='script_mutation_targets'},@{Name='script_mutation_no_input_cache'},@{Name='run_tooling'},
-        @{Name='run_shared_build'},@{Name='tooling_requires_build'}
+        @{Name='run_shared_build'},@{Name='tooling_requires_build'},@{Name='draft'}
     ) {
         [string]$companions['jobs']['plan']['outputs'][$Name]|Should -BeExactly ('${{ steps.plan.outputs.'+$Name+' }}')
     }
@@ -397,6 +481,9 @@ Describe 'companions-ci.yml script-only plans' {
         $layout=$companions['jobs']['layout-tests']
         @($layout['needs']) -join ','|Should -BeExactly 'plan'
         [string]$layout['if']|Should -BeExactly 'needs.plan.outputs.run_layout == ''true'''
+        [string]$layout['runs-on']|Should -BeExactly 'ubuntu-26.04' -Because 'the layout suite builds nothing and starts no native process'
+        ((& $runs $layout) -join "`n")|Should -Not -Match 'Build-Workspace|dotnet ' -Because 'a build would need the Windows runner and its SDK'
+        @($layout['steps']|Where-Object {([string]$_['uses']) -clike 'actions/setup-dotnet@*'}).Count|Should -Be 0
     }
 
     It 'starts the tooling after the layout tests, or without them only when the plan skipped them' {
@@ -463,17 +550,17 @@ Describe 'ci.yml per-suite producer' {
 Describe 'Shared PR build artifact' {
     It 'uses the benchmark NuGet cache only when the job builds its own variants' {
         foreach($name in 'readytorun','readytorun-linux'){
-            $step=@($ready['jobs'][$name]['steps'] | Where-Object {$_['uses'] -clike 'actions/setup-dotnet@*'})
+            $step=@($ready['jobs'][$name]['steps'] | Where-Object {$_['uses'] -ceq './.github/actions/cache-nuget'})
             $step.Count|Should -Be 1
-            $step[0]['with']['cache']|Should -BeExactly "`${{ inputs.build_artifact == '' }}"
+            $step[0]['if']|Should -BeExactly "`${{ inputs.build_artifact == '' }}"
         }
     }
 
     It 'keeps component NuGet caching for standalone builds and isolated mutations' {
         $workflow=& $load 'workspace-component-ci.yml'
-        $step=@($workflow['jobs']['component']['steps'] | Where-Object {$_['uses'] -clike 'actions/setup-dotnet@*'})
+        $step=@($workflow['jobs']['component']['steps'] | Where-Object {$_['uses'] -ceq './.github/actions/cache-nuget'})
         $step.Count|Should -Be 1
-        $step[0]['with']['cache']|Should -BeExactly "`${{ inputs.build_artifact == '' || inputs.campaign == 'mutation' || inputs.campaign == 'profiled-mutation' }}"
+        $step[0]['if']|Should -BeExactly "`${{ inputs.build_artifact == '' || inputs.campaign == 'mutation' || inputs.campaign == 'profiled-mutation' }}"
     }
 
     It 'compiles once on a cache miss and uploads an immutable artifact on either path' {
@@ -483,11 +570,17 @@ Describe 'Shared PR build artifact' {
         @($build).Count|Should -Be 1
         $build['if']|Should -BeExactly "steps.build_cache.outputs.cache-hit != 'true'"
         $cache=$steps|Where-Object {$_['id'] -ceq 'build_cache'}
-        # Content-addressed key: reused across commits and PRs until build inputs change, never per SHA or run.
+        # Content-addressed key: reused across commits until compile inputs change, never per SHA or run.
         $key=[string]$cache['with']['key']
-        $key|Should -Match '^quietcli-pr-build-v\d+-'
-        $key|Should -Match 'hashFiles\('
+        $key|Should -Match '^serard-lab-quietcli-pr-build-v\d+-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-\$\{\{ hashFiles\('
         $key|Should -Not -Match 'github\.(sha|run_id|run_number|run_attempt)'
+        # hashFiles alone names the build: no step has to run, and nothing can differ, before the cache lookup.
+        $key|Should -Not -Match 'steps\.'
+        @($steps|Where-Object {$_['run'] -match 'Get-CompanionBuildKey'}).Count|Should -Be 0
+        $hashed=@([regex]::Matches($key,"'([^']+)'")|ForEach-Object{$_.Groups[1].Value})
+        $hashed|Should -BeExactly @('src/**/*.cs','src/**/*.csproj','Directory.Build.props','Directory.Packages.props','global.json','src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/protocol.json','scripts/Build-Workspace.ps1','scripts/lib/SourceIdentity.psm1','scripts/lib/WorkspaceProjects.psm1','scripts/lib/WorkspacePublication.psm1','.github/workflows/companions-ci.yml','scripts/Sync-CiBuildArtifact.ps1','scripts/lib/RuntimeTargets.psm1','src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/runtime-targets.json')
+        foreach($path in $hashed|Where-Object {$_ -cnotmatch '\*'}){[IO.File]::Exists([IO.Path]::Combine($root,$path))|Should -BeTrue -Because "$path is hashed into the build key"}
+        (& $stepIndex $job {param($step)$step['uses'] -ceq './.github/actions/setup-powershell'})|Should -BeLessThan (& $stepIndex $job {param($step)$step['id'] -ceq 'build_cache'})
         $key|Should -Match '-products-\$\{\{ needs\.plan\.outputs\.run_products \}\}-baseline-\$\{\{ needs\.plan\.outputs\.run_readytorun \}\}$'
         $cache['with'].ContainsKey('restore-keys')|Should -BeFalse
         $job['outputs']['artifact']|Should -BeExactly '${{ steps.upload.outputs.artifact-id }}'
@@ -534,7 +627,7 @@ $plan=& $env:PLAN_SCRIPT -Suite Core -RuntimeIdentifier linux-x64 -PlanOnly
         $identity=Invoke-QuietTestScript -ScriptPath $probe -Environment @{PLAN_SCRIPT=$planner;EXPORT_SCRIPT=$export}
         $identity.ExitCode|Should -Be 0 -Because $identity.Error
         $ids=$identity.Output | ConvertFrom-Json
-        $key="quietcli-ci-archive-v1-linux-x64-$($ids.ArchiveKey)-renew-315-2"
+        $key="serard-lab-quietcli-ci-archive-v1-linux-x64-$($ids.ArchiveKey)-renew-315-2"
         $directory=[IO.Path]::Combine($TestDrive,'restored-archive')
         $archive=New-QuietTestFile ([IO.Path]::Combine($directory,'images.tar')) 'Fixture image archive'
         $receipt=@{SchemaVersion=2;Revision=('a'*40);RunId='314';RuntimeIdentifier='linux-x64';ArchiveSha256=(Get-FileHash -LiteralPath $archive).Hash;Fingerprints=@($ids.Fingerprint)}
@@ -629,12 +722,12 @@ Describe 'companions-ci.yml manual qualification' {
     BeforeAll {
         $planStep=@($companions['jobs']['plan']['steps']|Where-Object {[string]$_['id'] -ceq 'plan'})[0]
         # Runs the production entry point against a stub that records the actual planner arguments.
-        $invokePlanStep={param([string]$EventName)
+        $invokePlanStep={param([string]$EventName,$DraftValue)
             $directory=[IO.Path]::Combine($TestDrive,'plan-step-'+[guid]::NewGuid().ToString('N'))
             $null=New-QuietTestFile ([IO.Path]::Combine($directory,'scripts','New-CiImpactPlan.ps1')) @'
 [CmdletBinding(SupportsShouldProcess)]
-param([string]$Base,[string]$Revision,[string]$Event,[string[]]$Suite,[string]$OutputPath,[string]$PullRequestBody)
-[IO.File]::WriteAllText($env:RECORDED_CALL,(ConvertTo-Json -Compress -InputObject ([ordered]@{Bound=@($PSBoundParameters.Keys|Where-Object {$_ -cne 'Confirm'}|Sort-Object);Base=$Base;Revision=$Revision;Event=$Event;Suite=@($Suite);Body=$PullRequestBody})))
+param([string]$Base,[string]$Revision,[string]$Event,[string[]]$Suite,[string]$OutputPath,[string]$PullRequestBody,[switch]$Draft)
+[IO.File]::WriteAllText($env:RECORDED_CALL,(ConvertTo-Json -Compress -InputObject ([ordered]@{Bound=@($PSBoundParameters.Keys|Where-Object {$_ -cne 'Confirm'}|Sort-Object);Base=$Base;Revision=$Revision;Event=$Event;Suite=@($Suite);Body=$PullRequestBody;Draft=[bool]$Draft})))
 '@
             Copy-Item -LiteralPath ([IO.Path]::Combine($root,'scripts','Invoke-GitHubCiPlan.ps1')) -Destination ([IO.Path]::Combine($directory,'scripts'))
             $step=[IO.Path]::Combine($directory,'step.ps1')
@@ -642,6 +735,7 @@ param([string]$Base,[string]$Revision,[string]$Event,[string[]]$Suite,[string]$O
             $output=[IO.Path]::Combine($directory,'called.json')
             $payloadPath=[IO.Path]::Combine($directory,'event.json')
             $data=@{before='a'*40;pull_request=@{number=42;body="Résumé`n~~~`n- [x] raw`n~~~";head=@{sha='c'*40};base=@{sha='a'*40}}}
+            if($null -ne $DraftValue){$data.pull_request.draft=$DraftValue}
             [IO.File]::WriteAllText($payloadPath,(ConvertTo-Json $data -Depth 5 -Compress))
             $run=Invoke-QuietTestScript -ScriptPath $step -Environment @{
                 GITHUB_EVENT_NAME=$EventName;GITHUB_SHA=('b'*40);GITHUB_OUTPUT=[IO.Path]::Combine($directory,'outputs.txt')
@@ -672,10 +766,67 @@ param([string]$Base,[string]$Revision,[string]$Event,[string[]]$Suite,[string]$O
 
     It 'plans <EventName> from the diff base, without a suite' -ForEach @(@{EventName='pull_request'},@{EventName='push'}) {
         $called=& $invokePlanStep $EventName
-        ($called.Bound -join ',')|Should -BeExactly $(if($EventName -ceq 'pull_request'){'Base,Event,OutputPath,PullRequestBody,Revision'}else{'Base,Event,OutputPath,Revision'})
+        ($called.Bound -join ',')|Should -BeExactly $(if($EventName -ceq 'pull_request'){'Base,Draft,Event,OutputPath,PullRequestBody,Revision'}else{'Base,Event,OutputPath,Revision'})
+        $called.Draft|Should -BeFalse -Because 'a payload without a draft state plans the full selection'
         if($EventName -ceq 'pull_request'){$called.Body|Should -BeExactly "Résumé`n~~~`n- [x] raw`n~~~"}
         $called.Base|Should -BeExactly ('a'*40)
         $called.Event|Should -BeExactly $EventName
+    }
+
+    It 'plans a draft only when the pull request payload says <Label>' -ForEach @(
+        @{Label='draft: true';Value=$true;Expected=$true},@{Label='draft: false';Value=$false;Expected=$false},
+        @{Label='a draft that is not a boolean';Value='yes';Expected=$false},@{Label='draft: 0';Value=0;Expected=$false}
+    ) {
+        $called=& $invokePlanStep 'pull_request' $Value
+        $called.Draft|Should -Be $Expected
+        ($called.Bound -join ',')|Should -BeExactly 'Base,Draft,Event,OutputPath,PullRequestBody,Revision'
+    }
+
+    It 'replans a pull request that leaves the draft state, and never reports the required check for a draft' {
+        (@($companions['on']['pull_request']['types']) -join ',')|Should -BeExactly 'opened,synchronize,reopened,edited,ready_for_review'
+        [string]$companions['jobs']['plan']['outputs']['draft']|Should -BeExactly '${{ steps.plan.outputs.draft }}'
+        $status=$companions['jobs']['ci-status']
+        $titleOnly="github.event.action == 'edited' && github.event.changes.body == null && github.event.changes.base == null"
+        [string]$status['name']|Should -BeExactly ('${{ ('+$titleOnly+') && ''QuietCli unchanged CI'' || needs.plan.outputs.draft == ''true'' && ''QuietCli draft CI'' || ''QuietCli required CI'' }}')
+        @($status['needs'])|Should -Contain 'plan'
+        [string]$status['if']|Should -BeExactly ('${{ always() && !('+$titleOnly+') }}')
+        # No job may read the draft state on its own: the planner turns it into the run_* flags, the gate checks them.
+        foreach($name in @($companions['jobs'].Keys|Where-Object {$_ -cne 'ci-status'})){
+            ([string]$companions['jobs'][$name]['if'])|Should -Not -Match 'draft' -Because "$name follows the plan flags"
+        }
+    }
+
+    It 'skips every job of a title-only edit, in a group that cancels no run' {
+        $titleOnly="github.event.action == 'edited' && github.event.changes.body == null && github.event.changes.base == null"
+        [string]$companions['concurrency']['group']|Should -BeExactly ('quietcli-companions-${{ github.event_name == ''pull_request'' && !('+$titleOnly+') && github.ref || github.run_id }}')
+        [string]$companions['concurrency']['cancel-in-progress']|Should -BeExactly '${{ github.event_name == ''pull_request'' }}'
+        # A job without needs starts on its own, so it carries the condition; every other job stops on a skipped plan.
+        $roots=@($companions['jobs'].Keys|Where-Object {!$companions['jobs'][$_].ContainsKey('needs')}|Sort-Object -CaseSensitive)
+        $roots -join ','|Should -BeExactly 'plan,source-checks'
+        foreach($name in $roots){[string]$companions['jobs'][$name]['if']|Should -BeExactly ('${{ !('+$titleOnly+') }}')}
+        foreach($name in @($companions['jobs'].Keys|Where-Object {$_ -cnotin $roots -and $_ -cne 'ci-status'})){
+            $job=$companions['jobs'][$name]
+            @($job['needs'])|Should -Contain 'plan' -Because "$name stops when the plan is skipped"
+            $condition=[string]$job['if']
+            # A status function replaces the default success condition: such a job must name the plan result itself.
+            if($condition -cmatch 'always\(\)|cancelled\(\)'){$condition|Should -Match ([regex]::Escape("needs.plan.result == 'success'")) -Because "$name overrides the default success condition"}
+        }
+    }
+
+    It 'runs the whole check registry before any campaign, prepared like the docs check' {
+        $shapeOf={param($Job)@($Job['steps']|ForEach-Object {if($_['uses']){([string]$_['uses']) -creplace '@.*\z',''}else{[string]$_['run']}}) -join ' | '}
+        $job=$companions['jobs']['source-checks']
+        $job.ContainsKey('needs')|Should -BeFalse -Because 'it runs alongside planning'
+        [string]$job['runs-on']|Should -BeExactly 'ubuntu-26.04'
+        $shape=& $shapeOf $job
+        $shape|Should -BeExactly 'actions/checkout | ./.github/actions/setup-powershell | ./.github/actions/cache-resources | ./.github/actions/cache-test-tools | actions/cache/restore | ./scripts/Invoke-WorkspaceChecks.ps1'
+        $analysis=@($job['steps'])[4]['with']
+        [string]$analysis['path']|Should -BeExactly '.cache/script-analysis/*.json'
+        ([string]$analysis['restore-keys']).Trim()|Should -BeExactly 'serard-lab-quietcli-script-analysis-${{ runner.os }}-'
+        # Same registry and same preparation as the docs check, which alone stores the findings.
+        $docs=(& $load 'scripts-docs-check.yml')['jobs']['check']
+        (& $shapeOf $docs)|Should -BeExactly $shape.Replace('actions/cache/restore','actions/cache')
+        [int]$job['timeout-minutes']|Should -Be ([int]$docs['timeout-minutes'])
     }
 
     It 'replans edits and gates the strict ReadyToRun call' {
@@ -751,7 +902,7 @@ Describe 'companions-ci.yml qualification ordering' {
 Describe 'companions-ci.yml script-only plans' {
     It 'exposes the plan output <Name> from the plan step' -ForEach @(
         @{Name='run_layout'},@{Name='tooling_scope'},@{Name='script_tests'},@{Name='script_mutation_targets'},@{Name='script_mutation_no_input_cache'},@{Name='run_tooling'},
-        @{Name='run_shared_build'},@{Name='tooling_requires_build'}
+        @{Name='run_shared_build'},@{Name='tooling_requires_build'},@{Name='draft'}
     ) {
         [string]$companions['jobs']['plan']['outputs'][$Name]|Should -BeExactly ('${{ steps.plan.outputs.'+$Name+' }}')
     }
@@ -760,6 +911,9 @@ Describe 'companions-ci.yml script-only plans' {
         $layout=$companions['jobs']['layout-tests']
         @($layout['needs']) -join ','|Should -BeExactly 'plan'
         [string]$layout['if']|Should -BeExactly 'needs.plan.outputs.run_layout == ''true'''
+        [string]$layout['runs-on']|Should -BeExactly 'ubuntu-26.04' -Because 'the layout suite builds nothing and starts no native process'
+        ((& $runs $layout) -join "`n")|Should -Not -Match 'Build-Workspace|dotnet ' -Because 'a build would need the Windows runner and its SDK'
+        @($layout['steps']|Where-Object {([string]$_['uses']) -clike 'actions/setup-dotnet@*'}).Count|Should -Be 0
     }
 
     It 'starts the tooling after the layout tests, or without them only when the plan skipped them' {
@@ -826,17 +980,17 @@ Describe 'ci.yml per-suite producer' {
 Describe 'Shared PR build artifact' {
     It 'uses the benchmark NuGet cache only when the job builds its own variants' {
         foreach($name in 'readytorun','readytorun-linux'){
-            $step=@($ready['jobs'][$name]['steps'] | Where-Object {$_['uses'] -clike 'actions/setup-dotnet@*'})
+            $step=@($ready['jobs'][$name]['steps'] | Where-Object {$_['uses'] -ceq './.github/actions/cache-nuget'})
             $step.Count|Should -Be 1
-            $step[0]['with']['cache']|Should -BeExactly "`${{ inputs.build_artifact == '' }}"
+            $step[0]['if']|Should -BeExactly "`${{ inputs.build_artifact == '' }}"
         }
     }
 
     It 'keeps component NuGet caching for standalone builds and isolated mutations' {
         $workflow=& $load 'workspace-component-ci.yml'
-        $step=@($workflow['jobs']['component']['steps'] | Where-Object {$_['uses'] -clike 'actions/setup-dotnet@*'})
+        $step=@($workflow['jobs']['component']['steps'] | Where-Object {$_['uses'] -ceq './.github/actions/cache-nuget'})
         $step.Count|Should -Be 1
-        $step[0]['with']['cache']|Should -BeExactly "`${{ inputs.build_artifact == '' || inputs.campaign == 'mutation' || inputs.campaign == 'profiled-mutation' }}"
+        $step[0]['if']|Should -BeExactly "`${{ inputs.build_artifact == '' || inputs.campaign == 'mutation' || inputs.campaign == 'profiled-mutation' }}"
     }
 
     It 'compiles once on a cache miss and uploads an immutable artifact on either path' {
@@ -846,11 +1000,17 @@ Describe 'Shared PR build artifact' {
         @($build).Count|Should -Be 1
         $build['if']|Should -BeExactly "steps.build_cache.outputs.cache-hit != 'true'"
         $cache=$steps|Where-Object {$_['id'] -ceq 'build_cache'}
-        # Content-addressed key: reused across commits and PRs until build inputs change, never per SHA or run.
+        # Content-addressed key: reused across commits until compile inputs change, never per SHA or run.
         $key=[string]$cache['with']['key']
-        $key|Should -Match '^quietcli-pr-build-v\d+-'
-        $key|Should -Match 'hashFiles\('
+        $key|Should -Match '^serard-lab-quietcli-pr-build-v\d+-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-\$\{\{ hashFiles\('
         $key|Should -Not -Match 'github\.(sha|run_id|run_number|run_attempt)'
+        # hashFiles alone names the build: no step has to run, and nothing can differ, before the cache lookup.
+        $key|Should -Not -Match 'steps\.'
+        @($steps|Where-Object {$_['run'] -match 'Get-CompanionBuildKey'}).Count|Should -Be 0
+        $hashed=@([regex]::Matches($key,"'([^']+)'")|ForEach-Object{$_.Groups[1].Value})
+        $hashed|Should -BeExactly @('src/**/*.cs','src/**/*.csproj','Directory.Build.props','Directory.Packages.props','global.json','src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/protocol.json','scripts/Build-Workspace.ps1','scripts/lib/SourceIdentity.psm1','scripts/lib/WorkspaceProjects.psm1','scripts/lib/WorkspacePublication.psm1','.github/workflows/companions-ci.yml','scripts/Sync-CiBuildArtifact.ps1','scripts/lib/RuntimeTargets.psm1','src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/runtime-targets.json')
+        foreach($path in $hashed|Where-Object {$_ -cnotmatch '\*'}){[IO.File]::Exists([IO.Path]::Combine($root,$path))|Should -BeTrue -Because "$path is hashed into the build key"}
+        (& $stepIndex $job {param($step)$step['uses'] -ceq './.github/actions/setup-powershell'})|Should -BeLessThan (& $stepIndex $job {param($step)$step['id'] -ceq 'build_cache'})
         $key|Should -Match '-products-\$\{\{ needs\.plan\.outputs\.run_products \}\}-baseline-\$\{\{ needs\.plan\.outputs\.run_readytorun \}\}$'
         $cache['with'].ContainsKey('restore-keys')|Should -BeFalse
         $job['outputs']['artifact']|Should -BeExactly '${{ steps.upload.outputs.artifact-id }}'
@@ -874,5 +1034,113 @@ Describe 'Shared PR build artifact' {
             ($steps|Where-Object {$_['run'] -match 'Build-Workspace\.ps1.*-ReuseVerifiedBuild'})['if']|Should -BeExactly "inputs.build_artifact == ''"
             ($steps|Where-Object {$_['run'] -match 'Build-Workspace\.ps1 -RequireVerifiedBuild'})['if']|Should -BeExactly "inputs.build_artifact != ''"
         }
+    }
+}
+
+Describe 'Cache keys and artifact names' {
+    BeforeAll {
+        $prefix='serard-lab-quietcli-'
+        # Every workflow and composite action, as (file, job or action, step).
+        $allSteps=@(
+            foreach($file in Get-ChildItem -LiteralPath ([IO.Path]::Combine($root,'.github','workflows')) -Filter '*.yml' -File){
+                $workflow=& $load $file.Name
+                foreach($name in @($workflow['jobs'].Keys)){
+                    # A job that calls a reusable workflow has no steps of its own.
+                    if(!$workflow['jobs'][$name].ContainsKey('steps')){continue}
+                    foreach($step in @($workflow['jobs'][$name]['steps'])){[pscustomobject]@{Owner=$file.Name+'/'+$name;Step=$step}}
+                }
+            }
+            foreach($directory in Get-ChildItem -LiteralPath ([IO.Path]::Combine($root,'.github','actions')) -Directory){
+                $action=$parser.Deserialize([IO.File]::ReadAllText([IO.Path]::Combine($directory.FullName,'action.yml'),[Text.Encoding]::UTF8))
+                foreach($step in @($action['runs']['steps'])){[pscustomobject]@{Owner='actions/'+$directory.Name;Step=$step}}
+            }
+        )
+        # A value is prefixed when it starts with the prefix, or starts with one expression whose every branch is a
+        # prefixed literal, a value handed over by a step, a job or an input, or a format() of one of those.
+        $prefixed={param([string]$Value)
+            $text=$Value.Trim()
+            if($text.StartsWith($prefix,[StringComparison]::Ordinal)){return $true}
+            if($text -cnotmatch '\A\$\{\{(?<expression>(?:(?!\}\}).)+)\}\}(?:-[a-z-]*)?\z'){return $false}
+            # Literals compared with an input select a branch; they never name anything.
+            $expression=[regex]::Replace($Matches.expression,"[=!]=\s*'[^']*'",'')
+            $handover='(?:steps|needs|inputs)\.[A-Za-z0-9_.-]+'
+            # format('{0}…', handover, …) starts with the handed-over value; any other literal must carry the prefix.
+            $expression=[regex]::Replace($expression,"format\(\s*'\{0\}[^']*'\s*,\s*($handover)[^()]*\)",'$1')
+            $literals=@([regex]::Matches($expression,"'([^']*)'")|ForEach-Object{$_.Groups[1].Value})
+            if(@($literals|Where-Object{!$_.StartsWith($prefix,[StringComparison]::Ordinal)}).Count){return $false}
+            # Without a literal, the name is whatever a step, a job or an input handed over.
+            $literals.Count -gt 0 -or $expression -cmatch "\b$handover"
+        }
+    }
+
+    It 'starts every cache key and restore key with the repository prefix' {
+        $seen=0
+        foreach($entry in $allSteps|Where-Object {([string]$_.Step['uses']) -clike 'actions/cache*'}){
+            $values=@([string]$entry.Step['with']['key'])
+            if($entry.Step['with'].ContainsKey('restore-keys')){$values+=@(([string]$entry.Step['with']['restore-keys']).Trim() -split '\r?\n')}
+            foreach($value in $values){
+                (& $prefixed $value)|Should -BeTrue -Because "$($entry.Owner) uses the cache key '$value'"
+                $seen++
+            }
+        }
+        $seen|Should -BeGreaterThan 20
+    }
+
+    It 'starts every artifact name and pattern with the repository prefix' {
+        $seen=0
+        foreach($entry in $allSteps|Where-Object {([string]$_.Step['uses']) -cmatch '\Aactions/(?:upload|download)-artifact@'}){
+            foreach($field in 'name','pattern'){
+                if(!$entry.Step['with'].ContainsKey($field)){continue}
+                $value=[string]$entry.Step['with'][$field]
+                (& $prefixed $value)|Should -BeTrue -Because "$($entry.Owner) names the artifact '$value'"
+                $seen++
+            }
+        }
+        $seen|Should -BeGreaterThan 30
+    }
+
+    It 'rejects a name without the prefix: <Value>' -ForEach @(
+        @{Value='quietcli-ci-plan'}
+        @{Value='${{ runner.os }}-serard-lab-quietcli-resources'}
+        @{Value="`${{ inputs.suite == 'All' && 'serard-lab-quietcli-gate' || 'quietcli2-gate' }}"}
+        @{Value="`${{ format('{0}-quietcli', github.sha) }}"}
+        @{Value="`${{ format('quietcli-{0}', steps.plan.outputs.name) }}"}
+        @{Value='${{ github.sha }}'}
+        @{Value=''}
+    ) {
+        (& $prefixed $Value)|Should -BeFalse
+    }
+
+    It 'hashes every compile input the build manifests verify into the shared build key' {
+        # hashFiles patterns are written by hand; the closure is computed. A compile input outside the patterns
+        # would let a stale build be restored under an unchanged key.
+        Import-Module ([IO.Path]::Combine($root,'scripts','lib','SourceIdentity.psm1')) -DisableNameChecking -ErrorAction Stop
+        Import-Module ([IO.Path]::Combine($root,'scripts','lib','WorkspaceProjects.psm1')) -DisableNameChecking -ErrorAction Stop
+        $cache=@((& $load 'companions-ci.yml')['jobs']['build']['steps'])|Where-Object {$_['id'] -ceq 'build_cache'}
+        $patterns=@([regex]::Matches([string]$cache['with']['key'],"'([^']+)'")|ForEach-Object{$_.Groups[1].Value})
+        $expressions=@(foreach($pattern in $patterns){'\A'+(([regex]::Escape($pattern) -replace '\\\*\\\*/','(?:.+/)?') -replace '\\\*','[^/]*')+'\z'})
+        $projects=@(Get-QuietWorkspaceBuildProjects $root|Select-Object -ExpandProperty Project -Unique)
+        $inputs=@(@(foreach($project in $projects){(Get-QuietBinaryInputs $root $project).Path})|Sort-Object -Unique)
+        $inputs.Count|Should -BeGreaterThan 100
+        $uncovered=@(foreach($path in $inputs){if(!@($expressions|Where-Object {$path -cmatch $_}).Count){$path}})
+        $uncovered -join ','|Should -BeNullOrEmpty -Because 'every compile input must change the shared build key'
+        # A pattern that matches no compile input and no archive input would be dead weight in the key.
+        foreach($index in 0..($patterns.Count-1)){
+            $matched=@($inputs|Where-Object {$_ -cmatch $expressions[$index]}).Count -gt 0 -or [IO.File]::Exists([IO.Path]::Combine($root,$patterns[$index]))
+            $matched|Should -BeTrue -Because "$($patterns[$index]) is hashed into the build key"
+        }
+    }
+
+    It 'caches NuGet packages only through the prefixed, per-architecture key' {
+        # The built-in setup-dotnet cache names its own key, without the prefix and without the architecture.
+        foreach($entry in $allSteps|Where-Object {([string]$_.Step['uses']) -clike 'actions/setup-dotnet@*'}){
+            foreach($option in 'cache','cache-dependency-path'){$entry.Step['with'].ContainsKey($option)|Should -BeFalse -Because "$($entry.Owner) must use ./.github/actions/cache-nuget"}
+        }
+        $expected="serard-lab-quietcli-nuget-`${{ runner.os }}-`${{ runner.arch }}-`${{ hashFiles('**/*.csproj', 'Directory.Packages.props', 'Directory.Build.props', 'global.json') }}"
+        $keys=@($allSteps|Where-Object {$_.Step['with'] -and ([string]$_.Step['with']['path']) -ceq '~/.nuget/packages' -and ([string]$_.Step['uses']) -cnotlike 'actions/cache/save@*'})
+        ($keys.Owner|Sort-Object) -join ','|Should -BeExactly 'actions/cache-nuget,ci.yml/linux-result'
+        foreach($entry in $keys){[string]$entry.Step['with']['key']|Should -BeExactly $expected -Because "$($entry.Owner) shares the NuGet cache of its OS and architecture"}
+        $users=@($allSteps|Where-Object {([string]$_.Step['uses']) -ceq './.github/actions/cache-nuget'}|ForEach-Object Owner)
+        foreach($job in 'ci.yml/windows','companions-ci.yml/build','publish-psgallery.yml/package','quietcli2-readytorun.yml/readytorun','quietcli2-readytorun.yml/readytorun-linux','tooling-ci.yml/core-independence','tooling-ci.yml/tooling','tooling-ci.yml/script-tests','workspace-component-ci.yml/component'){$users|Should -Contain $job}
     }
 }

@@ -137,7 +137,7 @@ Describe 'Invoke-QuietScriptInvokeContainerRuntimeDiagnosis' {
             $started.Count | Should -Be 1
             $runner = [IO.Path]::Combine($PSHOME, $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' }))
             $started[0].FilePath | Should -BeExactly $runner
-            @($started[0].ArgumentList) | Should -BeExactly @('-File', "`"$($paths.Entry)`"", '-WorkspaceRoot', "`"$workspace`"", '-RunDirectory', "`"$run`"", '-Image', '"my image"', '-ExpectedRuntimeIdentifier', 'linux-arm64', '-Worker')
+            @($started[0].ArgumentList) | Should -BeExactly @('-NoProfile', '-File', "`"$($paths.Entry)`"", '-WorkspaceRoot', "`"$workspace`"", '-RunDirectory', "`"$run`"", '-Image', '"my image"', '-ExpectedRuntimeIdentifier', 'linux-arm64', '-Worker')
             $started[0].PassThru | Should -BeTrue
             $started[0].RedirectStandardOutput | Should -BeExactly ([IO.Path]::Combine($run, 'worker.stdout.log'))
             $started[0].RedirectStandardError | Should -BeExactly ([IO.Path]::Combine($run, 'worker.stderr.log'))
@@ -164,7 +164,7 @@ Describe 'Invoke-QuietScriptInvokeContainerRuntimeDiagnosis' {
             $null = @(Invoke-QuietScriptInvokeContainerRuntimeDiagnosis -Image 'x' -ExpectedRuntimeIdentifier linux-x64 -Headless -Confirm:$false)
             $reportRequest.Root | Should -BeExactly $paths.Workspace
             $waited.WorkspaceRoot | Should -BeExactly $paths.Workspace
-            $started[0].ArgumentList[3] | Should -BeExactly ('"' + $paths.Workspace + '"')
+            $started[0].ArgumentList[4] | Should -BeExactly ('"' + $paths.Workspace + '"')
         }
 
         It 'resolves a relative run directory against the current location' {
@@ -197,13 +197,13 @@ Describe 'Invoke-QuietScriptInvokeContainerRuntimeDiagnosis' {
             }
             $output = @(Invoke-QuietScriptInvokeContainerRuntimeDiagnosis -Image 'x' -ExpectedRuntimeIdentifier linux-x64 -WorkspaceRoot $workspace -RunDirectory $run -Confirm:$false)
             $monitorPath = [IO.Path]::Combine([IO.Path]::GetDirectoryName($paths.Library), 'Watch-Tests.ps1')
-            $output[0] | Should -BeExactly ('Monitor: pwsh -File "' + $monitorPath + '" -RunDirectory "' + $run + '"')
+            $output[0] | Should -BeExactly ('Monitor: pwsh -NoProfile -File "' + $monitorPath + '" -RunDirectory "' + $run + '"')
             $output[1].State | Should -BeExactly 'Success'
             $started.Count | Should -Be 2
             $started[1].FilePath | Should -BeExactly ([IO.Path]::Combine($PSHOME, 'pwsh.exe'))
             $started[1].WindowStyle | Should -Be 'Normal'
             $started[1].PassThru | Should -BeTrue
-            @($started[1].ArgumentList) | Should -BeExactly @('-File', ('"' + $monitorPath + '"'), '-RunDirectory', ('"' + $run + '"'))
+            @($started[1].ArgumentList) | Should -BeExactly @('-NoProfile', '-File', ('"' + $monitorPath + '"'), '-RunDirectory', ('"' + $run + '"'))
             $started[1].RedirectStandardError | Should -BeExactly ([IO.Path]::Combine($run, 'monitor.stderr.log'))
             $waited.Monitor | Should -Not -BeNullOrEmpty
         }
@@ -212,13 +212,13 @@ Describe 'Invoke-QuietScriptInvokeContainerRuntimeDiagnosis' {
             $scripts = [IO.Path]::Combine($TestDrive, 'scripts root')
             $opened = & $diagnosisModule { param($Runner, $Scripts, $Run) Start-QuietDiagnosisMonitor $Runner $Scripts $Run } 'monitor-runner' $scripts $run
             $monitorPath = [IO.Path]::Combine($scripts, 'Watch-Tests.ps1')
-            $opened.Command | Should -BeExactly ('Monitor: pwsh -File "' + $monitorPath + '" -RunDirectory "' + $run + '"')
+            $opened.Command | Should -BeExactly ('Monitor: pwsh -NoProfile -File "' + $monitorPath + '" -RunDirectory "' + $run + '"')
             $opened.Process | Should -BeOfType ([Diagnostics.Process])
             $started.Count | Should -Be 1
             $started[0].FilePath | Should -BeExactly 'monitor-runner'
             $started[0].WindowStyle | Should -Be 'Normal'
             $started[0].PassThru | Should -BeTrue
-            @($started[0].ArgumentList) | Should -BeExactly @('-File', ('"' + $monitorPath + '"'), '-RunDirectory', ('"' + $run + '"'))
+            @($started[0].ArgumentList) | Should -BeExactly @('-NoProfile', '-File', ('"' + $monitorPath + '"'), '-RunDirectory', ('"' + $run + '"'))
             $started[0].RedirectStandardError | Should -BeExactly ([IO.Path]::Combine($run, 'monitor.stderr.log'))
         }
     }
@@ -286,11 +286,11 @@ Describe 'Invoke-QuietScriptInvokeContainerRuntimeDiagnosis' {
                 "create --pull=never --network=none --name $name --label $($create[6]) --entrypoint /bin/sh $imageId -c sleep 540"
                 "cp $($stage.Replace('\', '/'))/. ${name}:/diagnostic"
                 "start $name"
-                "exec $name pwsh -File /diagnostic/Probe-ContainerRuntime.ps1 -OutputPath /diagnostic/Default.json -AssetsRoot /diagnostic/assets -ExpectedRuntimeIdentifier linux-x64"
+                "exec $name pwsh -NoProfile -File /diagnostic/Probe-ContainerRuntime.ps1 -OutputPath /diagnostic/Default.json -AssetsRoot /diagnostic/assets -ExpectedRuntimeIdentifier linux-x64"
                 "cp ${name}:/diagnostic/Default.json $([IO.Path]::Combine($run, 'Default.json'))"
-                "exec --env DOTNET_ROOT=/usr/lib/dotnet --env DOTNET_ROOT_X64=/usr/lib/dotnet $name pwsh -File /diagnostic/Probe-ContainerRuntime.ps1 -OutputPath /diagnostic/Root0.json -AssetsRoot /diagnostic/assets -ExpectedRuntimeIdentifier linux-x64"
+                "exec --env DOTNET_ROOT=/usr/lib/dotnet --env DOTNET_ROOT_X64=/usr/lib/dotnet $name pwsh -NoProfile -File /diagnostic/Probe-ContainerRuntime.ps1 -OutputPath /diagnostic/Root0.json -AssetsRoot /diagnostic/assets -ExpectedRuntimeIdentifier linux-x64"
                 "cp ${name}:/diagnostic/Root0.json $([IO.Path]::Combine($run, 'Root0.json'))"
-                "exec --env DOTNET_ROOT=/usr/share/dotnet --env DOTNET_ROOT_X64=/usr/share/dotnet $name pwsh -File /diagnostic/Probe-ContainerRuntime.ps1 -OutputPath /diagnostic/Root1.json -AssetsRoot /diagnostic/assets -ExpectedRuntimeIdentifier linux-x64"
+                "exec --env DOTNET_ROOT=/usr/share/dotnet --env DOTNET_ROOT_X64=/usr/share/dotnet $name pwsh -NoProfile -File /diagnostic/Probe-ContainerRuntime.ps1 -OutputPath /diagnostic/Root1.json -AssetsRoot /diagnostic/assets -ExpectedRuntimeIdentifier linux-x64"
                 "cp ${name}:/diagnostic/Root1.json $([IO.Path]::Combine($run, 'Root1.json'))"
                 "rm --force $name"
             )

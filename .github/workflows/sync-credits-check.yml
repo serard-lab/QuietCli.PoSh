@@ -23,13 +23,18 @@ on:
     paths: *credits_paths
   workflow_dispatch:
 
+concurrency:
+  # A newer push to the same pull request replaces the run; every other run finishes.
+  group: quietcli-credits-check-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
 jobs:
   check:
     name: Check CREDITS.md and docs/README credits footers
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

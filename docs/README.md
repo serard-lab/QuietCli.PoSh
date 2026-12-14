@@ -70,7 +70,7 @@ The [agent documentation index](agents/README.md) identifies distributed instruc
 - [CI companions and independent integration suites](scripts/lib/CiCompanions.md): YAML declarations,
   dependency expansion, image composition and shared script entry points.
 
-Repository development follows the root [AGENTS.md](../AGENTS.md). Consumer-project agent instructions are documented separately in the [agent index](agents/README.md).
+Repository development follows the root [AGENTS.md](../AGENTS.md), which routes to one file per scope and per facet under `.agents/`; [Get-AgentInstructions](scripts/Get-AgentInstructions.md) lists them with their sizes and [Test-AgentInstructions](scripts/Test-AgentInstructions.md) checks them. Consumer-project agent instructions are documented separately in the [agent index](agents/README.md).
 
 - [Development](README-development.md): source checkout, prerequisites and builds.
 - [Internal sources and external dependency locks](README-source-identity.md): Git identity, dirty-content evidence, external pins and separate commit/test commands.

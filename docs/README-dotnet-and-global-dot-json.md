@@ -275,7 +275,7 @@ Detailed script reviews and parameter contracts: [script index](scripts/README.m
 [provisioning library](scripts/lib/DotNetProvisioning.md),
 [CI/runtime/base-image library](scripts/lib/DotNetLocks.md).
 The libraries live under `scripts/lib/` as required by **RAC-PS-003**;
-**RAC-NET-001–009** in [AGENTS.md](../AGENTS.md) define their effect boundaries.
+**RAC-NET-001–009** in the [.NET instructions](../.agents/dotnet.md) define their effect boundaries.
 
 Official references: [Microsoft SDK/runtime installation](https://learn.microsoft.com/en-us/dotnet/core/install/windows),
 [global.json](https://learn.microsoft.com/en-us/dotnet/core/tools/global-json),

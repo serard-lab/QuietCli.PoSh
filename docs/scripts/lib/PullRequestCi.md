@@ -4,7 +4,7 @@
 Source file: [`lib/PullRequestCi.psm1`](../../../scripts/lib/PullRequestCi.psm1)
 <!-- script-source:end -->
 
-Reads the current PR identity and options via GitHub CLI. `Test-QuietPullRequestCiSelection` compares the normalized selection and exact revisions with a plan or receipt. `Assert-QuietPullRequestCiEvidence` requires a successful latest associated PR run and its matching receipt, then rereads the PR before scripted merge. These reads require access to GitHub Actions and the PR.
+Reads the current PR identity and options via GitHub CLI. `Test-QuietPullRequestCiSelection` compares the normalized selection, the draft state and exact revisions with a plan or receipt: the evidence of a draft run never matches a pull request that is ready for review, and evidence saved before the draft state was recorded reads as not draft. `Assert-QuietPullRequestCiEvidence` requires a successful latest associated PR run and its matching receipt, then rereads the PR before scripted merge. A run that concluded `skipped` is ignored: it is the run of a title-only edit, which executes no job and replaces no evidence. These reads require access to GitHub Actions and the PR.
 
 <!-- script-contract:begin -->
 ## Execution contract

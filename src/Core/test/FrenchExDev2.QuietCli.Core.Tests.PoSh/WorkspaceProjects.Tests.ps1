@@ -14,13 +14,13 @@ function New-QuietWorkspaceFixtureProject {
     Exported companion runner name, if any.
     #>
     param([string]$Root,[string]$Name,[string[]]$Dependencies=@(),[string]$Metadata='@{}',[string]$Command)
-    $directory=Join-Path $Root $Name
+    $directory=[IO.Path]::Combine($Root,$Name)
     [void][IO.Directory]::CreateDirectory($directory)
     $required=($Dependencies | ForEach-Object {"'$_'"}) -join ','
     $exports=if($Command){"'$Command'"}else{''}
     $text="@{ RootModule='$Name.psm1';ModuleVersion='0.1.0';RequiredModules=@($required);FunctionsToExport=@($exports);PrivateData=@{QuietCli=$Metadata} }`n"
-    [void][IO.File]::WriteAllTextAsync((Join-Path $directory ($Name+'.psd1')),$text,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
-    [void][IO.File]::WriteAllTextAsync((Join-Path $directory ($Name+'.psm1')),"throw 'DiscoveryMustNotImportModules'`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+    [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($directory,$Name+'.psd1'),$text,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+    [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($directory,$Name+'.psm1'),"throw 'DiscoveryMustNotImportModules'`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
 }
 
 function Test-QuietWorkspaceBuildProjects {
@@ -33,8 +33,8 @@ function Test-QuietWorkspaceBuildProjects {
     Owned fixture and evidence directory.
     #>
     param([string]$WorkspaceRoot,[string]$RunDirectory)
-    Import-Module (Join-Path $WorkspaceRoot scripts/lib/Common.psm1) -DisableNameChecking -ErrorAction Stop
-    $sourcePath=Join-Path $WorkspaceRoot scripts/lib/WorkspaceProjects.psm1
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/Common.psm1')) -DisableNameChecking -ErrorAction Stop
+    $sourcePath=[IO.Path]::Combine($WorkspaceRoot,'scripts/lib/WorkspaceProjects.psm1')
     $source=Get-Content -LiteralPath $sourcePath -Raw -Encoding utf8
     $counts=@{Properties=0;Malformed=0;Seed=20261110;MutantsKilled=0}
     $verify={
@@ -45,8 +45,8 @@ function Test-QuietWorkspaceBuildProjects {
             $name='FrenchExDev2.QuietCli.Packer.PoSh'
             $metadata="@{BuildProjects=@(@{Project='engine/Packer.csproj';Outputs=@{'net10.0'='lib/parser/net10.0';'net11.0'='lib/parser/net11.0'}})}"
             New-QuietWorkspaceFixtureProject $fixture $name -Metadata $metadata
-            $directory=Join-Path $fixture ($name+'/engine');[void][IO.Directory]::CreateDirectory($directory)
-            $project=Join-Path $directory Packer.csproj
+            $directory=[IO.Path]::Combine($fixture,$name+'/engine');[void][IO.Directory]::CreateDirectory($directory)
+            $project=[IO.Path]::Combine($directory,'Packer.csproj')
             $xml='<Project><PropertyGroup><TargetFrameworks>net10.0;net11.0</TargetFrameworks></PropertyGroup></Project>'
             [IO.File]::WriteAllText($project,$xml,[Text.UTF8Encoding]::new($false))
             New-QuietWorkspaceFixtureProject $fixture 'FrenchExDev2.QuietCli.Vagrant.PoSh'
@@ -86,21 +86,21 @@ function Test-QuietWorkspaceBuildProjects {
             [IO.File]::WriteAllText($project,$xml,[Text.UTF8Encoding]::new($false))
         } $candidate $fixture $counts
     }
-    & $verify $sourcePath (Join-Path $RunDirectory build-catalogue) $counts
-    $identityRoot=Join-Path $RunDirectory build-catalogue
+    & $verify $sourcePath ([IO.Path]::Combine($RunDirectory,'build-catalogue')) $counts
+    $identityRoot=[IO.Path]::Combine($RunDirectory,'build-catalogue')
     foreach($relative in @('global.json','Directory.Packages.props','Directory.Build.props','src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/protocol.json','FrenchExDev2.QuietCli.Packer.PoSh/shared/Shared.cs')){
-        $path=Join-Path $identityRoot $relative;[void][IO.Directory]::CreateDirectory((Split-Path $path -Parent))
+        $path=[IO.Path]::Combine($identityRoot,$relative);[void][IO.Directory]::CreateDirectory((Split-Path $path -Parent))
         $content=if($relative.EndsWith('.props')){'<Project />'}else{'fixture'}
         [IO.File]::WriteAllText($path,$content,[Text.UTF8Encoding]::new($false))
     }
-    $peer=Join-Path $identityRoot 'FrenchExDev2.QuietCli.Packer.PoSh/peer/Peer.csproj';[void][IO.Directory]::CreateDirectory((Split-Path $peer -Parent))
+    $peer=[IO.Path]::Combine($identityRoot,'FrenchExDev2.QuietCli.Packer.PoSh/peer/Peer.csproj');[void][IO.Directory]::CreateDirectory((Split-Path $peer -Parent))
     [IO.File]::WriteAllText($peer,'<Project />',[Text.UTF8Encoding]::new($false))
     $project='FrenchExDev2.QuietCli.Packer.PoSh/engine/Packer.csproj'
-    [IO.File]::WriteAllText((Join-Path $identityRoot $project),'<Project><ItemGroup><ProjectReference Include="../peer/Peer.csproj" /><Compile Include="../shared/Shared.cs" /></ItemGroup></Project>',[Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText([IO.Path]::Combine($identityRoot,$project),'<Project><ItemGroup><ProjectReference Include="../peer/Peer.csproj" /><Compile Include="../shared/Shared.cs" /></ItemGroup></Project>',[Text.UTF8Encoding]::new($false))
     $inputs=@(Get-QuietBinaryInputs $identityRoot $project)
     foreach($expected in @('Directory.Build.props','FrenchExDev2.QuietCli.Packer.PoSh/peer/Peer.csproj','FrenchExDev2.QuietCli.Packer.PoSh/shared/Shared.cs')){if($expected -cnotin $inputs.Path){throw ('GenericCompilerDependencyNotHashed: '+$expected)}}
     $before=Get-QuietManifestDigest $inputs
-    [IO.File]::WriteAllText((Join-Path $identityRoot Directory.Build.props),'changed policy',[Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText([IO.Path]::Combine($identityRoot,'Directory.Build.props'),'changed policy',[Text.UTF8Encoding]::new($false))
     if((Get-QuietManifestDigest @(Get-QuietBinaryInputs $identityRoot $project)) -ceq $before){throw 'CompilerPolicyChangeDidNotInvalidateManifest'}
     $mutants=@(
         $source.Replace("foreach(`$entry in `$metadata['BuildProjects'])","foreach(`$entry in @())"),
@@ -109,12 +109,12 @@ function Test-QuietWorkspaceBuildProjects {
     )
     foreach($index in 0..($mutants.Count-1)){
         if($mutants[$index] -ceq $source){throw 'BuildCatalogueMutationAnchorMissing'}
-        $candidate=Join-Path $RunDirectory ("build-mutant-$index.psm1")
+        $candidate=[IO.Path]::Combine($RunDirectory,"build-mutant-$index.psm1")
         [IO.File]::WriteAllText($candidate,$mutants[$index],[Text.UTF8Encoding]::new($false))
-        $killed=$false;try{& $verify $candidate (Join-Path $RunDirectory "build-mutant-$index") @{Properties=0;Malformed=0;Seed=$counts.Seed}}catch{$killed=$true}
+        $killed=$false;try{& $verify $candidate ([IO.Path]::Combine($RunDirectory,"build-mutant-$index")) @{Properties=0;Malformed=0;Seed=$counts.Seed}}catch{$killed=$true}
         if(!$killed){throw 'BuildCatalogueMutantSurvived'};$counts.MutantsKilled++
     }
-    Write-WorkspaceJson (Join-Path $RunDirectory workspace-build-projects.json) $counts
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'workspace-build-projects.json')) $counts
 }
 
 function Test-QuietWorkspaceProjects {
@@ -127,7 +127,7 @@ function Test-QuietWorkspaceProjects {
     Owned reports and disposable manifest fixtures.
     #>
     param([string]$WorkspaceRoot,[string]$RunDirectory)
-    $sourcePath=Join-Path $WorkspaceRoot 'scripts/lib/WorkspaceProjects.psm1'
+    $sourcePath=[IO.Path]::Combine($WorkspaceRoot,'scripts/lib/WorkspaceProjects.psm1')
     $source=[IO.File]::ReadAllTextAsync($sourcePath,[Text.Encoding]::UTF8).GetAwaiter().GetResult()
     $counts=@{Properties=0;FuzzInputs=0;Seed=44183}
     $verify={
@@ -144,7 +144,7 @@ function Test-QuietWorkspaceProjects {
             New-QuietWorkspaceFixtureProject $root $alphaTests @($alpha,$coreTests) -Command Invoke-QuietAlphaTests
             New-QuietWorkspaceFixtureProject $root $zulu @($core) -Metadata "@{TestsModule='$zuluTests';Publishable=`$false}"
             New-QuietWorkspaceFixtureProject $root $zuluTests @($zulu,$coreTests) -Command Invoke-QuietZuluTests
-            New-QuietWorkspaceFixtureProject (Join-Path $root 'artifacts') 'FrenchExDev2.QuietCli.Hidden.PoSh'
+            New-QuietWorkspaceFixtureProject ([IO.Path]::Combine($root,'artifacts')) 'FrenchExDev2.QuietCli.Hidden.PoSh'
             $projects=@(Get-QuietWorkspaceProjects $root)
             if(($projects.Name -join ',') -cne (@($core,$coreTests,$zulu,$zuluTests,$alpha,$alphaTests) -join ',')){throw 'ProjectDiscoveryOrDependencyOrderChanged'}
             $selected=@(Get-QuietWorkspaceSuiteSelection $root All)
@@ -159,7 +159,7 @@ function Test-QuietWorkspaceProjects {
             New-QuietWorkspaceFixtureProject $root $nimbus @($core) -Metadata "@{TestsModule='$nimbusTests';Publishable=`$false}"
             New-QuietWorkspaceFixtureProject $root $nimbusTests @($nimbus,$coreTests) -Command Invoke-QuietNimbusTests
             if(@(Get-QuietWorkspaceProjects $root).Count -ne 8 -or (Get-QuietWorkspaceSuiteNames $root -Scope Container) -cnotcontains 'Nimbus'){throw 'NewCompanionWasNotDiscoveredDynamically'}
-            $binding=Join-Path $root 'Bind-Suite.ps1'
+            $binding=[IO.Path]::Combine($root,'Bind-Suite.ps1')
             $bindingSource="[CmdletBinding()]param([string]`$WorkspaceRoot)`ndynamicparam { Import-Module '$candidate' -DisableNameChecking -ErrorAction Stop; New-QuietWorkspaceSuiteParameter -WorkspaceRoot `$WorkspaceRoot -Scope Container }`nend { `$PSBoundParameters['Suite'] }`n"
             [void][IO.File]::WriteAllTextAsync($binding,$bindingSource,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
             if((& $binding -WorkspaceRoot $root -Suite Nimbus) -cne 'Nimbus'){throw 'DynamicSuiteBindingRejectedNewCompanion'}
@@ -174,7 +174,7 @@ function Test-QuietWorkspaceProjects {
             New-QuietWorkspaceFixtureProject $root $core -Metadata "@{TestsModule='$coreTests';Publishable=`$true;PackageName='QuietCli'}"
             $random=[Random]::new($counts.Seed)
             for($round=0;$round -lt 32;$round++){
-                $graph=Join-Path $root ('generated-'+$round);$expected=[Collections.Generic.List[string]]::new()
+                $graph=[IO.Path]::Combine($root,'generated-'+$round);$expected=[Collections.Generic.List[string]]::new()
                 foreach($index in 0..($random.Next(2,9)-1)){
                     $name='FrenchExDev2.QuietCli.P'+[char](90-$index)+'.PoSh'
                     $dependencies=if($expected.Count){@($expected[$expected.Count-1])}else{@()}
@@ -184,9 +184,9 @@ function Test-QuietWorkspaceProjects {
                 if((@(Get-QuietWorkspaceProjects $graph).Name -join ',') -cne ($expected -join ',')){throw "GeneratedDependencyPropertyFailed: seed=$($counts.Seed) round=$round"}
                 $counts.Properties++
             }
-            $badDirectory=Join-Path $root 'FrenchExDev2.QuietCli.Malformed.PoSh'
+            $badDirectory=[IO.Path]::Combine($root,'FrenchExDev2.QuietCli.Malformed.PoSh')
             [void][IO.Directory]::CreateDirectory($badDirectory)
-            $badManifest=Join-Path $badDirectory 'FrenchExDev2.QuietCli.Malformed.PoSh.psd1'
+            $badManifest=[IO.Path]::Combine($badDirectory,'FrenchExDev2.QuietCli.Malformed.PoSh.psd1')
             foreach($malformed in @('', '@{', '@{ RequiredModules = $(throw ''must not execute'') }', '@{ PrivateData = [IO.File]::ReadAllText(''absent'') }')){
                 [void][IO.File]::WriteAllTextAsync($badManifest,$malformed,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
                 $rejected=$false;try{$null=Get-QuietWorkspaceProjects $root}catch{$rejected=$true};if(!$rejected){throw 'MalformedManifestAccepted'};$counts.FuzzInputs++
@@ -195,9 +195,9 @@ function Test-QuietWorkspaceProjects {
             $rejected=$false;try{$null=Get-QuietWorkspaceProjects $root}catch{$rejected=$true};if(!$rejected){throw 'InvalidUtf8ManifestAccepted'};$counts.FuzzInputs++
         } $candidate $root $counts
     }
-    $directory=Join-Path $RunDirectory 'workspace-projects'
+    $directory=[IO.Path]::Combine($RunDirectory,'workspace-projects')
     [void][IO.Directory]::CreateDirectory($directory)
-    & $verify $sourcePath (Join-Path $directory 'baseline') $counts
+    & $verify $sourcePath ([IO.Path]::Combine($directory,'baseline')) $counts
     $mutations=@(
         @{Name='omit-local-dependencies';From='$project.Dependencies=@($project.RequiredModules | Where-Object {$names.Contains($_)})';To='$project.Dependencies=@()'},
         @{Name='descend-into-artifacts';From='Get-ChildItem -LiteralPath $_ -Directory}';To='Get-ChildItem -LiteralPath $_ -Directory -Recurse}'},
@@ -212,15 +212,15 @@ function Test-QuietWorkspaceProjects {
     Get-ChildItem -LiteralPath ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib')) -File -Filter *.psm1 | Copy-Item -Destination $libraries
     foreach($mutation in $mutations){
         if(([regex]::Matches($source,[regex]::Escape($mutation.From))).Count -ne 1){throw ('WorkspaceProjectsMutationAnchorInvalid: '+$mutation.Name)}
-        $candidate=Join-Path $libraries ($mutation.Name+'.psm1')
+        $candidate=[IO.Path]::Combine($libraries,$mutation.Name+'.psm1')
         [void][IO.File]::WriteAllTextAsync($candidate,$source.Replace($mutation.From,$mutation.To),[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
         $tokens=$null;$errors=$null;$null=[Management.Automation.Language.Parser]::ParseFile($candidate,[ref]$tokens,[ref]$errors)
         if($errors.Count){throw ('WorkspaceProjectsMutantInvalid: '+$mutation.Name)}
-        $detected=$false;$detail=$null;try{& $verify $candidate (Join-Path $directory $mutation.Name) @{Properties=0;FuzzInputs=0;Seed=$counts.Seed}}catch{$detected=$true;$detail=$_.Exception.Message}
+        $detected=$false;$detail=$null;try{& $verify $candidate ([IO.Path]::Combine($directory,$mutation.Name)) @{Properties=0;FuzzInputs=0;Seed=$counts.Seed}}catch{$detected=$true;$detail=$_.Exception.Message}
         $results.Add(@{Name=$mutation.Name;State=if($detected){'Killed'}else{'Survived'};Diagnostic=$detail})
         if(!$detected){throw ('WorkspaceProjectsMutantSurvived: '+$mutation.Name)}
     }
     $report=@{Seed=$counts.Seed;PropertyExecutions=$counts.Properties;FuzzInputs=$counts.FuzzInputs;Mutations=$results.ToArray();SourceSHA256=(Get-FileHash $sourcePath -Algorithm SHA256).Hash;Scope='Inert manifests, dependency graphs, package eligibility and actual dynamic parameter binding; no module import or publication'}
-    Write-WorkspaceJson (Join-Path $directory 'summary.json') $report
+    Write-WorkspaceJson ([IO.Path]::Combine($directory,'summary.json')) $report
     [pscustomobject]$report
 }

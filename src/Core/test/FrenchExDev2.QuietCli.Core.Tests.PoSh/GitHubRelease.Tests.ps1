@@ -8,8 +8,8 @@ function Test-QuietGitHubReleaseLifecycle {
     Owned external fixture/report directory.
     #>
     param([string]$WorkspaceRoot,[string]$RunDirectory)
-    $source=Get-Content (Join-Path $WorkspaceRoot scripts/lib/GitHubRelease.psm1) -Raw -Encoding utf8
-    $directory=Join-Path $RunDirectory github-release
+    $source=Get-Content ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/GitHubRelease.psm1')) -Raw -Encoding utf8
+    $directory=[IO.Path]::Combine($RunDirectory,'github-release')
     [void][IO.Directory]::CreateDirectory($directory)
     $properties=0;$malformed=0
     function Invoke-ReleaseFixture {
@@ -28,7 +28,7 @@ function Test-QuietGitHubReleaseLifecycle {
         Verifies that WhatIf makes no transport request.
         #>
         param([string]$Text,[string]$Scenario='success',[string]$Version='0.2.0-preview1',[int]$Length=9,[switch]$Preview)
-        $asset=Join-Path $directory ('module '+$Length+'.nupkg')
+        $asset=[IO.Path]::Combine($directory,'module '+$Length+'.nupkg')
         [IO.File]::WriteAllBytes($asset,[byte[]]::new($Length))
         $state=@{Calls=[Collections.Generic.List[object]]::new();Scenario=$Scenario;Version=$Version;Revision='a'*40;Tag='FrenchExDev2.QuietCli.Core.PoSh/v'+$Version;Uploaded=0;Published=$false}
         $transport={
@@ -97,11 +97,11 @@ function Test-QuietGitHubReleaseLifecycle {
         if(!$killed){throw ('GitHubReleaseMutantSurvived: '+$mutant.Name)}
     }
     # Exercise the executable's preview/context/receipt boundary without real packages or credentials.
-    Import-Module (Join-Path $WorkspaceRoot scripts/lib/GalleryRelease.psm1)
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/GalleryRelease.psm1'))
     $targets=@(Select-QuietGalleryReleaseTargets $WorkspaceRoot -Module Core,Git)
-    $operator=Join-Path $WorkspaceRoot scripts/Publish-QuietGitHubRelease.ps1
+    $operator=[IO.Path]::Combine($WorkspaceRoot,'scripts/Publish-QuietGitHubRelease.ps1')
     $tag=$targets[0].Module+'/v'+$targets[0].Version
-    $output=Join-Path $directory preview-must-not-exist
+    $output=[IO.Path]::Combine($directory,'preview-must-not-exist')
     $null=& $operator -TriggerTag $tag -Revision ('a'*40) -PackageDirectory $output -WhatIf
     if(Test-Path -LiteralPath $output){throw 'GitHubReleasePreviewWroteFiles'}
     $observed=[Collections.Generic.List[string]]::new()
@@ -137,10 +137,10 @@ function Test-QuietGitHubReleaseLifecycle {
         }
         foreach($name in $keys){[Environment]::SetEnvironmentVariable($name,$context[$name],'Process')}
         foreach($target in $targets){
-            $folder=Join-Path $directory $target.Module;[void][IO.Directory]::CreateDirectory($folder)
-            Write-WorkspaceJson (Join-Path $folder publication.json) @{SchemaVersion=1;Repository='PSGallery';State='Published';Version=$target.Version;Modules=@(@{Module=$target.Module;State='Published';SHA256='D'*64})}
+            $folder=[IO.Path]::Combine($directory,$target.Module);[void][IO.Directory]::CreateDirectory($folder)
+            Write-WorkspaceJson ([IO.Path]::Combine($folder,'publication.json')) @{SchemaVersion=1;Repository='PSGallery';State='Published';Version=$target.Version;Modules=@(@{Module=$target.Module;State='Published';SHA256='D'*64})}
         }
-        $last=Join-Path (Join-Path $directory $targets[-1].Module) publication.json
+        $last=[IO.Path]::Combine([IO.Path]::Combine($directory,$targets[-1].Module),'publication.json')
         $good=Get-Content -LiteralPath $last -Raw -Encoding utf8
         foreach($damage in @('Failed','HashMismatch')){
             $broken=if($damage -eq 'Failed'){$good.Replace('Published','Failed')}else{$good.Replace(('D'*64),('E'*64))}
@@ -154,10 +154,10 @@ function Test-QuietGitHubReleaseLifecycle {
         if(($observed -join ',') -cne (($targets|ForEach-Object {$_.Module+'/v'+$_.Version}) -join ',')){throw 'GitHubReleaseBatchOrderChanged'}
         $properties++
     }finally{foreach($key in $keys){[Environment]::SetEnvironmentVariable($key,$saved[$key],'Process')}}
-    $null=[Reflection.Assembly]::LoadFrom((Join-Path $WorkspaceRoot 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/yaml/YamlDotNet.dll'))
+    $null=[Reflection.Assembly]::LoadFrom([IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/yaml/YamlDotNet.dll'))
     $yaml=[YamlDotNet.Serialization.DeserializerBuilder]::new().Build()
-    $workflow=$yaml.Deserialize([IO.File]::ReadAllText((Join-Path $WorkspaceRoot '.github/workflows/release-tags.yml'),[Text.Encoding]::UTF8))
-    $reusable=$yaml.Deserialize([IO.File]::ReadAllText((Join-Path $WorkspaceRoot '.github/workflows/publish-psgallery.yml'),[Text.Encoding]::UTF8))
+    $workflow=$yaml.Deserialize([IO.File]::ReadAllText([IO.Path]::Combine($WorkspaceRoot,'.github/workflows/release-tags.yml'),[Text.Encoding]::UTF8))
+    $reusable=$yaml.Deserialize([IO.File]::ReadAllText([IO.Path]::Combine($WorkspaceRoot,'.github/workflows/publish-psgallery.yml'),[Text.Encoding]::UTF8))
     $job=$workflow['jobs']['github-release'];$steps=@($job['steps'])
     if(($job['needs'] -join ',') -cne 'plan,release' -or $job['permissions']['contents'] -cne 'write' -or $workflow['jobs']['release']['permissions']['contents'] -cne 'read' -or $reusable['permissions']['contents'] -cne 'read'){throw 'GitHubReleasePermissionOrDependencyChanged'}
     if($workflow['on'].ContainsKey('workflow_dispatch') -or !$workflow['on']['push']['tags']){throw 'GitHubReleaseTagBoundaryChanged'}
@@ -187,5 +187,5 @@ function Test-QuietGitHubReleaseLifecycle {
         $killed=$false;try{Assert-ReleaseWorkflowCondition $condition}catch{$killed=$true}
         if(!$killed){throw 'GitHubReleaseConditionMutantSurvived'};$workflowMutants++
     }
-    Write-WorkspaceJson (Join-Path $directory summary.json) @{Properties=$properties;Malformed=$malformed;MutantsKilled=$mutations.Count;WorkflowMutantsKilled=$workflowMutants;NetworkRequests=0;HostedPublication=$false}
+    Write-WorkspaceJson ([IO.Path]::Combine($directory,'summary.json')) @{Properties=$properties;Malformed=$malformed;MutantsKilled=$mutations.Count;WorkflowMutantsKilled=$workflowMutants;NetworkRequests=0;HostedPublication=$false}
 }

@@ -1,6 +1,6 @@
-. (Join-Path $PSScriptRoot 'Import.Tests.ps1')
-. (Join-Path $PSScriptRoot 'Status.Controlled.Tests.ps1')
-. (Join-Path $PSScriptRoot 'Evidence.Tests.ps1')
+. ([IO.Path]::Combine($PSScriptRoot,'Import.Tests.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'Status.Controlled.Tests.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'Evidence.Tests.ps1'))
 function Invoke-QuietCoreIntegrationTests {
     <#
     .SYNOPSIS
@@ -25,7 +25,7 @@ function Invoke-QuietCoreIntegrationTests {
     $diagnostics=Invoke-QuietImportDiagnostics -WorkspaceRoot $WorkspaceRoot
     $startup=Invoke-QuietStartupIntegration -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory
     $summary=[pscustomobject]@{Project='FrenchExDev2.QuietCli.Core.PoSh';Passed=3;Failed=0;Performance=@($import,$diagnostics,$startup);Integration=@($controlled);EvidenceValidation=$evidenceValidation}
-    & (Join-Path $WorkspaceRoot 'scripts/Assert-CoreIntegrationEvidence.ps1') -Summary $summary
+    & ([IO.Path]::Combine($WorkspaceRoot,'scripts/Assert-CoreIntegrationEvidence.ps1')) -Summary $summary
     if($OnProgress){& $OnProgress 'Mandatory Core integration evidence verified' Passed 3 0}
     return $summary
 }

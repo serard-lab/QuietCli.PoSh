@@ -8,7 +8,7 @@ Readiness module under test.
 Runs assertions only, used for isolated mutants.
 #>
 [CmdletBinding(SupportsShouldProcess)]
-param([string]$ModulePath = (Join-Path $PSScriptRoot '../../../../scripts/lib/DotNetReadiness.psm1'), [switch]$NoMutations)
+param([string]$ModulePath = ([IO.Path]::Combine($PSScriptRoot,'../../../../scripts/lib/DotNetReadiness.psm1')), [switch]$NoMutations)
 if(!$PSCmdlet.ShouldProcess($PSCommandPath,'Run offline .NET readiness fixtures and bounded mutations')){return}
 $ErrorActionPreference = 'Stop'
 $module = Import-Module $ModulePath -Force -PassThru
@@ -139,7 +139,7 @@ try {
     $report=Get-DotNetReadiness @options
     Assert-Readiness (!$report.PublicationReady -and $report.Checks[0].Status -eq 'Unknown') 'TLS failure is not absence.'
     & $module { $script:TransportFailure=$false }
-    $previewPath=Join-Path ([IO.Path]::GetTempPath()) ('readiness-preview-'+[guid]::NewGuid()+'.json')
+    $previewPath=[IO.Path]::Combine([IO.Path]::GetTempPath(),'readiness-preview-'+[guid]::NewGuid()+'.json')
     $before=& $module { @($script:HttpCalls,$script:LocalCalls) }
     $report=Get-DotNetReadiness @options -WhatIf -ReportPath $previewPath
     $after=& $module { @($script:HttpCalls,$script:LocalCalls) }
@@ -207,9 +207,9 @@ try {
         )
         foreach($mutation in $mutations) {
             if(!$source.Contains($mutation[1])) { throw "Invalid mutation anchor: $($mutation[0])" }
-            $directory=Join-Path ([IO.Path]::GetTempPath()) ('readiness-mutant-'+[guid]::NewGuid())
+            $directory=[IO.Path]::Combine([IO.Path]::GetTempPath(),'readiness-mutant-'+[guid]::NewGuid())
             $null=[IO.Directory]::CreateDirectory($directory)
-            $mutant=Join-Path $directory 'DotNetReadiness.psm1'
+            $mutant=[IO.Path]::Combine($directory,'DotNetReadiness.psm1')
             try {
                 [IO.File]::WriteAllText($mutant,$source.Replace($mutation[1],$mutation[2]),[Text.UTF8Encoding]::new($false))
                 $detected=$false

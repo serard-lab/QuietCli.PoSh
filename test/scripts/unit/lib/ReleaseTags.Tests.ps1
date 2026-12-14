@@ -131,6 +131,12 @@ Describe 'Get-QuietReleaseManifestText' {
         Get-QuietReleaseManifestText -Text $text -Version 1.2.4 | Should -BeExactly ($text.Replace('1.2.3','1.2.4'))
     }
 
+    It 'leaves an empty prerelease label untouched, whatever its quotes, when selecting a stable version' {
+        # A stable version has an empty suffix, equal to the empty label: rewriting "" as '' would be a spurious edit.
+        $text = "@{ ModuleVersion='1.2.3'; PrivateData=@{ PSData=@{ Prerelease=`"`" } } }"
+        Get-QuietReleaseManifestText -Text $text -Version 1.2.3 | Should -BeExactly $text
+    }
+
     It 'keeps formatting when the version already matches and normalizes repository line endings' {
         $text = "@{`r`nModuleVersion=`"1.2.3`"; PrivateData=@{PSData=@{Prerelease=`"preview3`"}}`r}"
         $expected = $text.Replace("`r`n","`n").Replace("`r","`n")

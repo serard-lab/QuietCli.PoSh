@@ -81,5 +81,5 @@ function Measure-QuietCoreMigration {
                 }
             }
         }finally{Unregister-QuietHandler $id;foreach($key in @([FrenchExDev2.QuietCli.Cmdlets.HandlerRegistry]::ProbeCache.Keys)){if($key -cnotin $existingKeys){[FrenchExDev2.QuietCli.Cmdlets.HandlerRegistry]::ProbeCache.Remove($key)}}}
-    } (Join-Path $PSScriptRoot 'CoreMigration.Baseline.ps1') $Dotnet
+    } ([IO.Path]::Combine($PSScriptRoot,'CoreMigration.Baseline.ps1')) $Dotnet
 }

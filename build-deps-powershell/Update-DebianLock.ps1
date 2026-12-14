@@ -16,7 +16,7 @@ param(
   ),
 
   [string]$OutputPath = (
-    Join-Path (Get-Location).Path "tools-versions.debian.lock"
+    [IO.Path]::Combine((Get-Location).Path,"tools-versions.debian.lock")
   ),
 
   [string]$PodmanCommand = "podman"

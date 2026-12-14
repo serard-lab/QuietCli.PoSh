@@ -20,7 +20,7 @@ Validates explicit component paths and executes build, smoke or full workspace-c
 
 `-SkipBuild` runs the selected check using distributions installed by the PR build artifact. Mutation campaigns retain their own isolated build logic.
 
-ValidateOnly checks catalogue paths and the mode without starting a build or test. SmokeBatch requires a nonempty SuitesJson array. Local tests use the shared visible monitor; GitHub runs use headless reports. Smoke success never qualifies publication.
+ValidateOnly checks catalogue paths and the mode without starting a build or test. The CI planner runs it once for every call it selects, so `companions-ci.yml` skips the validation job of those calls: see [New-CiImpactPlan](New-CiImpactPlan.md#validated-calls). SmokeBatch requires a nonempty SuitesJson array. Local tests use the shared visible monitor; GitHub runs use headless reports. Smoke success never qualifies publication.
 
 ## Critical review
 

@@ -1,6 +1,6 @@
 # scripts-docs-apply.yml
 
-<!-- workflow-source-sha256: E289236E238B57C4AFDADEF28947A711E18E423EC8E04002EF9C378A2E17E14A -->
+<!-- workflow-source-sha256: 58B55E3D39794F3A5EF26D1A749B1A3BA5C5D52A29C39FE3AA11FA0FDC743140 -->
 
 ## Purpose
 
@@ -27,13 +27,15 @@ flowchart TD
 
 | Job | Execution | Needs | Condition | Script entry points |
 | --- | --- | --- | --- | --- |
-| apply | runner ubuntu-latest |  | default success condition | [`./scripts/Sync-ScriptsReadme.ps1`](../../scripts/Sync-ScriptsReadme.md) |
+| apply | runner ubuntu-26.04 |  | default success condition | [`./scripts/Sync-ScriptsReadme.ps1`](../../scripts/Sync-ScriptsReadme.md) |
 
 <!-- workflow-generated:end -->
 
 ## Scripts and effects
 
 `Sync-ScriptsReadme -Apply` checks that every script has a document, then updates stale source links and the index. The final step stages `docs/scripts` and uses the GitHub bot identity to commit and push any changes. The workflow uses `contents: write` and persisted checkout credentials for that step.
+
+The push names its branch through `GITHUB_REF`, read from the environment by the shell. No workflow expression is pasted into the script text.
 
 ## Validation and limits
 

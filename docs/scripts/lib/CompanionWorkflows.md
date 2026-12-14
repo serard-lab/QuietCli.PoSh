@@ -10,6 +10,8 @@ The companion checklist check compares LF-normalized text. Applying a stale chec
 
 Derives explicit companion profiles, renders workflow wrappers and validates caller paths.
 
+`Get-QuietCompanionsCiComponentChecks` lists the reusable workflow calls that `companions-ci.yml` makes for a plan, as `Invoke-ComponentCheck.ps1` arguments: one per product row, one for the grouped smoke, one per companion check and one for Distribution. The planner validates each of them, which lets those calls skip their own validation job: see [New-CiImpactPlan](../New-CiImpactPlan.md#validated-calls).
+
 ```powershell
 Get-QuietCompanionProfiles -WorkspaceRoot $checkout
 ```

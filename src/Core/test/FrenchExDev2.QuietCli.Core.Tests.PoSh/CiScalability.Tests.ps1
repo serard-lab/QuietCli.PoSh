@@ -8,15 +8,15 @@ function Test-QuietCiScalability {
     Owned fixture directory.
     #>
     param([string]$WorkspaceRoot,[string]$RunDirectory)
-    . (Join-Path $PSScriptRoot 'CiCache.Tests.ps1')
+    . ([IO.Path]::Combine($PSScriptRoot,'CiCache.Tests.ps1'))
     Test-QuietNuGetCacheLifecycle -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory
-    . (Join-Path $PSScriptRoot 'GitHubRelease.Tests.ps1')
+    . ([IO.Path]::Combine($PSScriptRoot,'GitHubRelease.Tests.ps1'))
     Test-QuietGitHubReleaseLifecycle -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory
-    . (Join-Path $PSScriptRoot 'MutationShards.Tests.ps1')
+    . ([IO.Path]::Combine($PSScriptRoot,'MutationShards.Tests.ps1'))
     Test-QuietMutationShardContracts -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory
-    Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/CiImpact.psm1')
-    Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/CiImages.psm1') -DisableNameChecking -ErrorAction Stop
-    Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/GitHubCi.psm1') -DisableNameChecking -ErrorAction Stop
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/CiImpact.psm1'))
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/CiImages.psm1')) -DisableNameChecking -ErrorAction Stop
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/GitHubCi.psm1')) -DisableNameChecking -ErrorAction Stop
     $cacheContextProperties=0
     foreach($imagesOnly in @($false,$true)){foreach($event in @('workflow_dispatch','push','pull_request','')){foreach($ref in @('refs/heads/develop','refs/heads/feature/cache','refs/pull/3/merge','')){foreach($repository in @('FrenchExDev2/QuietCli.PoSh','fork/QuietCli.PoSh','')){
         $accepted=$true
@@ -25,8 +25,8 @@ function Test-QuietCiScalability {
         Assert-QuietEqual $accepted $expected 'Cache-only context must not authorize a PR or fork'
         $cacheContextProperties++
     }}}}
-    $null=[Reflection.Assembly]::LoadFrom((Join-Path $WorkspaceRoot 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/yaml/YamlDotNet.dll'))
-    $cacheWorkflow=[YamlDotNet.Serialization.DeserializerBuilder]::new().Build().Deserialize([IO.File]::ReadAllText((Join-Path $WorkspaceRoot '.github/workflows/ci.yml'),[Text.Encoding]::UTF8))
+    $null=[Reflection.Assembly]::LoadFrom([IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/yaml/YamlDotNet.dll'))
+    $cacheWorkflow=[YamlDotNet.Serialization.DeserializerBuilder]::new().Build().Deserialize([IO.File]::ReadAllText([IO.Path]::Combine($WorkspaceRoot,'.github/workflows/ci.yml'),[Text.Encoding]::UTF8))
     if($cacheWorkflow['on']['workflow_dispatch']['inputs']['images_only']['default'] -cne 'false'){throw 'CacheOnlyMustBeOptIn'}
     foreach($job in @('qualification-gate','windows','tooling','linux-result','performance-results')){
         if([string]$cacheWorkflow['jobs'][$job]['if'] -notmatch '!inputs\.images_only'){throw ('CacheOnlyStartsQualification: '+$job)}
@@ -89,7 +89,7 @@ function Test-QuietCiScalability {
     $impactMutant=[scriptblock]::Create($impactSource.Replace($impactAnchor,"if(`$false -and `$path.StartsWith('scripts/'"))
     $mutantPlan=& $impactModule {param($body,$root,$path) & $body -WorkspaceRoot $root -ChangedPaths @($path)} $impactMutant $WorkspaceRoot $toolingPaths[0]
     Assert-QuietEqual $mutantPlan.RunProducts $true 'Removing the reviewed boundary must be observable'
-    Write-WorkspaceJson (Join-Path $RunDirectory 'ci-impact-properties.json') @{Seed=$impactSeed;Properties=$impactProperties;UnknownPaths=12;MutantsDetected=1}
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'ci-impact-properties.json')) @{Seed=$impactSeed;Properties=$impactProperties;UnknownPaths=12;MutantsDetected=1}
     foreach($path in @('../escape','/absolute',("bad"+[char]0+'name'))){
         $rejected=$false;try{$null=Get-QuietCiImpact -WorkspaceRoot $WorkspaceRoot -ChangedPaths @($path)}catch{$rejected=$_.Exception.Message -ceq 'CiImpactPathInvalid'}
         Assert-QuietEqual $rejected $true
@@ -112,45 +112,45 @@ function Test-QuietCiScalability {
     Assert-QuietEqual $unknown $true
     $vagrant=@(Get-QuietWorkspaceBuildSelection $WorkspaceRoot Vagrant)
     Assert-QuietEqual ($vagrant -ccontains 'FrenchExDev2.QuietCli.Git.PoSh') $false
-    $coverage=Join-Path $RunDirectory 'ci-catalogue-coverage'
+    $coverage=[IO.Path]::Combine($RunDirectory,'ci-catalogue-coverage')
     foreach($project in Get-QuietWorkspaceProjects $WorkspaceRoot){
-        $destination=Join-Path $coverage $project.Name;[void][IO.Directory]::CreateDirectory($destination)
-        Copy-Item -LiteralPath $project.ManifestPath -Destination (Join-Path $destination ($project.Name+'.psd1'))
+        $destination=[IO.Path]::Combine($coverage,$project.Name);[void][IO.Directory]::CreateDirectory($destination)
+        Copy-Item -LiteralPath $project.ManifestPath -Destination ([IO.Path]::Combine($destination,$project.Name+'.psd1'))
     }
     foreach($path in @('build/companions.yaml','src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/dependencies.lock.json','src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/yaml/YamlDotNet.dll')){
-        $destination=Join-Path $coverage ($path.Replace('src/Core/src/',''));[void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination))
-        Copy-Item -LiteralPath (Join-Path $WorkspaceRoot $path) -Destination $destination
+        $destination=[IO.Path]::Combine($coverage,$path.Replace('src/Core/src/',''));[void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination))
+        Copy-Item -LiteralPath ([IO.Path]::Combine($WorkspaceRoot,$path)) -Destination $destination
     }
     $product='FrenchExDev2.QuietCli.Nimbus.PoSh';$tests='FrenchExDev2.QuietCli.Nimbus.Tests.PoSh'
     New-QuietWorkspaceFixtureProject $coverage $product @('FrenchExDev2.QuietCli.Core.PoSh') -Metadata ("@{TestsModule='"+$tests+"'}")
     New-QuietWorkspaceFixtureProject $coverage $tests @($product,'FrenchExDev2.QuietCli.Core.Tests.PoSh') -Command Invoke-QuietNimbusCustomTests -Metadata "@{TestCatalogue=@{Runner='Invoke-QuietNimbusCustomTests';Sources=@()}}"
     $cause=try{$null=Get-QuietWorkspaceSuiteSelection $coverage All;''}catch{$_.Exception.Message}
     Assert-QuietEqual $cause 'WorkspaceCompanionQualificationUndeclared: Nimbus' 'A newly generated product cannot be silently omitted from All'
-    $catalogue=Join-Path $coverage 'build/companions.yaml'
+    $catalogue=[IO.Path]::Combine($coverage,'build/companions.yaml')
     $yaml=[IO.File]::ReadAllText($catalogue,[Text.Encoding]::UTF8)
     $yaml=$yaml.Replace('companions:',"companions:`n  Nimbus:`n    requires: [Core]`n    image: none")
     $yaml=$yaml.Replace('suites:',"suites:`n  Nimbus:`n    test_project: $tests`n    command: Invoke-QuietNimbusCustomTests`n    requires: [Nimbus]`n    core_evidence: false")
     [IO.File]::WriteAllText($catalogue,$yaml,[Text.UTF8Encoding]::new($false))
     Assert-QuietEqual @((Get-QuietWorkspaceSuiteSelection $coverage All)|Where-Object Name -CEQ Nimbus).Count 1
     Assert-QuietEqual (Get-QuietWorkspaceSuiteSelection $coverage Nimbus).Command Invoke-QuietNimbusCustomTests
-    $cacheWorkspace=Join-Path $RunDirectory 'ci-buildkit'
-    $sdkFixture=Join-Path $RunDirectory 'private-sdk-selection'
-    $sdkDirectory=Join-Path $sdkFixture '.dotnet/99.0.100'
+    $cacheWorkspace=[IO.Path]::Combine($RunDirectory,'ci-buildkit')
+    $sdkFixture=[IO.Path]::Combine($RunDirectory,'private-sdk-selection')
+    $sdkDirectory=[IO.Path]::Combine($sdkFixture,'.dotnet/99.0.100')
     [void][IO.Directory]::CreateDirectory($sdkDirectory)
-    [IO.File]::WriteAllText((Join-Path $sdkFixture 'global.json'),'{"sdk":{"version":"99.0.100"}}',[Text.UTF8Encoding]::new($false))
-    [IO.File]::WriteAllText((Join-Path $sdkDirectory $(if($IsWindows){'dotnet.exe'}else{'dotnet'})),'must never execute',[Text.UTF8Encoding]::new($false))
-    $manifestDirectory=Join-Path $sdkFixture 'FrenchExDev2.QuietCli.Core.Tests.PoSh';[void][IO.Directory]::CreateDirectory($manifestDirectory)
-    Copy-Item -LiteralPath (Join-Path $WorkspaceRoot 'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/FrenchExDev2.QuietCli.Core.Tests.PoSh.psd1') -Destination $manifestDirectory
+    [IO.File]::WriteAllText([IO.Path]::Combine($sdkFixture,'global.json'),'{"sdk":{"version":"99.0.100"}}',[Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText([IO.Path]::Combine($sdkDirectory,$(if($IsWindows){'dotnet.exe'}else{'dotnet'})),'must never execute',[Text.UTF8Encoding]::new($false))
+    $manifestDirectory=[IO.Path]::Combine($sdkFixture,'FrenchExDev2.QuietCli.Core.Tests.PoSh');[void][IO.Directory]::CreateDirectory($manifestDirectory)
+    Copy-Item -LiteralPath ([IO.Path]::Combine($WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/FrenchExDev2.QuietCli.Core.Tests.PoSh.psd1')) -Destination $manifestDirectory
     $install=@{SdkVersion='99.0.100';Rid=[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier}
-    Write-WorkspaceJson (Join-Path $sdkDirectory 'frenchexdev-install.json') $install
-    [void][IO.Directory]::CreateDirectory((Join-Path $sdkDirectory 'shared/Microsoft.NETCore.App/11.0.9-preview'))
+    Write-WorkspaceJson ([IO.Path]::Combine($sdkDirectory,'frenchexdev-install.json')) $install
+    [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($sdkDirectory,'shared/Microsoft.NETCore.App/11.0.9-preview'))
     Assert-QuietEqual (Get-QuietWorkspaceDotNetHost $sdkFixture) $null
-    [void][IO.Directory]::CreateDirectory((Join-Path $sdkDirectory 'shared/Microsoft.NETCore.App/11.0.7'))
+    [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($sdkDirectory,'shared/Microsoft.NETCore.App/11.0.7'))
     Assert-QuietEqual (Get-QuietWorkspaceDotNetHost $sdkFixture).SdkVersion '99.0.100'
-    $install.Rid='wrong-architecture';Write-WorkspaceJson (Join-Path $sdkDirectory 'frenchexdev-install.json') $install
+    $install.Rid='wrong-architecture';Write-WorkspaceJson ([IO.Path]::Combine($sdkDirectory,'frenchexdev-install.json')) $install
     Assert-QuietEqual (Get-QuietWorkspaceDotNetHost $sdkFixture) $null
-    $previewSandbox=Join-Path $RunDirectory 'mutation-preview-must-not-exist'
-    $null=& (Join-Path $WorkspaceRoot 'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/RunProfiles.MutationWorker.ps1') -WorkspaceRoot $WorkspaceRoot -Sandbox $previewSandbox -WhatIf
+    $previewSandbox=[IO.Path]::Combine($RunDirectory,'mutation-preview-must-not-exist')
+    $null=& ([IO.Path]::Combine($WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/RunProfiles.MutationWorker.ps1')) -WorkspaceRoot $WorkspaceRoot -Sandbox $previewSandbox -WhatIf
     Assert-QuietEqual (Test-Path -LiteralPath $previewSandbox) $false
     $previousCache=$env:QUIETCLI_BUILDKIT_CACHE_DIR;$previousActions=$env:GITHUB_ACTIONS
     $seed=20261112;$random=[Random]::new($seed)
@@ -168,20 +168,20 @@ function Test-QuietCiScalability {
     $mutant=[scriptblock]::Create($builderSource.Replace("'--builder',`$DockerContext","'--builder','default'"))
     if((& $mutant -ContainerRuntime docker -Cached -DockerContext setup-docker-action) -join '|' -ceq 'buildx|build|--builder|setup-docker-action|--load'){throw 'CiDefaultBuilderMutantSurvived'}
     try{
-        $env:GITHUB_ACTIONS='true';$env:QUIETCLI_BUILDKIT_CACHE_DIR=Join-Path $cacheWorkspace '.cache/ci-buildkit'
+        $env:GITHUB_ACTIONS='true';$env:QUIETCLI_BUILDKIT_CACHE_DIR=[IO.Path]::Combine($cacheWorkspace,'.cache/ci-buildkit')
         $plan=[pscustomobject]@{RegistryPath='fixture/linux-x64-core'}
         $cold=Get-QuietCiBuildCacheOptions $plan $cacheWorkspace docker
         Assert-QuietEqual ($cold.Arguments -contains '--cache-from') $false
         Assert-QuietEqual ($cold.Arguments[-1].EndsWith(',mode=max')) $true
         [void][IO.Directory]::CreateDirectory($cold.Source)
-        [IO.File]::WriteAllText((Join-Path $cold.Source 'index.json'),'{}',[Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllText([IO.Path]::Combine($cold.Source,'index.json'),'{}',[Text.UTF8Encoding]::new($false))
         $warm=Get-QuietCiBuildCacheOptions $plan $cacheWorkspace docker
         Assert-QuietEqual ($warm.Arguments -contains '--cache-from') $true
         Assert-QuietEqual $warm.Source $cold.Source
         $other=Get-QuietCiBuildCacheOptions ([pscustomobject]@{RegistryPath='fixture/linux-arm64-core'}) $cacheWorkspace docker
         Assert-QuietEqual ($other.Source -cne $warm.Source) $true
         Assert-QuietEqual (Get-QuietCiBuildCacheOptions $plan $cacheWorkspace podman) $null
-        $env:QUIETCLI_BUILDKIT_CACHE_DIR=Join-Path $cacheWorkspace '../outside'
+        $env:QUIETCLI_BUILDKIT_CACHE_DIR=[IO.Path]::Combine($cacheWorkspace,'../outside')
         $rejected=$false;try{$null=Get-QuietCiBuildCacheOptions $plan $cacheWorkspace docker}catch{$rejected=$_.Exception.Message -ceq 'CiBuildCacheMustBelongToWorkflowCheckout'}
         Assert-QuietEqual $rejected $true
     }finally{$env:QUIETCLI_BUILDKIT_CACHE_DIR=$previousCache;$env:GITHUB_ACTIONS=$previousActions}

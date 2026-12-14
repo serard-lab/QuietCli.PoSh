@@ -1,7 +1,9 @@
 name: QuietCli2 Companions
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited]
+    # A draft is planned and explained, and starts no campaign; ready_for_review starts the selected campaigns.
+    # edited replans a changed body (its CI options) or a changed base; a title-only edit skips every job below.
+    types: [opened, synchronize, reopened, edited, ready_for_review]
   push:
     branches: [develop]
   # A pull request or a push selects work from its diff; repository scripts select only the script tests and
@@ -16,22 +18,38 @@ on:
         default: all
 permissions: {contents: read, actions: read, pull-requests: read}
 concurrency:
-  group: quietcli-companions-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  # A title-only edit changes no input of the plan. Its run gets a group of its own, so that it cancels nothing, and
+  # every job below is skipped: the run in progress for the same revision keeps going and keeps its required check.
+  group: quietcli-companions-${{ github.event_name == 'pull_request' && !(github.event.action == 'edited' && github.event.changes.body == null && github.event.changes.base == null) && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   source-checks:
-    name: Check PowerShell sources before expensive campaigns
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    name: Check sources and automation contracts before expensive campaigns
+    if: ${{ !(github.event.action == 'edited' && github.event.changes.body == null && github.event.changes.base == null) }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
-      - name: Validate sources without importing product modules
+      - uses: ./.github/actions/setup-powershell
+      - uses: ./.github/actions/cache-resources
+      - uses: ./.github/actions/cache-test-tools
+      # Restored only: scripts-docs-check.yml stores the ScriptAnalyzer findings, keyed by file and configuration content.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/script-analysis/*.json
+          key: serard-lab-quietcli-script-analysis-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            serard-lab-quietcli-script-analysis-${{ runner.os }}-
+      # The whole shared registry, as scripts-docs-check.yml runs it: a stale document, receipt or contract stops the
+      # run here, in seconds, instead of after the campaigns.
+      - name: Check sources, documents and automation contracts through the shared registry
         shell: pwsh
-        run: ./scripts/Invoke-WorkspaceChecks.ps1 -Check PowerShellSources
+        run: ./scripts/Invoke-WorkspaceChecks.ps1
   plan:
     name: Explain affected projects and select companion work
-    runs-on: ubuntu-latest
+    if: ${{ !(github.event.action == 'edited' && github.event.changes.body == null && github.event.changes.base == null) }}
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -57,6 +75,8 @@ jobs:
       script_mutation_targets: ${{ steps.plan.outputs.script_mutation_targets }}
       run_shared_build: ${{ steps.plan.outputs.run_shared_build }}
       tooling_requires_build: ${{ steps.plan.outputs.tooling_requires_build }}
+      draft: ${{ steps.plan.outputs.draft }}
+      linux_matrix: ${{ steps.linux_matrix.outputs.matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {fetch-depth: 0, persist-credentials: false}
@@ -66,22 +86,28 @@ jobs:
         with:
           global-json-file: global.json
       - name: Read complete diff, project references and central packages
-        # MSBuild evaluation is used only for imports and property-based references.
+        # MSBuild evaluation is used only for imports and property-based references. The planner also validates, once,
+        # every reusable call below that passes prevalidated: those calls skip their own validation job.
         id: plan
         shell: pwsh
         env:
           DISPATCH_SUITES: ${{ inputs.suites }}
           GH_TOKEN: ${{ github.token }}
         run: ./scripts/Invoke-GitHubCiPlan.ps1 -Suite $env:DISPATCH_SUITES
+      - name: Name the native Linux targets once for the shared image job
+        id: linux_matrix
+        shell: pwsh
+        run: ./scripts/Select-GitHubCiMatrix.ps1 -TargetsOnly -OutputPath $env:GITHUB_OUTPUT
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
-        with: {name: quietcli-ci-plan, path: artifacts/ci-plan, retention-days: 14}
+        with: {name: serard-lab-quietcli-ci-plan, path: artifacts/ci-plan, retention-days: 14}
   layout-tests:
     name: Verify generated layout and selective planning
-    # Skipped only when script tests are the whole plan; scripts-docs-check still runs every workspace check.
+    # Skipped only when script tests are the whole plan; source-checks still runs every workspace check.
     needs: plan
     if: needs.plan.outputs.run_layout == 'true'
-    runs-on: windows-latest
+    # Pure PowerShell over the checkout: no build and no native process, so the cheaper Linux runner is enough.
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -96,13 +122,13 @@ jobs:
         run: ./scripts/Invoke-WorkspaceCi.ps1 -Suite WorkspaceLayout -SkipBuild -Headless -TimeoutSeconds 600 -RunDirectory ./artifacts/layout-tests
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
-        with: {name: quietcli-layout-tests, path: artifacts/layout-tests}
+        with: {name: serard-lab-quietcli-layout-tests, path: artifacts/layout-tests}
   build:
     name: Build shared PR distributions
     needs: [plan, source-checks]
     # Each PR has its own GitHub cache scope; reuse it across runs until build inputs change.
     if: github.event_name == 'pull_request' && needs.plan.outputs.run_shared_build == 'true'
-    runs-on: windows-latest
+    runs-on: windows-2025
     timeout-minutes: 35
     outputs:
       artifact: ${{ steps.upload.outputs.artifact-id }}
@@ -114,18 +140,17 @@ jobs:
         id: build_cache
         with:
           path: artifacts/ci-build
-          # Stable across commits and PRs; change only when build inputs or build variants change.
-          key: quietcli-pr-build-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/**', 'scripts/**', 'build/**', '.config/**', '.github/actions/**', '.github/workflows/companions-ci.yml', '**/*.csproj', '**/*.props', '**/*.targets', '**/*.sln', '**/*.lock.json', '**/packages.lock.json', 'global.json', 'NuGet.Config') }}-products-${{ needs.plan.outputs.run_products }}-baseline-${{ needs.plan.outputs.run_readytorun }}
+          # Content-addressed by hashFiles alone: the same compile inputs give the same key, on any commit, and the
+          # build is then restored instead of compiled. The first ten patterns cover the compile inputs the build
+          # manifests verify (CompanionsCi.Tests.ps1 checks that against the real closure); the last four are what
+          # the archive adds: this job, the archive format and the RID catalogue. The variants select its content.
+          key: serard-lab-quietcli-pr-build-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/**/*.cs', 'src/**/*.csproj', 'Directory.Build.props', 'Directory.Packages.props', 'global.json', 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/protocol.json', 'scripts/Build-Workspace.ps1', 'scripts/lib/SourceIdentity.psm1', 'scripts/lib/WorkspaceProjects.psm1', 'scripts/lib/WorkspacePublication.psm1', '.github/workflows/companions-ci.yml', 'scripts/Sync-CiBuildArtifact.ps1', 'scripts/lib/RuntimeTargets.psm1', 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/runtime-targets.json') }}-products-${{ needs.plan.outputs.run_products }}-baseline-${{ needs.plan.outputs.run_readytorun }}
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         if: steps.build_cache.outputs.cache-hit != 'true'
         with:
           global-json-file: global.json
-          cache: true
-          cache-dependency-path: |
-            **/*.csproj
-            Directory.Packages.props
-            Directory.Build.props
-            global.json
+      - uses: ./.github/actions/cache-nuget
+        if: steps.build_cache.outputs.cache-hit != 'true'
       - uses: ./.github/actions/cache-resources
         if: steps.build_cache.outputs.cache-hit != 'true'
       - name: Compile the solution and prepare the selected engine variants
@@ -158,13 +183,13 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload
         with:
-          name: quietcli-pr-build-${{ github.sha }}-attempt${{ github.run_attempt }}
+          name: serard-lab-quietcli-pr-build-${{ github.sha }}-attempt${{ github.run_attempt }}
           path: artifacts/ci-build
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        # Save only in this PR's cache scope; a changed input hash creates a new cache key.
+        # Save only in this PR's cache scope; a changed compile input creates a new cache key.
         if: github.event_name == 'pull_request' && steps.build_cache.outputs.cache-hit != 'true'
         with:
           path: artifacts/ci-build
@@ -177,6 +202,7 @@ jobs:
     uses: ./.github/workflows/linux-images.yml
     with:
       suites_json: ${{ needs.plan.outputs.image_suites }}
+      matrix_json: ${{ needs.plan.outputs.linux_matrix }}
       artifact_scope: workspace
       renew_cache: ${{ needs.plan.outputs.renew_image_caches == 'true' }}
       publish_cache: ${{ github.repository == 'FrenchExDev2/QuietCli.PoSh' && github.ref == 'refs/heads/develop' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
@@ -202,6 +228,7 @@ jobs:
       run_tooling: false
       images_prepared: ${{ needs.images.result == 'success' }}
       build_artifact: ${{ needs.build.outputs.artifact }}
+      prevalidated: true
   smokes:
     name: Dependent smoke (${{ matrix.runner }})
     needs: [plan, source-checks, layout-tests, build]
@@ -209,7 +236,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [windows-latest, ubuntu-latest]
+        runner: [windows-2025, ubuntu-26.04]
     uses: ./.github/workflows/workspace-component-ci.yml
     with:
       suite: SmokeBatch
@@ -217,6 +244,7 @@ jobs:
       suites_json: ${{ needs.plan.outputs.smoke_suites }}
       runner: ${{ matrix.runner }}
       build_artifact: ${{ needs.build.outputs.artifact }}
+      prevalidated: true
   tooling-only:
     needs: [plan, source-checks, layout-tests, build]
     # A scripts-only plan skips layout-tests; any other plan still requires it to pass first.
@@ -242,6 +270,7 @@ jobs:
       campaign: ${{ matrix.campaign }}
       mutation_parallel: ${{ needs.plan.outputs.mutation_parallel == 'true' }}
       build_artifact: ${{ needs.build.outputs.artifact }}
+      prevalidated: true
   distribution:
     needs: [plan, source-checks, layout-tests, build]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.source-checks.result == 'success' && needs.layout-tests.result == 'success' && needs.plan.outputs.run_distribution == 'true' && (github.event_name != 'pull_request' || needs.build.outputs.artifact != '') }}
@@ -249,6 +278,7 @@ jobs:
     with:
       suite: Distribution
       build_artifact: ${{ needs.build.outputs.artifact }}
+      prevalidated: true
   readytorun:
     needs: [plan, source-checks, layout-tests, images, build]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.source-checks.result == 'success' && needs.layout-tests.result == 'success' && needs.images.result == 'success' && needs.plan.outputs.run_readytorun == 'true' && (github.event_name != 'pull_request' || needs.build.outputs.artifact != '') }}
@@ -259,10 +289,13 @@ jobs:
       images_prepared: true
       build_artifact: ${{ needs.build.outputs.artifact }}
   ci-status:
-    name: QuietCli required CI
+    # A draft run starts no campaign and qualifies nothing, so it never reports the required check: a green
+    # required check left on the revision would otherwise allow a merge before the ready-for-review run finishes.
+    # A title-only edit skips this job under a third name: a skipped required check would count as a passed one.
+    name: ${{ (github.event.action == 'edited' && github.event.changes.body == null && github.event.changes.base == null) && 'QuietCli unchanged CI' || needs.plan.outputs.draft == 'true' && 'QuietCli draft CI' || 'QuietCli required CI' }}
     needs: [plan, source-checks, layout-tests, build, images, products, smokes, tooling-only, companion-checks, distribution, readytorun]
-    if: ${{ always() }}
-    runs-on: ubuntu-latest
+    if: ${{ always() && !(github.event.action == 'edited' && github.event.changes.body == null && github.event.changes.base == null) }}
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -275,7 +308,7 @@ jobs:
         run: ./scripts/Assert-CiPlanResults.ps1 -NeedsJson $env:RESULTS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: quietcli-ci-plan-results-attempt-${{ github.run_attempt }}
+          name: serard-lab-quietcli-ci-plan-results-attempt-${{ github.run_attempt }}
           path: artifacts/ci-plan-results/receipt.json
           if-no-files-found: error
           retention-days: 14

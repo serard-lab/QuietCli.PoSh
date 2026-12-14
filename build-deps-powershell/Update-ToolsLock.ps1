@@ -74,8 +74,8 @@ $header = @(
   "# Format: distribution<TAB>package<TAB>version"
 )
 
-Set-Content -Path (Join-Path $OutputDirectory "tools-versions.lock") -Value (@($header) + $debianRows + $alpineRows) -Encoding utf8
-Set-Content -Path (Join-Path $OutputDirectory "tools-versions.debian.lock") -Value (@($header) + $debianRows) -Encoding utf8
-Set-Content -Path (Join-Path $OutputDirectory "tools-versions.alpine.lock") -Value (@($header) + $alpineRows) -Encoding utf8
+Set-Content -Path ([IO.Path]::Combine($OutputDirectory,"tools-versions.lock")) -Value (@($header) + $debianRows + $alpineRows) -Encoding utf8
+Set-Content -Path ([IO.Path]::Combine($OutputDirectory,"tools-versions.debian.lock")) -Value (@($header) + $debianRows) -Encoding utf8
+Set-Content -Path ([IO.Path]::Combine($OutputDirectory,"tools-versions.alpine.lock")) -Value (@($header) + $alpineRows) -Encoding utf8
 
 Write-Host "All lock files generated in $OutputDirectory" -ForegroundColor Green

@@ -283,6 +283,49 @@ Describe 'Get-QuietScriptMutationSourceFiles' {
     }
 }
 
+Describe 'Get-QuietScriptMutationReferences' {
+    It 'returns the scripts files one file names, and fills then reuses a shared cache' {
+        $fixture=& $newFixture
+        $test=[IO.Path]::Combine($fixture.Tests,'unit','A.Tests.ps1')
+        $direct=@(Get-QuietScriptMutationReferences -ScriptsRoot $fixture.Scripts -Path $test)
+        $direct.Count|Should -BeGreaterThan 0
+        foreach($path in $direct){[IO.Path]::IsPathFullyQualified($path)|Should -BeTrue;[IO.File]::Exists($path)|Should -BeTrue}
+        $cache=[Collections.Generic.Dictionary[string,string[]]]::new([StringComparer]::Ordinal)
+        (Get-QuietScriptMutationReferences -ScriptsRoot $fixture.Scripts -Path $test -ReferenceCache $cache) -join '|'|Should -BeExactly ($direct -join '|')
+        $cache[$test] -join '|'|Should -BeExactly ($direct -join '|')
+        # A cached file is not read again: a missing file answers from the cache.
+        $gone=[IO.Path]::Combine($fixture.Tests,'unit','Gone.Tests.ps1')
+        $cache[$gone]=[string[]]@('cached')
+        Get-QuietScriptMutationReferences -ScriptsRoot $fixture.Scripts -Path $gone -ReferenceCache $cache|Should -BeExactly 'cached'
+        {Get-QuietScriptMutationReferences -ScriptsRoot $fixture.Scripts -Path $gone}|Should -Throw
+    }
+}
+
+Describe 'Test-QuietScriptMutationInputMatch' {
+    It 'answers <Expected> for <Path> against <Inputs>' -ForEach @(
+        @{Inputs=@('build/companions.yml');Path='build/companions.yml';Expected=$true}
+        @{Inputs=@('build/companions.yml');Path='build/Companions.yml';Expected=$false}
+        @{Inputs=@('build/*.yml');Path='build/other.yml';Expected=$true}
+        @{Inputs=@('build/*.yml');Path='build/deep/other.yml';Expected=$false}
+        @{Inputs=@('src/*/ci/**');Path='src/Git/ci/a/b.ps1';Expected=$true}
+        @{Inputs=@('src/**/Dockerfile*');Path='src/Dockerfile.base';Expected=$true}
+        @{Inputs=@('docs/**','build/*.yml');Path='build/x.yml';Expected=$true}
+        @{Inputs=@('docs/**','build/*.yml');Path='scripts/x.ps1';Expected=$false}
+        @{Inputs=@();Path='build/x.yml';Expected=$false}
+    ) {
+        Test-QuietScriptMutationInputMatch -Inputs $Inputs -RelativePath $Path|Should -Be $Expected
+    }
+
+    It 'agrees with the files Get-QuietScriptMutationInputFiles walks' {
+        $fixture=& $newFixture
+        foreach($pattern in 'build/*.yml','src/*/ci/**','.github/containers/**'){
+            foreach($path in @(Get-QuietScriptMutationInputFiles -WorkspaceRoot $fixture.Root -Inputs @($pattern))){
+                Test-QuietScriptMutationInputMatch -Inputs @($pattern) -RelativePath ([IO.Path]::GetRelativePath($fixture.Root,$path).Replace('\','/'))|Should -BeTrue
+            }
+        }
+    }
+}
+
 Describe 'Get-QuietScriptMutationInputFiles' {
     It 'returns the full paths that <Pattern> names' -ForEach @(
         @{Pattern=@('build/*.yml');Expected='build/companions.yml,build/other.yml'}

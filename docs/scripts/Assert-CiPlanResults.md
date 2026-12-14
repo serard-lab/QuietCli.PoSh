@@ -14,7 +14,7 @@ Verifies actual jobs against the selective execution plan and saves a scoped rec
 
 ## Dependencies and side effects
 
-Requires planning, source checks and layout tests. Each selected product/smoke/tooling/distribution job must succeed; unselected jobs must be skipped. Missing, failed or cancelled results reject the decision. The receipt explicitly has PublicationQualified=false.
+Requires planning, source checks and layout tests. Each selected product/smoke/tooling/distribution job must succeed; unselected jobs must be skipped. Missing, failed or cancelled results reject the decision. The receipt explicitly has PublicationQualified=false. For a draft pull request the gate still checks the planned jobs, then saves a receipt with `QualificationMode: draft` and `Ready: false`; the workflow names that job `QuietCli draft CI`, so the required check is not reported.
 
 ## Critical review
 

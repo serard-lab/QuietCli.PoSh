@@ -27,10 +27,11 @@ Export-ModuleMember -Function Get-Sign
         $null=New-QuietTestFile ([IO.Path]::Combine($root,'tests','mutation.targets.psd1')) ("@{Targets=@($($Targets -join ';'))}")
         $root
     }
-    # The cache always lives under the fixture workspace, so a test never reads or writes the repository cache.
+    # The cache always lives under the fixture workspace, so a test never reads or writes the repository cache, and a
+    # test never changes the real Defender preferences, even from an elevated session.
     $run={param([string]$Workspace,[string[]]$Arguments=@(),[string]$RunName='run')
         $runDirectory=[IO.Path]::Combine($Workspace,$RunName)
-        $outcome=Invoke-QuietTestScript -ScriptPath $entry -ArgumentList (@('-WorkspaceRoot',$repository,'-ScriptsRoot',[IO.Path]::Combine($Workspace,'scripts'),'-TestsRoot',[IO.Path]::Combine($Workspace,'tests'),'-RunDirectory',$runDirectory,'-CacheDirectory',[IO.Path]::Combine($Workspace,'cache'),'-Headless','-Offline','-Seed','4242','-ThrottleLimit','4')+$Arguments) -TimeoutSeconds 900
+        $outcome=Invoke-QuietTestScript -ScriptPath $entry -ArgumentList (@('-WorkspaceRoot',$repository,'-ScriptsRoot',[IO.Path]::Combine($Workspace,'scripts'),'-TestsRoot',[IO.Path]::Combine($Workspace,'tests'),'-RunDirectory',$runDirectory,'-CacheDirectory',[IO.Path]::Combine($Workspace,'cache'),'-Headless','-Offline','-Seed','4242','-ThrottleLimit','4','-NoDefenderExclusion')+$Arguments) -TimeoutSeconds 900
         $reportPath=[IO.Path]::Combine($runDirectory,'report.json')
         $outcome|Add-Member -NotePropertyName RunDirectory -NotePropertyValue $runDirectory
         $outcome|Add-Member -NotePropertyName Report -NotePropertyValue $(if([IO.File]::Exists($reportPath)){Get-Content -LiteralPath $reportPath -Raw|ConvertFrom-Json}else{$null})
@@ -67,7 +68,7 @@ Describe 'Invoke-ScriptsMutation.ps1' {
         $status=Get-Content -LiteralPath ([IO.Path]::Combine($outcome.RunDirectory,'status.json')) -Raw|ConvertFrom-Json
         $status.State|Should -BeExactly 'Failed'
         @((Get-Content -LiteralPath ([IO.Path]::Combine($outcome.RunDirectory,'mutants.json')) -Raw|ConvertFrom-Json).Mutants).Count|Should -Be ($strongReport.Mutants+$weakReport.Mutants)
-        [IO.Directory]::Exists([IO.Path]::Combine($outcome.RunDirectory,'slots'))|Should -BeFalse
+        [IO.Directory]::Exists([IO.Path]::Combine($outcome.RunDirectory,'tmp'))|Should -BeFalse
         [IO.File]::ReadAllText([IO.Path]::Combine($workspace,'scripts','lib','Sign.psm1'))|Should -BeExactly $library.Replace("`r`n","`n")
         [IO.Directory]::Exists([IO.Path]::Combine($outcome.RunDirectory,'mutants'))|Should -BeFalse
         $strongReport.Cached|Should -Be 0
@@ -169,7 +170,7 @@ Describe 'Invoke-ScriptsMutation.ps1' {
         @(@((Get-Content -LiteralPath ([IO.Path]::Combine($outcome.RunDirectory,'mutants.json')) -Raw|ConvertFrom-Json).Mutants)|Where-Object Target -CEQ 'Strong').Count|Should -Be $outcome.Report.Targets[0].Mutants
         [IO.File]::ReadAllText([IO.Path]::Combine($outcome.RunDirectory,'report.md'))|Should -Match 'Verdict: \*\*incomplete\*\*[\s\S]*Stopped in target `Failing`[\s\S]*Not run: `Weak`'
         $outcome.Output|Should -Match 'Mutation stopped: target=Failing not-run=Weak; ScriptMutationBaselineFailed'
-        [IO.Directory]::Exists([IO.Path]::Combine($outcome.RunDirectory,'slots'))|Should -BeFalse
+        [IO.Directory]::Exists([IO.Path]::Combine($outcome.RunDirectory,'tmp'))|Should -BeFalse
     }
 
     It 'rejects <Case> before creating the run directory' -ForEach @(

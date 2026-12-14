@@ -7,7 +7,7 @@ function Test-QuietCiCompanions {
     Owned fixture/evidence directory; no registry, container or product module is executed.
     #>
     param([string]$WorkspaceRoot,[string]$RunDirectory)
-    $library=Join-Path $WorkspaceRoot 'scripts/lib/CiCompanions.psm1'
+    $library=[IO.Path]::Combine($WorkspaceRoot,'scripts/lib/CiCompanions.psm1')
     $module=Import-Module $library -PassThru -DisableNameChecking -ErrorAction Stop
     $configuration=Read-QuietCiCompanions $WorkspaceRoot
     $core=Resolve-QuietCiCompanions $configuration -Suite Core -RuntimeIdentifier win-x64 -RuntimeMajor 11
@@ -17,15 +17,15 @@ function Test-QuietCiCompanions {
     $vagrant=Resolve-QuietCiCompanions $configuration -Suite Vagrant
     if(($vagrant.Images -join ',') -cne 'Core' -or $vagrant.HasCoreEvidence){throw 'VagrantFixtureToolRequirementsChanged'}
 
-    $fixture=Join-Path $RunDirectory 'ci-companions'
-    $source=Join-Path $fixture 'source'
-    $resourceDirectory=Join-Path $source 'FrenchExDev2.QuietCli.Core.PoSh/resources/yaml'
+    $fixture=[IO.Path]::Combine($RunDirectory,'ci-companions')
+    $source=[IO.Path]::Combine($fixture,'source')
+    $resourceDirectory=[IO.Path]::Combine($source,'FrenchExDev2.QuietCli.Core.PoSh/resources/yaml')
     [void][IO.Directory]::CreateDirectory($resourceDirectory)
-    $resource=Join-Path $WorkspaceRoot 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/yaml/YamlDotNet.dll'
+    $resource=[IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/yaml/YamlDotNet.dll')
     Copy-Item -LiteralPath $resource -Destination $resourceDirectory
-    Write-WorkspaceJson (Join-Path $source 'FrenchExDev2.QuietCli.Core.PoSh/resources/dependencies.lock.json') @{Files=@(@{Path='resources/yaml/YamlDotNet.dll';SHA256=(Get-FileHash $resource).Hash})}
+    Write-WorkspaceJson ([IO.Path]::Combine($source,'FrenchExDev2.QuietCli.Core.PoSh/resources/dependencies.lock.json')) @{Files=@(@{Path='resources/yaml/YamlDotNet.dll';SHA256=(Get-FileHash $resource).Hash})}
     $testProject='FrenchExDev2.QuietCli.Pair.Integration.Tests.PoSh'
-    $tests=Join-Path $source $testProject
+    $tests=[IO.Path]::Combine($source,$testProject)
     [void][IO.Directory]::CreateDirectory($tests)
     $utf8=[Text.UTF8Encoding]::new($false)
     foreach($component in @('Core','Vagrant')){
@@ -34,8 +34,8 @@ function Test-QuietCiCompanions {
         New-QuietWorkspaceFixtureProject $source $product -Metadata ("@{TestsModule='"+$testsName+"'}")
         New-QuietWorkspaceFixtureProject $source $testsName @($product) -Command ('Invoke-Quiet'+$component+'Tests')
     }
-    [IO.File]::WriteAllText((Join-Path $tests ($testProject+'.psd1')),"@{ModuleVersion='1.0.0';RootModule='DoNotImport.psm1';FunctionsToExport=@('Invoke-QuietPairTests');PrivateData=@{QuietCli=@{SolutionGroup='CoreVagrantIntegration'}}}`n",$utf8)
-    [IO.File]::WriteAllText((Join-Path $tests 'DoNotImport.psm1'),"throw 'ConfigurationDiscoveryImportedTestCode'`n",$utf8)
+    [IO.File]::WriteAllText([IO.Path]::Combine($tests,$testProject+'.psd1'),"@{ModuleVersion='1.0.0';RootModule='DoNotImport.psm1';FunctionsToExport=@('Invoke-QuietPairTests');PrivateData=@{QuietCli=@{SolutionGroup='CoreVagrantIntegration'}}}`n",$utf8)
+    [IO.File]::WriteAllText([IO.Path]::Combine($tests,'DoNotImport.psm1'),"throw 'ConfigurationDiscoveryImportedTestCode'`n",$utf8)
     $prefix="schema: 1`ncompanions:`n  Core:`n    requires: []`n    image: base`n  Vagrant:`n    requires: [Core]`n    image: none`n"
     $nodes=[Text.StringBuilder]::new($prefix)
     foreach($index in 1..100){
@@ -45,13 +45,13 @@ function Test-QuietCiCompanions {
     }
     $suffix="suites:`n  Core:`n    test_project: FrenchExDev2.QuietCli.Core.Tests.PoSh`n    command: Invoke-QuietCoreTests`n    requires: [Core]`n    core_evidence: false`n  Vagrant:`n    test_project: FrenchExDev2.QuietCli.Vagrant.Tests.PoSh`n    command: Invoke-QuietVagrantTests`n    requires: [Vagrant]`n    core_evidence: false`n  CoreVagrantIntegration:`n    test_project: $testProject`n    command: Invoke-QuietPairTests`n    requires: [Core, Vagrant, Node100]`n    core_evidence: false`n"
     $yaml=$nodes.ToString()+$suffix
-    $path=Join-Path $source 'build/companions.yml'
+    $path=[IO.Path]::Combine($source,'build/companions.yml')
     [void][IO.Directory]::CreateDirectory((Split-Path $path -Parent))
     [IO.File]::WriteAllText($path,$yaml,$utf8)
     $generated=Read-QuietCiCompanions $source
     $selection=Resolve-QuietCiCompanions $generated -Suite CoreVagrantIntegration
     if($generated.Companions['Core'].requires.Count -or $selection.Dependencies.Count -ne 102 -or ($selection.Images -join ',') -cne 'Core'){throw 'IntegrationSuiteCreatedReverseProductDependency'}
-    Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/WorkspaceProjects.psm1') -DisableNameChecking -ErrorAction Stop
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/WorkspaceProjects.psm1')) -DisableNameChecking -ErrorAction Stop
     $runner=@(Get-QuietWorkspaceSuiteSelection $source CoreVagrantIntegration)
     if($runner.Count -ne 1 -or $runner[0].TestsModule -cne $testProject -or $runner[0].Command -cne 'Invoke-QuietPairTests'){throw 'DedicatedIntegrationRunnerNotSelected'}
     $all=Resolve-QuietCiCompanions $generated -Suite All
@@ -95,7 +95,7 @@ function Test-QuietCiCompanions {
     $mutant=[scriptblock]::Create($resolverSource.Replace($anchor,'@($suites[$name].Requires)[0]'))
     $mutated=& $module {param($candidate,$configuration)& $candidate -Configuration $configuration -Suite CoreVagrantIntegration} $mutant $generated
     if($mutated.Dependencies -ccontains 'Vagrant'){throw 'CompanionSuiteRequirementMutantSurvived'}
-    Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/CiImages.psm1') -DisableNameChecking -ErrorAction Stop
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/CiImages.psm1')) -DisableNameChecking -ErrorAction Stop
     $base=Get-QuietCiImagePlan $WorkspaceRoot linux-x64
     $fragment=[pscustomobject]@{Platform='debian';Objective='Synthetic independent layer';Stages=@([pscustomobject]@{Name='ci';Run=@('true')})}
     $inputPaths=@('build/companions.yaml')
@@ -116,7 +116,7 @@ function Test-QuietCiCompanions {
     try {
     $imageChecks=& $imageModule {
         param($WorkspaceRoot)
-        Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/CiImages.psm1') -DisableNameChecking -ErrorAction Stop
+        Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/CiImages.psm1')) -DisableNameChecking -ErrorAction Stop
         function script:Invoke-CiProcess {
             <#
             .SYNOPSIS
@@ -173,21 +173,21 @@ function Test-QuietCiCompanions {
     } $WorkspaceRoot
     }finally{& $imageModule {param($body) Set-Item Function:script:Invoke-CiProcess $body} $nativeAdapter}
     foreach($script in @('Initialize-CiCompanions.ps1','New-CiSuiteImage.ps1')){
-        $missing=Join-Path $fixture 'absent-checkout'
-        if($script -ceq 'Initialize-CiCompanions.ps1'){$null=& (Join-Path $WorkspaceRoot ('scripts/'+$script)) -WorkspaceRoot $missing -OutputPath (Join-Path $missing 'output.txt') -WhatIf}
-        else{$null=& (Join-Path $WorkspaceRoot ('scripts/'+$script)) -WorkspaceRoot $missing -RuntimeIdentifier linux-arm64 -WhatIf}
+        $missing=[IO.Path]::Combine($fixture,'absent-checkout')
+        if($script -ceq 'Initialize-CiCompanions.ps1'){$null=& ([IO.Path]::Combine($WorkspaceRoot,'scripts/'+$script)) -WorkspaceRoot $missing -OutputPath ([IO.Path]::Combine($missing,'output.txt')) -WhatIf}
+        else{$null=& ([IO.Path]::Combine($WorkspaceRoot,'scripts/'+$script)) -WorkspaceRoot $missing -RuntimeIdentifier linux-arm64 -WhatIf}
         if(Test-Path -LiteralPath $missing){throw 'CompanionPreviewCreatedFiles'}
     }
     $null=Invoke-QuietCiSuiteImage -WorkspaceRoot $missing -Selection $selection -RuntimeIdentifier linux-arm64 -WhatIf
     if(Test-Path -LiteralPath $missing){throw 'CompanionLibraryPreviewCreatedFiles'}
-    $entry=[IO.File]::ReadAllText((Join-Path $WorkspaceRoot '.github/workflows/companions-ci.yml'),[Text.Encoding]::UTF8)
+    $entry=[IO.File]::ReadAllText([IO.Path]::Combine($WorkspaceRoot,'.github/workflows/companions-ci.yml'),[Text.Encoding]::UTF8)
     $workflow=[YamlDotNet.Serialization.DeserializerBuilder]::new().Build().Deserialize($entry)
-    if('edited' -cnotin $workflow['on']['pull_request']['types'] -or !$workflow['jobs'].ContainsKey('plan') -or
+    if('edited' -cnotin $workflow['on']['pull_request']['types'] -or 'ready_for_review' -cnotin $workflow['on']['pull_request']['types'] -or !$workflow['jobs'].ContainsKey('plan') -or
         $workflow['jobs']['products']['with']['suite'] -cne '${{ matrix.suite }}' -or
         $workflow['jobs']['products']['uses'] -cne './.github/workflows/ci.yml' -or
-        $workflow['jobs']['ci-status']['name'] -cne 'QuietCli required CI' -or
+        $workflow['jobs']['ci-status']['name'] -cne '${{ (github.event.action == ''edited'' && github.event.changes.body == null && github.event.changes.base == null) && ''QuietCli unchanged CI'' || needs.plan.outputs.draft == ''true'' && ''QuietCli draft CI'' || ''QuietCli required CI'' }}' -or
         @(Get-ChildItem -LiteralPath ([IO.Path]::Combine($WorkspaceRoot,'.github/workflows')) -File | Where-Object Name -CIn @('core-ci.yml','git-ci.yml','vagrant-ci.yml')).Count){
         throw 'SharedProductWorkflowRequired'
     }
-    Write-WorkspaceJson (Join-Path $RunDirectory 'ci-companions.json') @{Seed=20261111;GeneratedCompanions=100;DependencyProperties=$properties;MalformedYamlInputs=$invalid.Count;ParentIdentityRejections=$imageChecks;MutantsKilled=3;DedicatedIntegrationRunner=$true;ReverseCoreDependency=$false;NativeExecutions=0;SourceSHA256=(Get-FileHash $library).Hash}
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'ci-companions.json')) @{Seed=20261111;GeneratedCompanions=100;DependencyProperties=$properties;MalformedYamlInputs=$invalid.Count;ParentIdentityRejections=$imageChecks;MutantsKilled=3;DedicatedIntegrationRunner=$true;ReverseCoreDependency=$false;NativeExecutions=0;SourceSHA256=(Get-FileHash $library).Hash}
 }

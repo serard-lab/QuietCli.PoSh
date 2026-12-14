@@ -41,9 +41,13 @@ dispatches can enable an A/A control for calibration.
 
 Qualify Core with the locked Windows Preview hosts alongside the production matrix.
 
+## Draft pull requests
+
+A draft is planned, not qualified. Its run publishes the usual plan, with the campaigns that the ready pull request will start, and runs only the source checks and the layout tests. It reports `QuietCli draft CI`, never the required check, and its receipt records `QualificationMode: draft`. Marking the pull request **Ready for review** starts the selected campaigns on the same revision and reports `QuietCli required CI`. Converting a pull request back to a draft starts nothing; its next update is planned as a draft. The scripted merge refuses a draft and a draft receipt.
+
 ## CI results
 
-The diff controls obligatory qualification. Script and documentation contract workflows run their own filtered checks; their workflow files do not select every product or the full tooling campaign. A change limited to a companion's test project runs that companion without dependent runtime smokes. Checked options add work, and a change to the description starts a fresh PR run. The standard Core profiling follows Core qualification. ReadyToRun requires complete measurements when selected. Either direction of the performance result is valid. A manual ReadyToRun run remains informational.
+The diff controls obligatory qualification. Script and documentation contract workflows run their own filtered checks; their workflow files do not select every product or the full tooling campaign. A change limited to a companion's test project runs that companion without dependent runtime smokes. Checked options add work, and a change to the description starts a fresh PR run. A title-only edit starts nothing: its run skips every job, cancels no run in progress and leaves the required check of the revision as it is. The standard Core profiling follows Core qualification. ReadyToRun requires complete measurements when selected. Either direction of the performance result is valid. A manual ReadyToRun run remains informational.
 
 For mutation or companion profiling results, open the GitHub Actions run summary and download the campaign artifact. Open `report.html` in a browser or view the measurement tables in `report.md`. Both reports show the original campaign outcome. The artifact also contains the available JSON evidence. [Campaign report evidence](scripts/lib/CampaignReports.md)
 

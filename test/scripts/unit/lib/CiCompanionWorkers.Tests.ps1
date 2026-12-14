@@ -1,36 +1,361 @@
 #requires -Version 7.6
 BeforeAll {
     Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','TestWorkspace.psm1')) -DisableNameChecking -ErrorAction Stop
-    $workersModule=Import-QuietTestLibrary -Name CiCompanionWorkers
-    $validCore=[pscustomobject]@{Failed=0;Partial=$false;Incomplete=$false}
-}
+    $script:workersModule=Import-QuietTestLibrary -Name CiCompanionWorkers
+    $script:validCore=[pscustomobject]@{Failed=0;Partial=$false;Incomplete=$false}
 
-Describe 'Invoke-QuietCiCompanionWorkers' {
-    It 'rejects a failed or incomplete Core prerequisite before creating worker directories' {
-        $runDirectory=[IO.Path]::Combine($TestDrive,'rejected-core')
-        $failedCore=[pscustomobject]@{Failed=1;Partial=$false;Incomplete=$false}
-        { Invoke-QuietCiCompanionWorkers -WorkspaceRoot $TestDrive -RunDirectory $runDirectory -Selections @() -CoreSummary $failedCore } |
-            Should -Throw -ExpectedMessage 'CompanionFanoutRequiresSuccessfulCompleteCore'
-        Test-Path -LiteralPath $runDirectory | Should -BeFalse
+    # A stand-in companion worker. Its behavior comes from spec-<Suite>.json in the workspace: receipts to publish,
+    # an optional release file to wait for, a sleep, the summary text and the exit code. It records its own command
+    # line, working directory and PID, and appends start/end events to a shared log.
+    $script:fakeWorker=[IO.Path]::Combine($TestDrive,'fake','Invoke-FakeCompanion.ps1')
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($fakeWorker))
+    [IO.File]::WriteAllText($fakeWorker,@'
+param([string]$WorkspaceRoot,[string]$RunDirectory,[string]$Suite,[int]$MaxConcurrency,[switch]$SkipTty,[string]$ExpectedRuntimeIdentifier)
+function Add-FakeLog([string]$Text){
+    for($attempt=0;$attempt -lt 200;$attempt++){try{[IO.File]::AppendAllText([IO.Path]::Combine($WorkspaceRoot,'log.txt'),$Text+"`n");return}catch [IO.IOException]{Start-Sleep -Milliseconds 5}}
+    throw 'FakeLogBusy'
+}
+$spec=Get-Content -LiteralPath ([IO.Path]::Combine($WorkspaceRoot,"spec-$Suite.json")) -Raw|ConvertFrom-Json
+Add-FakeLog ('start {0} {1}' -f $Suite,[DateTime]::UtcNow.Ticks)
+$record=@{Arguments=@([Environment]::GetCommandLineArgs()|Select-Object -Skip 1);Directory=[Environment]::CurrentDirectory;ProcessId=$PID}
+[IO.File]::WriteAllText([IO.Path]::Combine($RunDirectory,'invocation.json'),($record|ConvertTo-Json -Compress))
+foreach($receipt in @($spec.Receipts)){
+    if($null -eq $receipt){continue}
+    $directory=[IO.Path]::Combine($RunDirectory,'core-cases',$receipt.Directory)
+    [void][IO.Directory]::CreateDirectory($directory)
+    if($null -ne $receipt.Text){$temporary=[IO.Path]::Combine($RunDirectory,[guid]::NewGuid().ToString('N'));[IO.File]::WriteAllText($temporary,$receipt.Text);[IO.File]::Move($temporary,[IO.Path]::Combine($directory,'case-result.json'))}
+}
+if($spec.Release){
+    $release=[IO.Path]::Combine($WorkspaceRoot,"release-$Suite")
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    while(!(Test-Path -LiteralPath $release) -and $clock.Elapsed.TotalSeconds -lt 20){Start-Sleep -Milliseconds 50}
+}
+if($spec.Child){$child=Start-Process -FilePath ([Diagnostics.Process]::GetCurrentProcess().MainModule.FileName) -ArgumentList '-NoProfile','-NonInteractive','-Command','Start-Sleep -Seconds 60' -WindowStyle Hidden -PassThru;[IO.File]::WriteAllText([IO.Path]::Combine($RunDirectory,'child.pid'),[string]$child.Id)}
+if($spec.SleepMilliseconds){Start-Sleep -Milliseconds $spec.SleepMilliseconds}
+if($null -ne $spec.Summary){[IO.File]::WriteAllText([IO.Path]::Combine($RunDirectory,'summary.json'),$spec.Summary)}
+Add-FakeLog ('end {0} {1}' -f $Suite,[DateTime]::UtcNow.Ticks)
+exit ([int]$spec.Exit)
+'@,[Text.UTF8Encoding]::new($false))
+
+    $script:summary={param([int]$Passed=1,[string]$State='Success',[int]$Failed=0,[int]$Suites=1)
+        @{State=@{State=$State;Passed=$Passed;Failed=$Failed};Suites=@(for($i=0;$i -lt $Suites;$i++){@{Name="s$i"}})}|ConvertTo-Json -Depth 5 -Compress}
+    $script:receipt={param([string]$Directory,$Text) @{Directory=$Directory;Text=$Text}}
+    $script:newWorkspace={param([hashtable]$Specs)
+        $workspace=[IO.Path]::Combine($TestDrive,[guid]::NewGuid().ToString('N'))
+        [void][IO.Directory]::CreateDirectory($workspace)
+        foreach($entry in $Specs.GetEnumerator()){
+            $spec=@{Receipts=@();Release=$false;SleepMilliseconds=0;Child=$false;Summary=(& $summary);Exit=0}
+            foreach($key in $entry.Value.Keys){$spec[$key]=$entry.Value[$key]}
+            [IO.File]::WriteAllText([IO.Path]::Combine($workspace,"spec-$($entry.Key).json"),($spec|ConvertTo-Json -Depth 6 -Compress))
+        }
+        $workspace
     }
 
-    It 'rejects duplicate and invalid companion selections before starting a process' {
-        $duplicate=@([pscustomobject]@{Name='Git'},[pscustomobject]@{Name='git'})
-        { Invoke-QuietCiCompanionWorkers -WorkspaceRoot $TestDrive -RunDirectory ([IO.Path]::Combine($TestDrive,'duplicate')) -Selections $duplicate -CoreSummary $validCore } |
+    # The scheduler runs in its own runspace under a watchdog, so a scheduler that never returns fails the test
+    # instead of hanging the run. Adapter doubles record every started process, its disposal and every pause.
+    $script:runWorkers={param([string]$Workspace,[string[]]$Names,[hashtable]$Options=@{},[string]$OnProgress,[switch]$Substitute)
+        $run=[IO.Path]::Combine($Workspace,'run')
+        $shared=@{Processes=[Collections.Generic.List[object]]::new();Waits=[Collections.Generic.List[int]]::new();Seen=[Collections.Generic.List[string]]::new();Substitute=[bool]$Substitute}
+        $parameters=@{WorkspaceRoot=$Workspace;RunDirectory=$run;Selections=@($Names|ForEach-Object {[pscustomobject]@{Name=$_}});CoreSummary=$validCore;WorkerPath=$fakeWorker;Confirm=$false}
+        # A null option removes the parameter, so the scheduler applies its own default.
+        foreach($key in $Options.Keys){if($null -eq $Options[$key]){$parameters.Remove($key)}else{$parameters[$key]=$Options[$key]}}
+        # Once a scheduler has hung, every later run fails at once: a looping mutant must fail fast, not time out.
+        if($script:schedulerHung){throw 'CompanionWorkersHung: an earlier run did not return'}
+        $runner=[powershell]::Create()
+        $stopped=$true
+        $failure=$null
+        $results=@()
+        try{
+            $null=$runner.AddScript({
+                param($Library,$Parameters,$Shared,$OnProgress)
+                $ErrorActionPreference='Stop'
+                $module=Import-Module $Library -DisableNameChecking -PassThru -ErrorAction Stop
+                & $module {
+                    param($shared)
+                    $script:QuietShared=$shared
+                    $script:quietRealStart=${function:script:Start-QuietCiCompanionProcess}
+                    ${function:script:Start-QuietCiCompanionProcess}={param($Runner,$Arguments,$WorkingDirectory)
+                        # Substitute records the requested launch but starts a process that exits at once.
+                        $launch=if($script:QuietShared.Substitute){@('-NoProfile','-NonInteractive','-Command','exit 0')}else{$Arguments}
+                        $process=& $script:quietRealStart -Runner $Runner -Arguments $launch -WorkingDirectory $WorkingDirectory
+                        $script:QuietShared.Processes.Add([pscustomobject]@{Id=$process.Id;Process=$process;Runner=$Runner;Arguments=$Arguments;WorkingDirectory=$WorkingDirectory})
+                        $process
+                    }
+                    ${function:script:Wait-QuietCiCompanionPoll}={$script:QuietShared.Waits.Add(1);[void][Threading.Tasks.Task]::Delay(100).GetAwaiter().GetResult()}
+                } $Shared
+                # The callback source receives the shared state as its third argument.
+                if($OnProgress){$user=[scriptblock]::Create($OnProgress);$Parameters.OnProgress={param($passed,$failed) & $user $passed $failed $Shared}.GetNewClosure()}
+                Invoke-QuietCiCompanionWorkers @Parameters|ForEach-Object {$_}
+            }).AddArgument($workersModule.Path).AddArgument($parameters).AddArgument($shared).AddArgument($OnProgress)
+            $async=$runner.BeginInvoke()
+            if(!$async.AsyncWaitHandle.WaitOne([TimeSpan]::FromSeconds(40))){
+                $stopping=$runner.BeginStop($null,$null)
+                $stopped=$stopping.AsyncWaitHandle.WaitOne([TimeSpan]::FromSeconds(10))
+                $script:schedulerHung=$true
+                throw 'CompanionWorkersHung: the scheduler did not return within 40 seconds'
+            }
+            try{$results=@($runner.EndInvoke($async))}catch{$failure=$_.Exception.InnerException ?? $_.Exception}
+            if(!$failure -and $runner.HadErrors){$failure=[Exception]::new('CompanionWorkersErrors: '+(@($runner.Streams.Error)-join '; '))}
+        }finally{
+            if($stopped){$runner.Dispose()}
+        }
+        $log=$(if([IO.File]::Exists([IO.Path]::Combine($Workspace,'log.txt'))){[IO.File]::ReadAllLines([IO.Path]::Combine($Workspace,'log.txt'))}else{@()})
+        [pscustomobject]@{Run=$run;Results=$results;Failure=$(if($failure){$failure.Message});Shared=$shared;Log=$log}
+    }
+    $script:invocation={param([string]$Run,[string]$Name)
+        Get-Content -LiteralPath ([IO.Path]::Combine($Run,'companions',$Name,'invocation.json')) -Raw|ConvertFrom-Json}
+    $script:peak={param([string[]]$Log)
+        $events=@($Log|ForEach-Object {$kind,$name,$ticks=$_ -split ' ';[pscustomobject]@{Delta=$(if($kind -eq 'start'){1}else{-1});Ticks=[long]$ticks}}|Sort-Object Ticks,Delta)
+        $current=0;$max=0;foreach($change in $events){$current+=$change.Delta;$max=[Math]::Max($max,$current)};$max}
+    # A released Process no longer reports its Id.
+    $script:released={param($Outcome) @($Outcome.Shared.Processes|Where-Object {$null -ne $(try{$_.Process.Id}catch{$null})}).Count -eq 0}
+    $script:alive={param([int]$Id) $null -ne (Get-Process -Id $Id -ErrorAction SilentlyContinue)}
+    $script:progress={param($Worker) & $workersModule {param($Worker) Read-QuietCiCompanionProgress -Worker $Worker} $Worker}
+    $script:newProgressWorker={
+        $directory=[IO.Path]::Combine($TestDrive,[guid]::NewGuid().ToString('N'))
+        [pscustomobject]@{Name='Git';Directory=$directory;Receipts=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal);CaseStates=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)}
+    }
+    $script:writeReceipt={param($Worker,[string]$Case,$Text)
+        $directory=[IO.Path]::Combine($Worker.Directory,'core-cases',$Case)
+        [void][IO.Directory]::CreateDirectory($directory)
+        if($null -ne $Text){[IO.File]::WriteAllText([IO.Path]::Combine($directory,'case-result.json'),$Text)}
+    }
+}
+
+Describe 'Invoke-QuietCiCompanionWorkers prerequisites' {
+    It 'rejects a missing, failed, partial or incomplete Core result before creating worker directories (<Case>)' -ForEach @(
+        @{Case='null';Core=$null;Message='*CoreSummary*null*'}
+        @{Case='no Failed property';Core=[pscustomobject]@{Partial=$false;Incomplete=$false};Message='CompanionFanoutRequiresSuccessfulCompleteCore'}
+        @{Case='failed';Core=[pscustomobject]@{Failed=1;Partial=$false;Incomplete=$false};Message='CompanionFanoutRequiresSuccessfulCompleteCore'}
+        @{Case='partial';Core=[pscustomobject]@{Failed=0;Partial=$true;Incomplete=$false};Message='CompanionFanoutRequiresSuccessfulCompleteCore'}
+        @{Case='incomplete';Core=[pscustomobject]@{Failed=0;Partial=$false;Incomplete=$true};Message='CompanionFanoutRequiresSuccessfulCompleteCore'}
+    ){
+        $runDirectory=[IO.Path]::Combine($TestDrive,[guid]::NewGuid().ToString('N'))
+        {Invoke-QuietCiCompanionWorkers -WorkerPath $fakeWorker -WorkspaceRoot $TestDrive -RunDirectory $runDirectory -Selections @([pscustomobject]@{Name='Git'}) -CoreSummary $Core -Confirm:$false}|
+            Should -Throw -ExpectedMessage $Message
+        Test-Path -LiteralPath $runDirectory|Should -BeFalse
+    }
+
+    It 'accepts a Core result without Partial or Incomplete properties' {
+        # Through the watchdog: even an empty selection runs the scheduler loop.
+        $outcome=& $runWorkers (& $newWorkspace @{}) @() @{CoreSummary=[pscustomobject]@{Failed=0}}
+        $outcome.Failure|Should -BeNullOrEmpty
+        @($outcome.Results)|Should -BeNullOrEmpty
+    }
+
+    It 'rejects an invalid or duplicate selection before starting a process (<Case>)' -ForEach @(
+        @{Case='duplicate in another case';Names=@('Git','git')}
+        @{Case='Core';Names=@('Core')}
+        @{Case='core in lower case';Names=@('core')}
+        @{Case='lower-case start';Names=@('git')}
+        @{Case='leading digit';Names=@('1Git')}
+        @{Case='punctuation';Names=@('Git-Tests')}
+        @{Case='trailing line break';Names=@("Git`n")}
+        @{Case='empty';Names=@('')}
+    ){
+        $runDirectory=[IO.Path]::Combine($TestDrive,[guid]::NewGuid().ToString('N'))
+        {Invoke-QuietCiCompanionWorkers -WorkerPath $fakeWorker -WorkspaceRoot $TestDrive -RunDirectory $runDirectory -Selections @($Names|ForEach-Object {[pscustomobject]@{Name=$_}}) -CoreSummary $validCore -Confirm:$false}|
             Should -Throw -ExpectedMessage 'CompanionWorkerSelectionInvalid'
-        $invalid=@([pscustomobject]@{Name='Core'})
-        { Invoke-QuietCiCompanionWorkers -WorkspaceRoot $TestDrive -RunDirectory ([IO.Path]::Combine($TestDrive,'core')) -Selections $invalid -CoreSummary $validCore } |
-            Should -Throw -ExpectedMessage 'CompanionWorkerSelectionInvalid'
+        Test-Path -LiteralPath $runDirectory|Should -BeFalse
     }
 
     It 'honors WhatIf without creating worker directories or launching processes' {
         $runDirectory=[IO.Path]::Combine($TestDrive,'what-if')
-        $null=Invoke-QuietCiCompanionWorkers -WorkspaceRoot $TestDrive -RunDirectory $runDirectory -Selections @([pscustomobject]@{Name='Git'}) -CoreSummary $validCore -WhatIf
-        Test-Path -LiteralPath $runDirectory | Should -BeFalse
+        $null=Invoke-QuietCiCompanionWorkers -WorkerPath $fakeWorker -WorkspaceRoot $TestDrive -RunDirectory $runDirectory -Selections @([pscustomobject]@{Name='Git'}) -CoreSummary $validCore -WhatIf
+        Test-Path -LiteralPath $runDirectory|Should -BeFalse
     }
 
     It 'returns no results when the accepted selection is empty' {
-        $result=@(Invoke-QuietCiCompanionWorkers -WorkspaceRoot $TestDrive -RunDirectory ([IO.Path]::Combine($TestDrive,'empty')) -Selections @() -CoreSummary $validCore -Confirm:$false)
-        $result | Should -BeNullOrEmpty
+        $outcome=& $runWorkers (& $newWorkspace @{}) @()
+        $outcome.Failure|Should -BeNullOrEmpty
+        @($outcome.Results)|Should -BeNullOrEmpty
+        $outcome.Shared.Processes.Count|Should -Be 0
+    }
+}
+
+Describe 'Invoke-QuietCiCompanionWorkers runs' {
+    It 'starts each worker with the exact argument vector, in the workspace, and returns summaries in selection order' {
+        # Git finishes last: results still follow the declared order.
+        $workspace=& $newWorkspace @{Git=@{SleepMilliseconds=1200;Summary=(& $summary 3)};Vagrant=@{Summary=(& $summary 2)}}
+        $outcome=& $runWorkers $workspace @('Git','Vagrant')
+        $outcome.Failure|Should -BeNullOrEmpty
+        @($outcome.Results|ForEach-Object {$_.State.Passed})|Should -Be @(3,2)
+        $git=& $invocation $outcome.Run 'Git'
+        $directory=[IO.Path]::Combine($outcome.Run,'companions/Git')
+        @($git.Arguments)|Should -Be @('-NoProfile','-File',$fakeWorker,'-WorkspaceRoot',$workspace,'-RunDirectory',$directory,'-Suite','Git','-MaxConcurrency','1')
+        $git.Directory.TrimEnd('\','/')|Should -Be $workspace.TrimEnd('\','/')
+        $started=@($outcome.Shared.Processes)
+        $started.Count|Should -Be 2
+        $started[0].Runner|Should -Be ([IO.Path]::Combine($PSHOME,$(if($IsWindows){'pwsh.exe'}else{'pwsh'})))
+        $started[0].WorkingDirectory|Should -Be $workspace
+        & $released $outcome|Should -BeTrue -Because 'every finished worker is released'
+        $outcome.Shared.Waits.Count|Should -BeGreaterThan 0 -Because 'the scheduler pauses while workers run'
+    }
+
+    It 'forwards SkipTty and the expected runtime identifier' {
+        $workspace=& $newWorkspace @{Git=@{}}
+        $outcome=& $runWorkers $workspace @('Git') @{SkipTty=$true;ExpectedRuntimeIdentifier='linux-arm64'}
+        $outcome.Failure|Should -BeNullOrEmpty
+        @((& $invocation $outcome.Run 'Git').Arguments)[-3..-1]|Should -Be @('-SkipTty','-ExpectedRuntimeIdentifier','linux-arm64')
+    }
+
+    It 'shares the worker budget among the admitted slots (max <Max>, budget <Budget>, <Count> suites)' -ForEach @(
+        @{Max=2;Budget=0;Count=3;Expected=2;Internal='1'}
+        @{Max=4;Budget=8;Count=2;Expected=2;Internal='4'}
+        @{Max=4;Budget=2;Count=3;Expected=2;Internal='1'}
+        @{Max=2;Budget=5;Count=2;Expected=2;Internal='2'}
+        @{Max=1;Budget=6;Count=2;Expected=1;Internal='6'}
+        @{Max=3;Budget=1;Count=2;Expected=1;Internal='1'}
+        @{Max=3;Budget=0;Count=1;Expected=1;Internal='1'}
+    ){
+        $names=@('Alpha','Beta','Gamma')[0..($Count-1)]
+        $specs=@{};foreach($name in $names){$specs[$name]=@{SleepMilliseconds=900}}
+        $workspace=& $newWorkspace $specs
+        $outcome=& $runWorkers $workspace $names @{MaxConcurrency=$Max;WorkerBudget=$Budget}
+        $outcome.Failure|Should -BeNullOrEmpty
+        foreach($name in $names){@((& $invocation $outcome.Run $name).Arguments)[10]|Should -Be $Internal}
+        & $peak $outcome.Log|Should -Be $Expected
+        @($outcome.Results).Count|Should -Be $Count
+    }
+
+    It 'reports progress from case receipts of running workers and from finished summaries' {
+        $receipts=@((& $receipt 'a' '{"Name":"one","State":"Passed"}'),(& $receipt 'b' '{"Name":"two","State":"Failed"}'),(& $receipt 'c' $null))
+        $workspace=& $newWorkspace @{Git=@{Receipts=$receipts;Release=$true;Summary=(& $summary 5)}}
+        # The worker waits until progress has shown both receipts; the callback's own output is discarded.
+        $release=[IO.Path]::Combine($workspace,'release-Git')
+        $callback="param(`$passed,`$failed,`$shared) `$shared.Seen.Add(`"`$passed/`$failed`"); if(`$passed -eq 1 -and `$failed -eq 1){[IO.File]::WriteAllText('$release','')}; 'callback output'"
+        $outcome=& $runWorkers $workspace @('Git') @{} $callback
+        $outcome.Failure|Should -BeNullOrEmpty
+        @($outcome.Results).Count|Should -Be 1
+        $outcome.Results[0].State.Passed|Should -Be 5
+        $seen=@($outcome.Shared.Seen)
+        $seen|Should -Contain '1/1'
+        $seen[-1]|Should -Be '5/0' -Because 'the last pass counts the finished summary only'
+        @($seen|Where-Object {$_ -notin @('0/0','1/0','0/1','1/1','5/0')})|Should -BeNullOrEmpty -Because 'each receipt is counted once'
+        $seen.Count|Should -BeLessThan 300 -Because 'the scheduler pauses between passes'
+    }
+
+    It 'adds the counts of several finished workers' {
+        $workspace=& $newWorkspace @{Alpha=@{Summary=(& $summary 2)};Beta=@{SleepMilliseconds=600;Summary=(& $summary 3)}}
+        $outcome=& $runWorkers $workspace @('Alpha','Beta') @{} 'param($passed,$failed,$shared) $shared.Seen.Add("$passed/$failed")'
+        $outcome.Failure|Should -BeNullOrEmpty
+        $outcome.Shared.Seen[-1]|Should -Be '5/0'
+    }
+
+    It 'refuses a worker directory that already exists' {
+        $workspace=& $newWorkspace @{Git=@{}}
+        [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($workspace,'run','companions','Git'))
+        $outcome=& $runWorkers $workspace @('Git')
+        $outcome.Failure|Should -Be 'CompanionWorkerDirectoryExists'
+        $outcome.Shared.Processes.Count|Should -Be 0
+    }
+
+    It 'fails a worker that <Case>' -ForEach @(
+        @{Case='exits with an error';Spec=@{Exit=3};Message='CompanionWorkerFailed: Git'}
+        @{Case='saves no summary';Spec=@{Summary=$null};Message='CompanionWorkerSummaryMissing: Git'}
+        @{Case='reports a failed state';Spec=@{Summary='{"State":{"State":"Failed","Passed":1,"Failed":0},"Suites":[{}]}'};Message='CompanionWorkerFailed: Git'}
+        @{Case='reports a state in another case';Spec=@{Summary='{"State":{"State":"success","Passed":1,"Failed":0},"Suites":[{}]}'};Message='CompanionWorkerFailed: Git'}
+        @{Case='reports failed cases';Spec=@{Summary='{"State":{"State":"Success","Passed":1,"Failed":2},"Suites":[{}]}'};Message='CompanionWorkerFailed: Git'}
+        @{Case='reports no suite';Spec=@{Summary='{"State":{"State":"Success","Passed":1,"Failed":0},"Suites":[]}'};Message='CompanionWorkerFailed: Git'}
+        @{Case='reports two suites';Spec=@{Summary='{"State":{"State":"Success","Passed":1,"Failed":0},"Suites":[{},{}]}'};Message='CompanionWorkerFailed: Git'}
+    ){
+        $workspace=& $newWorkspace @{Git=$Spec}
+        $outcome=& $runWorkers $workspace @('Git')
+        $outcome.Failure|Should -Be $Message
+        $outcome.Shared.Processes.Count|Should -Be 1
+        & $released $outcome|Should -BeTrue -Because 'a failed worker is still released'
+    }
+
+    It 'stops and releases every running worker when one exceeds its deadline' {
+        $workspace=& $newWorkspace @{Git=@{SleepMilliseconds=30000;Child=$true};Vagrant=@{SleepMilliseconds=30000}}
+        $clock=[Diagnostics.Stopwatch]::StartNew()
+        # Eight seconds leave a loaded machine time to start the Git worker and its child, far below their 30 seconds.
+        $outcome=& $runWorkers $workspace @('Git','Vagrant') @{TimeoutSeconds=8}
+        $clock.Elapsed.TotalSeconds|Should -BeLessThan 25
+        $outcome.Failure|Should -Be 'CompanionWorkerTimeout: Git'
+        $ids=@($outcome.Shared.Processes.Id)
+        $ids.Count|Should -Be 2
+        foreach($id in $ids){& $alive $id|Should -BeFalse -Because 'the deadline stops the whole tree before returning'}
+        & $alive ([int][IO.File]::ReadAllText([IO.Path]::Combine($outcome.Run,'companions','Git','child.pid')))|Should -BeFalse -Because 'the child processes of a worker are stopped too'
+        & $released $outcome|Should -BeTrue
+    }
+
+    It 'stops a running worker when another one fails' {
+        $workspace=& $newWorkspace @{Alpha=@{Exit=1};Beta=@{SleepMilliseconds=30000}}
+        $outcome=& $runWorkers $workspace @('Alpha','Beta')
+        $outcome.Failure|Should -Be 'CompanionWorkerFailed: Alpha'
+        $beta=($outcome.Shared.Processes|Where-Object {$_.Arguments -contains 'Beta'}).Id
+        & $alive $beta|Should -BeFalse
+        & $released $outcome|Should -BeTrue
+    }
+    It 'starts the shared test worker by default' {
+        $workspace=& $newWorkspace @{}
+        $outcome=& $runWorkers $workspace @('Git') @{WorkerPath=$null} -Substitute
+        $outcome.Failure|Should -Be 'CompanionWorkerSummaryMissing: Git'
+        @($outcome.Shared.Processes[0].Arguments)[2]|Should -BeExactly ([IO.Path]::Combine([IO.Path]::GetDirectoryName($workersModule.Path),'../Invoke-TestWorker.ps1'))
+    }
+
+    It 'describes the operation it previews' {
+        $pwsh=[IO.Path]::Combine($PSHOME,$(if($IsWindows){'pwsh.exe'}else{'pwsh'}))
+        $command="Import-Module '$($workersModule.Path.Replace("'","''"))' -DisableNameChecking -ErrorAction Stop; Invoke-QuietCiCompanionWorkers -WorkspaceRoot 'fixture-root' -RunDirectory 'fixture-run' -Selections @([pscustomobject]@{Name='Git'}) -CoreSummary ([pscustomobject]@{Failed=0}) -WhatIf"
+        $output=& $pwsh -NoProfile -NonInteractive -Command $command 2>&1|Out-String
+        $output|Should -Match 'Run isolated companion suites after Core'
+        $output|Should -Match 'fixture-root'
+    }
+}
+
+Describe 'Read-QuietCiCompanionProgress' {
+    It 'counts nothing before the worker publishes case receipts' {
+        $worker=& $newProgressWorker
+        $result=& $progress $worker
+        $result.Passed,$result.Failed|Should -Be @(0,0)
+    }
+
+    It 'counts each receipt once and skips a case directory without a receipt' {
+        $worker=& $newProgressWorker
+        & $writeReceipt $worker 'a' '{"Name":"one","State":"Passed"}'
+        & $writeReceipt $worker 'b' '{"Name":"two","State":"Failed"}'
+        & $writeReceipt $worker 'c' $null
+        $first=& $progress $worker
+        $first.Passed,$first.Failed|Should -Be @(1,1)
+        & $writeReceipt $worker 'd' '{"Name":"three","State":"Passed"}'
+        $second=& $progress $worker
+        $second.Passed,$second.Failed|Should -Be @(2,1)
+        $worker.Receipts.Count|Should -Be 3
+        $worker.CaseStates['two']|Should -BeExactly 'Failed'
+    }
+
+    It 'ignores a receipt it already counted, even if rewritten' {
+        $worker=& $newProgressWorker
+        & $writeReceipt $worker 'a' '{"Name":"one","State":"Passed"}'
+        $null=& $progress $worker
+        & $writeReceipt $worker 'a' 'not json'
+        $again=& $progress $worker
+        $again.Passed,$again.Failed|Should -Be @(1,0)
+    }
+
+    It 'rejects an invalid receipt (<Case>)' -ForEach @(
+        @{Case='missing name';Text='{"State":"Passed"}'}
+        @{Case='blank name';Text='{"Name":"  ","State":"Passed"}'}
+        @{Case='numeric name';Text='{"Name":7,"State":"Passed"}'}
+        @{Case='skipped state';Text='{"Name":"one","State":"Skipped"}'}
+        @{Case='lower-case state';Text='{"Name":"one","State":"passed"}'}
+    ){
+        $worker=& $newProgressWorker
+        & $writeReceipt $worker 'a' $Text
+        {& $progress $worker}|Should -Throw -ExpectedMessage 'CompanionCaseReceiptInvalid: Git'
+    }
+
+    It 'rejects two receipts naming the same case' {
+        $worker=& $newProgressWorker
+        & $writeReceipt $worker 'a' '{"Name":"one","State":"Passed"}'
+        & $writeReceipt $worker 'b' '{"Name":"one","State":"Failed"}'
+        {& $progress $worker}|Should -Throw -ExpectedMessage 'CompanionCaseReceiptInvalid: Git'
+    }
+
+    It 'fails on a receipt that is not JSON' {
+        $worker=& $newProgressWorker
+        & $writeReceipt $worker 'a' '{broken'
+        {& $progress $worker}|Should -Throw
     }
 }

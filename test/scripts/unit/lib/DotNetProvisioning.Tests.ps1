@@ -16,6 +16,20 @@ BeforeAll {
         $runtimes=foreach($name in 'Microsoft.NETCore.App','Microsoft.AspNetCore.App','Microsoft.WindowsDesktop.App'){[pscustomobject]@{Name=$name;Version=$Runtime}}
         @{Sdk=[pscustomobject]@{Success=$Success;Records=@($Sdks|ForEach-Object {[pscustomobject]@{Name='SDK';Version=$_}})};Runtime=[pscustomobject]@{Success=$Success;Records=@($runtimes)}}
     }
+    $script:whatIfText={
+        param([scriptblock]$Action)
+        $transcript=[IO.Path]::Combine($TestDrive,'whatif-'+[guid]::NewGuid().ToString('N')+'.txt')
+        $null=Start-Transcript -LiteralPath $transcript
+        try{$null=& $Action}finally{$null=Stop-Transcript}
+        [IO.File]::ReadAllText($transcript)
+    }
+    $script:declined={$PesterBoundParameters.ContainsKey('Confirm') -and !$PesterBoundParameters['Confirm']}
+    $script:link={
+        param([string]$Path)
+        $real=[IO.Path]::Combine($TestDrive,'real-'+[guid]::NewGuid().ToString('N'))
+        $null=New-Item -ItemType Directory -Path $real
+        $null=New-Item -ItemType Junction -Path $Path -Target $real
+    }
 }
 
 Describe 'Get-DotNetGlobalJsonPlan' {
@@ -69,6 +83,34 @@ Describe 'Get-DotNetGlobalJsonPlan' {
         $data.sdk.paths|Should -Be @('.dotnet/11.0.101','other','$host$')
     }
 
+    It 'adds only the SDK directory and the host when no paths exist yet' {
+        $path=& $script:newGlobal '{"sdk":{"version":"11.0.100"}}'
+        $sdk=[IO.Path]::Combine((Split-Path $path -Parent),'.dotnet','11.0.101')
+        $plan=Get-DotNetGlobalJsonPlan -Path $path -Version '11.0.101' -SdkDirectory $sdk
+        ($plan.Json|ConvertFrom-Json -AsHashtable).sdk.paths|Should -Be @('.dotnet/11.0.101','$host$')
+        $plan.Json.EndsWith("}`n")|Should -BeTrue
+    }
+
+    It 'accepts an empty previous version as no pin' {
+        $path=& $script:newGlobal '{"sdk":{"version":""}}'
+        $plan=Get-DotNetGlobalJsonPlan -Path $path -Version '11.0.101'
+        ($plan.Json|ConvertFrom-Json).sdk.version|Should -BeExactly '11.0.101'
+    }
+
+    It 'refuses a global.json target that is a link' {
+        $directory=[IO.Path]::Combine($TestDrive,'l-'+[guid]::NewGuid().ToString('N'))
+        $null=New-Item -ItemType Directory -Path $directory
+        $path=[IO.Path]::Combine($directory,'global.json')
+        & $script:link $path
+        {Get-DotNetGlobalJsonPlan -Path $path -Version '11.0.101' -Create}|Should -Throw -ExpectedMessage 'A global.json target cannot be a symbolic link.'
+    }
+
+    It 'rejects bytes that are not UTF-8 inside a JSON string' {
+        $path=& $script:newGlobal
+        [IO.File]::WriteAllBytes($path,[byte[]](@([Text.Encoding]::ASCII.GetBytes('{"sdk":{"version":"11.0.100"},"x":"'))+@(0xFF)+@([Text.Encoding]::ASCII.GetBytes('"}'))))
+        {Get-DotNetGlobalJsonPlan -Path $path -Version '11.0.101'}|Should -Throw -ExpectedMessage '*Unable to translate bytes*'
+    }
+
     It 'plans each distinct target once' {
         $path=& $script:newGlobal '{"sdk":{"version":"11.0.100"}}'
         @(Get-DotNetGlobalJsonPlan -Path $path,$path -Version '11.0.101')|Should -HaveCount 1
@@ -117,6 +159,8 @@ Describe 'Update-DotNetGlobalJson' {
         [IO.File]::ReadAllBytes($result.BackupPath)|Should -Be $original
         $result.BackupPath|Should -Match 'global\.json\.bak-\d{8}T\d{9}-[0-9a-f]{32}$'
         Should -Invoke Get-DotNetInstallation -ModuleName DotNetProvisioning -Exactly 1 -ParameterFilter {$DotNetPath -ceq 'C:\sdk\dotnet.exe'}
+        Should -Invoke Get-DotNetInstallation -ModuleName DotNetProvisioning -Exactly 1 -ParameterFilter $script:declined
+        Should -Invoke Get-DotNetSdkRelease -ModuleName DotNetProvisioning -Exactly 0
         (Update-DotNetGlobalJson -Path $path -Version '11.0.101' -QuietCliRoot $script:checkout -Confirm:$false).Status|Should -BeExactly 'Unchanged'
     }
 
@@ -133,6 +177,31 @@ Describe 'Update-DotNetGlobalJson' {
         $result=Update-DotNetGlobalJson -Path $path -Channel '11.0' -SkipInstalledCheck -Confirm:$false
         $result.Version|Should -BeExactly '11.0.101'
         Should -Invoke Get-DotNetSdkRelease -ModuleName DotNetProvisioning -Exactly 1 -ParameterFilter {$Channel -ceq '11.0'}
+        Should -Invoke Get-DotNetSdkRelease -ModuleName DotNetProvisioning -Exactly 1 -ParameterFilter $script:declined
+    }
+
+    It 'verifies with the dotnet host and the checkout above the module by default' {
+        $null=Update-DotNetGlobalJson -Path $path -Version '11.0.101' -Confirm:$false
+        Should -Invoke Get-DotNetInstallation -ModuleName DotNetProvisioning -Exactly 1 -ParameterFilter {$DotNetPath -ceq 'dotnet' -and [IO.Path]::GetFullPath($QuietCliRoot) -ceq $script:checkout}
+    }
+
+    It 'replaces the roll-forward policy on request' {
+        $null=Update-DotNetGlobalJson -Path $path -Version '11.0.101' -RollForward latestPatch -SkipInstalledCheck -Confirm:$false
+        ([IO.File]::ReadAllText($path)|ConvertFrom-Json).sdk.rollForward|Should -BeExactly 'latestPatch'
+    }
+
+    It 'targets the global.json of the checkout above the module by default' {
+        $result=@(Update-DotNetGlobalJson -WhatIf)
+        $result|Should -HaveCount 1
+        $result[0].Path|Should -BeExactly ([IO.Path]::Combine($script:checkout,'global.json'))
+    }
+
+    It 'names the targets and the version in the preview' {
+        $second=& $script:newGlobal '{"sdk":{"version":"11.0.100"}}'
+        $text=& $script:whatIfText {Update-DotNetGlobalJson -Path $path,$second -Version '11.0.101' -WhatIf}
+        $text|Should -Match ([regex]::Escape("`"Verify SDK 11.0.101; back up and update global.json`" on target `"$path, $second`""))
+        $text=& $script:whatIfText {Update-DotNetGlobalJson -Path $path -Channel '11.0' -WhatIf}
+        $text|Should -Match ([regex]::Escape("`"Verify SDK latest eligible 11.0; back up and update global.json`" on target `"$path`""))
     }
 
     It 'validates the whole batch before writing any target' {
@@ -188,7 +257,57 @@ Describe 'Install-DotNetEnvironment' {
         Mock Save-DotNetSdkArchive -ModuleName DotNetProvisioning {param($Uri,$Destination) [IO.File]::Copy($script:archive,$Destination)}
         Mock Invoke-DotNetContainerPull -ModuleName DotNetProvisioning {param($ContainerRuntime,$Image,$Platform) [pscustomobject]@{Image=$Image;Platform=$Platform;Status='Pulled'}}
         Mock Resolve-DotNetContainerRuntime -ModuleName DotNetProvisioning {'podman'}
+        Mock Write-Progress -ModuleName DotNetProvisioning {}
         $target=[IO.Path]::Combine($root,'11.0.101')
+    }
+
+    It 'stages the archive under its fixed name and writes an LF receipt without BOM' {
+        $null=Install-DotNetEnvironment -InstallRoot $root -QuietCliRoot $script:checkout -Confirm:$false
+        Should -Invoke Save-DotNetSdkArchive -ModuleName DotNetProvisioning -Exactly 1 -ParameterFilter {[IO.Path]::GetFileName($Destination) -ceq "sdk$extension"}
+        Should -Invoke Write-Progress -ModuleName DotNetProvisioning -Exactly 1 -ParameterFilter {$Completed -and $Activity -ceq '.NET SDK installation'}
+        Should -Invoke Write-Progress -ModuleName DotNetProvisioning -Exactly 1 -ParameterFilter {$Activity -ceq '.NET SDK installation' -and $Status -ceq "Downloading SDK 11.0.101 ($rid)"}
+        Should -Invoke Write-Progress -ModuleName DotNetProvisioning -Exactly 1 -ParameterFilter {$Activity -ceq '.NET SDK installation' -and $Status -ceq 'Extracting verified archive and checking SDK/runtimes'}
+        Should -Invoke Get-DotNetSdkRelease -ModuleName DotNetProvisioning -Exactly 1 -ParameterFilter $script:declined
+        $bytes=[IO.File]::ReadAllBytes([IO.Path]::Combine($target,'frenchexdev-install.json'))
+        $bytes[0]|Should -Be 0x7B
+        $bytes[-1]|Should -Be 0x0A
+        [Text.Encoding]::UTF8.GetString($bytes)|Should -Match '"InstalledUtc": "\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{7}\+00:00"'
+    }
+
+    It 'resolves no container runtime and leaves the session untouched by default' {
+        [void][IO.Directory]::CreateDirectory($target)
+        $path=$env:PATH;$dotnetRoot=$env:DOTNET_ROOT
+        try{
+            $result=Install-DotNetEnvironment -InstallRoot $root -QuietCliRoot $script:checkout -Confirm:$false
+            $env:PATH|Should -BeExactly $path
+            $env:DOTNET_ROOT|Should -BeExactly $dotnetRoot
+        }finally{$env:PATH=$path;$env:DOTNET_ROOT=$dotnetRoot}
+        $result.ContainerRuntime|Should -BeNullOrEmpty
+        $result.Images|Should -HaveCount 0
+        Should -Invoke Resolve-DotNetContainerRuntime -ModuleName DotNetProvisioning -Exactly 0
+    }
+
+    It 'pulls the stable channel tag for Linux amd64 with the checkout above the module by default' {
+        [void][IO.Directory]::CreateDirectory($target)
+        $result=Install-DotNetEnvironment -InstallRoot $root -PullImages -Confirm:$false
+        @($result.Images.Image)|Should -Be @('mcr.microsoft.com/dotnet/sdk:11.0','mcr.microsoft.com/dotnet/runtime:11.0','mcr.microsoft.com/dotnet/aspnet:11.0','mcr.microsoft.com/dotnet/runtime-deps:11.0')
+        Should -Invoke Invoke-DotNetContainerPull -ModuleName DotNetProvisioning -Exactly 4 -ParameterFilter {$Platform -ceq 'linux/amd64'}
+        Should -Invoke Invoke-DotNetContainerPull -ModuleName DotNetProvisioning -Exactly 4 -ParameterFilter $script:declined
+        Should -Invoke Resolve-DotNetContainerRuntime -ModuleName DotNetProvisioning -Exactly 1 -ParameterFilter {[IO.Path]::GetFullPath($WorkspaceRoot) -ceq $script:checkout}
+    }
+
+    It 'previews the checkout installation root and pin by default' {
+        $result=Install-DotNetEnvironment -WhatIf
+        $result.InstallRoot|Should -BeExactly ([IO.Path]::Combine($script:checkout,'.dotnet'))
+        @($result.GlobalJsonPath)|Should -HaveCount 1
+        [IO.Path]::GetFullPath(@($result.GlobalJsonPath)[0])|Should -BeExactly ([IO.Path]::Combine($script:checkout,'global.json'))
+    }
+
+    It 'names the requested SDK and options in the preview' {
+        $text=& $script:whatIfText {Install-DotNetEnvironment -Version '11.0.101' -InstallRoot $root -PullImages -UpdateGlobalJson -WhatIf}
+        $text|Should -Match ([regex]::Escape("`"Install SDK 11.0.101 (includes .NET/ASP.NET/Desktop where supported); images=True; global.json=True; activate session=False`" on target `"$root`""))
+        $text=& $script:whatIfText {Install-DotNetEnvironment -Channel '11.0' -InstallRoot $root -ActivateSession -WhatIf}
+        $text|Should -Match ([regex]::Escape("`"Install SDK latest eligible 11.0 (includes .NET/ASP.NET/Desktop where supported); images=False; global.json=False; activate session=True`" on target `"$root`""))
     }
 
     It 'downloads, verifies, extracts and promotes the SDK into its version directory' {
@@ -296,6 +415,33 @@ Describe 'Install-DotNetEnvironment' {
         Test-Path -LiteralPath $root|Should -BeFalse
         Should -Invoke Get-DotNetSdkRelease -ModuleName DotNetProvisioning -Exactly 0
         Should -Invoke Resolve-DotNetContainerRuntime -ModuleName DotNetProvisioning -Exactly 0
+    }
+}
+
+Describe 'Remove-DotNetSdkStaging' {
+    BeforeEach {
+        $root=[IO.Path]::Combine($TestDrive,'stage-'+[guid]::NewGuid().ToString('N'))
+        $null=New-Item -ItemType Directory -Path $root
+        $script:remove={param($r,$s) & $script:provisioning {param($r,$s) $ErrorActionPreference='Stop';Remove-DotNetSdkStaging -Root $r -Staging $s} $r $s}
+    }
+
+    It 'removes one direct staging child and accepts an absent one' {
+        $staging=[IO.Path]::Combine($root,'.staging-'+[guid]::NewGuid().ToString('N'))
+        $null=New-QuietTestFile ([IO.Path]::Combine($staging,'payload','x.txt')) 'x'
+        & $script:remove $root $staging
+        Test-Path -LiteralPath $staging|Should -BeFalse
+        {& $script:remove $root $staging}|Should -Not -Throw
+    }
+
+    It 'refuses <Case> and deletes nothing' -ForEach @(
+        @{Case='a staging directory under another parent';Make={param($r) [IO.Path]::Combine($r,'nested','.staging-'+[guid]::NewGuid().ToString('N'))}}
+        @{Case='a directory without the staging name';Make={param($r) [IO.Path]::Combine($r,'11.0.101')}}
+        @{Case='a staging name with an extra suffix';Make={param($r) [IO.Path]::Combine($r,'.staging-'+[guid]::NewGuid().ToString('N')+'x')}}
+    ) {
+        $path=& $Make $root
+        $null=New-QuietTestFile ([IO.Path]::Combine($path,'keep.txt')) 'keep'
+        {& $script:remove $root $path}|Should -Throw -ExpectedMessage 'Unsafe staging cleanup target.'
+        Test-Path -LiteralPath ([IO.Path]::Combine($path,'keep.txt'))|Should -BeTrue
     }
 }
 

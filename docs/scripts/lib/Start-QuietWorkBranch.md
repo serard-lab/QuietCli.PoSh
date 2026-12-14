@@ -72,7 +72,7 @@ Verdict: sound. Every refusal precedes the shelf, and recovery is explicit.
 
 ## Tests
 
-[`integration/entrypoints/Start-QuietWorkBranch.Tests.ps1`](../../../test/scripts/integration/entrypoints/Start-QuietWorkBranch.Tests.ps1) runs the entry point in a child `pwsh` on fixture repositories (a bare origin, a clone that moves develop, a work clone).
+[`integration/entrypoints/Start-QuietWorkBranch.Tests.ps1`](../../../test/scripts/integration/entrypoints/Start-QuietWorkBranch.Tests.ps1) runs the entry point in a child `pwsh` on fixture repositories (a bare origin, a clone that moves develop, a work clone). They are built once per test file and each test works on its own copy, its remotes pointed back at the copied origin.
 
 - the branch starts from the pulled remote develop even when started from another work branch, without that branch's commits and without tracking;
 - staged, unstaged and untracked work is restored and the stash retained;

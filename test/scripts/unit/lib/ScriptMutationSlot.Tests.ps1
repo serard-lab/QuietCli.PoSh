@@ -117,6 +117,16 @@ Describe 'Receive-QuietScriptsMutationJob' {
     @(& $files $slot).Count|Should -Be 0
   }
 
+  It 'returns the failures saved with the result, in order' {
+    $slot=& $newSlot
+    & $submit $slot
+    & $writeResult $slot '{"Sequence":1,"State":"Failed","Passed":0,"Failed":2,"Seconds":1,"Error":null,"Failures":[{"Name":"first","Message":"a"},{"Name":"second","Message":"b"}]}'
+    $outcome=Receive-QuietScriptsMutationJob -Slot $slot
+    @($outcome.Failures).Count|Should -Be 2
+    @($outcome.Failures.Name)|Should -Be @('first','second')
+    $outcome.Failures[1].Message|Should -BeExactly 'b'
+  }
+
   It 'prefers a saved result over an exited worker and a passed deadline' {
     $slot=& $newSlot (& $newProcess -HasExited $true -ExitCode 3)
     & $submit $slot
@@ -152,6 +162,43 @@ Describe 'Receive-QuietScriptsMutationJob' {
     [IO.File]::WriteAllBytes([IO.Path]::Combine($slot.Directory,'result-1.json'),$bytes)
     (Receive-QuietScriptsMutationJob -Slot $slot).Error|Should -BeExactly 'ScriptMutationSlotResultInvalid'
     $slot.Alive|Should -BeFalse
+  }
+
+  It 'keeps the job pending while another process holds the saved result, even after the worker exited, then returns it' {
+    $slot=& $newSlot (& $newProcess -HasExited $true -ExitCode 3)
+    & $submit $slot
+    & $writeResult $slot '{"Sequence":1,"State":"Success","Passed":2,"Failed":0,"Seconds":1,"Error":null}'
+    $hold=[IO.File]::Open([IO.Path]::Combine($slot.Directory,'result-1.json'),[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::None)
+    try{
+      Receive-QuietScriptsMutationJob -Slot $slot -Now $slot.Job.Started.AddSeconds(5)|Should -BeNullOrEmpty
+      $slot.Job|Should -Not -BeNullOrEmpty
+      $slot.Jobs|Should -Be 0
+      $slot.Alive|Should -BeTrue
+      & $files $slot|Should -Be @('job-1.json','result-1.json')
+    }finally{$hold.Dispose()}
+    $outcome=Receive-QuietScriptsMutationJob -Slot $slot -Now $slot.Job.Started.AddSeconds(6)
+    $outcome.State|Should -BeExactly 'Success'
+    $outcome.Passed|Should -Be 2
+    $slot.Alive|Should -BeTrue
+    $slot.Jobs|Should -Be 1
+    @(& $files $slot).Count|Should -Be 0
+  }
+
+  It 'reports a timeout at the deadline when the saved result is still held, and leaves the held file' {
+    $slot=& $newSlot
+    & $submit $slot -Timeout 30
+    & $writeResult $slot '{"Sequence":1,"State":"Success","Passed":2,"Failed":0,"Seconds":1,"Error":null}'
+    $hold=[IO.File]::Open([IO.Path]::Combine($slot.Directory,'result-1.json'),[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::None)
+    try{
+      $outcome=Receive-QuietScriptsMutationJob -Slot $slot -Now $slot.Job.Deadline
+      $outcome.State|Should -BeExactly 'Timeout'
+      $outcome.Error|Should -BeExactly 'ScriptMutationSlotTimeout'
+      $outcome.TimedOut|Should -BeTrue
+      $slot.Process.Killed|Should -Be @($true)
+      $slot.Alive|Should -BeFalse
+      $slot.Job|Should -BeNullOrEmpty
+      & $files $slot|Should -Be @('result-1.json')
+    }finally{$hold.Dispose()}
   }
 
   It 'reports a crash without failing when the slot directory is gone' {
@@ -373,6 +420,22 @@ Describe 'Test-QuietScriptsMutationSlotPester' {
   It 'holds for the Pester running this test' {
     Test-QuietScriptsMutationSlotPester|Should -BeTrue
   }
+
+  It 'counts only the commands of a module named Pester, not a namesake exported by another module' {
+    # An alias, not a function: removing it leaves the Invoke-Pester function of Pester in place. Removing the module
+    # does not remove an alias imported globally from a slot worker's scope, hence the explicit removal.
+    $decoy=New-Module -Name QuietSlotPesterDecoy -ScriptBlock {Set-Alias -Name Invoke-Pester -Value Get-Date;Export-ModuleMember -Alias Invoke-Pester}|Import-Module -Global -PassThru -DisableNameChecking -ErrorAction Stop
+    try{
+      @(Get-Command -Name Invoke-Pester -All|Where-Object {$_.ModuleName -ceq 'QuietSlotPesterDecoy' -and $null -ne $_.Module}).Count|Should -Be 1
+      Test-QuietScriptsMutationSlotPester|Should -BeTrue
+    }finally{
+      Remove-Module -ModuleInfo $decoy -Force
+      Remove-Alias -Name Invoke-Pester -Scope Global -Force -ErrorAction Ignore
+    }
+    @(Get-Command -Name Invoke-Pester -All|Where-Object {$_.CommandType -ceq 'Alias'}).Count|Should -Be 0
+    Test-QuietScriptsMutationSlotPester|Should -BeTrue
+  }
+
 }
 
 Describe 'Test-QuietScriptsMutationSlotParent' {

@@ -271,6 +271,28 @@ Describe 'Get-QuietScriptsCoverageTargets' {
     }
 }
 
+Describe 'ConvertTo-QuietScriptsCoverageCommands' {
+    It 'names each analyzed command by its library and its extent, executed or missed' {
+        $scripts = [IO.Path]::Combine($TestDrive, 'scripts')
+        $command = { param([string]$Name, [int]$Line) [pscustomobject]@{ File = [IO.Path]::Combine($scripts, 'lib', $Name); StartLine = $Line; StartColumn = 5; EndLine = $Line + 1; EndColumn = 9 } }
+        $result = [pscustomobject]@{ CodeCoverage = [pscustomobject]@{ CommandsExecuted = @((& $command 'A.psm1' 3), $null, (& $command 'B.psm1' 7)); CommandsMissed = @((& $command 'A.psm1' 12)) } }
+        $commands = ConvertTo-QuietScriptsCoverageCommands -Result $result -ScriptsRoot $scripts
+        ($commands.Keys -join ',') | Should -BeExactly 'Executed,Missed'
+        $commands.Executed | Should -BeExactly @(([IO.Path]::Combine('lib', 'A.psm1') + ':3:5:4:9'), ([IO.Path]::Combine('lib', 'B.psm1') + ':7:5:8:9'))
+        $commands.Missed | Should -BeExactly @(([IO.Path]::Combine('lib', 'A.psm1') + ':12:5:13:9'))
+        , $commands.Missed | Should -BeOfType ([string[]])
+    }
+
+    It 'lists no command for a result without coverage data (<Case>)' -ForEach @(
+        @{ Case = 'no result'; Result = $null }
+        @{ Case = 'no coverage'; Result = [pscustomobject]@{ PassedCount = 1 } }
+    ) {
+        $commands = ConvertTo-QuietScriptsCoverageCommands -Result $Result -ScriptsRoot $TestDrive
+        $commands.Executed.Count, $commands.Missed.Count | Should -Be @(0, 0)
+        , $commands.Executed | Should -BeOfType ([string[]])
+    }
+}
+
 Describe 'ConvertTo-QuietScriptsXmlText' {
     It 'turns <Case> into the expected text' -ForEach @(
         @{Case='null';Text=$null;Expected=''}

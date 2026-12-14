@@ -28,6 +28,15 @@ boundaries` runs the real selector for Core/Git/All with offline image adapters.
 creation from absent directories, GitHub output append and WhatIf no-write behavior, without GHCR
 access. This is filesystem integration evidence, not a hosted-runner or registry qualification.
 
+`-TargetsOnly` writes one output, `matrix`: the four native Linux targets (`platform`, `rid`, `runner`) from
+`Get-GitHubCiLinuxMatrix`. It reads no image declaration, calls no registry and saves no selection. It refuses
+`-Suite` (`GitHubMatrixTargetsOnlyTakesNoSuite`). The image workflow and the Linux jobs fan out over that output,
+so no workflow repeats the rows. `test/scripts/integration/entrypoints/Select-GitHubCiMatrix.Tests.ps1` covers it.
+
+```powershell
+./scripts/Select-GitHubCiMatrix.ps1 -TargetsOnly -OutputPath $env:GITHUB_OUTPUT
+```
+
 `-WorkspaceRoot` defaults to the repository. `-Suite` accepts a suite declared in
 `build/companions.yaml` or `All`, including every declared suite. `-OutputPath` defaults to
 `GITHUB_OUTPUT`; a missing output path is an error. Core's Git test requirement belongs in

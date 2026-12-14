@@ -110,9 +110,9 @@ function Get-QuietVagrantLineCases {
     or exporting anything new just to make it reachable.
     #>
     param([string]$RootDirectory, [string]$WorkspaceRoot)
-    . (Join-Path $WorkspaceRoot 'src/Vagrant/src/FrenchExDev2.QuietCli.Vagrant.PoSh/src/Commands.ps1')
+    . ([IO.Path]::Combine($WorkspaceRoot,'src/Vagrant/src/FrenchExDev2.QuietCli.Vagrant.PoSh/src/Commands.ps1'))
     $dotnet = (Get-Command dotnet -CommandType Application | Select-Object -First 1).Source
-    $fixture = Join-Path $WorkspaceRoot 'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/lib/fixture/QuietCli.Fixture.dll'
+    $fixture = [IO.Path]::Combine($WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/lib/fixture/QuietCli.Fixture.dll')
     $cases = [ordered]@{}
 
     $cases['ConvertFrom-QuietVagrantMachineReadableLine matches the independent oracle on interleaved web/db lines'] = {

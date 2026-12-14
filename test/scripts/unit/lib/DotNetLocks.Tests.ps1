@@ -22,6 +22,16 @@ BeforeAll {
             [pscustomobject]@{rid=$rid;name="dotnet-runtime-$rid.tar.gz";url="https://builds.dotnet.microsoft.com/dotnet/Runtime/$Version/dotnet-runtime-$Version-$rid.tar.gz";hash=('b'*128)}
         })}
     }
+    # The checkout two levels above the loaded module: the default WorkspaceRoot of every entry point.
+    $script:defaultRoot=[IO.Path]::GetFullPath([IO.Path]::Combine([IO.Path]::GetDirectoryName($script:locks.Path),'..','..'))
+    $script:whatIfText={
+        param([scriptblock]$Action)
+        $transcript=[IO.Path]::Combine($TestDrive,'whatif-'+[guid]::NewGuid().ToString('N')+'.txt')
+        $null=Start-Transcript -LiteralPath $transcript
+        try{$null=& $Action}finally{$null=Stop-Transcript}
+        [IO.File]::ReadAllText($transcript)
+    }
+    $script:declined={$PesterBoundParameters.ContainsKey('Confirm') -and !$PesterBoundParameters['Confirm']}
 }
 
 Describe 'Resolve-DotNetBaseImage' {
@@ -33,8 +43,25 @@ Describe 'Resolve-DotNetBaseImage' {
             param($Uri,$Bearer)
             $script:requests.Add([pscustomobject]@{Uri=[string]$Uri;Bearer=$Bearer})
             if(([uri]$Uri).Host -ceq 'auth.docker.io'){return [pscustomobject]@{Body=$script:token;Digest=$null;BodySha256=$null}}
-            [pscustomobject]@{Body=$script:index.Body;Digest=$script:index.Digest;BodySha256=(& $script:bodyDigest $script:index.Body)}
+            $bodySha256=if($script:index.ContainsKey('BodySha256')){$script:index.BodySha256}else{& $script:bodyDigest $script:index.Body}
+            [pscustomobject]@{Body=$script:index.Body;Digest=$script:index.Digest;BodySha256=$bodySha256}
         }
+    }
+
+    It 'requires both Linux architectures by default' {
+        $body=([ordered]@{schemaVersion=2;manifests=@(@{platform=@{os='linux';architecture='amd64'}})}|ConvertTo-Json -Depth 5 -Compress)
+        $script:index=@{Body=$body;Digest=(& $script:bodyDigest $body)}
+        {Resolve-DotNetBaseImage -Image debian -Tag 'bookworm' -Confirm:$false}|Should -Throw -ExpectedMessage 'Base image lacks required platforms: linux/arm64'
+    }
+
+    It 'rejects a malformed digest even when it equals the reported body hash' {
+        $script:index.Digest='sha256:abc';$script:index.BodySha256='sha256:abc'
+        {Resolve-DotNetBaseImage -Image debian -Tag 'bookworm' -Confirm:$false}|Should -Throw -ExpectedMessage 'Registry index digest does not match the received bytes.'
+    }
+
+    It 'names the image reference and the operation under WhatIf' {
+        $text=& $script:whatIfText {Resolve-DotNetBaseImage -Image alpine -Tag '3.23' -WhatIf}
+        $text|Should -Match ([regex]::Escape('"Resolve registry index digest and platform availability without pulling layers" on target "docker.io/library/alpine:3.23"'))
     }
 
     It 'pins the tag to the index digest that matches the received bytes' {
@@ -89,6 +116,9 @@ Describe 'Get-DotNetBaseImageTags' {
         $tags[0].Tag|Should -BeExactly '3.23'
         $tags[0].Platforms|Should -Be @('linux/amd64','linux/arm64')
         $tags[0].HasMore|Should -BeTrue
+        $tags[0].Digest|Should -BeExactly ('sha256:'+('a'*64))
+        ([datetime]$tags[0].UpdatedUtc).ToUniversalTime()|Should -Be ([datetime]::new(2026,12,1,0,0,0,[DateTimeKind]::Utc))
+        ([datetime]$tags[1].UpdatedUtc).ToUniversalTime()|Should -Be ([datetime]::new(2026,11,1,0,0,0,[DateTimeKind]::Utc))
         $tags[1].Digest|Should -BeNullOrEmpty
         Should -Invoke Invoke-DotNetRegistryHttp -ModuleName DotNetLocks -Exactly 1 -ParameterFilter {[string]$Uri -ceq 'https://hub.docker.com/v2/repositories/library/alpine/tags?page_size=5&ordering=last_updated&name=3.23'}
     }
@@ -97,6 +127,16 @@ Describe 'Get-DotNetBaseImageTags' {
         $null=Get-DotNetBaseImageTags -Name 'a&b c' -Limit 1 -Confirm:$false
         Should -Invoke Invoke-DotNetRegistryHttp -ModuleName DotNetLocks -Exactly 1 -ParameterFilter {$Uri.OriginalString -cmatch 'library/debian/tags\?page_size=1&ordering=last_updated&name=a%26b%20c$'}
         @(Get-DotNetBaseImageTags -Limit 1 -Confirm:$false)|Should -HaveCount 1
+    }
+
+    It 'sends no name filter when none is given' {
+        $null=Get-DotNetBaseImageTags -Confirm:$false
+        Should -Invoke Invoke-DotNetRegistryHttp -ModuleName DotNetLocks -Exactly 1 -ParameterFilter {[string]$Uri -ceq 'https://hub.docker.com/v2/repositories/library/debian/tags?page_size=20&ordering=last_updated'}
+    }
+
+    It 'names the repository and the operation under WhatIf' {
+        $text=& $script:whatIfText {Get-DotNetBaseImageTags -Image alpine -WhatIf}
+        $text|Should -Match ([regex]::Escape('"List available tag metadata without pulling images" on target "docker.io/library/alpine"'))
     }
 
     It 'reports no continuation on the last page' {
@@ -185,6 +225,37 @@ Describe 'Update-DotNetCiLock' {
         Should -Invoke Get-DotNetSdkRelease -ModuleName DotNetLocks -Exactly 0
     }
 
+    It 'previews the operation on the checkout above the module by default' {
+        $text=& $script:whatIfText {Update-DotNetCiLock -WhatIf}
+        $text|Should -Match ([regex]::Escape('"Resolve official SDK/runtime metadata and requested base digests; update selected locks with backups" on target "'+$script:defaultRoot+'"'))
+    }
+
+    It 'forwards a declined confirmation to every metadata query' {
+        & $script:write
+        $null=Update-DotNetCiLock -WorkspaceRoot $root -RefreshBaseImages -PlanOnly -Confirm:$false
+        Should -Invoke Get-DotNetSdkRelease -ModuleName DotNetLocks -Exactly 1 -ParameterFilter $script:declined
+        Should -Invoke Get-DotNetRuntimeRelease -ModuleName DotNetLocks -Exactly 1 -ParameterFilter $script:declined
+        Should -Invoke Resolve-DotNetBaseImage -ModuleName DotNetLocks -Exactly 2 -ParameterFilter $script:declined
+    }
+
+    It 'applies an explicit Alpine tag only to the Alpine repository' {
+        & $script:write
+        $planned=(@(Update-DotNetCiLock -WorkspaceRoot $root -AlpineTag '3.24' -PlanOnly -Confirm:$false)[0].Text|ConvertFrom-Json -AsHashtable)
+        $planned.Platforms[2].Base|Should -BeExactly ('docker.io/library/alpine:3.24@sha256:'+('9'*64))
+        $planned.Platforms[3].Base|Should -BeExactly ('docker.io/library/alpine:3.24@sha256:'+('9'*64))
+        $planned.Platforms[0].Base|Should -BeExactly $script:ci.Platforms[0].Base
+        Should -Invoke Resolve-DotNetBaseImage -ModuleName DotNetLocks -Exactly 1 -ParameterFilter {$Image -ceq 'alpine' -and $Tag -ceq '3.24'}
+    }
+
+    It 'rewrites both locks once and then reports them unchanged' {
+        & $script:write
+        $first=@(Update-DotNetCiLock -WorkspaceRoot $root -IncludeDevelopmentLock -Confirm:$false)
+        $first.Status|Should -Be @('Updated','Updated')
+        [IO.File]::ReadAllText([IO.Path]::Combine($root,'build','development-workstation.lock.json'))|Should -Match "\}`n\z"
+        $second=@(Update-DotNetCiLock -WorkspaceRoot $root -IncludeDevelopmentLock -Confirm:$false)
+        $second.Status|Should -Be @('Unchanged','Unchanged')
+    }
+
     It 'resolves each refreshed base image once per repository and tag' {
         & $script:write
         $planned=(@(Update-DotNetCiLock -WorkspaceRoot $root -RefreshBaseImages -PlanOnly -Confirm:$false)[0].Text|ConvertFrom-Json -AsHashtable)
@@ -211,6 +282,8 @@ Describe 'Update-DotNetCiLock' {
         & $script:write
         $plans=@(Update-DotNetCiLock -WorkspaceRoot $root -IncludeDevelopmentLock -PlanOnly -Confirm:$false)
         $plans|Should -HaveCount 2
+        $plans[1].Changed|Should -BeTrue
+        $plans[1].Text.EndsWith("}`n")|Should -BeTrue
         $dev=$plans[1].Text|ConvertFrom-Json -AsHashtable
         $dev.SdkVersion|Should -BeExactly '11.0.100'
         $dev.WindowsSdks[1].SHA512|Should -BeExactly ('a'*128)
@@ -294,9 +367,54 @@ Describe 'Get-DotNetRuntimeFrameworkPlan' {
         @(Get-DotNetRuntimeFrameworkPlan -WorkspaceRoot $root -Version '11.0.2')|Should -HaveCount 0
     }
 
+    It 'skips every excluded tool or output directory' {
+        foreach($name in '.git','.dotnet','bin','obj','lib','artifacts','.cache','.vs','.profilers'){
+            $null=& $script:project "src/$name/P.csproj" '<Project><PropertyGroup><TargetFramework>net11.0</TargetFramework><RuntimeFrameworkVersion>11.0.0</RuntimeFrameworkVersion></PropertyGroup></Project>'
+        }
+        $kept=& $script:project 'src/kept/P.csproj' '<Project><PropertyGroup><TargetFramework>net11.0</TargetFramework><RuntimeFrameworkVersion>11.0.0</RuntimeFrameworkVersion></PropertyGroup></Project>'
+        @(Get-DotNetRuntimeFrameworkPlan -WorkspaceRoot $root -Version '11.0.2').Path|Should -Be @($kept)
+    }
+
+    It 'refuses a directory link met during discovery' {
+        $null=& $script:project 'src/A.csproj' '<Project/>'
+        $real=[IO.Path]::Combine($TestDrive,'real-'+[guid]::NewGuid().ToString('N'))
+        $null=New-Item -ItemType Directory -Path $real
+        $null=New-Item -ItemType Junction -Path ([IO.Path]::Combine($root,'src','Link')) -Target $real
+        {Get-DotNetRuntimeFrameworkPlan -WorkspaceRoot $root -Version '11.0.2'}|Should -Throw -ExpectedMessage 'Source project links are not followed.'
+    }
+
+    It 'refuses an explicit target that is a link' {
+        $real=[IO.Path]::Combine($TestDrive,'real-'+[guid]::NewGuid().ToString('N'))
+        $null=New-Item -ItemType Directory -Path $real
+        $null=New-Item -ItemType Directory -Path $root
+        $link=[IO.Path]::Combine($root,'J.csproj')
+        $null=New-Item -ItemType Junction -Path $link -Target $real
+        {Get-DotNetRuntimeFrameworkPlan -WorkspaceRoot $root -Version '11.0.2' -Path $link}|Should -Throw -ExpectedMessage 'Source project links are not followed.'
+    }
+
+    It 'compares the checkout prefix without case on Windows' -Skip:(!$IsWindows) {
+        $path=& $script:project 'K.csproj' '<Project><PropertyGroup><TargetFramework>net11.0</TargetFramework><RuntimeFrameworkVersion>11.0.0</RuntimeFrameworkVersion></PropertyGroup></Project>'
+        @(Get-DotNetRuntimeFrameworkPlan -WorkspaceRoot $root.ToUpperInvariant() -Version '11.0.2' -Path $path)|Should -HaveCount 1
+    }
+
+    It 'rejects a project that is not valid UTF-8' {
+        $path=& $script:project 'U.csproj' '<Project/>'
+        [IO.File]::WriteAllBytes($path,[byte[]](@([Text.Encoding]::ASCII.GetBytes('<Project>'))+@(0xFF)+@([Text.Encoding]::ASCII.GetBytes('</Project>'))))
+        {Get-DotNetRuntimeFrameworkPlan -WorkspaceRoot $root -Version '11.0.2'}|Should -Throw -ExpectedMessage '*Unable to translate bytes*'
+    }
+
+    It 'resolves explicit targets against the checkout above the module by default' {
+        $absent=[IO.Path]::Combine($script:defaultRoot,'absent-'+[guid]::NewGuid().ToString('N')+'.props')
+        $message=try{$null=Get-DotNetRuntimeFrameworkPlan -Version '11.0.2' -Path $absent -ErrorAction Stop;'no error'}catch{$_.Exception.Message}
+        $message|Should -Not -BeLike 'Project target is outside*'
+        $message|Should -Not -BeExactly 'no error'
+    }
+
     It 'reports an unchanged plan for the current version' {
         $null=& $script:project 'D.props' '<Project><PropertyGroup><TargetFramework>net11.0</TargetFramework><RuntimeFrameworkVersion>11.0.2</RuntimeFrameworkVersion></PropertyGroup></Project>'
-        (Get-DotNetRuntimeFrameworkPlan -WorkspaceRoot $root -Version '11.0.2').Changed|Should -BeFalse
+        $plan=@(Get-DotNetRuntimeFrameworkPlan -WorkspaceRoot $root -Version '11.0.2')
+        $plan|Should -HaveCount 1
+        $plan[0].Changed|Should -BeFalse
     }
 
     It 'requires AllowDowngrade to lower a pin' {
@@ -308,6 +426,7 @@ Describe 'Get-DotNetRuntimeFrameworkPlan' {
     It 'rejects <Case>' -ForEach @(
         @{Case='a version of another framework';Version='10.0.2';Xml='<Project/>';Error='Runtime version/framework/prerelease policy mismatch.'}
         @{Case='a prerelease without Preleases';Version='11.0.0-rc.1';Xml='<Project/>';Error='Runtime version/framework/prerelease policy mismatch.'}
+        @{Case='a condition with a trailing clause';Version='11.0.2';Xml="<Project><RuntimeFrameworkVersion Condition=`"'`$(TargetFramework)'=='net11.0' and 'a'=='b'`">11.0.0</RuntimeFrameworkVersion></Project>";Error='Ambiguous runtime property condition requires manual review.'}
         @{Case='an ambiguous condition';Version='11.0.2';Xml="<Project><RuntimeFrameworkVersion Condition=`"'`$(TargetFramework)' != 'net11.0'`">11.0.0</RuntimeFrameworkVersion></Project>";Error='Ambiguous runtime property condition requires manual review.'}
         @{Case='an unconditional pin in a multi-target project';Version='11.0.2';Xml='<Project><PropertyGroup><TargetFrameworks>net10.0;net11.0</TargetFrameworks><RuntimeFrameworkVersion>11.0.0</RuntimeFrameworkVersion></PropertyGroup></Project>';Error='An unconditional runtime pin in a multi-target project is ambiguous.'}
         @{Case='a self-closing pin';Version='11.0.2';Xml='<Project><TargetFramework>net11.0</TargetFramework><RuntimeFrameworkVersion /></Project>';Error='Runtime property XML form cannot be safely edited.'}
@@ -347,7 +466,13 @@ Describe 'Update-DotNetRuntimeFrameworkVersion' {
         $plan=Update-DotNetRuntimeFrameworkVersion -WorkspaceRoot $root -PlanOnly -Confirm:$false
         $plan.Text|Should -Match '>11\.0\.0<'
         Should -Invoke Get-DotNetSdkRelease -ModuleName DotNetLocks -Exactly 1 -ParameterFilter {$Channel -ceq '11.0' -and $Version -ceq '11.0.100'}
+        Should -Invoke Get-DotNetSdkRelease -ModuleName DotNetLocks -Exactly 1 -ParameterFilter $script:declined
         Should -Invoke Get-DotNetRuntimeRelease -ModuleName DotNetLocks -Exactly 0
+    }
+
+    It 'previews the operation on the checkout above the module by default' {
+        $text=& $script:whatIfText {Update-DotNetRuntimeFrameworkVersion -Version '11.0.2' -WhatIf}
+        $text|Should -Match ([regex]::Escape('"Resolve and update net11.0 runtime properties with backups" on target "'+$script:defaultRoot+'"'))
     }
 
     It 'requires published metadata for an explicit runtime version' {
@@ -359,6 +484,7 @@ Describe 'Update-DotNetRuntimeFrameworkVersion' {
         $original=[IO.File]::ReadAllBytes($project)
         $result=Update-DotNetRuntimeFrameworkVersion -WorkspaceRoot $root -Version '11.0.2' -Confirm:$false
         $result.Status|Should -BeExactly 'Updated'
+        Should -Invoke Get-DotNetRuntimeRelease -ModuleName DotNetLocks -Exactly 1 -ParameterFilter $script:declined
         [IO.File]::ReadAllText($project)|Should -Match '>11\.0\.2<'
         [IO.File]::ReadAllBytes($result.BackupPath)|Should -Be $original
     }

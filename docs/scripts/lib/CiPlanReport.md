@@ -14,7 +14,7 @@ Write-QuietCiPlanReport -Plan $plan -Base $base -Revision $revision -Directory .
 
 ## Dependencies and side effects
 
-Writes plan.json and impact.md. Optional SummaryPath appends UTF-8 Markdown to the planning check summary. Below the full and smoke suites, impact.md names the tooling scope (`Tooling: full.`, `Tooling: scripts.` or `Tooling: none.`) when the plan carries one. When the plan includes pull request options, the report lists the checked options and prints `Requested PR options: none.` for an empty selection. Output labels unselected scopes as untested.
+Writes plan.json and impact.md. Optional SummaryPath appends UTF-8 Markdown to the planning check summary. Below the full and smoke suites, impact.md names the tooling scope (`Tooling: full.`, `Tooling: scripts.` or `Tooling: none.`) when the plan carries one. When the plan includes pull request options, the report lists the checked options and prints `Requested PR options: none.` for an empty selection. Output labels unselected scopes as untested. For a plan whose `Draft` property is true, impact.md says right after the revisions that no campaign starts until the pull request is ready for review and that the run qualifies nothing.
 
 The `-MarkdownPath` parameter set writes one standalone UTF-8 Markdown file and replaces it atomically. For the post-commit plan it also reports the script test count, mutation targets, build requirement, layout and distribution selection. `-WhatIf` leaves the destination untouched.
 

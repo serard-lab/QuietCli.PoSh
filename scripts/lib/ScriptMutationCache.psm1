@@ -97,16 +97,43 @@ function Get-QuietScriptMutationSourceFingerprint {
     Get-QuietScriptMutationFilesDigest -Root ([IO.Path]::GetFullPath($ScriptsRoot)) -Paths @(Get-QuietScriptMutationSourceFiles -ScriptsRoot $ScriptsRoot -Module $Module -TestsRoot $TestsRoot -UnitTestFiles $UnitTestFiles)
 }
 
+function Get-QuietScriptMutationReferences {
+    <#
+    .SYNOPSIS
+    Returns, as full paths, the scripts files one file names: each '<name>.psm1' or '<name>.ps1' file name that ends a
+    quoted literal (with or without a path before it) and each Import-QuietTestLibrary name, resolved under lib/ and
+    the scripts root.
+    .PARAMETER ScriptsRoot
+    Unmutated scripts root.
+    .PARAMETER Path
+    File to scan.
+    .PARAMETER ReferenceCache
+    Optional map from a scanned file to its result, filled and reused so that each file is read and scanned once.
+    Valid only while no file changes: a caller shares it within one computation.
+    #>
+    param([Parameter(Mandatory)][string]$ScriptsRoot,[Parameter(Mandatory)][string]$Path,[Collections.Generic.Dictionary[string,string[]]]$ReferenceCache)
+    $known=$null
+    if($ReferenceCache -and $ReferenceCache.TryGetValue($Path,[ref]$known)){return $known}
+    $ScriptsRoot=[IO.Path]::GetFullPath($ScriptsRoot)
+    # A file name ends a quoted literal and starts it or follows a path separator: 'A.psm1', "../B.ps1", "$PSScriptRoot/C.psm1".
+    # The static Matches keeps the compiled pattern in the regex cache across calls.
+    $found=[string[]]@(foreach($match in [regex]::Matches([IO.File]::ReadAllText($Path),'[''"/\\]([A-Za-z0-9][A-Za-z0-9._-]*)\.(psm1|ps1)[''"]|Import-QuietTestLibrary\s+(?:-Name\s+)?[''"]?([A-Za-z0-9][A-Za-z0-9._-]*)')){
+        $name=if($match.Groups[3].Success){$match.Groups[3].Value+'.psm1'}else{$match.Groups[1].Value+'.'+$match.Groups[2].Value}
+        foreach($candidate in [IO.Path]::Combine($ScriptsRoot,'lib',$name),[IO.Path]::Combine($ScriptsRoot,$name)){if([IO.File]::Exists($candidate)){[IO.Path]::GetFullPath($candidate)}}
+    })
+    if($ReferenceCache){$ReferenceCache[$Path]=$found}
+    $found
+}
+
 function Get-QuietScriptMutationSourceFiles {
     <#
     .SYNOPSIS
     Returns, as full paths in ordinal order, the module plus every scripts file reachable from it or from the given tests.
     .DESCRIPTION
     The closure starts from the module, the libraries the given test files and the support modules name, then follows
-    every '<name>.psm1' or '<name>.ps1' file name that ends a quoted literal (with or without a path before it) and every
-    Import-QuietTestLibrary name found in the included files,
-    resolved under lib/ and the scripts root. Over-inclusion only costs reuse; a dependency the scan cannot see (a name
-    built at run time) is the one way to miss an edit, so libraries import each other by literal file name.
+    the references Get-QuietScriptMutationReferences finds in the included files. Over-inclusion only costs reuse; a
+    dependency the scan cannot see (a name built at run time) is the one way to miss an edit, so libraries import
+    each other by literal file name.
     .PARAMETER ScriptsRoot
     Unmutated scripts root.
     .PARAMETER Module
@@ -120,16 +147,6 @@ function Get-QuietScriptMutationSourceFiles {
     $ScriptsRoot=[IO.Path]::GetFullPath($ScriptsRoot);$TestsRoot=[IO.Path]::GetFullPath($TestsRoot)
     $modulePath=if($Module){[IO.Path]::GetFullPath([IO.Path]::Combine($ScriptsRoot,$Module))}
     if($Module -and ![IO.File]::Exists($modulePath)){throw "ScriptMutationCacheModuleMissing: $Module"}
-    # A file name ends a quoted literal and starts it or follows a path separator: 'A.psm1', "../B.ps1", "$PSScriptRoot/C.psm1".
-    $pattern=[regex]::new('[''"/\\]([A-Za-z0-9][A-Za-z0-9._-]*)\.(psm1|ps1)[''"]|Import-QuietTestLibrary\s+(?:-Name\s+)?[''"]?([A-Za-z0-9][A-Za-z0-9._-]*)')
-    $referenced={param([string]$Path)
-        foreach($match in $pattern.Matches([IO.File]::ReadAllText($Path))){
-            $names=if($match.Groups[3].Success){@($match.Groups[3].Value+'.psm1')}else{@($match.Groups[1].Value+'.'+$match.Groups[2].Value)}
-            foreach($name in $names){
-                foreach($candidate in [IO.Path]::Combine($ScriptsRoot,'lib',$name),[IO.Path]::Combine($ScriptsRoot,$name)){if([IO.File]::Exists($candidate)){[IO.Path]::GetFullPath($candidate)}}
-            }
-        }
-    }
     $included=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $pending=[Collections.Generic.Queue[string]]::new()
     if($modulePath){[void]$included.Add($modulePath);$pending.Enqueue($modulePath)}
@@ -138,10 +155,10 @@ function Get-QuietScriptMutationSourceFiles {
         if(![IO.File]::Exists($path)){throw "ScriptMutationCacheTestMissing: $relative"}
         $path
     })+@(Get-QuietScriptMutationTreeFiles ([IO.Path]::Combine($TestsRoot,'support')))
-    foreach($root in $roots){foreach($path in (& $referenced $root | Where-Object {$included.Add($_)})){$pending.Enqueue($path)}}
+    foreach($root in $roots){foreach($path in (Get-QuietScriptMutationReferences -ScriptsRoot $ScriptsRoot -Path $root | Where-Object {$included.Add($_)})){$pending.Enqueue($path)}}
     [string]$current=$null
     while($pending.TryDequeue([ref]$current)){
-        foreach($path in (& $referenced $current | Where-Object {$included.Add($_)})){$pending.Enqueue($path)}
+        foreach($path in (Get-QuietScriptMutationReferences -ScriptsRoot $ScriptsRoot -Path $current | Where-Object {$included.Add($_)})){$pending.Enqueue($path)}
     }
     $files=[string[]]@($included);[Array]::Sort($files,[StringComparer]::Ordinal)
     $files
@@ -165,6 +182,42 @@ function Get-QuietScriptMutationInputsFingerprint {
     Get-QuietScriptMutationSha256 ((@($Inputs|Sort-Object -CaseSensitive) -join "`n")+[char]0x1E+(Get-QuietScriptMutationFilesDigest -Root $WorkspaceRoot -Paths $files))
 }
 
+function ConvertTo-QuietScriptMutationInputRegex {
+    <#
+    .SYNOPSIS
+    Converts one Inputs glob to an anchored, case-sensitive regex over '/'-separated repository-relative paths.
+    .PARAMETER Glob
+    Validated pattern: '*' matches within one path segment and '**' across segments.
+    #>
+    param([Parameter(Mandatory)][string]$Glob)
+    $segments=$Glob.Split('/')
+    $builder=[Text.StringBuilder]::new('^')
+    for($index=0;$index -lt $segments.Count;$index++){
+        $last=$index -eq $segments.Count-1
+        if($segments[$index] -ceq '**'){[void]$builder.Append($(if($last){'.*'}else{'(?:[^/]+/)*'}))}
+        else{[void]$builder.Append([regex]::Escape($segments[$index]).Replace('\*','[^/]*'));if(!$last){[void]$builder.Append('/')}}
+    }
+    [void]$builder.Append('$')
+    [regex]::new($builder.ToString())
+}
+
+function Test-QuietScriptMutationInputMatch {
+    <#
+    .SYNOPSIS
+    Tells whether a repository-relative path matches one of a target's Inputs globs, without walking any directory.
+    .DESCRIPTION
+    The match Get-QuietScriptMutationInputFiles applies to the files it walks, on a path given directly, so a caller
+    that already knows the changed files avoids listing whole trees. Unlike the walk, it does not skip links.
+    .PARAMETER Inputs
+    Validated patterns from the targets file.
+    .PARAMETER RelativePath
+    Repository-relative path, '/'-separated.
+    #>
+    param([AllowEmptyCollection()][string[]]$Inputs=@(),[Parameter(Mandatory)][string]$RelativePath)
+    foreach($glob in $Inputs){if((ConvertTo-QuietScriptMutationInputRegex $glob).IsMatch($RelativePath)){return $true}}
+    $false
+}
+
 function Get-QuietScriptMutationInputFiles {
     <#
     .SYNOPSIS
@@ -186,14 +239,7 @@ function Get-QuietScriptMutationInputFiles {
         foreach($segment in $segments){if($segment.Contains('*')){break};$fixed.Add($segment)}
         # [string[]]: an object[] argument would bind Combine(string) and stringify the array.
         $base=[IO.Path]::Combine([string[]](@($WorkspaceRoot)+$fixed.ToArray()))
-        $builder=[Text.StringBuilder]::new('^')
-        for($index=0;$index -lt $segments.Count;$index++){
-            $last=$index -eq $segments.Count-1
-            if($segments[$index] -ceq '**'){[void]$builder.Append($(if($last){'.*'}else{'(?:[^/]+/)*'}))}
-            else{[void]$builder.Append([regex]::Escape($segments[$index]).Replace('\*','[^/]*'));if(!$last){[void]$builder.Append('/')}}
-        }
-        [void]$builder.Append('$')
-        $regex=[regex]::new($builder.ToString())
+        $regex=ConvertTo-QuietScriptMutationInputRegex $glob
         $candidates=if($fixed.Count -eq $segments.Count){if([IO.File]::Exists($base)){$base}}else{Get-QuietScriptMutationTreeFiles $base}
         foreach($path in $candidates){if($regex.IsMatch([IO.Path]::GetRelativePath($WorkspaceRoot,$path).Replace([IO.Path]::DirectorySeparatorChar,[char]'/'))){$files.Add($path)}}
     }
@@ -435,4 +481,4 @@ function Remove-QuietScriptMutantCacheUnused {
     $removed
 }
 
-Export-ModuleMember -Function Get-QuietScriptMutationSha256,Get-QuietScriptMutationTreeFiles,Get-QuietScriptMutationTestFingerprint,Get-QuietScriptMutationSourceFingerprint,Get-QuietScriptMutationSourceFiles,Get-QuietScriptMutationInputsFingerprint,Get-QuietScriptMutationInputFiles,Get-QuietScriptMutationTargetFingerprint,Get-QuietScriptMutantCacheKeys,Get-QuietScriptMutantCachePath,Read-QuietScriptMutantCache,Write-QuietScriptMutantCache,Get-QuietScriptMutationBaselineKey,Read-QuietScriptMutationBaseline,Write-QuietScriptMutationBaseline,Remove-QuietScriptMutantCacheUnused
+Export-ModuleMember -Function Get-QuietScriptMutationSha256,Get-QuietScriptMutationTreeFiles,Get-QuietScriptMutationTestFingerprint,Get-QuietScriptMutationSourceFingerprint,Get-QuietScriptMutationReferences,Get-QuietScriptMutationSourceFiles,Get-QuietScriptMutationInputsFingerprint,Get-QuietScriptMutationInputFiles,Test-QuietScriptMutationInputMatch,Get-QuietScriptMutationTargetFingerprint,Get-QuietScriptMutantCacheKeys,Get-QuietScriptMutantCachePath,Read-QuietScriptMutantCache,Write-QuietScriptMutantCache,Get-QuietScriptMutationBaselineKey,Read-QuietScriptMutationBaseline,Write-QuietScriptMutationBaseline,Remove-QuietScriptMutantCacheUnused

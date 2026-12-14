@@ -8,12 +8,12 @@ Lock library under test.
 Disables recursive mutant generation.
 #>
 [CmdletBinding(SupportsShouldProcess)]
-param([string]$ModulePath=(Join-Path $PSScriptRoot '../../../../scripts/lib/DotNetLocks.psm1'),[switch]$NoMutations)
+param([string]$ModulePath=([IO.Path]::Combine($PSScriptRoot,'../../../../scripts/lib/DotNetLocks.psm1')),[switch]$NoMutations)
 if(!$PSCmdlet.ShouldProcess($PSCommandPath,'Run offline .NET lock properties, malformed documents and targeted mutants')){return}
 $ErrorActionPreference='Stop'
 $module=Import-Module $ModulePath -Force -PassThru
-$root=Join-Path ([IO.Path]::GetTempPath()) ('quiet-dotnet-locks-'+[guid]::NewGuid().ToString('N'))
-$null=[IO.Directory]::CreateDirectory((Join-Path $root 'build'))
+$root=[IO.Path]::Combine([IO.Path]::GetTempPath(),'quiet-dotnet-locks-'+[guid]::NewGuid().ToString('N'))
+$null=[IO.Directory]::CreateDirectory([IO.Path]::Combine($root,'build'))
 $assertions=0
 function Assert-DotNetLocks {
     <#
@@ -88,8 +88,8 @@ try {
             @{Body=$body;BodySha256=$hash;Digest=$(if($script:BadDigest){'sha256:'+('0'*64)}else{$hash})}
         }
     }
-    $ciPath=Join-Path $root 'build/ci-images.lock.json';$devPath=Join-Path $root 'build/development-workstation.lock.json'
-    Write-LockFixture (Join-Path $root 'global.json') @{sdk=@{version='11.0.100'}}
+    $ciPath=[IO.Path]::Combine($root,'build/ci-images.lock.json');$devPath=[IO.Path]::Combine($root,'build/development-workstation.lock.json')
+    Write-LockFixture ([IO.Path]::Combine($root,'global.json')) @{sdk=@{version='11.0.100'}}
     $ci=@{SchemaVersion=2;SDK='11.0.100-rc.3';AlpineRuntime='10.0.14';AlpinePowerShellPackage='7.6.9-r0';Custom='été';Platforms=@(foreach($rid in @('linux-x64','linux-arm64','linux-musl-x64','linux-musl-arm64')){
         $image=if($rid.StartsWith('linux-musl-')){'alpine'}else{'debian'};$tag=if($image -eq 'alpine'){'3.24'}else{'bookworm-slim'}
         @{Rid=$rid;Platform=$image;Architecture=$(if($rid.EndsWith('arm64')){'arm64'}else{'x64'});Base="docker.io/library/${image}:${tag}@sha256:$('0'*64)";SDK_SHA512=('0'*128);Runtime_SHA512=('0'*128);PowerShell='7.6.7';PowerShell_SHA256=('c'*64)}
@@ -119,7 +119,7 @@ try {
     }
     $tags=@(Get-DotNetBaseImageTags -Image debian -Name bookworm -Limit 2 -Confirm:$false)
     Assert-DotNetLocks ($tags.Count -eq 1 -and $tags[0].Tag -eq 'bookworm-slim' -and !$tags[0].HasMore) 'Tag discovery returns bounded metadata without layers.'
-    $project=Join-Path $root 'fixture.csproj'
+    $project=[IO.Path]::Combine($root,'fixture.csproj')
     $text=@'
 <Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFrameworks>net10.0;net11.0</TargetFrameworks>
 <!-- preserve the old version in comments: 11.0.0-rc.3 -->
@@ -163,13 +163,13 @@ try {
     Assert-LockRejection {Update-DotNetCiLock -WorkspaceRoot $root -AlpineRuntimeVersion '9.0.99' -PlanOnly -Confirm:$false} 'An Alpine runtime outside the supported .NET 10 line is rejected.'
 
     # Runtime framework discovery, target containment and version policy boundaries.
-    $nested=Join-Path $root 'src/fixture';$null=[IO.Directory]::CreateDirectory($nested)
-    $discovered=Join-Path $nested 'Discovered.csproj'
+    $nested=[IO.Path]::Combine($root,'src/fixture');$null=[IO.Directory]::CreateDirectory($nested)
+    $discovered=[IO.Path]::Combine($nested,'Discovered.csproj')
     $discoveredXml='<Project><PropertyGroup><TargetFramework>net11.0</TargetFramework><RuntimeFrameworkVersion>11.0.0-rc.3</RuntimeFrameworkVersion></PropertyGroup></Project>'
     [IO.File]::WriteAllText($discovered,$discoveredXml,[Text.UTF8Encoding]::new($false))
     $discovery=@(Get-DotNetRuntimeFrameworkPlan -WorkspaceRoot $root -Version 11.0.0)
     Assert-DotNetLocks (@($discovery|Where-Object Path -CEQ $discovered).Count -eq 1 -and $discovery[0].Text -ceq $discoveredXml.Replace('>11.0.0-rc.3<','>11.0.0<')) 'Default discovery finds source projects and plans only the requested framework.'
-    $outside=Join-Path ([IO.Path]::GetTempPath()) ('outside-'+[guid]::NewGuid().ToString('N')+'.csproj')
+    $outside=[IO.Path]::Combine([IO.Path]::GetTempPath(),'outside-'+[guid]::NewGuid().ToString('N')+'.csproj')
     [IO.File]::WriteAllText($outside,$discoveredXml,[Text.UTF8Encoding]::new($false))
     try {
         Assert-LockRejection {Get-DotNetRuntimeFrameworkPlan -WorkspaceRoot $root -Path $outside -Version 11.0.0} 'Explicit project paths outside the checkout are rejected.'
@@ -179,14 +179,14 @@ try {
     $previewRuntime=Get-DotNetRuntimeFrameworkPlan -WorkspaceRoot $root -Path $discovered -Version 11.0.0-rc.4 -Preleases
     Assert-DotNetLocks ($previewRuntime.Edits.Count -eq 1 -and $previewRuntime.Text.Contains('11.0.0-rc.4')) 'Explicit prerelease opt-in permits a same-framework runtime plan.'
     Assert-LockRejection {Get-DotNetRuntimeFrameworkPlan -WorkspaceRoot $root -Path $discovered -Version 11.0.0 -Framework 'net10.0'} 'Framework selectors outside the exact version line are rejected.'
-    $wrongExtension=Join-Path $root 'fixture.xml'
+    $wrongExtension=[IO.Path]::Combine($root,'fixture.xml')
     [IO.File]::WriteAllText($wrongExtension,$discoveredXml,[Text.UTF8Encoding]::new($false))
     Assert-LockRejection {Get-DotNetRuntimeFrameworkPlan -WorkspaceRoot $root -Path $wrongExtension -Version 11.0.0} 'Non-project target extensions are rejected.'
     $countsRuntime=($discovery.Count+$previewRuntime.Edits.Count)
     # A portable SDK must never become a source/build identity input.
-    Import-Module (Join-Path $PSScriptRoot '../../../../scripts/lib/SourceIdentity.psm1') -DisableNameChecking -ErrorAction Stop
-    $ignored=Join-Path $root '.dotnet';$null=[IO.Directory]::CreateDirectory($ignored)
-    [IO.File]::WriteAllText((Join-Path $ignored 'sdk-marker'),'ignored',[Text.UTF8Encoding]::new($false))
+    Import-Module ([IO.Path]::Combine($PSScriptRoot,'../../../../scripts/lib/SourceIdentity.psm1')) -DisableNameChecking -ErrorAction Stop
+    $ignored=[IO.Path]::Combine($root,'.dotnet');$null=[IO.Directory]::CreateDirectory($ignored)
+    [IO.File]::WriteAllText([IO.Path]::Combine($ignored,'sdk-marker'),'ignored',[Text.UTF8Encoding]::new($false))
     Assert-DotNetLocks (@(Get-QuietSourceFiles $root|Where-Object Path -Like '.dotnet/*').Count -eq 0) 'Portable SDK payloads are pruned before source hashing.'
     Assert-DotNetLocks (@(Get-QuietSourceFiles $root|Where-Object Path -Match '\.(json|csproj|props)\.bak-').Count -eq 0) 'Generated original-byte backups are excluded from source/build identities.'
     $killed=0
@@ -201,8 +201,8 @@ try {
         )
         foreach($mutation in $mutations){
             if(!$source.Contains($mutation[1])){throw "Invalid lock mutation anchor: $($mutation[0])"}
-            $mutantRoot=Join-Path $root ('mutant-'+$mutation[0]);$null=[IO.Directory]::CreateDirectory($mutantRoot)
-            $mutant=Join-Path $mutantRoot 'DotNetLocks.psm1'
+            $mutantRoot=[IO.Path]::Combine($root,'mutant-'+$mutation[0]);$null=[IO.Directory]::CreateDirectory($mutantRoot)
+            $mutant=[IO.Path]::Combine($mutantRoot,'DotNetLocks.psm1')
             foreach($dependency in 'DotNetReadiness.psm1','TextLines.psm1'){Copy-Item -LiteralPath ([IO.Path]::Combine((Split-Path $ModulePath -Parent),$dependency)) -Destination $mutantRoot}
             [IO.File]::WriteAllText($mutant,$source.Replace($mutation[1],$mutation[2]),[Text.UTF8Encoding]::new($false))
             $detected=$false

@@ -8,8 +8,8 @@ function Test-QuietReleaseTags {
     Owned test directory outside the checkout.
     #>
     param([string]$WorkspaceRoot,[string]$RunDirectory)
-    Import-Module (Join-Path $WorkspaceRoot scripts/lib/ReleaseTags.psm1) -Force
-    Import-Module (Join-Path $WorkspaceRoot scripts/lib/GalleryRelease.psm1) -Force
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/ReleaseTags.psm1')) -Force
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/GalleryRelease.psm1')) -Force
     $random=[Random]::new(611111)
     foreach($index in 1..128){
         $maximum=$random.Next(10,100000)
@@ -18,11 +18,11 @@ function Test-QuietReleaseTags {
     }
     $rejected=$false;try{$null=Get-QuietNextPreviewNumber -Module Pkg -Version 1.2.3 -Tags 'Pkg/v1.2.3-preview2147483647'}catch{$rejected=$true}
     if(!$rejected){throw 'PreviewCounterOverflowAccepted'}
-    $fixture=Join-Path $RunDirectory release-tags
-    $remote=Join-Path $RunDirectory release-tags-remote.git
+    $fixture=[IO.Path]::Combine($RunDirectory,'release-tags')
+    $remote=[IO.Path]::Combine($RunDirectory,'release-tags-remote.git')
     [void][IO.Directory]::CreateDirectory($fixture)
     [void][IO.Directory]::CreateDirectory($remote)
-    $emptyTemplate=Join-Path $RunDirectory 'release-empty-template'
+    $emptyTemplate=[IO.Path]::Combine($RunDirectory,'release-empty-template')
     [void][IO.Directory]::CreateDirectory($emptyTemplate)
     $observed=@{Commits=0}
     function Invoke-ReleaseFixtureGit {
@@ -53,19 +53,19 @@ function Test-QuietReleaseTags {
     $null=Invoke-ReleaseFixtureGit @('config','user.email','release@example.invalid')
     $null=Invoke-ReleaseFixtureGit @('config','commit.gpgSign','false')
     $null=Invoke-ReleaseFixtureGit @('remote','add','origin',$remote)
-    [IO.File]::WriteAllText((Join-Path $fixture '.gitignore'),"artifacts/`n",[Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText([IO.Path]::Combine($fixture,'.gitignore'),"artifacts/`n",[Text.UTF8Encoding]::new($false))
     foreach($component in @('Core','Git','Vagrant','DataOnly')){
-        $name="FrenchExDev2.QuietCli.$component.PoSh";$directory=Join-Path $fixture $name
+        $name="FrenchExDev2.QuietCli.$component.PoSh";$directory=[IO.Path]::Combine($fixture,$name)
         [void][IO.Directory]::CreateDirectory($directory)
-        [IO.File]::WriteAllText((Join-Path $directory "$name.psm1"),"throw 'ReleaseExecutedBusinessModule'`n",[Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllText([IO.Path]::Combine($directory,"$name.psm1"),"throw 'ReleaseExecutedBusinessModule'`n",[Text.UTF8Encoding]::new($false))
         $flag=if($component -ceq 'Vagrant'){'false'}else{'true'}
         $text="@{RootModule='$name.psm1';ModuleVersion='2.3.4';GUID='fb86bdbe-f964-461c-b144-a655e42df279';PrivateData=@{PSData=@{Prerelease='preview1'};QuietCli=@{Publishable=`$$flag}}}`n"
-        [IO.File]::WriteAllText((Join-Path $directory "$name.psd1"),$text,[Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllText([IO.Path]::Combine($directory,"$name.psd1"),$text,[Text.UTF8Encoding]::new($false))
     }
     $null=Invoke-ReleaseFixtureGit @('add','--','.')
     $null=Invoke-ReleaseFixtureGit @('commit','--quiet','--no-verify','-m','Owned release fixture')
     if(@(Select-QuietGalleryReleaseTargets $fixture -Module All).Count -ne 3){throw 'ReleaseSelectionNotDataDriven'}
-    $operator=Join-Path $WorkspaceRoot scripts/New-QuietPreviewTag.ps1
+    $operator=[IO.Path]::Combine($WorkspaceRoot,'scripts/New-QuietPreviewTag.ps1')
     $before=(Invoke-ReleaseFixtureGit @('rev-parse','HEAD')).Value
     # The operator releases exactly one module; several modules go through the facade (one PR, one batch).
     foreach($selection in @(@('Core','Git'),@('All'),@('all'))){
@@ -137,8 +137,8 @@ function Test-QuietReleaseTags {
     foreach($tag in $next.Created){if(((Invoke-ReleaseFixtureGit @('ls-remote','origin',('refs/tags/'+$tag+'^{}'))).Value -split "`t")[0] -cne $next.Revision){throw 'RemoteDeferredReleaseTagMismatch'}}
     $rejected=$false;try{$null=& $operator -WorkspaceRoot $fixture -PushTag $next.Created -Confirm:$false}catch{$rejected=$_.Exception.Message -like 'ReleaseTagAlreadyExists:*'}
     if(!$rejected){throw 'RepeatedReleaseTagPushAccepted'}
-    $planScript=Join-Path $WorkspaceRoot scripts/Get-QuietReleasePlan.ps1
-    $outputs=Join-Path $RunDirectory release-batch-outputs.txt
+    $planScript=[IO.Path]::Combine($WorkspaceRoot,'scripts/Get-QuietReleasePlan.ps1')
+    $outputs=[IO.Path]::Combine($RunDirectory,'release-batch-outputs.txt')
     $leader=& $planScript -WorkspaceRoot $fixture -Tag $next.Created[0] -Revision $next.Revision -ReadBatch -OutputPath $outputs
     $other=& $planScript -WorkspaceRoot $fixture -Tag $next.Created[1] -Revision $next.Revision -ReadBatch
     if(!$leader.Batch.IsLeader -or $other.Batch.IsLeader){throw 'RemoteReleaseBatchLeaderNotUnique'}
@@ -198,5 +198,5 @@ function Test-QuietReleaseTags {
     if(!$rejected){throw 'NoCommitTaggedUncommittedVersion'}
     $rejected=$false;try{$null=& $operator -WorkspaceRoot $fixture -Module Vagrant -Version 2.3.4 -NextPreview -NoPush -Confirm:$false}catch{$rejected=$_.Exception.Message -like 'GalleryReleaseModuleNotPublishable:*'}
     if(!$rejected){throw 'DisabledCompanionReleaseAccepted'}
-    Write-WorkspaceJson (Join-Path $RunDirectory 'release-tags-campaign.json') @{Seed=611111;PreviewProperties=128;OwnedCommits=$observed.Commits;OwnedBranchPushes=0;UnmergedTagPushRejected=$true;PartialBatchPushRejected=$true;OperatorMultipleModuleRejected=6;DeliveryGuardMutantKilled=$true;LocalCollisionRejected=$true;RemoteCollisionRejected=$true;WhatIfNoEffects=$true;DynamicTargets=3;ExternalPublication=$false}
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'release-tags-campaign.json')) @{Seed=611111;PreviewProperties=128;OwnedCommits=$observed.Commits;OwnedBranchPushes=0;UnmergedTagPushRejected=$true;PartialBatchPushRejected=$true;OperatorMultipleModuleRejected=6;DeliveryGuardMutantKilled=$true;LocalCollisionRejected=$true;RemoteCollisionRejected=$true;WhatIfNoEffects=$true;DynamicTargets=3;ExternalPublication=$false}
 }

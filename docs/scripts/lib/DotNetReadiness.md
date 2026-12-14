@@ -40,6 +40,11 @@ The caller owns retained typed records; native business output is not automatica
 - Image pulls use the same process helper with a bounded deadline. Podman retries are disabled.
 - Archive HEAD availability is not archive-byte integrity; manifests do not prove runtime
   execution or Windows host/build compatibility. The provisioning library verifies downloaded bytes.
+- :275 selects the nearest global.json walking up from the project directory. :315 filters a
+  release's SDKs by version and returns them in `sdks` only (`sdk` is cleared), so a release
+  carrying both shapes cannot leak a non-matching SDK.
+- Unit tests in `test/scripts/unit/lib/DotNetReadiness.Tests.ps1` run offline with doubles;
+  the `DotNetReadiness` mutation target (Break 100) kills every generated mutant.
 
 ## Verdict
 

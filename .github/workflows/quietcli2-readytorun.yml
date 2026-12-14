@@ -32,22 +32,18 @@ permissions:
 jobs:
   readytorun:
     name: ReadyToRun cold-start report (Windows)
-    runs-on: windows-latest
+    runs-on: windows-2025
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/cache-resources
-      - uses: ./.github/actions/setup-powershell
-      - name: Initialize deterministic GitHub environment
-        shell: pwsh
-        run: ./scripts/Initialize-CiEnvironment.ps1 -Target GitHub -ContainerRuntime docker -Confirm:$false
+      - uses: ./.github/actions/bootstrap
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-          cache: ${{ inputs.build_artifact == '' }}
-          cache-dependency-path: '**/*.csproj'
+      - uses: ./.github/actions/cache-nuget
+        if: ${{ inputs.build_artifact == '' }}
       - name: Verify monorepo structure and external resources
         shell: pwsh
         run: ./scripts/Initialize-Workspace.ps1 -Restore
@@ -96,30 +92,50 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: readytorun-windows-failure-${{ github.sha }}
+          name: serard-lab-quietcli-readytorun-failure-windows-${{ github.sha }}
           path: artifacts/ci-failure-readytorun
           if-no-files-found: warn
           retention-days: 14
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && (steps.comparison.outcome == 'success' || steps.comparison.outcome == 'failure') }}
         with:
-          name: quietcli2-readytorun-${{ github.sha }}
+          name: serard-lab-quietcli-readytorun-windows-${{ github.sha }}
           path: artifacts/coldstart
           if-no-files-found: warn
           retention-days: 30
 
+  linux-matrix:
+    name: Linux matrix
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Initialize deterministic GitHub environment
+        shell: pwsh
+        run: ./scripts/Initialize-CiEnvironment.ps1 -Target GitHub -ContainerRuntime docker -Confirm:$false
+      - name: Name the native Linux targets once for the image and report jobs
+        id: matrix
+        shell: pwsh
+        run: ./scripts/Select-GitHubCiMatrix.ps1 -TargetsOnly -OutputPath $env:GITHUB_OUTPUT
+
   linux-images:
     name: Prepare ReadyToRun Linux images
+    needs: linux-matrix
     if: ${{ !inputs.images_prepared }}
     permissions: {contents: read, packages: read}
     uses: ./.github/workflows/linux-images.yml
     with:
       suites_json: '["Core"]'
+      matrix_json: ${{ needs.linux-matrix.outputs.matrix }}
       artifact_scope: readytorun
 
   readytorun-linux:
-    needs: linux-images
-    if: ${{ !cancelled() && (needs.linux-images.result == 'success' || (inputs.images_prepared && needs.linux-images.result == 'skipped')) }}
+    needs: [linux-matrix, linux-images]
+    if: ${{ !cancelled() && needs.linux-matrix.result == 'success' && (needs.linux-images.result == 'success' || (inputs.images_prepared && needs.linux-images.result == 'skipped')) }}
     name: ReadyToRun cold-start report (${{ matrix.platform }}, ${{ matrix.rid }})
     permissions:
       contents: read
@@ -128,34 +144,17 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - platform: debian
-            rid: linux-x64
-            runner: ubuntu-latest
-          - platform: alpine
-            rid: linux-musl-x64
-            runner: ubuntu-latest
-          - platform: debian
-            rid: linux-arm64
-            runner: ubuntu-24.04-arm
-          - platform: alpine
-            rid: linux-musl-arm64
-            runner: ubuntu-24.04-arm
+      matrix: ${{ fromJson(needs.linux-matrix.outputs.matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Initialize deterministic GitHub environment
-        shell: pwsh
-        run: ./scripts/Initialize-CiEnvironment.ps1 -Target GitHub -ContainerRuntime docker -Confirm:$false
+      - uses: ./.github/actions/bootstrap
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-          cache: ${{ inputs.build_artifact == '' }}
-          cache-dependency-path: '**/*.csproj'
-      - uses: ./.github/actions/cache-resources
-      - uses: ./.github/actions/setup-powershell
+      - uses: ./.github/actions/cache-nuget
+        if: ${{ inputs.build_artifact == '' }}
       - name: Verify monorepo structure and external resources
         shell: pwsh
         run: ./scripts/Initialize-Workspace.ps1 -Restore
@@ -220,14 +219,14 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: readytorun-${{ matrix.rid }}-failure-${{ github.sha }}
+          name: serard-lab-quietcli-readytorun-failure-${{ matrix.rid }}-${{ github.sha }}
           path: artifacts/ci-failure-readytorun
           if-no-files-found: warn
           retention-days: 14
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && (steps.comparison.outcome == 'success' || steps.comparison.outcome == 'failure') }}
         with:
-          name: quietcli2-readytorun-${{ matrix.rid }}-${{ github.sha }}
+          name: serard-lab-quietcli-readytorun-${{ matrix.rid }}-${{ github.sha }}
           path: artifacts/coldstart-containers
           if-no-files-found: warn
           retention-days: 30

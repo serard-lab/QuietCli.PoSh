@@ -33,11 +33,11 @@ param(
 )
 $ErrorActionPreference='Stop'
 $workspace=[IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot,'../../../..'))
-$manifest=Join-Path $workspace 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psd1'
-$runner=Join-Path $PSHOME $(if($IsWindows){'pwsh.exe'}else{'pwsh'})
+$manifest=[IO.Path]::Combine($workspace,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psd1')
+$runner=[IO.Path]::Combine($PSHOME,$(if($IsWindows){'pwsh.exe'}else{'pwsh'}))
 $self=$PSCommandPath
-. (Join-Path $PSScriptRoot 'PersistentShell.Support.ps1')
-Import-Module (Join-Path $workspace 'scripts/lib/Common.psm1') -DisableNameChecking -ErrorAction Stop
+. ([IO.Path]::Combine($PSScriptRoot,'PersistentShell.Support.ps1'))
+Import-Module ([IO.Path]::Combine($workspace,'scripts/lib/Common.psm1')) -DisableNameChecking -ErrorAction Stop
 $counts=@($CommandCounts.Split(',')|ForEach-Object {[int]$_})
 if(@($counts|Where-Object {$_ -gt 100}).Count){throw 'PersistentCommandCountExceeds100'}
 
@@ -65,17 +65,17 @@ if($Role -eq 'Session'){
     return
 }
 
-if(!$RunDirectory){$RunDirectory=Join-Path (Get-QuietReportRoot $workspace 'tests') ('persistent-shell-'+[DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss')+'-'+[guid]::NewGuid().ToString('N').Substring(0,6))}
+if(!$RunDirectory){$RunDirectory=[IO.Path]::Combine((Get-QuietReportRoot $workspace 'tests'),'persistent-shell-'+[DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss')+'-'+[guid]::NewGuid().ToString('N').Substring(0,6))}
 $RunDirectory=[IO.Path]::GetFullPath($RunDirectory,$PWD.Path)
 if($Role -eq 'Launch'){
     if(!$IsWindows){throw 'PersistentLocalBenchmarkRequiresWindowsVisibleMonitor'}
     if(Test-Path -LiteralPath $RunDirectory){throw 'PersistentRunDirectoryExists'}
     [void][IO.Directory]::CreateDirectory($RunDirectory)
-    $workerArgs=@('-File',(ConvertTo-CiArgument ($self)),'-Role','Coordinator','-RunDirectory',(ConvertTo-CiArgument ($RunDirectory)),'-Iterations',"$Iterations",'-CommandCounts',$CommandCounts)
-    $worker=Start-Process -FilePath $runner -WindowStyle Hidden -ArgumentList $workerArgs -RedirectStandardOutput (Join-Path $RunDirectory 'worker.stdout.log') -RedirectStandardError (Join-Path $RunDirectory 'worker.stderr.log') -PassThru
-    $monitorPath=Join-Path $workspace 'scripts/Watch-Tests.ps1'
-    $monitor=Start-Process -FilePath $runner -WindowStyle Normal -ArgumentList @('-File',(ConvertTo-CiArgument ($monitorPath)),'-RunDirectory',(ConvertTo-CiArgument ($RunDirectory))) -PassThru
-    Write-Host "Monitor: pwsh -File `"$monitorPath`" -RunDirectory `"$RunDirectory`""
+    $workerArgs=@('-NoProfile','-File',(ConvertTo-CiArgument ($self)),'-Role','Coordinator','-RunDirectory',(ConvertTo-CiArgument ($RunDirectory)),'-Iterations',"$Iterations",'-CommandCounts',$CommandCounts)
+    $worker=Start-Process -FilePath $runner -WindowStyle Hidden -ArgumentList $workerArgs -RedirectStandardOutput ([IO.Path]::Combine($RunDirectory,'worker.stdout.log')) -RedirectStandardError ([IO.Path]::Combine($RunDirectory,'worker.stderr.log')) -PassThru
+    $monitorPath=[IO.Path]::Combine($workspace,'scripts/Watch-Tests.ps1')
+    $monitor=Start-Process -FilePath $runner -WindowStyle Normal -ArgumentList @('-NoProfile','-File',(ConvertTo-CiArgument ($monitorPath)),'-RunDirectory',(ConvertTo-CiArgument ($RunDirectory))) -PassThru
+    Write-Host "Monitor: pwsh -NoProfile -File `"$monitorPath`" -RunDirectory `"$RunDirectory`""
     $summary=Wait-WorkspaceWorker -Worker $worker -RunDirectory $RunDirectory -WorkspaceRoot $workspace -Runner $runner -Monitor $monitor -TimeoutSeconds $TimeoutSeconds
     [pscustomobject]@{State=$summary.State.State;RunDirectory=$RunDirectory;Statistics=$summary.Statistics;Comparisons=$summary.Comparisons}
     if($summary.State.State -ne 'Success'){throw "Persistent benchmark failed: $RunDirectory"}
@@ -87,21 +87,21 @@ $samples=[Collections.Generic.List[object]]::new();$statistics=@();$comparisons=
 $previousConfig=[Environment]::GetEnvironmentVariable('QUIETCLI_CONFIG_DIRECTORY')
 $gitEnvironment=@{}
 try{
-    Write-WorkspaceJson (Join-Path $RunDirectory 'status.json') $state
-    $env:QUIETCLI_CONFIG_DIRECTORY=Join-Path $RunDirectory 'configuration-coordinator'
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'status.json')) $state
+    $env:QUIETCLI_CONFIG_DIRECTORY=[IO.Path]::Combine($RunDirectory,'configuration-coordinator')
     Import-Module $manifest -ErrorAction Stop
     $null=Initialize-QuietPersistentConfiguration $env:QUIETCLI_CONFIG_DIRECTORY -Activate
-    . (Join-Path $PSScriptRoot 'Import.Tests.ps1')
-    . (Join-Path $PSScriptRoot 'PersistentShell.Tests.ps1')
+    . ([IO.Path]::Combine($PSScriptRoot,'Import.Tests.ps1'))
+    . ([IO.Path]::Combine($PSScriptRoot,'PersistentShell.Tests.ps1'))
     $validation=@{Statistics=(Test-QuietImportStatistics);Contracts=(Test-QuietPersistentContracts)}
-    $hooks=Join-Path $RunDirectory 'empty-hooks';[void][IO.Directory]::CreateDirectory($hooks)
-    $gitConfig=Join-Path $RunDirectory 'fixture.gitconfig'
+    $hooks=[IO.Path]::Combine($RunDirectory,'empty-hooks');[void][IO.Directory]::CreateDirectory($hooks)
+    $gitConfig=[IO.Path]::Combine($RunDirectory,'fixture.gitconfig')
     [void][IO.File]::WriteAllTextAsync($gitConfig,"[core]`n hooksPath = $($hooks.Replace('\','/'))`n autocrlf = false`n[commit]`n gpgsign = false`n[init]`n templateDir = $($hooks.Replace('\','/'))`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
     $gitEnvironment=@{GIT_CONFIG_GLOBAL=$gitConfig;GIT_CONFIG_NOSYSTEM='1';GIT_CONFIG_COUNT='0';GIT_CEILING_DIRECTORIES=$RunDirectory;GIT_TERMINAL_PROMPT='0';GIT_OPTIONAL_LOCKS='0';GIT_AUTHOR_NAME='Persistent shell fixture';GIT_COMMITTER_NAME='Persistent shell fixture';GIT_AUTHOR_EMAIL='fixture@example.invalid';GIT_COMMITTER_EMAIL='fixture@example.invalid';GIT_AUTHOR_DATE='2020-01-01T00:00:00+0000';GIT_COMMITTER_DATE='2020-01-01T00:00:00+0000';LC_ALL='C';LANG='C'}
     foreach($name in @('GIT_DIR','GIT_WORK_TREE','GIT_INDEX_FILE','GIT_CONFIG_PARAMETERS','GIT_COMMON_DIR','GIT_OBJECT_DIRECTORY','GIT_ALTERNATE_OBJECT_DIRECTORIES','GIT_TEMPLATE_DIR')){Remove-Item -LiteralPath ('Env:'+$name) -ErrorAction SilentlyContinue}
     $repository=New-QuietGitRepositoryFixture $RunDirectory $gitEnvironment
-    [void][IO.File]::WriteAllTextAsync((Join-Path $repository 'file.txt'),"changed`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
-    [void][IO.File]::WriteAllTextAsync((Join-Path $repository 'é漢 space.txt'),"untracked`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+    [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($repository,'file.txt'),"changed`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+    [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($repository,'é漢 space.txt'),"untracked`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
 
     function Invoke-BenchmarkSession {
         <#
@@ -113,7 +113,7 @@ try{
         Execute or Retain policy.
         #>
         param([int]$Count,[string]$Policy)
-        $config=Join-Path $RunDirectory ('configuration-'+[guid]::NewGuid().ToString('N'))
+        $config=[IO.Path]::Combine($RunDirectory,'configuration-'+[guid]::NewGuid().ToString('N'))
         $null=Initialize-QuietPersistentConfiguration $config
         $environment=$gitEnvironment.Clone();$environment.QUIETCLI_CONFIG_DIRECTORY=$config
         $data=@{Ready=$null;Frames=[Collections.Generic.List[object]]::new();ExpectedCount=$Count;Policy=$Policy;SentAt=0L;Diagnostics=[Collections.Generic.Queue[string]]::new()}
@@ -135,10 +135,10 @@ try{
                 $data.Frames.Add($frame)
             }
             if($data.Frames.Count -lt $data.ExpectedCount){$data.SentAt=[Diagnostics.Stopwatch]::GetTimestamp();$runtime.WriteText("RUN`n")}else{$runtime.CompleteInput()}
-        } -FilePath $runner -ArgumentList @('-NoLogo','-NonInteractive','-File',$self,'-Role','Session','-Repository',$repository,'-Mode',$Policy)
+        } -FilePath $runner -ArgumentList @('-NoProfile','-NoLogo','-NonInteractive','-File',$self,'-Role','Session','-Repository',$repository,'-Mode',$Policy)
         $watch.Stop()
         if($result.Outcome -ne 'Success' -or !$result.Completeness.Source -or !$result.Completeness.Analysis -or $data.Frames.Count -ne $Count){throw ('PersistentSessionFailed: '+($result.Error|ConvertTo-Json -Compress)+' / '+($data.Diagnostics.ToArray() -join ' | '))}
-        if([IO.Path]::GetFullPath($data.Ready.Configuration) -ne (Join-Path $config 'config.yaml')){throw 'PersistentConfigurationNotIsolated'}
+        if([IO.Path]::GetFullPath($data.Ready.Configuration) -ne [IO.Path]::Combine($config,'config.yaml')){throw 'PersistentConfigurationNotIsolated'}
         [pscustomobject]@{ElapsedMs=$watch.Elapsed.TotalMilliseconds;Ready=$data.Ready;Frames=$data.Frames.ToArray()}
     }
 
@@ -146,12 +146,12 @@ try{
         for($iteration=0;$iteration -le $Iterations;$iteration++){
             $order=if($iteration%2){@('Retained','Persistent','Fresh')}else{@('Fresh','Persistent','Retained')}
             foreach($arm in $order){
-                $state.Case="Count $count | repetition $iteration/$Iterations | $arm";Write-WorkspaceJson (Join-Path $RunDirectory 'status.json') $state
+                $state.Case="Count $count | repetition $iteration/$Iterations | $arm";Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'status.json')) $state
                 $sessions=@(if($arm -eq 'Fresh'){foreach($number in 1..$count){Invoke-BenchmarkSession 1 Execute}}else{Invoke-BenchmarkSession $count $(if($arm -eq 'Retained'){'Retain'}else{'Execute'})})
                 $frames=@($sessions|ForEach-Object {$_.Frames})
                 $sample=[pscustomobject]@{Arm=$arm;CommandCount=$count;Iteration=$iteration;ElapsedMs=($sessions.ElapsedMs|Measure-Object -Sum).Sum;ImportMs=($sessions.Ready.ImportMs|Measure-Object -Sum).Sum;FirstCommandMs=$frames[0].CommandMs;SubsequentCommandMs=@($frames|Select-Object -Skip 1|ForEach-Object CommandMs);MaxWorkingSetBytes=($frames.WorkingSetBytes|Measure-Object -Maximum).Maximum;MaxPrivateBytes=($frames.PrivateBytes|Measure-Object -Maximum).Maximum;Sessions=$sessions}
-                $state.Passed++;Write-WorkspaceJson (Join-Path $RunDirectory 'status.json') $state
-                if($iteration){$samples.Add($sample);Write-WorkspaceJson (Join-Path $RunDirectory 'samples.json') $samples.ToArray()}
+                $state.Passed++;Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'status.json')) $state
+                if($iteration){$samples.Add($sample);Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'samples.json')) $samples.ToArray()}
             }
         }
     }
@@ -168,8 +168,8 @@ try{
 finally{
     $state.FinishedUtc=[DateTimeOffset]::UtcNow.ToString('o')
     $report=@{State=$state;Iterations=$Iterations;WarmupTriplesPerCount=1;CommandCounts=$counts;Statistics=$statistics;Comparisons=$comparisons;Samples=$samples.ToArray();Validation=$validation;Repository=$repository;PowerShell=$PSVersionTable.PSVersion.ToString();CLR=[Environment]::Version.ToString();ScriptSHA256=(Get-FileHash -LiteralPath $self -Algorithm SHA256).Hash;Limits='Local pipes and normal profiles; elapsed includes parent QuietCli dispatch, child startup/profile/import, sequential request/reply and shutdown. Configuration creation and fixture setup are outside samples. Fresh OS caches are not enforced. Codex tool latency, model time, PTY echo, parent memory and aggregate engine-process memory are not measured. Memory is an observed child snapshot, not a retained-memory guarantee. Retained saves native executions and is a separate optimization. No speed threshold. Small iteration counts give descriptive p95 only.'}
-    Write-WorkspaceJson (Join-Path $RunDirectory 'summary.json') $report
-    Write-WorkspaceJson (Join-Path $RunDirectory 'status.json') $state
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'summary.json')) $report
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'status.json')) $state
     if(Get-Module FrenchExDev2.QuietCli.Core.PoSh){Stop-QuietEngine}
     [Environment]::SetEnvironmentVariable('QUIETCLI_CONFIG_DIRECTORY',$previousConfig)
 }
