@@ -9,7 +9,7 @@ function Assert-QuietWindowsHibernationHost {
 function Invoke-QuietWindowsHibernationCommand {
     param([Parameter(Mandatory)][string[]]$Arguments)
     & powercfg.exe @Arguments
-    $LASTEXITCODE
+    $LASTEXITCODE # coverage: windows-only
 }
 
 function Invoke-QuietScriptEnableWindowsHibernation {

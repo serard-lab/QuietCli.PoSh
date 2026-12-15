@@ -68,8 +68,15 @@ Describe 'Get-DevelopmentHost' {
         {Get-DevelopmentHost -OperatingSystem MacOS -Architecture arm64}|Should -Throw -ExpectedMessage 'WorkstationOperatingSystemUnsupported: MacOS'
     }
 
-    It 'detects the actual host when no fixture is given' -Skip:(!$IsWindows) {
-        (Get-DevelopmentHost).Id|Should -BeExactly 'windows'
+    It 'detects a Windows host when no fixture is given' {
+        # Faked off Windows, so that every platform runs the Windows branch of the detection.
+        (Invoke-QuietTestAsPlatform -Module $workstation -Platform Windows -ScriptBlock {(Get-DevelopmentHost).Id})|Should -BeExactly 'windows'
+    }
+
+    It 'detects the actual Linux host as an explicit Linux request does' -Skip:(!$IsLinux) {
+        # The distribution may be unsupported (an Alpine container): both calls then fail with the same message.
+        $detect={param([hashtable]$Arguments) try{(Get-DevelopmentHost @Arguments).Id}catch{$_.Exception.Message}}
+        & $detect @{}|Should -BeExactly (& $detect @{OperatingSystem='Linux';Architecture=(& (Get-Module DevelopmentWorkstation) {Get-DevelopmentNativeArchitecture})})
     }
 }
 

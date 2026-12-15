@@ -411,7 +411,11 @@ Describe 'Invoke-QuietTestCaseWorkers' {
 
     It 'kills a worker tree that exceeds its timeout' {
         $workspace=& $newWorkspace
-        $outcome=& $runCases $workspace @(& $script:case 'tree case' 0 6)
+        # The timeout must leave the worker time to start and write its child's id: four cold pwsh start-ups measured
+        # now, six seconds at least, follow the load of the machine and stay below the worker's 60 seconds.
+        $startup=[Diagnostics.Stopwatch]::StartNew();& ([Diagnostics.Process]::GetCurrentProcess().MainModule.FileName) -NoProfile -NonInteractive -Command 'exit 0';$startup.Stop()
+        $timeout=[Math]::Min(30,[Math]::Max(6,[int][Math]::Ceiling(4*$startup.Elapsed.TotalSeconds)))
+        $outcome=& $runCases $workspace @(& $script:case 'tree case' 0 $timeout)
         $outcome.Result.Cases[0].State|Should -BeExactly 'Failed'
         $outcome.Result.Cases[0].Error|Should -BeExactly 'TestCaseWorkerTimeout'
         & $alive $outcome.Shared.Processes[0].Id|Should -BeFalse

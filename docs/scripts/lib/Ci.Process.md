@@ -11,7 +11,7 @@ Located at `scripts/lib/Ci.Process.psm1`. Load with `Import-Module ([IO.Path]::C
 Explicit export surface:
 
 ```powershell
-Export-ModuleMember -Function 'ConvertTo-CiArgument','Start-CiProcess','Invoke-CiProcess'
+Export-ModuleMember -Function 'Initialize-CiConsoleEncoding','ConvertTo-CiArgument','Start-CiProcess','Invoke-CiProcess'
 ```
 
 
@@ -22,6 +22,7 @@ Engine-independent native process boundary for CI/build orchestration. It uses S
 | Function | Contract |
 | --- | --- |
 | ConvertTo-CiArgument | Quote one value for the PowerShell process-launch command line. |
+| Initialize-CiConsoleEncoding | Set the console input and output to UTF-8 without BOM when the session runs without a profile (`-NoProfile`) or has none; a loaded profile keeps its own choice. |
 | Invoke-CiProcess | Resolve an Application, pass the exact argument array, stream bounded UTF-8 records, enforce a deadline and return execution metadata. |
 | Start-CiProcess | Start an asynchronous child with inherited streams and return its Process; caller owns observation, deadline, cleanup and disposal. |
 
@@ -53,7 +54,7 @@ See [the complete review](../preview-support.md) for orchestration guards, deleg
 
 ## Explicit library dependencies
 
-UTF-8 fallback initialization is private and runs only immediately before process I/O when profiles are absent or disabled. Importing this library preserves the current terminal encoding.
+UTF-8 fallback initialization runs immediately before process I/O when profiles are absent or disabled. [`Invoke-ScriptsTests.ps1`](../Invoke-ScriptsTests.md) and its monitor [`Watch-Tests.ps1`](../Watch-Tests.md) also call it before it relays the worker's live lines, whose marks (`✓`, `✗`, `∞`) an OEM code page would print as look-alike letters. Importing this library preserves the current terminal encoding.
 
 <!-- credits:begin -->
 ## Credits

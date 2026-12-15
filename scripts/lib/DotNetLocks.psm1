@@ -257,7 +257,7 @@ function Get-DotNetRuntimeFrameworkPlan {
     foreach($target in @($Path|Select-Object -Unique)){
         $target=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($target)
         if([IO.Path]::GetExtension($target) -notin @('.csproj','.props')){throw 'Runtime targets must be .csproj or .props files.'}
-        $comparison=if($IsWindows){[StringComparison]::OrdinalIgnoreCase}else{[StringComparison]::Ordinal}
+        $comparison=if($IsWindows){[StringComparison]::OrdinalIgnoreCase}else{[StringComparison]::Ordinal} # coverage: windows-only
         if(!$target.StartsWith($root+[IO.Path]::DirectorySeparatorChar,$comparison)){throw 'Project target is outside the selected checkout.'}
         if((Get-Item -LiteralPath $target).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Source project links are not followed.'}
         $bytes=[IO.File]::ReadAllBytesAsync($target).GetAwaiter().GetResult()

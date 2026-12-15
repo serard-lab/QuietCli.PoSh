@@ -122,7 +122,7 @@ function Get-QuietWorkspaceDotNetHost {
     $sdk=(Get-Content -LiteralPath $pin -Raw -Encoding utf8|ConvertFrom-Json).sdk.version
     if($sdk -cnotmatch '\A[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?\z'){throw 'WorkspaceSdkVersionInvalid'}
     $directory=[IO.Path]::Combine($WorkspaceRoot,('.dotnet/'+$sdk))
-    $hostPath=[IO.Path]::Combine($directory,$(if($IsWindows){'dotnet.exe'}else{'dotnet'}))
+    $hostPath=[IO.Path]::Combine($directory,$(if($IsWindows){'dotnet.exe'}else{'dotnet'})) # coverage: windows-only
     $receiptPath=[IO.Path]::Combine($directory,'frenchexdev-install.json')
     if(!(Test-Path -LiteralPath $hostPath) -or !(Test-Path -LiteralPath $receiptPath)){return}
     $receipt=Get-Content -LiteralPath $receiptPath -Raw -Encoding utf8|ConvertFrom-Json

@@ -288,13 +288,13 @@ function Remove-QuietCommitSnapshot {
     Absolute snapshot directory, already checked against its dedicated temporary root by the caller.
     #>
     param([Parameter(Mandatory)][string]$Path)
-    for($attempt=0;$attempt -le 9;$attempt++){
+    for($attempt=0;$attempt -le 9;$attempt++){ # coverage: windows-only
         if(![IO.Directory]::Exists($Path)){return}
         try{Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false;return}
         catch{
             $cause=$_.Exception.GetBaseException()
             if(!$IsWindows -or $attempt -ge 9 -or !($cause -is [IO.IOException] -or $cause -is [UnauthorizedAccessException])){throw}
-            Wait-QuietCommitSnapshotRetry
+            Wait-QuietCommitSnapshotRetry # coverage: windows-only
         }
     }
 }

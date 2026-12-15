@@ -1,5 +1,6 @@
 #requires -Version 7.6
 BeforeAll {
+    $script:symbols = @{ Passed = [string][char]0x2713; Failed = [string][char]0x2717; Skipped = [string][char]0x221E; Inconclusive = '?' }
     Import-Module ([IO.Path]::Combine($PSScriptRoot, '..', '..', 'support', 'TestWorkspace.psm1')) -DisableNameChecking -ErrorAction Stop
     $script:shards = Import-QuietTestLibrary -Name 'ScriptsTestShards'
     $script:root = [IO.Path]::Combine($TestDrive, 'tests')
@@ -252,7 +253,8 @@ Describe 'New-QuietScriptsTestShardRequest' {
         $child.Configuration.CodeCoverage.Path | Should -Be @('s/lib/A.psm1', 's/lib/B.psm1')
         $child.Configuration.CodeCoverage.CoveragePercentTarget | Should -Be 85
         $child.Configuration.CodeCoverage.OutputPath | Should -BeExactly ([IO.Path]::Combine($directory, 'coverage.xml'))
-        ($child.Keys -join ',') | Should -BeExactly 'WorkspaceRoot,ScriptsRoot,RunDirectory,Seed,PesterModulePath,Plan,CoverageTarget,CoverageCommands,Configuration'
+        ($child.Keys -join ',') | Should -BeExactly 'WorkspaceRoot,ScriptsRoot,RunDirectory,Seed,PesterModulePath,Plan,CoverageTarget,CoverageCommands,Configuration,Announce'
+        $child.Announce | Should -BeTrue -Because 'every work item announces its count'
     }
 
     It 'selects the tests of a part by excluding the others, so a -Skip condition still applies' {
@@ -753,6 +755,18 @@ Describe 'Invoke-QuietScriptsTestShards' {
         }
     }
 
+    It 'hands each running item, an exited one included, to OnTick before collecting it' {
+        $script:commands = @('exit 0', 'exit 0')
+        $script:ticks = [Collections.Generic.List[string]]::new()
+        $null = Invoke-QuietScriptsTestShards -Request $script:runRequest -Items @((& $item 'a'), (& $item 'b')) -ThrottleLimit 2 -ModulePath 'm.psm1' -OnShard { param($Result, $Done, $Total) $script:ticks.Add("done $($Result.File)") } -OnTick { param([object[]]$Running) foreach ($shard in $Running) { $script:ticks.Add(('{0} {1} {2} {3}' -f $shard.Item.File, $shard.Index, [IO.Path]::GetFileName($shard.Directory), $shard.Process.HasExited)) } }
+        foreach ($name in 'a', 'b') {
+            $index = [int]($name -eq 'b')
+            $last = $script:ticks.LastIndexOf("$name $index 000$index True")
+            $last | Should -BeGreaterOrEqual 0 -Because 'the item is handed over once its worker has exited'
+            $last | Should -BeLessThan $script:ticks.IndexOf("done $name") -Because 'its last output is read before its result'
+            @($script:ticks | Select-Object -Skip ($script:ticks.IndexOf("done $name") + 1) | Where-Object { $_ -like "$name *" }).Count | Should -Be 0 -Because 'a collected item is no longer running'
+        }
+    }
     It 'runs the items in order within the limit, saves each request and reports each finished item' {
         $script:commands = @('exit 0', 'exit 0')
         $script:seen = [Collections.Generic.List[string]]::new()
@@ -770,5 +784,90 @@ Describe 'Invoke-QuietScriptsTestShards' {
         { Invoke-QuietScriptsTestShards -Request $script:runRequest -Items @((& $item 'a'), (& $item 'b')) -ThrottleLimit 2 -ModulePath 'm.psm1' -OnShard { throw 'stop' } } | Should -Throw -ExpectedMessage 'stop'
         $script:started | Should -HaveCount 2
         Get-Process -Id $script:started[1] -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Add-QuietScriptsTestLiveLine' {
+    BeforeEach { $script:state = New-QuietScriptsTestLiveShard -Path 'unused.log' -Label 'G2' }
+
+    It 'starts with no test, no expected count and an unfinished item' {
+        $state.Label | Should -BeExactly 'G2'
+        $state.Passed, $state.Failed, $state.Skipped, $state.Inconclusive | Should -Be @(0, 0, 0, 0)
+        $state.Expected | Should -BeNullOrEmpty
+        $state.Finished | Should -BeFalse
+    }
+
+    It 'records the announced count and prints it' {
+        Add-QuietScriptsTestLiveLine -State $state -Line 'Tests expected: 1234' | Should -BeNullOrEmpty -Because 'only the run total is printed'
+        $state.Expected | Should -Be 1234
+    }
+
+    It 'names each result after its blocks, without the durations, and counts it' {
+        $lines = @(
+            "Running tests from 'C:\t\A.Tests.ps1'", 'Describing Alpha', '  [+] first 190ms', '  Context Inner', '    [-] second 1.65s (1.6s|50ms)', '    [!] third is skipped, because no host 2ms'
+            '    [?] fourth is inconclusive 1ms', '  [+] fifth 1m 3s', '      Expected 1, but got 2.', "Running tests from 'C:\t\B.Tests.ps1'", 'Describing Beta', '  [+] sixth 2s'
+        )
+        $events = @(foreach ($line in $lines) { Add-QuietScriptsTestLiveLine -State $state -Line $line })
+        $events | Should -Be @("[$($symbols.Passed)][G2][Alpha > first]", "[$($symbols.Failed)][G2][Alpha > Inner > second]", "[$($symbols.Skipped)][G2][Alpha > Inner > third]", "[$($symbols.Inconclusive)][G2][Alpha > Inner > fourth]", "[$($symbols.Passed)][G2][Alpha > fifth]", "[$($symbols.Passed)][G2][Beta > sixth]")
+        $state.Passed, $state.Failed, $state.Skipped, $state.Inconclusive | Should -Be @(3, 1, 1, 1)
+    }
+
+    It 'replaces a block by the next one at its depth' {
+        $null = Add-QuietScriptsTestLiveLine -State $state -Line 'Describing One'
+        $null = Add-QuietScriptsTestLiveLine -State $state -Line '  Context Deep'
+        $null = Add-QuietScriptsTestLiveLine -State $state -Line 'Describing Two'
+        Add-QuietScriptsTestLiveLine -State $state -Line '  [+] it 3ms' | Should -BeExactly "[$($symbols.Passed)][G2][Two > it]"
+    }
+
+    It 'prints nothing for <Case>' -ForEach @(
+        @{ Case = 'an empty line'; Line = '' }
+        @{ Case = 'a Pester banner'; Line = 'Pester v6.3.0' }
+        @{ Case = 'a result mark without indentation'; Line = '[+] loose 1ms' }
+        @{ Case = 'an odd announcement'; Line = 'Tests expected: many' }
+        @{ Case = 'an indented announcement'; Line = ' Tests expected: 3' }
+    ) {
+        Add-QuietScriptsTestLiveLine -State $state -Line $Line | Should -BeNullOrEmpty
+        $state.Passed + $state.Failed + $state.Skipped | Should -Be 0
+        $state.Expected | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Read-QuietScriptsTestLiveShard' {
+    BeforeEach {
+        $script:log = [IO.Path]::Combine($TestDrive, [guid]::NewGuid().ToString('N') + '.log')
+        $script:state = New-QuietScriptsTestLiveShard -Path $log -Label 'G1'
+        $script:append = { param([byte[]]$Bytes) $stream = [IO.File]::Open($log, [IO.FileMode]::Append, [IO.FileAccess]::Write, [IO.FileShare]::ReadWrite); try { $stream.Write($Bytes, 0, $Bytes.Length) } finally { $stream.Dispose() } }
+    }
+
+    It 'reads nothing before the log exists' {
+        @(Read-QuietScriptsTestLiveShard -State $state).Count | Should -Be 0
+        $state.Position | Should -Be 0
+    }
+
+    It 'returns the events of complete lines only, once each, and keeps a partial line and a split character' {
+        & $append ([Text.Encoding]::UTF8.GetBytes("Describing Café`r`n  [+] one 1ms`n  [+] tw"))
+        @(Read-QuietScriptsTestLiveShard -State $state) | Should -Be @("[$($symbols.Passed)][G1][Café > one]")
+        $euro = [Text.Encoding]::UTF8.GetBytes('€')
+        & $append ([Text.Encoding]::UTF8.GetBytes('o ') + $euro[0])
+        @(Read-QuietScriptsTestLiveShard -State $state).Count | Should -Be 0
+        & $append ($euro[1..2] + [Text.Encoding]::UTF8.GetBytes(" 2ms`n"))
+        @(Read-QuietScriptsTestLiveShard -State $state) | Should -Be @("[$($symbols.Passed)][G1][Café > two €]")
+        $state.Passed | Should -Be 2
+    }
+
+    It 'closes the log after each read, so that the writer could take it exclusively' {
+        & $append ([Text.Encoding]::UTF8.GetBytes("Describing Closed`n  [+] one 1ms`n"))
+        @(Read-QuietScriptsTestLiveShard -State $state).Count | Should -Be 1
+        $exclusive = [IO.File]::Open($log, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+        $exclusive.Dispose()
+    }
+
+    It 'reads a log longer than one buffer' {
+        $text = 'Describing Many' + "`n" + ((1..3000 | ForEach-Object { "  [+] test number $_ 1ms" }) -join "`n") + "`n"
+        & $append ([Text.Encoding]::UTF8.GetBytes($text))
+        $events = @(Read-QuietScriptsTestLiveShard -State $state)
+        $events.Count | Should -Be 3000
+        $events[-1] | Should -BeExactly "[$($symbols.Passed)][G1][Many > test number 3000]"
+        $state.Position | Should -Be ([IO.FileInfo]::new($log).Length)
     }
 }

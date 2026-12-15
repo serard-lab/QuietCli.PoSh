@@ -277,10 +277,13 @@ Describe 'Invoke-QuietCiCompanionWorkers runs' {
 
     It 'stops and releases every running worker when one exceeds its deadline' {
         $workspace=& $newWorkspace @{Git=@{SleepMilliseconds=30000;Child=$true};Vagrant=@{SleepMilliseconds=30000}}
+        # The deadline must leave the Git worker time to start and write its child's id. Four cold pwsh start-ups
+        # measured now, eight seconds at least, follow the load of the machine and stay far below the 30 seconds.
+        $startup=[Diagnostics.Stopwatch]::StartNew();& ([Diagnostics.Process]::GetCurrentProcess().MainModule.FileName) -NoProfile -NonInteractive -Command 'exit 0';$startup.Stop()
+        $timeout=[Math]::Min(20,[Math]::Max(8,[int][Math]::Ceiling(4*$startup.Elapsed.TotalSeconds)))
         $clock=[Diagnostics.Stopwatch]::StartNew()
-        # Eight seconds leave a loaded machine time to start the Git worker and its child, far below their 30 seconds.
-        $outcome=& $runWorkers $workspace @('Git','Vagrant') @{TimeoutSeconds=8}
-        $clock.Elapsed.TotalSeconds|Should -BeLessThan 25
+        $outcome=& $runWorkers $workspace @('Git','Vagrant') @{TimeoutSeconds=$timeout}
+        $clock.Elapsed.TotalSeconds|Should -BeLessThan ($timeout+17)
         $outcome.Failure|Should -Be 'CompanionWorkerTimeout: Git'
         $ids=@($outcome.Shared.Processes.Id)
         $ids.Count|Should -Be 2

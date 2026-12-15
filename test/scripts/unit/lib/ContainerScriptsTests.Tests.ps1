@@ -100,6 +100,15 @@ Describe 'Get-QuietContainerScriptsTestsImage' {
     It 'refuses an Alpine version that is not major.minor' {
         { Get-QuietContainerScriptsTestsImage -WorkspaceRoot $TestDrive -AlpineVersion '3' } | Should -Throw '*AlpineVersion*'
     }
+
+    It 'is the image the hosted Alpine row of tooling-ci pins by its index digest' {
+        $workspace = [IO.Path]::GetDirectoryName((Get-QuietTestScriptsRoot))
+        $workflow = [IO.File]::ReadAllText([IO.Path]::Combine($workspace, '.github', 'workflows', 'tooling-ci.yml'))
+        $pins = @([regex]::Matches($workflow, '(?m)^\s*SCRIPTS_TESTS_IMAGE:\s*(?<tag>\S+?)@sha256:(?<digest>\S+)\s*$'))
+        $pins.Count | Should -Be 1 -Because 'one job variable names the image of the Alpine row'
+        $pins[0].Groups['tag'].Value | Should -BeExactly (Get-QuietContainerScriptsTestsImage -WorkspaceRoot $workspace) -Because 'a new global.json SDK needs the new tag and its index digest in tooling-ci.yml'
+        $pins[0].Groups['digest'].Value | Should -Match '\A[0-9a-f]{64}\z'
+    }
 }
 
 Describe 'Get-QuietContainerScriptsTestsArguments' {

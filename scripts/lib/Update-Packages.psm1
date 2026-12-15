@@ -183,7 +183,7 @@ function Resolve-QuietDotNet {
     Repository containing global.json.
     #>
     param([Parameter(Mandatory)][string]$WorkspaceRoot)
-    $executable = if ($IsWindows) { 'dotnet.exe' } else { 'dotnet' }
+    $executable = if ($IsWindows) { 'dotnet.exe' } else { 'dotnet' } # coverage: windows-only
     $globalJson = [IO.Path]::Combine($WorkspaceRoot, 'global.json')
     if (Test-Path -LiteralPath $globalJson -PathType Leaf) {
         $sdk = (Get-Content -LiteralPath $globalJson -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable)['sdk']
@@ -266,7 +266,7 @@ function Read-QuietProjectPins {
     #>
     param([Parameter(Mandatory)][string]$DotNet, [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$PropsPath)
     $props = [IO.Path]::GetFullPath($PropsPath)
-    $comparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    $comparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal } # coverage: windows-only
     $read = {
         param([string]$Tool, [string]$File, [string[]]$Arguments)
         $text = (& $Tool msbuild $File -nologo @Arguments 2>&1 | Out-String)

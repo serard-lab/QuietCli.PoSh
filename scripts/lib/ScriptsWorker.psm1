@@ -124,7 +124,7 @@ function Remove-QuietScriptsTemporaryDirectory {
     param([Parameter(Mandatory)][string]$Path)
     if(![IO.Directory]::Exists($Path)){return}
     # A read-only file refuses deletion; every attribute is cleared first.
-    foreach($file in [IO.DirectoryInfo]::new($Path).EnumerateFiles('*',[IO.SearchOption]::AllDirectories)){$file.Attributes=[IO.FileAttributes]::Normal}
+    foreach($file in [IO.DirectoryInfo]::new($Path).EnumerateFiles('*',[IO.SearchOption]::AllDirectories)){$file.Attributes=[IO.FileAttributes]::Normal} # coverage: windows-only
     [IO.Directory]::Delete($Path,$true)
 }
 

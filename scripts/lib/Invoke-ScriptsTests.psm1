@@ -84,23 +84,29 @@ function Invoke-QuietScriptInvokeScriptsTests {
     Write-Host ("Scripts tests: kind=$Kind files=$($plan.Files.Count) workers=$workers seed=$Seed partial=$($plan.Partial) run=$RunDirectory")
     # Several workers: one process per test file, so no file shares state with another and each starts from a clean
     # session; under coverage, one process per group of files, merged by command.
-    $worker=if($workers -gt 1){'Invoke-QuietScriptsParallelTestWorker'}else{'Invoke-QuietScriptsTestWorker'}
+    # Even one worker runs its items through the parallel worker: every run gets the live lines, the counts and the
+    # discovered total.
+    $worker='Invoke-QuietScriptsParallelTestWorker'
     $exclusion=$null
-    if(!$NoDefenderExclusion -and $windows){
+    if(!$NoDefenderExclusion -and $windows){ # coverage: windows-only
+        # coverage: windows-only begin
         $reason=if($Headless){'needs an elevated session'}else{'needs Microsoft Defender and its PowerShell cmdlets'}
         try{$exclusion=Enter-QuietDefenderTemporaryExclusion -Path $temporary -StaleRoot ([IO.Path]::GetDirectoryName($RunDirectory)) -AllowElevationPrompt:(!$Headless) -Confirm:$false}
         catch{$reason=$_.Exception.Message}
         Write-Host $(if($exclusion){"Defender exclusion: $temporary until the run ends (elevated guardian)"}else{"Defender exclusion: not applied ($reason)"})
+        # coverage: windows-only end
     }
     # Whatever the outcome (success, failure, timeout, interruption), the temporary directory is deleted while still
     # excluded, then the exclusion is removed.
     try{
         $summary=Invoke-QuietScriptsSupervisedWorker -ModulePath ([IO.Path]::Combine($PSScriptRoot,'Invoke-ScriptsTests.psm1')) -WorkerFunction $worker -RequestPath $requestPath -RunDirectory $RunDirectory -WorkspaceRoot $WorkspaceRoot -Headless:$Headless -TimeoutSeconds $TimeoutSeconds
     }finally{
-        try{Remove-QuietScriptsTemporaryDirectory -Path $temporary}catch{Write-Host ('Temporary directory: removal failed ('+$_.Exception.Message+'); delete '+$temporary)}
-        if($exclusion){
+        try{Remove-QuietScriptsTemporaryDirectory -Path $temporary}catch{Write-Host ('Temporary directory: removal failed ('+$_.Exception.Message+'); delete '+$temporary)} # coverage: windows-only
+        if($exclusion){ # coverage: windows-only
+            # coverage: windows-only begin
             try{Exit-QuietDefenderTemporaryExclusion -Exclusion $exclusion -Confirm:$false;Write-Host 'Defender exclusion: removed'}
             catch{Write-Host ('Defender exclusion: removal failed ('+$_.Exception.Message+'); the next run removes it')}
+            # coverage: windows-only end
         }
     }
     $state=[string]$summary.State.State
@@ -147,6 +153,8 @@ function Invoke-QuietScriptsTestWorker {
         # the trusted libraries imported here shadow the ones the tests import from QUIETCLI_SCRIPTS_ROOT,
         # so it is called from an empty dynamic module whose command lookup falls through to the global scope.
         $testScope=New-Module -Name QuietScriptsTestScope -ScriptBlock {}
+        # A work item of a parallel run first announces how many tests it will run: the run shows the expected total.
+        if($request.Announce){Write-Host ('Tests expected: {0}' -f (Measure-QuietScriptsTestCount -Configuration $request.Configuration -Scope $testScope))}
         $result=& $testScope { param($InvokePester,$Configuration) & $InvokePester -Configuration $Configuration } (Get-Command Invoke-Pester) $configuration
         if($null -ne $junitPath -and $null -ne $result){
             $null=Protect-QuietScriptsTestResult -Result $result
@@ -154,7 +162,9 @@ function Invoke-QuietScriptsTestWorker {
         }
         # A coverage group: the run merges these commands with those of the other groups, then applies the threshold.
         if($request.CoverageCommands){Write-WorkspaceJson ([IO.Path]::Combine($runDirectory,'coverage.commands.json')) (ConvertTo-QuietScriptsCoverageCommands -Result $result -ScriptsRoot $request.ScriptsRoot)}
-        $report=ConvertTo-QuietScriptsTestReport -Result $result -Plan $request.Plan -Seed ([int]$request.Seed) -CoverageTarget $request.CoverageTarget
+        # A measured single process computes its percentage from the same command lists as merged groups.
+        $commands=if($null -ne $request.CoverageTarget){ConvertTo-QuietScriptsCoverageCommands -Result $result -ScriptsRoot $request.ScriptsRoot}
+        $report=ConvertTo-QuietScriptsTestReport -Result $result -Plan $request.Plan -Seed ([int]$request.Seed) -CoverageTarget $request.CoverageTarget -CoverageCommands $commands
         Write-WorkspaceJson ([IO.Path]::Combine($runDirectory,'report.json')) $report
         # The supervised worker's live output is the primary CI log. Emit structured failure details here:
         # the report is complete at this point, and Pester's detailed output is not reliably forwarded by
@@ -167,6 +177,49 @@ function Invoke-QuietScriptsTestWorker {
     }
     Write-WorkspaceJson $statusPath $status
     Write-WorkspaceJson $summaryPath @{State=$status}
+}
+
+function Measure-QuietScriptsTestCount {
+    <#
+    .SYNOPSIS
+    Discovers the tests a run configuration selects, without running them, and returns their count.
+    .DESCRIPTION
+    Runs Pester's discovery alone (Run.SkipRun), quiet and without coverage or result file, with the same paths and
+    filters; a test counts when its filters select it, a skipped one included.
+    .PARAMETER Configuration
+    Pester configuration of the run, as a hashtable.
+    .PARAMETER Scope
+    Module whose session state runs the test files, as for the run itself.
+    #>
+    param([Parameter(Mandatory)][Collections.IDictionary]$Configuration,[Parameter(Mandatory)][psmoduleinfo]$Scope)
+    $discovery=New-PesterConfiguration -Hashtable $Configuration
+    $discovery.Run.SkipRun=$true;$discovery.Run.PassThru=$true;$discovery.Output.Verbosity='None'
+    $discovery.CodeCoverage.Enabled=$false;$discovery.TestResult.Enabled=$false
+    $result=& $Scope { param($InvokePester,$Configuration) & $InvokePester -Configuration $Configuration } (Get-Command Invoke-Pester) $discovery
+    @($result.Tests|Where-Object ShouldRun).Count
+}
+
+function Invoke-QuietScriptsTestCountWorker {
+    <#
+    .SYNOPSIS
+    Discovery worker of a parallel run: counts every test the run selects, across all its files, and saves expected.json.
+    .DESCRIPTION
+    Runs beside the work items, on the processor the run leaves free, with the same environment and Pester. The parallel
+    worker publishes the count as the exact expected total once expected.json exists; until then the total adds up the
+    items' own announcements. A failure leaves no expected.json, so the total stays partial.
+    .PARAMETER RequestPath
+    request.json written by Invoke-QuietScriptInvokeScriptsTests.
+    #>
+    param([Parameter(Mandatory)][string]$RequestPath)
+    $ErrorActionPreference='Stop'
+    $request=Get-Content -LiteralPath $RequestPath -Raw -Encoding utf8|ConvertFrom-Json -AsHashtable
+    Set-QuietScriptsTestTemporaryDirectory -Request $request
+    $env:QUIETCLI_TEST_SEED=[string]$request.Seed
+    $env:QUIETCLI_SCRIPTS_ROOT=$request.ScriptsRoot
+    $env:QUIETCLI_WORKSPACE_ROOT=$request.WorkspaceRoot
+    Import-Module $request.PesterModulePath -Force -Global -DisableNameChecking -ErrorAction Stop
+    $count=Measure-QuietScriptsTestCount -Configuration $request.Configuration -Scope (New-Module -Name QuietScriptsTestScope -ScriptBlock {})
+    Write-WorkspaceJson ([IO.Path]::Combine($request.RunDirectory,'expected.json')) ([ordered]@{Count=$count})
 }
 
 function Set-QuietScriptsTestTemporaryDirectory {
@@ -186,7 +239,10 @@ function Set-QuietScriptsTestTemporaryDirectory {
 function Write-QuietScriptsTestFailures {
     <#
     .SYNOPSIS
-    Prints the structured details of each failure of a saved report: the worker log is the primary CI log.
+    Prints the name, file and message of each failure of a saved report, and saves them with their stack traces in failures.log.
+    .DESCRIPTION
+    The worker log is the primary CI log, and a stack trace would flood it: the console line points at failures.log, a
+    UTF-8 text file in the run directory that keeps every detail.
     .PARAMETER Report
     Saved run report.
     .PARAMETER RunDirectory
@@ -198,14 +254,20 @@ function Write-QuietScriptsTestFailures {
     if(@($Report.Failures).Count -eq 0){
         Write-Host ("No per-test error records were available. Full report: {0}" -f ([IO.Path]::Combine($RunDirectory,'report.json')))
     }
+    $details=[Collections.Generic.List[string]]::new()
     foreach($failure in @($Report.Failures)){
-        Write-Host ("[FAILED] {0}" -f $failure.Name)
-        if(![string]::IsNullOrWhiteSpace([string]$failure.File)){Write-Host ("  File: {0}" -f $failure.File)}
-        if(![string]::IsNullOrWhiteSpace([string]$failure.Message)){Write-Host ("  Message: {0}" -f $failure.Message)}
-        if(![string]::IsNullOrWhiteSpace([string]$failure.StackTrace)){
-            Write-Host "  Stack trace:"
-            Write-Host ([string]$failure.StackTrace)
-        }
+        $lines=[Collections.Generic.List[string]]::new()
+        $lines.Add(("[FAILED] {0}" -f $failure.Name))
+        if(![string]::IsNullOrWhiteSpace([string]$failure.File)){$lines.Add(("  File: {0}" -f $failure.File))}
+        if(![string]::IsNullOrWhiteSpace([string]$failure.Message)){$lines.Add(("  Message: {0}" -f $failure.Message))}
+        foreach($line in $lines){Write-Host $line;$details.Add($line)}
+        if(![string]::IsNullOrWhiteSpace([string]$failure.StackTrace)){$details.Add('  Stack trace:');$details.Add(([string]$failure.StackTrace).Replace("`r`n","`n").TrimEnd("`n"))}
+    }
+    if($details.Count){
+        $path=[IO.Path]::Combine($RunDirectory,'failures.log')
+        [void][IO.Directory]::CreateDirectory($RunDirectory)
+        [IO.File]::WriteAllText($path,(($details -join "`n")+"`n"),[Text.UTF8Encoding]::new($false))
+        Write-Host ("Failure details: {0}" -f $path)
     }
 }
 
@@ -249,22 +311,58 @@ function Invoke-QuietScriptsParallelTestWorker {
         }
         Write-Host ("Seed: $($request.Seed) (replay with -Seed $($request.Seed))")
         Write-Host ("Parallel: {0} test file(s) as {1} {2} on {3} worker process(es), longest first" -f $files.Count,$items.Count,$(if($measured){'coverage group(s)'}else{'work item(s)'}),$request.Workers)
-        $tally=@{Passed=0;Failed=0}
+        $tally=@{Passed=0;Failed=0;Skipped=0;Finished=0}
+        # Live state of each started item, by directory: the tests it reported so far and the count it announced.
+        $live=@{}
+        # One discovery of every file runs beside the items and gives the exact total early; the items' own
+        # announcements stand in until it ends, and for good when it fails.
+        $discovery=@{Count=$null;Path=[IO.Path]::Combine($runDirectory,'expected.json')}
+        $discovery.Process=Start-QuietScriptsWorkerProcess -ModulePath ([IO.Path]::Combine($PSScriptRoot,'Invoke-ScriptsTests.psm1')) -WorkerFunction 'Invoke-QuietScriptsTestCountWorker' -RequestPath $RequestPath -StandardOutput ([IO.Path]::Combine($runDirectory,'discovery.stdout.log')) -StandardError ([IO.Path]::Combine($runDirectory,'discovery.stderr.log'))
+        $publish={
+            if($null -eq $discovery.Count -and [IO.File]::Exists($discovery.Path)){
+                $discovery.Count=[int](Get-Content -LiteralPath $discovery.Path -Raw -Encoding utf8|ConvertFrom-Json).Count
+                Write-Host ('[all] {0} test(s) expected' -f $discovery.Count)
+            }
+            $passed=$tally.Passed;$failed=$tally.Failed;$skipped=$tally.Skipped;$expected=0;$known=$live.Count -eq $items.Count
+            foreach($state in $live.Values){
+                if(!$state.Finished){$passed+=$state.Passed;$failed+=$state.Failed;$skipped+=$state.Skipped}
+                if($null -eq $state.Expected){$known=$false}else{$expected+=$state.Expected}
+            }
+            if($null -ne $discovery.Count){$expected=$discovery.Count;$known=$true}
+            $status.Passed=$passed;$status.Failed=$failed;$status.Expected=$expected;$status.ExpectedPartial=!$known
+            $status.Case=('{0}/{1}{2} test(s) run; {3}/{4} work item(s) finished' -f ($passed+$failed+$skipped),$expected,$(if(!$known){'+'}),$tally.Finished,$items.Count)
+            Write-WorkspaceJson $statusPath $status
+        }
+        # Every poll publishes the status, at most every 100 ms: a small atomic write.
+        $tick={param([object[]]$Running)
+            foreach($shard in $Running){
+                if(!$live.ContainsKey($shard.Directory)){
+                    $label=if($measured){'G{0}' -f ($shard.Index+1)}else{(ConvertTo-QuietScriptsTestKey -Path $shard.Item.File -TestsRoot $plan.TestsRoot)+$(if($shard.Item.Parts -gt 1){' {0}/{1}' -f $shard.Item.Part,$shard.Item.Parts})}
+                    $live[$shard.Directory]=New-QuietScriptsTestLiveShard -Path ([IO.Path]::Combine($shard.Directory,'output.log')) -Label $label
+                }
+                foreach($line in @(Read-QuietScriptsTestLiveShard -State $live[$shard.Directory])){Write-Host $line}
+            }
+            & $publish
+        }
         $progress={param($shard,$done,$total)
             $report=$shard.Report
             $name=(ConvertTo-QuietScriptsTestKey -Path $shard.File -TestsRoot $plan.TestsRoot)+$(if($shard.Item.Parts -gt 1){' part {0}/{1}' -f $shard.Item.Part,$shard.Item.Parts})+$(if($measured){' and {0} more file(s)' -f (@($shard.Item.Files).Count-1)})
             $line=if($report -is [Collections.IDictionary]){
-                $tally.Passed+=[int]$report.Passed;$tally.Failed+=[int]$report.Failed
-                '{0} {1}: {2} passed, {3} failed, {4} skipped' -f $report.State,$name,$report.Passed,$report.Failed,$report.Skipped
+                $tally.Passed+=[int]$report.Passed;$tally.Failed+=[int]$report.Failed;$tally.Skipped+=[int]$report.Skipped
+                # The marks of the live lines: U+2713 passed, U+2717 failed, U+221E skipped.
+                ('{0} {1}: {2} '+[char]0x2713+', {3} '+[char]0x2717+', {4} '+[char]0x221E) -f $report.State,$name,$report.Passed,$report.Failed,$report.Skipped
             }else{
                 $tally.Failed++
                 'Crash {0}: {1}' -f $name,$shard.Error
             }
             Write-Host ('[{0}/{1}] {2} ({3:0.0} s)' -f $done,$total,$line,$shard.Seconds)
-            $status.Passed=$tally.Passed;$status.Failed=$tally.Failed;$status.Case=('{0}/{1} work item(s) finished' -f $done,$total)
-            Write-WorkspaceJson $statusPath $status
+            # The saved report replaces the item's live counts: it also counts failed blocks and containers.
+            # OnTick has read every collected item before.
+            $live[$shard.Directory].Finished=$true
+            $tally.Finished=$done
+            & $publish
         }
-        $shards=Invoke-QuietScriptsTestShards -Request $request -Items $items -ThrottleLimit $request.Workers -ModulePath ([IO.Path]::Combine($PSScriptRoot,'Invoke-ScriptsTests.psm1')) -OnShard $progress
+        $shards=Invoke-QuietScriptsTestShards -Request $request -Items $items -ThrottleLimit $request.Workers -ModulePath ([IO.Path]::Combine($PSScriptRoot,'Invoke-ScriptsTests.psm1')) -OnShard $progress -OnTick $tick
         $report=if($measured){Merge-QuietScriptsCoverageGroupReports -Plan $plan -Seed ([int]$request.Seed) -Groups $items -Shards $shards -CoverageTarget ([double]$request.CoverageTarget)}
         else{Merge-QuietScriptsTestShardReports -Plan $plan -Seed ([int]$request.Seed) -Shards $shards}
         Write-WorkspaceJson ([IO.Path]::Combine($runDirectory,'report.json')) $report
@@ -282,9 +380,12 @@ function Invoke-QuietScriptsParallelTestWorker {
     }catch{
         Write-Host ('Worker error: '+$_.Exception.Message)
         $status=Update-QuietScriptsTestStatus -Status $status -ErrorMessage $_.Exception.Message
+    }finally{
+        # A discovery slower than the run itself has nothing left to tell.
+        if($discovery.Process -and !$discovery.Process.HasExited){$discovery.Process.Kill($true)}
     }
     Write-WorkspaceJson $statusPath $status
     Write-WorkspaceJson $summaryPath @{State=$status}
 }
 
-Export-ModuleMember -Function Invoke-QuietScriptInvokeScriptsTests,Invoke-QuietScriptsTestWorker,Invoke-QuietScriptsParallelTestWorker
+Export-ModuleMember -Function Invoke-QuietScriptInvokeScriptsTests,Invoke-QuietScriptsTestWorker,Measure-QuietScriptsTestCount,Invoke-QuietScriptsTestCountWorker,Invoke-QuietScriptsParallelTestWorker

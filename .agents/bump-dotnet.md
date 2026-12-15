@@ -38,6 +38,8 @@ pwsh -NoProfile -File scripts/Update-DotNetCiLock.ps1 -WhatIf
 pwsh -NoProfile -File scripts/Update-DotNetCiLock.ps1
 ```
 
+   Then set `SCRIPTS_TESTS_IMAGE` in `.github/workflows/tooling-ci.yml` to the new `sdk:<version>-alpine<release>` tag and its index digest; `ContainerScriptsTests.Tests.ps1` fails until both match `global.json`.
+
 6. If a project pins a runtime framework version, update it for the affected target framework only (RAC-NET-009): `scripts/Update-DotNetRuntimeFrameworkVersion.ps1`.
 7. Rebuild and collect the focused evidence in fresh processes.
 

@@ -67,7 +67,7 @@ function Test-QuietDownloadMark {
     #>
     param([Parameter(Mandatory)][string]$Path)
     if(!$IsWindows){return $false}
-    [bool](Get-Item -LiteralPath $Path -Stream 'Zone.Identifier' -ErrorAction SilentlyContinue)
+    [bool](Get-Item -LiteralPath $Path -Stream 'Zone.Identifier' -ErrorAction SilentlyContinue) # coverage: windows-only
 }
 
 function Clear-QuietDownloadMark {
@@ -79,7 +79,7 @@ function Clear-QuietDownloadMark {
     #>
     param([Parameter(Mandatory)][string]$Path)
     # The caller already confirmed the whole operation once.
-    Remove-Item -LiteralPath $Path -Stream 'Zone.Identifier' -Confirm:$false -ErrorAction Stop
+    Remove-Item -LiteralPath $Path -Stream 'Zone.Identifier' -Confirm:$false -ErrorAction Stop # coverage: windows-only
 }
 
 Export-ModuleMember -Function 'Invoke-QuietScriptUnblockPowerShellHost'

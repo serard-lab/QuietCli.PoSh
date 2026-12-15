@@ -40,6 +40,7 @@ function Invoke-QuietScriptFixWindowsDefender {
     Get-MpPreference -ErrorAction Stop | Select-Object ExclusionPath, ExclusionProcess, ExclusionExtension
 }
 
+# coverage: windows-only begin
 function Test-QuietProcessElevated {
     <#
     .SYNOPSIS
@@ -286,5 +287,6 @@ function Exit-QuietDefenderTemporaryExclusion {
         $Exclusion.Guardian.Dispose()
     }
 }
+# coverage: windows-only end
 
 Export-ModuleMember -Function 'Invoke-QuietScriptFixWindowsDefender', 'Test-QuietDefenderExclusionSupported', 'Enter-QuietDefenderTemporaryExclusion', 'Invoke-QuietDefenderExclusionGuardian', 'Invoke-QuietDefenderGuardianStarter', 'Exit-QuietDefenderTemporaryExclusion'

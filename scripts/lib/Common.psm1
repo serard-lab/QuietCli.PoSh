@@ -108,6 +108,7 @@ function Test-QuietWorkspaceWindowsHost {
     #>
     $IsWindows
 }
+# coverage: windows-only begin
 function Stop-WorkspaceWorker {
     <#
     .SYNOPSIS
@@ -143,6 +144,14 @@ function Stop-WorkspaceWorker {
     $worker.Kill($true);[void]$worker.WaitForExitAsync().GetAwaiter().GetResult()
     [pscustomobject]@{State='Cancelled';Stopped=$true;RunDirectory=$RunDirectory}
 }
+# coverage: windows-only end
+function Test-QuietWorkspaceColorOutput {
+    <#
+    .SYNOPSIS
+    Tells whether this process writes to a terminal that shows colors (adapter replaced by test doubles).
+    #>
+    ![Console]::IsOutputRedirected
+}
 function Wait-QuietWorkspacePoll {
     <#
     .SYNOPSIS
@@ -176,8 +185,10 @@ function Wait-WorkspaceWorker {
     $streams=@(New-QuietReportStream ([IO.Path]::Combine($RunDirectory,'worker.stdout.log'));New-QuietReportStream ([IO.Path]::Combine($RunDirectory,'worker.stderr.log')))
     $statusPath=[IO.Path]::Combine($RunDirectory,'status.json');$summaryPath=[IO.Path]::Combine($RunDirectory,'summary.json')
     $nextHeartbeat=$started
+    # A terminal shows the test marks in color; a redirected output (CI, a pipe) keeps them plain.
+    $colored=Test-QuietWorkspaceColorOutput
     while(!$Worker.HasExited){
-        foreach($stream in $streams){foreach($line in (Read-QuietReportStream $stream -MaxLines 4)){if($line){Write-Host ('[report] '+$line)}}}
+        foreach($stream in $streams){foreach($line in (Read-QuietReportStream $stream -MaxLines 4)){if($line){Write-Host ('[report] '+$(if($colored){Format-QuietReportMarks $line}else{$line}))}}}
         if($nextHeartbeat -le [DateTimeOffset]::UtcNow){
             Write-Host ('Progress: Follow active report | elapsed='+[int]([DateTimeOffset]::UtcNow-$started).TotalSeconds+'s | observed lines='+(($streams|ForEach-Object {$_.TotalLines}|Measure-Object -Sum).Sum)+' | PID='+$Worker.Id)
             if($ShowRemoteJobs -and (Test-Path -LiteralPath $statusPath)){

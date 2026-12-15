@@ -80,14 +80,14 @@
         @{
             Name = 'InvokeScriptsTests'
             Module = 'lib/Invoke-ScriptsTests.psm1'
-            Functions = @('Invoke-QuietScriptInvokeScriptsTests', 'Invoke-QuietScriptsTestWorker', 'Set-QuietScriptsTestTemporaryDirectory', 'Write-QuietScriptsTestFailures', 'Invoke-QuietScriptsParallelTestWorker')
+            Functions = @('Invoke-QuietScriptInvokeScriptsTests', 'Invoke-QuietScriptsTestWorker', 'Set-QuietScriptsTestTemporaryDirectory', 'Write-QuietScriptsTestFailures', 'Invoke-QuietScriptsParallelTestWorker', 'Measure-QuietScriptsTestCount', 'Invoke-QuietScriptsTestCountWorker')
             UnitTestFiles = @('unit/lib/Invoke-ScriptsTests.Tests.ps1')
             Break = 100
         }
         @{
             Name = 'ScriptsTestShards'
             Module = 'lib/ScriptsTestShards.psm1'
-            Functions = @('Get-QuietScriptsTestWorkerCount', 'ConvertTo-QuietScriptsTestKey', 'Read-QuietScriptsTestDurations', 'Get-QuietScriptsTestLines', 'Get-QuietScriptsTestShardPlan', 'Get-QuietScriptsCoverageGroups', 'New-QuietScriptsTestShardRequest', 'Read-QuietScriptsTestShard', 'Merge-QuietScriptsTestShardReports', 'Merge-QuietScriptsCoverageGroupReports', 'Format-QuietScriptsCoverageSummary', 'Merge-QuietScriptsJUnitDocuments', 'Invoke-QuietScriptsTestShards')
+            Functions = @('Get-QuietScriptsTestWorkerCount', 'ConvertTo-QuietScriptsTestKey', 'Read-QuietScriptsTestDurations', 'Get-QuietScriptsTestLines', 'Get-QuietScriptsTestShardPlan', 'Get-QuietScriptsCoverageGroups', 'New-QuietScriptsTestShardRequest', 'Read-QuietScriptsTestShard', 'Merge-QuietScriptsTestShardReports', 'Merge-QuietScriptsCoverageGroupReports', 'Format-QuietScriptsCoverageSummary', 'Merge-QuietScriptsJUnitDocuments', 'Invoke-QuietScriptsTestShards', 'New-QuietScriptsTestLiveShard', 'Add-QuietScriptsTestLiveLine', 'Read-QuietScriptsTestLiveShard')
             UnitTestFiles = @('unit/lib/ScriptsTestShards.Tests.ps1')
             Break = 100
             Equivalent = @(
@@ -136,6 +136,7 @@
             Module = 'lib/GitHubWorkflowMap.psm1'
             Functions = @('Get-QuietWorkflowMapTarget','Format-QuietWorkflowMapText','Format-QuietWorkflowMapClick')
             UnitTestFiles = @('unit/lib/GitHubWorkflowMap.Tests.ps1')
+            Inputs = @('src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/dependencies.lock.json','src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/yaml/YamlDotNet.dll')
             Break = 100
         }
         @{
@@ -150,6 +151,7 @@
             Module = 'lib/WorkflowDocumentation.psm1'
             Functions = @('Get-QuietWorkflowScriptPaths','Format-QuietWorkflowLiteral')
             UnitTestFiles = @('unit/lib/GitHubWorkflowMap.Tests.ps1')
+            Inputs = @('src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/dependencies.lock.json','src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/yaml/YamlDotNet.dll')
             Break = 100
         }
         @{
@@ -224,10 +226,11 @@
         @{
             Name = 'ScriptsTests'
             Module = 'lib/ScriptsTests.psm1'
-            Functions = @('ConvertTo-QuietScriptsCoverageCommands','ConvertTo-QuietScriptsXmlText','Protect-QuietScriptsTestResult','Get-QuietScriptsTestPlan','Get-QuietScriptsTestValue','Test-QuietScriptsPathWithin','Resolve-QuietScriptsTestPath','Get-QuietScriptsCoverageTargets','New-QuietScriptsPesterConfiguration','ConvertTo-QuietScriptsTestCount','ConvertTo-QuietScriptsTestReport','New-QuietScriptsTestStatus','Update-QuietScriptsTestStatus','Get-QuietScriptsTestExitCode','Test-QuietScriptsTestsApplicable')
+            Functions = @('ConvertTo-QuietScriptsCoverageCommands','Get-QuietScriptsCoverageExclusions','ConvertTo-QuietScriptsXmlText','Protect-QuietScriptsTestResult','Get-QuietScriptsTestPlan','Get-QuietScriptsTestValue','Test-QuietScriptsPathWithin','Resolve-QuietScriptsTestPath','Get-QuietScriptsCoverageTargets','New-QuietScriptsPesterConfiguration','ConvertTo-QuietScriptsTestCount','ConvertTo-QuietScriptsTestReport','New-QuietScriptsTestStatus','Update-QuietScriptsTestStatus','Get-QuietScriptsTestExitCode','Test-QuietScriptsTestsApplicable')
             UnitTestFiles = @('unit/lib/ScriptsTests.Tests.ps1')
             Break = 100
             Equivalent = @(
+                @{Function = 'ConvertTo-QuietScriptsCoverageCommands'; Mutator = 'ConditionalExpression'; Original = '!$excluded.ContainsKey($file)'; Replacement = '$true'; Reason = 'The per-file cache only avoids parsing a library again; parsing it for every command returns the same marked lines.'}
                 @{Function = 'Get-QuietScriptsTestValue'; Mutator = 'ConditionalExpression'; Original = '$null -ne $property'; Replacement = '$true'; Reason = 'Outside strict mode the Value of a null property reads as null, the value already held; the guard keeps strict-mode callers safe.'}
                 @{Function = 'Test-QuietScriptsPathWithin'; Mutator = 'ConditionalExpression'; Original = '$IsWindows'; Replacement = '$true'; Reason = 'On Windows $IsWindows is already true, so forcing it changes nothing.'; Platform = 'Windows'}
                 @{Function = 'Test-QuietScriptsPathWithin'; Mutator = 'ConditionalExpression'; Original = '$IsWindows'; Replacement = '$false'; Reason = 'Off Windows $IsWindows is already false, so forcing it changes nothing.'; Platform = 'Linux'}
@@ -990,6 +993,8 @@
             Module = 'lib/ContainerScriptsTests.psm1'
             Functions = @('Get-QuietContainerScriptsTestsImage', 'Get-QuietContainerScriptsTestsArguments', 'Get-QuietContainerScriptsTestsPrepareCommand', 'Invoke-QuietContainerScriptsTestsProcess', 'Get-QuietContainerScriptsTestsImageIdentity', 'New-QuietContainerScriptsTestsStage', 'Read-QuietContainerScriptsTestsReport', 'Invoke-QuietContainerScriptsTests')
             UnitTestFiles = @('unit/lib/ContainerScriptsTests.Tests.ps1')
+            # The image guard reads the workflow pin and the SDK of global.json in every slot.
+            Inputs = @('.github/workflows/tooling-ci.yml', 'global.json')
             Break = 100
         }
     )

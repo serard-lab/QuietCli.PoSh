@@ -8,6 +8,8 @@ Import-Module ([IO.Path]::Combine($PSScriptRoot,'ScriptsWorker.psm1')) -DisableN
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'ScriptMutationSlot.psm1')) -DisableNameChecking -ErrorAction Stop
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'ScriptMutationCache.psm1')) -DisableNameChecking -ErrorAction Stop
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'Fix-WindowsDefender.psm1')) -DisableNameChecking -ErrorAction Stop
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'ScriptsTests.psm1')) -DisableNameChecking -ErrorAction Stop
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'ScriptsTestShards.psm1')) -DisableNameChecking -ErrorAction Stop
 
 function Test-QuietScriptsMutationWindowsHost {
     <#
@@ -134,6 +136,30 @@ function Get-QuietScriptsMutationPlatform {
     if($IsWindows){'Windows'}elseif($IsMacOS){'MacOS'}else{'Linux'}
 }
 
+function Get-QuietScriptsMutantPlatformStatus {
+    <#
+    .SYNOPSIS
+    Outside Windows, turns a mutant that survives on a line marked Windows-only into an equivalent of this platform.
+    .DESCRIPTION
+    No test outside Windows can reach such a line (Get-QuietScriptsCoverageExclusions), so a survivor there says nothing
+    about the tests; a Windows run mutates it. A killed mutant stays killed, and every outcome is kept on Windows.
+    Returns the status and, for a converted survivor, the reason the report shows.
+    .PARAMETER Mutant
+    Mutant from Get-QuietScriptMutants, with its Line.
+    .PARAMETER Status
+    Outcome of the mutant: Killed, Survived, Timeout, CompileError or Equivalent.
+    .PARAMETER Platform
+    Platform of the campaign, as Get-QuietScriptsMutationPlatform names it.
+    .PARAMETER WindowsOnly
+    Lines of the target's library marked Windows-only.
+    #>
+    param([Parameter(Mandatory)]$Mutant,[Parameter(Mandatory)][string]$Status,[Parameter(Mandatory)][ValidateSet('Windows','Linux','MacOS')][string]$Platform,[AllowEmptyCollection()][int[]]$WindowsOnly=@())
+    if($Status -ceq 'Survived' -and $Platform -cne 'Windows' -and $WindowsOnly -contains [int]$Mutant.Line){
+        return [pscustomobject]@{Status='Equivalent';Reason='Off Windows no test reaches this line marked windows-only; a Windows run mutates it.'}
+    }
+    [pscustomobject]@{Status=$Status;Reason=$null}
+}
+
 function Wait-QuietScriptsMutantWriteRetry {
     <#
     .SYNOPSIS
@@ -156,12 +182,12 @@ function Write-QuietScriptsMutantSource {
     Exact content to write: the mutant's UTF-8 text without BOM, or the original bytes.
     #>
     param([Parameter(Mandatory)][string]$Path,[Parameter(Mandatory)][byte[]]$Bytes)
-    for($attempt=0;$attempt -le 9;$attempt++){
+    for($attempt=0;$attempt -le 9;$attempt++){ # coverage: windows-only
         try{[IO.File]::WriteAllBytes($Path,$Bytes);return}
         catch{
             $code=$_.Exception.GetBaseException().HResult -band 65535
             if(!$IsWindows -or $attempt -ge 9 -or $code -notin @(5,32,33)){throw}
-            Wait-QuietScriptsMutantWriteRetry
+            Wait-QuietScriptsMutantWriteRetry # coverage: windows-only
         }
     }
 }
@@ -189,6 +215,51 @@ function Copy-QuietScriptsMutationTree {
         }
     }
     $Destination
+}
+
+function Get-QuietScriptsMutantMark {
+    <#
+    .SYNOPSIS
+    The mark of a mutant outcome on a progress line: U+2713 killed, U+2717 survived, U+221E timeout; another status keeps its name.
+    .PARAMETER Status
+    Mutant status.
+    #>
+    param([Parameter(Mandatory)][string]$Status)
+    switch -CaseSensitive ($Status){'Killed'{[string][char]0x2713}'Survived'{[string][char]0x2717}'Timeout'{[string][char]0x221E}default{$Status}}
+}
+
+function Copy-QuietScriptsMutationInputs {
+    <#
+    .SYNOPSIS
+    Copies a target's Inputs that lie outside the scripts root into a slot, at the same repository-relative path.
+    .DESCRIPTION
+    A slot copy holds only the scripts, so a library that resolves a repository file from its own location (for
+    example the pinned YAML parser under the Core module's resources) would not find it there. The slot directory
+    stands for the repository root: each input file is copied beside the scripts copy, overwriting an earlier copy.
+    Files under the scripts root are skipped, because the scripts copy already holds them and may hold a mutant.
+    Returns the repository-relative paths copied.
+    .PARAMETER WorkspaceRoot
+    Repository root the Inputs patterns are relative to.
+    .PARAMETER ScriptsRoot
+    Unmutated scripts root.
+    .PARAMETER Inputs
+    Validated patterns of the target.
+    .PARAMETER SlotRoot
+    Slot directory holding the scripts copy.
+    #>
+    param([Parameter(Mandatory)][string]$WorkspaceRoot,[Parameter(Mandatory)][string]$ScriptsRoot,[AllowEmptyCollection()][string[]]$Inputs=@(),[Parameter(Mandatory)][string]$SlotRoot)
+    $WorkspaceRoot=[IO.Path]::GetFullPath($WorkspaceRoot)
+    $scripts=[IO.Path]::GetFullPath($ScriptsRoot)
+    $copied=[Collections.Generic.List[string]]::new()
+    foreach($path in @(Get-QuietScriptMutationInputFiles -WorkspaceRoot $WorkspaceRoot -Inputs @($Inputs|Where-Object {$_}))){
+        if(![IO.Path]::GetRelativePath($scripts,$path).StartsWith('..')){continue}
+        $relative=[IO.Path]::GetRelativePath($WorkspaceRoot,$path)
+        $destination=[IO.Path]::Combine($SlotRoot,$relative)
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination))
+        [IO.File]::Copy($path,$destination,$true)
+        $copied.Add($relative.Replace([IO.Path]::DirectorySeparatorChar,[char]'/'))
+    }
+    ,$copied.ToArray()
 }
 
 function Invoke-QuietScriptsMutationWorker {
@@ -223,7 +294,7 @@ function Invoke-QuietScriptsMutationWorker {
     $status=[ordered]@{
         Project='FrenchExDev2.QuietCli.Scripts.Mutation';Task=('Mutation scripts ('+(@($request.Targets|ForEach-Object {$_.Name}) -join ', ')+')')
         Workspace=$request.WorkspaceRoot;ProjectDirectory=$request.ScriptsRoot;Platform=[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier
-        StartedUtc=[DateTimeOffset]::UtcNow.ToString('o');ProcessId=$PID;Passed=0;Failed=0;State='Running';Case='Preparing slots';Error=$null;FinishedUtc=$null
+        StartedUtc=[DateTimeOffset]::UtcNow.ToString('o');ProcessId=$PID;Passed=0;Failed=0;Expected=$null;ExpectedPartial=$true;Counters=[ordered]@{Killed=0;Survived=0;Timeout=0;Cached=0};State='Running';Case='Preparing slots';Error=$null;FinishedUtc=$null
     }
     Write-WorkspaceJson $statusPath $status
     $slotsRoot=[IO.Path]::Combine($temporary,'slots')
@@ -232,7 +303,7 @@ function Invoke-QuietScriptsMutationWorker {
     $usedKeys=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $report=$null
     # Targets run in request order: the first $finished are complete, $current is the one running (empty outside any).
-    $finished=0;$current=''
+    $finished=0;$planned=0;$current=''
     $writeReports={param($Crash)
         $built=New-QuietScriptMutationReport -Targets @($request.Targets|Select-Object -First $finished|ForEach-Object {[pscustomobject]@{Name=$_.Name;Module=$_.Module;Functions=[string[]]@($_.Functions);Break=[int]$_.Break}}) -Results $results.ToArray() -Seed ([int]$request.Seed) -Crash $Crash
         Write-WorkspaceJson ([IO.Path]::Combine($runDirectory,'report.json')) $built
@@ -247,10 +318,15 @@ function Invoke-QuietScriptsMutationWorker {
     $engine='Pester=6.3.0;PowerShell='+$PSVersionTable.PSVersion+';Platform='+[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier+';Runner='+$runner
     # A baseline duration depends on the machine: its key adds the host, so a cache restored elsewhere (CI) reruns it.
     $machine=[Environment]::MachineName+';'+[Environment]::ProcessorCount
+    # Lines of the running target's library that only Windows reaches, set per target.
+    $windowsOnly=[int[]]@()
+    $platformName=Get-QuietScriptsMutationPlatform
     $toResult={param([string]$TargetName,$Mutant,[string]$MutantStatus,[double]$Seconds,[bool]$Cached)
         $result=[ordered]@{Target=$TargetName}
         foreach($property in $Mutant.PSObject.Properties){$result[$property.Name]=$property.Value}
-        $result.Status=$MutantStatus;$result.Seconds=$Seconds;$result.Cached=$Cached
+        $platform=Get-QuietScriptsMutantPlatformStatus -Mutant $Mutant -Status $MutantStatus -Platform $platformName -WindowsOnly $windowsOnly
+        if($platform.Reason){$result.Reason=$platform.Reason}
+        $result.Status=$platform.Status;$result.Seconds=$Seconds;$result.Cached=$Cached
         [pscustomobject]$result
     }
     $startSlot={param([int]$Index)
@@ -271,8 +347,13 @@ function Invoke-QuietScriptsMutationWorker {
     }
     $runJob={param([int]$Index,[string]$Name,[string[]]$Files,[int]$Timeout)
         if($null -eq $slots[$Index] -or !$slots[$Index].Alive){& $retireSlot $Index;& $startSlot $Index}
-        Submit-QuietScriptsMutationJob -Slot $slots[$Index] -Name $Name -UnitTestFiles $Files -TimeoutSeconds $Timeout
-        Wait-QuietScriptsMutationJob -Slot $slots[$Index]
+        # A baseline prints each test as it ends, as a script test run does: its lines follow the slot's output log
+        # from where the previous job left it.
+        $log=[IO.Path]::Combine($slots[$Index].Directory,'worker.stdout.log')
+        $live=New-QuietScriptsTestLiveShard -Path $log -Label ($current+' '+$Name)
+        if([IO.File]::Exists($log)){$live.Position=[IO.FileInfo]::new($log).Length}
+        Submit-QuietScriptsMutationJob -Slot $slots[$Index] -Name $Name -UnitTestFiles $Files -TimeoutSeconds $Timeout -Live
+        Wait-QuietScriptsMutationJob -Slot $slots[$Index] -OnPoll {foreach($line in @(Read-QuietScriptsTestLiveShard -State $live)){Write-Host $line}}
     }
     # Runs unmutated jobs {Name, Phases} on every slot at once and returns their outcomes by name.
     $runAll={param([object[]]$Jobs,[string[]]$Files,[int]$Timeout)
@@ -313,6 +394,9 @@ function Invoke-QuietScriptsMutationWorker {
             $text=[Text.UTF8Encoding]::new($false).GetString($original)
             if($text.Length -and $text[0] -eq [char]0xFEFF){$text=$text.Substring(1)}
             $mutants=@(Get-QuietScriptMutants -Text $text -Functions @($targetEntry.Functions) -Module $relative)
+            $windowsOnly=[int[]](Get-QuietScriptsCoverageExclusions -Path ([IO.Path]::Combine($request.ScriptsRoot,$relative)))
+            # The tests may read repository files beside the scripts (declared as Inputs): every slot gets them.
+            foreach($root in $roots){$null=Copy-QuietScriptsMutationInputs -WorkspaceRoot $request.WorkspaceRoot -ScriptsRoot $request.ScriptsRoot -Inputs ([string[]]@($targetEntry.Inputs)) -SlotRoot ([IO.Path]::GetDirectoryName($root))}
             $split=Select-QuietScriptMutationEquivalents -Mutants $mutants -Equivalent @($targetEntry.Equivalent) -Platform (Get-QuietScriptsMutationPlatform) -Target $targetEntry.Name
             foreach($mutant in $split.Equivalent){$results.Add((& $toResult $targetEntry.Name $mutant 'Equivalent' 0 $false))}
             $fingerprint=if($cache){Get-QuietScriptMutationTargetFingerprint -ScriptsRoot $request.ScriptsRoot -TestsRoot $request.TestsRoot -WorkspaceRoot $request.WorkspaceRoot -Target $targetEntry}else{$null}
@@ -328,6 +412,11 @@ function Invoke-QuietScriptsMutationWorker {
                 if($null -ne $hit){$results.Add((& $toResult $targetEntry.Name $mutant $hit.Status $hit.Seconds $true));$reused++;continue}
                 $queue.Enqueue([pscustomobject]@{Mutant=$mutant;Text=$source.Text;Retries=0})
             }
+            # The monitor's Total: the mutants that run, known in full once the last target is planned.
+            $planned++
+            $status.Expected=[int]$status.Expected+$queue.Count;$status.ExpectedPartial=$planned -lt @($request.Targets).Count
+            # The monitor's columns; an equivalent is not one of them.
+            $status.Counters.Cached+=$reused
             if($queue.Count -eq 0){
                 Write-Host ("Progress: Cached $($targetEntry.Name) | mutants=$($mutants.Count) reused=$reused equivalent=$($split.Equivalent.Count)")
                 $finished++
@@ -369,7 +458,7 @@ function Invoke-QuietScriptsMutationWorker {
                 if($baselineKey){$null=Write-QuietScriptMutationBaseline -Directory $cache -Key $baselineKey -Passed $baseline.Passed -Seconds $seconds -Focus $proven.ToArray()}
                 Write-Host ("Progress: Baseline $($targetEntry.Name) passed | passed=$($baseline.Passed) seconds=$($baseline.Seconds) reuse=$($reuse.Seconds) mutant timeout=${timeout}s focused=$($proven.Count)/$($focus.Count)")
             }
-            $active=@{};$done=0;$total=$queue.Count;$tally=@{Killed=0;Survived=0;Timeout=0}
+            $active=@{};$done=0;$total=$queue.Count
             while($queue.Count -or $active.Count){
                 for($slot=0;$slot -lt $count -and $queue.Count;$slot++){
                     if($active.ContainsKey($slot)){continue}
@@ -398,11 +487,12 @@ function Invoke-QuietScriptsMutationWorker {
                     if($cache){$null=Write-QuietScriptMutantCache -Directory $cache -Key $keys[[string]$item.Mutant.Id] -Status $mutantStatus -Seconds $outcome.Seconds -Seed ([int]$request.Seed)}
                     $result=& $toResult $targetEntry.Name $item.Mutant $mutantStatus $outcome.Seconds $false
                     $results.Add($result)
-                    $done++;$tally[$mutantStatus]++
-                    $status.Passed=[int]$status.Passed+$(if($mutantStatus -ceq 'Survived'){0}else{1});$status.Failed=[int]$status.Failed+$(if($mutantStatus -ceq 'Survived'){1}else{0})
-                    $status.Case=('{0} {1}/{2} killed={3} timeout={4} survived={5} cached={6}' -f $targetEntry.Name,$done,$total,$tally.Killed,$tally.Timeout,$tally.Survived,$reused)
+                    # The recorded status: a survivor on a Windows-only line counts as an equivalent outside Windows.
+                    $done++;if($status.Counters.Contains($result.Status)){$status.Counters[$result.Status]++}
+                    $status.Passed=[int]$status.Passed+$(if($result.Status -ceq 'Survived'){0}else{1});$status.Failed=[int]$status.Failed+$(if($result.Status -ceq 'Survived'){1}else{0})
+                    $status.Case=('{0} {1}/{2}' -f $targetEntry.Name,$done,$total)
                     Write-WorkspaceJson $statusPath $status
-                    Write-Host ("Progress: Mutate $($targetEntry.Name) | $done/$total $mutantStatus $($result.Mutator) L$($result.Line) killed=$($tally.Killed) timeout=$($tally.Timeout) survived=$($tally.Survived) cached=$reused")
+                    Write-Host ("Progress: Mutate $($targetEntry.Name) | $done/$total $(Get-QuietScriptsMutantMark $result.Status) $($result.Mutator) L$($result.Line)")
                 }
                 if($active.Count){[void][Threading.Tasks.Task]::Delay(20).GetAwaiter().GetResult()}
             }
@@ -435,4 +525,4 @@ function Invoke-QuietScriptsMutationWorker {
     Write-WorkspaceJson $summaryPath @{State=$status}
 }
 
-Export-ModuleMember -Function Invoke-QuietScriptInvokeScriptsMutation,Copy-QuietScriptsMutationTree,Invoke-QuietScriptsMutationWorker
+Export-ModuleMember -Function Invoke-QuietScriptInvokeScriptsMutation,Copy-QuietScriptsMutationTree,Copy-QuietScriptsMutationInputs,Invoke-QuietScriptsMutationWorker

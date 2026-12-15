@@ -238,7 +238,7 @@ function Assert-DotNetInstalledPayload {
     $inventory=Get-DotNetInstallation -DotNetPath $DotNetPath -QuietCliRoot $QuietCliRoot -Confirm:$false
     if(!$inventory.Sdk.Success -or !$inventory.Runtime.Success -or $Version -notin @($inventory.Sdk.Records|ForEach-Object {$_.Version})){throw 'Installed SDK verification failed or was incomplete.'}
     $required=@('Microsoft.NETCore.App','Microsoft.AspNetCore.App')
-    if($IsWindows){$required+='Microsoft.WindowsDesktop.App'}
+    if($IsWindows){$required+='Microsoft.WindowsDesktop.App'} # coverage: windows-only
     foreach($name in $required) {
         if(!@($inventory.Runtime.Records|Where-Object {$_.Name -eq $name -and $_.Version -eq $RuntimeVersion}).Count){throw "Required runtime not verified: $name $RuntimeVersion"}
     }
@@ -336,13 +336,13 @@ function Install-DotNetEnvironment {
     $Version=$release.Version
     Assert-DotNetSdkVersion -Version $Version -Channel $Channel -Preleases:$Preleases
     $rid=[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier
-    $extension=if($IsWindows){'.zip'}else{'.tar.gz'}
+    $extension=if($IsWindows){'.zip'}else{'.tar.gz'} # coverage: windows-only
     $archiveInfo=@($release.Files|Where-Object {$_.rid -eq $rid -and $_.name.EndsWith($extension)})
     if($archiveInfo.Count -ne 1){throw "No unique SDK archive for this PowerShell host RID: $rid"}
     $archiveInfo=$archiveInfo[0]
     if($archiveInfo.hash -notmatch '^[a-fA-F0-9]{128}$'){throw 'No valid published SDK SHA-512.'}
     $target=(Resolve-QuietWorkspacePath -WorkspaceRoot $root -RelativePath $Version)
-    $hostName=if($IsWindows){'dotnet.exe'}else{'dotnet'}
+    $hostName=if($IsWindows){'dotnet.exe'}else{'dotnet'} # coverage: windows-only
     $dotnet=[IO.Path]::Combine($target,$hostName)
     if($UpdateGlobalJson) {
         # Validate the entire batch before installation or any source modification.

@@ -1505,21 +1505,22 @@ Condition · <code>&#36;{{ always() &#38;&#38; !cancelled() &#38;&#38; inputs.sc
 
 Condition · <code>needs.script-selection.outputs.run&#95;tests == 'true'</code>
 
-Declared matrix · <code>{"os"&#58;&#91;"windows-2025","ubuntu-26.04"&#93;}</code>
+Declared matrix · <code>{"include"&#58;&#91;{"target"&#58;"win-x64","os"&#58;"windows-2025","container"&#58;"false","timeout"&#58;"60"},{"target"&#58;"linux-x64","os"&#58;"ubuntu-26.04","container"&#58;"false","timeout"&#58;"60"},{"target"&#58;"linux-musl-x64","os"&#58;"ubuntu-26.04","container"&#58;"true","timeout"&#58;"90"}&#93;}</code>
 
 | Order | Step | Action or script | Condition |
 | ---: | --- | --- | --- |
 | 1 |  | actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 |  |
 | 2 |  | actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 |  |
-| 3 |  | [./.github/actions/cache-nuget](#action-cache-nuget-2) | <code>&#36;{{ needs.script-selection.outputs.requires&#95;build == 'true' &#38;&#38; inputs.build&#95;artifact == '' }}</code> |
+| 3 |  | [./.github/actions/cache-nuget](#action-cache-nuget-2) | <code>&#36;{{ !matrix.container &#38;&#38; needs.script-selection.outputs.requires&#95;build == 'true' &#38;&#38; inputs.build&#95;artifact == '' }}</code> |
 | 4 |  | [./.github/actions/bootstrap](#action-bootstrap-0) |  |
 | 5 |  | [./.github/actions/cache-test-tools](#action-cache-test-tools-4) |  |
 | 6 | Initialize the checkout and the pinned test tools | [scripts/Initialize-TestTools.ps1](scripts/Initialize-TestTools.md) |  |
-| 7 | Build Core and Git for the entry points that run quiet git | [scripts/Initialize-Workspace.ps1](scripts/Initialize-Workspace.md) | <code>needs.script-selection.outputs.requires&#95;build == 'true'</code> |
-| 8 |  | [./.github/actions/load-ci-build](#action-load-ci-build-5) | <code>needs.script-selection.outputs.requires&#95;build == 'true' &#38;&#38; inputs.build&#95;artifact != ''</code> |
-| 9 | Build Core and Git for standalone script tests | [scripts/Build-Workspace.ps1](scripts/Build-Workspace.md) | <code>needs.script-selection.outputs.requires&#95;build == 'true' &#38;&#38; inputs.build&#95;artifact == ''</code> |
-| 10 | Run the selected script tests | [scripts/Invoke-ScriptsTests.ps1](scripts/Invoke-ScriptsTests.md) |  |
-| 11 |  | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 | <code>always() &#38;&#38; steps.script&#95;tests.outcome != '' &#38;&#38; steps.script&#95;tests.outcome != 'skipped'</code> |
+| 7 | Build Core and Git for the entry points that run quiet git | [scripts/Initialize-Workspace.ps1](scripts/Initialize-Workspace.md) | <code>&#36;{{ !matrix.container &#38;&#38; needs.script-selection.outputs.requires&#95;build == 'true' }}</code> |
+| 8 |  | [./.github/actions/load-ci-build](#action-load-ci-build-5) | <code>&#36;{{ !matrix.container &#38;&#38; needs.script-selection.outputs.requires&#95;build == 'true' &#38;&#38; inputs.build&#95;artifact != '' }}</code> |
+| 9 | Build Core and Git for standalone script tests | [scripts/Build-Workspace.ps1](scripts/Build-Workspace.md) | <code>&#36;{{ !matrix.container &#38;&#38; needs.script-selection.outputs.requires&#95;build == 'true' &#38;&#38; inputs.build&#95;artifact == '' }}</code> |
+| 10 | Run the selected script tests | [scripts/Invoke-ScriptsTests.ps1](scripts/Invoke-ScriptsTests.md) | <code>&#36;{{ !matrix.container }}</code> |
+| 11 | Run the selected script tests in the Alpine container | [scripts/Invoke-ContainerScriptsTests.ps1](scripts/Invoke-ContainerScriptsTests.md) | <code>&#36;{{ matrix.container }}</code> |
+| 12 |  | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 | <code>always() &#38;&#38; ((steps.script&#95;tests.outcome != '' &#38;&#38; steps.script&#95;tests.outcome != 'skipped') &#124;&#124; (steps.script&#95;tests&#95;container.outcome != '' &#38;&#38; steps.script&#95;tests&#95;container.outcome != 'skipped'))</code> |
 
 <a name="workflow-tooling-ci-yml-23-job-j7"></a>
 
@@ -1536,11 +1537,12 @@ Declared matrix · <code>{"batch"&#58;"&#36;{{ fromJson(needs.script-selection.o
 | 3 |  | [./.github/actions/bootstrap](#action-bootstrap-0) |  |
 | 4 |  | [./.github/actions/cache-test-tools](#action-cache-test-tools-4) |  |
 | 5 | Initialize the checkout and the pinned test tools | [scripts/Initialize-TestTools.ps1](scripts/Initialize-TestTools.md) |  |
-| 6 | Restore the batch's incremental mutation cache | actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 | <code>&#36;{{ !inputs.script&#95;mutation&#95;no&#95;input&#95;cache }}</code> |
-| 7 | Require the mutation score of every target of the batch | [scripts/Invoke-ScriptsMutation.ps1](scripts/Invoke-ScriptsMutation.md) |  |
-| 8 | Render script mutation results | [scripts/Export-CampaignReport.ps1](scripts/Export-CampaignReport.md) | <code>always() &#38;&#38; steps.script&#95;mutation.outcome != '' &#38;&#38; steps.script&#95;mutation.outcome != 'skipped'</code> |
-| 9 | Save the batch's incremental mutation cache | actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 | <code>always() &#38;&#38; steps.script&#95;mutation.outcome != '' &#38;&#38; steps.script&#95;mutation.outcome != 'skipped'</code> |
-| 10 |  | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 | <code>always() &#38;&#38; steps.script&#95;mutation.outcome != '' &#38;&#38; steps.script&#95;mutation.outcome != 'skipped'</code> |
+| 6 | Restore the pinned YAML parser that the workflow-map tests load | [scripts/Restore-CoreResources.ps1](scripts/Restore-CoreResources.md) |  |
+| 7 | Restore the batch's incremental mutation cache | actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 | <code>&#36;{{ !inputs.script&#95;mutation&#95;no&#95;input&#95;cache }}</code> |
+| 8 | Require the mutation score of every target of the batch | [scripts/Invoke-ScriptsMutation.ps1](scripts/Invoke-ScriptsMutation.md) |  |
+| 9 | Render script mutation results | [scripts/Export-CampaignReport.ps1](scripts/Export-CampaignReport.md) | <code>always() &#38;&#38; steps.script&#95;mutation.outcome != '' &#38;&#38; steps.script&#95;mutation.outcome != 'skipped'</code> |
+| 10 | Save the batch's incremental mutation cache | actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 | <code>always() &#38;&#38; steps.script&#95;mutation.outcome != '' &#38;&#38; steps.script&#95;mutation.outcome != 'skipped'</code> |
+| 11 |  | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 | <code>always() &#38;&#38; steps.script&#95;mutation.outcome != '' &#38;&#38; steps.script&#95;mutation.outcome != 'skipped'</code> |
 
 <a name="workflow-tooling-ci-yml-23-job-j8"></a>
 

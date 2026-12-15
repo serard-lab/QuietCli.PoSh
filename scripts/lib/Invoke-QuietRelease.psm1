@@ -84,7 +84,7 @@ function Invoke-QuietReleaseGit {
 }
 
 $repository=(Invoke-QuietReleaseGit @('rev-parse','--show-toplevel')).Value
-$comparison=if($IsWindows){[StringComparison]::OrdinalIgnoreCase}else{[StringComparison]::Ordinal}
+$comparison=if($IsWindows){[StringComparison]::OrdinalIgnoreCase}else{[StringComparison]::Ordinal} # coverage: windows-only
 if(!$WorkspaceRoot.Equals([IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($repository)),$comparison)){throw 'ReleaseFlowWorkspaceMustBeRepositoryRoot'}
 $options=@{WorkspaceRoot=$WorkspaceRoot;Merge=$Merge;PollSeconds=$PollSeconds;TimeoutMinutes=$TimeoutMinutes
     GitCommand={param($arguments) Invoke-QuietReleaseGit -Arguments $arguments}

@@ -15,7 +15,7 @@ function Format-QuietWorkflowMapLink {
     param([string]$Directory,[string]$Target)
 
     $relative = [IO.Path]::GetRelativePath($Directory,$Target)
-    if ([IO.Path]::IsPathRooted($relative)) { return ([uri]::new($Target)).AbsoluteUri }
+    if ([IO.Path]::IsPathRooted($relative)) { return ([uri]::new($Target)).AbsoluteUri } # coverage: windows-only
     ($relative.Replace('\','/').Split('/') | ForEach-Object { [uri]::EscapeDataString($_) }) -join '/'
 }
 

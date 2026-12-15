@@ -122,7 +122,7 @@ foreach($manifestFile in $manifests){
 # Phase two copies only validated entries and rechecks hashes against replacement races.
 $ExtractionDirectory=[IO.Path]::GetFullPath($ExtractionDirectory)
 $ownedDirectory=$ExtractionDirectory+'.verify-'+[guid]::NewGuid().ToString('N')
-if($IsWindows){[void][IO.Directory]::CreateDirectory($ownedDirectory)}else{[void][IO.Directory]::CreateDirectory($ownedDirectory,([IO.UnixFileMode]::UserRead -bor [IO.UnixFileMode]::UserWrite -bor [IO.UnixFileMode]::UserExecute))}
+if($IsWindows){[void][IO.Directory]::CreateDirectory($ownedDirectory)}else{[void][IO.Directory]::CreateDirectory($ownedDirectory,([IO.UnixFileMode]::UserRead -bor [IO.UnixFileMode]::UserWrite -bor [IO.UnixFileMode]::UserExecute))} # coverage: windows-only
 try{[IO.Directory]::Move($ownedDirectory,$ExtractionDirectory)}catch{[IO.Directory]::Delete($ownedDirectory);throw}
 foreach($plan in $plans){
     $zip=[IO.Compression.ZipFile]::OpenRead($plan.Archive)

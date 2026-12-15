@@ -533,3 +533,21 @@ Describe 'Resolve-DotNetContainerRuntime' {
         $resolved|Should -BeExactly ('docker|True|'+$script:checkout)
     }
 }
+
+Describe 'Expand-DotNetSdkArchive' {
+    It 'extracts a <Kind> archive into the staging directory on every platform' -ForEach @(@{Kind='zip'},@{Kind='tar.gz'}) {
+        $name=[guid]::NewGuid().ToString('N')
+        $source=[IO.Path]::Combine($TestDrive,'sdk-source-'+$name)
+        $null=New-QuietTestFile ([IO.Path]::Combine($source,'host','fxr.txt')) 'resolver'
+        $archive=[IO.Path]::Combine($TestDrive,'sdk-'+$name+'.'+$Kind)
+        if($Kind -ceq 'zip'){[IO.Compression.ZipFile]::CreateFromDirectory($source,$archive)}
+        else{
+            $file=[IO.File]::Create($archive);$gzip=[IO.Compression.GZipStream]::new($file,[IO.Compression.CompressionMode]::Compress)
+            try{[Formats.Tar.TarFile]::CreateFromDirectory($source,$gzip,$false)}finally{$gzip.Dispose();$file.Dispose()}
+        }
+        $destination=[IO.Path]::Combine($TestDrive,'sdk-staging-'+$name)
+        [void][IO.Directory]::CreateDirectory($destination)
+        & $script:provisioning {param($Archive,$Destination) Expand-DotNetSdkArchive -Archive $Archive -Destination $Destination} $archive $destination
+        [IO.File]::ReadAllText([IO.Path]::Combine($destination,'host','fxr.txt'))|Should -BeExactly 'resolver'
+    }
+}

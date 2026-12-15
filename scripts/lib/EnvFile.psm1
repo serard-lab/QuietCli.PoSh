@@ -52,14 +52,14 @@ function Publish-QuietEnvFile {
     #>
     param([Parameter(Mandatory)][string]$Temporary,[Parameter(Mandatory)][string]$Path)
     # Ten attempts at most: the last failure, or any other one, is raised from the catch below.
-    for($attempt=0;$attempt -le 9;$attempt++){
+    for($attempt=0;$attempt -le 9;$attempt++){ # coverage: windows-only
         try{
             if([IO.File]::Exists($Path)){[IO.File]::Replace($Temporary,$Path,[NullString]::Value)}else{[IO.File]::Move($Temporary,$Path)}
             return
         }catch{
             $code=$_.Exception.GetBaseException().HResult -band 65535
             if(!$IsWindows -or $attempt -ge 9 -or $code -notin @(5,32,33,1175)){throw}
-            Wait-QuietEnvPublishRetry
+            Wait-QuietEnvPublishRetry # coverage: windows-only
         }
     }
 }

@@ -276,7 +276,8 @@ Describe 'ConvertTo-QuietScriptsCoverageCommands' {
         $scripts = [IO.Path]::Combine($TestDrive, 'scripts')
         $command = { param([string]$Name, [int]$Line) [pscustomobject]@{ File = [IO.Path]::Combine($scripts, 'lib', $Name); StartLine = $Line; StartColumn = 5; EndLine = $Line + 1; EndColumn = 9 } }
         $result = [pscustomobject]@{ CodeCoverage = [pscustomobject]@{ CommandsExecuted = @((& $command 'A.psm1' 3), $null, (& $command 'B.psm1' 7)); CommandsMissed = @((& $command 'A.psm1' 12)) } }
-        $commands = ConvertTo-QuietScriptsCoverageCommands -Result $result -ScriptsRoot $scripts
+        # On Windows no source is read, so these libraries need not exist.
+        $commands = Invoke-QuietTestAsPlatform -Module $library -Platform Windows -ScriptBlock { ConvertTo-QuietScriptsCoverageCommands -Result $result -ScriptsRoot $scripts }
         ($commands.Keys -join ',') | Should -BeExactly 'Executed,Missed'
         $commands.Executed | Should -BeExactly @(([IO.Path]::Combine('lib', 'A.psm1') + ':3:5:4:9'), ([IO.Path]::Combine('lib', 'B.psm1') + ':7:5:8:9'))
         $commands.Missed | Should -BeExactly @(([IO.Path]::Combine('lib', 'A.psm1') + ':12:5:13:9'))
@@ -290,6 +291,51 @@ Describe 'ConvertTo-QuietScriptsCoverageCommands' {
         $commands = ConvertTo-QuietScriptsCoverageCommands -Result $Result -ScriptsRoot $TestDrive
         $commands.Executed.Count, $commands.Missed.Count | Should -Be @(0, 0)
         , $commands.Executed | Should -BeOfType ([string[]])
+    }
+
+    It 'leaves out the commands of lines marked Windows-only outside Windows only' {
+        $scripts = [IO.Path]::Combine($TestDrive, 'marked')
+        $file = New-QuietTestFile ([IO.Path]::Combine($scripts, 'lib', 'M.psm1')) "a`nb # coverage: windows-only`nc`n"
+        $command = { param([int]$Line) [pscustomobject]@{ File = $file; StartLine = $Line; StartColumn = 1; EndLine = $Line; EndColumn = 2 } }
+        $result = [pscustomobject]@{ CodeCoverage = [pscustomobject]@{ CommandsExecuted = @((& $command 1), (& $command 2)); CommandsMissed = @((& $command 2), (& $command 3)) } }
+        $name = [IO.Path]::Combine('lib', 'M.psm1')
+        $linux = Invoke-QuietTestAsPlatform -Module $library -Platform Linux -ScriptBlock { ConvertTo-QuietScriptsCoverageCommands -Result $result -ScriptsRoot $scripts }
+        $linux.Executed | Should -BeExactly @($name + ':1:1:1:2')
+        $linux.Missed | Should -BeExactly @($name + ':3:1:3:2')
+        $windows = Invoke-QuietTestAsPlatform -Module $library -Platform Windows -ScriptBlock { ConvertTo-QuietScriptsCoverageCommands -Result $result -ScriptsRoot $scripts }
+        $windows.Executed | Should -BeExactly @(($name + ':1:1:1:2'), ($name + ':2:1:2:2'))
+        $windows.Missed | Should -BeExactly @(($name + ':2:1:2:2'), ($name + ':3:1:3:2'))
+    }
+}
+
+Describe 'Get-QuietScriptsCoverageExclusions' {
+    BeforeAll {
+        $script:source = { param([string]$Text) New-QuietTestFile ([IO.Path]::Combine($TestDrive, 'exclusions', [guid]::NewGuid().ToString('N') + '.psm1')) $Text }
+    }
+
+    It 'lists marked lines and regions, both ends included, and ignores markers outside comments' {
+        $text = @(
+            '# coverage: windows-only begin', 'a', '# coverage: windows-only end', 'b'
+            'c #  coverage:  windows-only  ', "'d # coverage: windows-only'", '<# coverage: windows-only #>', 'e # coverage: windows-only later'
+        ) -join "`n"
+        $lines = Get-QuietScriptsCoverageExclusions -Path (& $script:source $text)
+        , $lines | Should -BeOfType ([int[]])
+        $lines | Should -Be @(1, 2, 3, 5)
+    }
+
+    It 'lists no line for a library without marker' {
+        $lines = Get-QuietScriptsCoverageExclusions -Path (& $script:source "a`nb # coverage`n")
+        , $lines | Should -BeOfType ([int[]])
+        $lines.Count | Should -Be 0
+    }
+
+    It 'refuses <Case> and names its line' -ForEach @(
+        @{ Case = 'an end without a begin'; Text = "a`n# coverage: windows-only end"; Line = 2 }
+        @{ Case = 'a begin inside an open region'; Text = "# coverage: windows-only begin`n# coverage: windows-only begin`n# coverage: windows-only end"; Line = 2 }
+        @{ Case = 'a region left open'; Text = "a`n# coverage: windows-only begin`nb"; Line = 2 }
+    ) {
+        $path = & $script:source $Text
+        { Get-QuietScriptsCoverageExclusions -Path $path } | Should -Throw -ExpectedMessage ('ScriptsTestCoverageMarkerInvalid: ' + $path + ':' + $Line)
     }
 }
 
@@ -496,6 +542,18 @@ Describe 'ConvertTo-QuietScriptsTestReport' {
         (ConvertTo-QuietScriptsTestReport -Result $covered -Plan $plan -CoverageTarget 79).State|Should -BeExactly 'Success'
         $missing=ConvertTo-QuietScriptsTestReport -Result (& $result 1 0 0) -Plan $plan -CoverageTarget 10
         $missing.Incomplete|Should -BeTrue
+    }
+    It 'computes the percentage from the command lists when given (<Case>)' -ForEach @(
+        @{Case='3 of 4';Executed=@('a:1','a:2','b:3');Missed=@('b:4');Shown=75;Met=$false;Incomplete=$false}
+        @{Case='every command, absent entries ignored';Executed=@('a:1',$null,'');Missed=$null;Shown=100;Met=$true;Incomplete=$false}
+        @{Case='no command';Executed=@();Missed=@();Shown=$null;Met=$false;Incomplete=$true}
+    ) {
+        # Pester's own percentage is ignored once the lists are given.
+        $value=& $result 1 0 0;$value|Add-Member CodeCoverage ([pscustomobject]@{CoveragePercent=100})
+        $report=ConvertTo-QuietScriptsTestReport -Result $value -Plan $plan -CoverageTarget 80 -CoverageCommands ([ordered]@{Executed=$Executed;Missed=$Missed})
+        $report.Coverage.Percent|Should -Be $Shown
+        $report.Coverage.Met|Should -Be $Met
+        $report.Incomplete|Should -Be $Incomplete
     }
     It 'never throws and keeps Passed + Failed + Skipped = Total on fuzzed results' {
         $null=Invoke-QuietProperty -Name 'report invariant' -Seed $seed -Count 500 -Generator {param($random)

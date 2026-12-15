@@ -115,13 +115,13 @@ param(
     $null = $ProfilerModulePath
     $null = $RunTimeoutSeconds
 # The platform default is set here rather than in param(), where coverage cannot observe it.
-if (!$PSBoundParameters.ContainsKey('ChildCommand')) { $ChildCommand = if ($IsWindows) { @([IO.Path]::Combine([Environment]::SystemDirectory, 'cmd.exe'), '/d', '/c', 'exit', '0') } else { @('true') } }
+if (!$PSBoundParameters.ContainsKey('ChildCommand')) { $ChildCommand = if ($IsWindows) { @([IO.Path]::Combine([Environment]::SystemDirectory, 'cmd.exe'), '/d', '/c', 'exit', '0') } else { @('true') } } # coverage: windows-only
 if(!$PSCmdlet.ShouldProcess(([IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot,'../Measure-ColdStart.ps1'))),'Execute automation: Measure-ColdStart')){return}
 $ErrorActionPreference = 'Stop'
 foreach ($module in 'RunFormat', 'RunStatistics', 'RunProfiler', 'RunEncoding', 'RunColdStart') { Import-Module ([IO.Path]::Combine(([IO.Path]::GetDirectoryName($PSScriptRoot)),"lib/$module.psm1")) -DisableNameChecking -ErrorAction Stop }
 $logger = New-RunLogger -Level $LogLevel -Component 'coldstart' -LogPath $LogPath
 $clock = [Diagnostics.Stopwatch]::StartNew()
-$powerShell = [IO.Path]::Combine($PSHOME, $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' }))
+$powerShell = [IO.Path]::Combine($PSHOME, $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' })) # coverage: windows-only
 
 function Get-WorkerScript {
     <#

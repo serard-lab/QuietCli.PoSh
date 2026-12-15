@@ -43,10 +43,10 @@ Describe 'Test-QuietScriptLayout' {
         $message|Should -BeExactly 'ScriptLayoutInvalid: scripts/bad.ps1: expected Verb-Noun; scripts/bad.ps1: use System.IO.Path instead of Join-Path; scripts/Nested/Tools.psm1: modules belong in scripts/lib/'
     }
 
-    It 'rejects a directory link inside scripts' -Skip:(!$IsWindows) {
+    It 'rejects a directory link inside scripts' {
         $target=[IO.Path]::Combine($TestDrive,'target-'+[guid]::NewGuid().ToString('N'))
         [void][IO.Directory]::CreateDirectory($target)
-        $null=New-Item -ItemType Junction -Path ([IO.Path]::Combine($root,'scripts','linked')) -Target $target
+        $null=New-Item -ItemType $(if($IsWindows){'Junction'}else{'SymbolicLink'}) -Path ([IO.Path]::Combine($root,'scripts','linked')) -Target $target
         {Test-QuietScriptLayout -WorkspaceRoot $root}|Should -Throw -ExpectedMessage '*scripts/linked: links are not allowed*'
     }
 

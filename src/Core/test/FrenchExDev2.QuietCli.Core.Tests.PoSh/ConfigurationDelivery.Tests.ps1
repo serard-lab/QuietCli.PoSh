@@ -16,7 +16,8 @@ function Invoke-QuietConfigurationDeliveryTests {
     Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/TestConfiguration.psm1')) -DisableNameChecking -ErrorAction Stop
     $core=Get-Module FrenchExDev2.QuietCli.Core.PoSh
     $cases=[Collections.Generic.List[object]]::new();$passed=0;$failed=0
-    $directory=[IO.Path]::Combine($RunDirectory,'configuration-delivery');[void][IO.Directory]::CreateDirectory($directory)
+    # GetFullPath: a CI run directory such as 'D:\a\repo/artifacts/ci' mixes separators, and the engine reports native ones.
+    $directory=[IO.Path]::GetFullPath([IO.Path]::Combine($RunDirectory,'configuration-delivery'));[void][IO.Directory]::CreateDirectory($directory)
     $fixture=[IO.Path]::Combine($PSScriptRoot,'lib/fixture/QuietCli.Fixture.dll')
     $dotnet=(Get-Command dotnet -CommandType Application|Select-Object -First 1).Source
     $snapshot=Get-QuietTestConfiguration

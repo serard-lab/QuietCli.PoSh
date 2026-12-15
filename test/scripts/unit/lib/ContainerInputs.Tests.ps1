@@ -30,7 +30,8 @@ Describe 'Copy-QuietContainerInputs' {
             foreach ($file in @(
                 'scripts/Build.ps1', 'scripts/lib/Lib.psm1', 'scripts/obj/Stale.txt', 'scripts/bin/Out.dll',
                 'build/tool.lock.json', 'docs/README.md', 'docs/artifacts/report.txt', '.github/workflows/ci.yml',
-                'src/Core/src/Module/Module.psm1', 'src/Core/src/Module/.git/HEAD', 'src/Core/scripts/Group.ps1',
+                # Private holds no restore assets on every platform; .git is hidden from directory listings off Windows.
+                'src/Core/src/Module/Module.psm1', 'src/Core/src/Module/.git/HEAD', 'src/Core/src/Module/Private/Helper.ps1', 'src/Core/scripts/Group.ps1',
                 'README.md', 'global.json', 'Directory.Packages.props', 'LICENSE', 'notes.txt', '.env.example',
                 'src/Core/Core.slnx', 'src/Core/Directory.Build.targets', 'src/Core/nuget.config', 'src/Core/other.json',
                 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/native/pty.c',

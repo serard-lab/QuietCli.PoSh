@@ -23,7 +23,7 @@ BeforeAll {
         Single = New-WatchRun 'single' ([ordered]@{
                 Project = 'FrenchExDev2.QuietCli.Core.Tests.PoSh'; Task = 'Tests Core'; Workspace = 'C:/ws'; ProjectDirectory = 'C:/ws/core'
                 Platform = 'win-x64'; State = 'Running'; StartedUtc = $started; FinishedUtc = $finished; ProcessId = 4242
-                Passed = 3; Failed = $null; Case = 'case-one'; Error = "`e[31mred`e[0m"
+                Passed = 3; Failed = $null; Expected = 40; ExpectedPartial = $true; Case = 'case-one'; Error = "`e[31mred`e[0m"
             }) (((1..10) | ForEach-Object { "out-$_" }) -join "`n") "err-1`nerr-2`npartial"
         Runs = New-WatchRun 'runs' ([ordered]@{
                 Project = 'P'; Task = 'T'; Workspace = 'W'; ProjectDirectory = 'D'; Platform = 'linux'; State = 'Success'
@@ -37,6 +37,11 @@ BeforeAll {
                 Project = 'P'; Task = 'T'; Workspace = 'W'; ProjectDirectory = 'D'; Platform = 'linux-musl-x64'; State = 'Failed'
                 StartedUtc = $started; FinishedUtc = $finished; ContainerId = 'c0ffee'; ProcessId = 1; Passed = $null; Failed = 2
                 Case = ('x' * 200); Runs = @()
+            })
+        Mutation = New-WatchRun 'mutation' ([ordered]@{
+                Project = 'P'; Task = 'T'; Workspace = 'W'; ProjectDirectory = 'D'; Platform = 'win-x64'; State = 'Running'
+                StartedUtc = $started; FinishedUtc = $finished; ProcessId = 516; Passed = 12; Failed = 1; Expected = 40; ExpectedPartial = $false; Case = 'Sign 13/40'
+                Counters = [ordered]@{ Killed = 11; Survived = 1; Timeout = 1; Cached = 3 }
             })
         Wide = New-WatchRun 'wide' ([ordered]@{
                 Project = 'P'; Task = 'T'; Workspace = ('漢' * 60); ProjectDirectory = ('e' + [char]0x301) * 3; Platform = 'p'; State = 'Running'
@@ -72,9 +77,9 @@ foreach ($directory in $Directories.Split('|')) {
     function Get-Frame([string]$Name) { @($frames[$Name] | Where-Object { $_ -ne '' }) }
     # A line longer than the frame (a deep TestDrive path) is clipped to one column less, followed by an ellipsis.
     function Format-Padded([string]$Text, [int]$Width = 110) { if ($Text.Length -gt $Width) { $Text.Substring(0, $Width - 1) + '…' } else { $Text + (' ' * ($Width - $Text.Length)) } }
-    function Format-Row([string[]]$Cells, [switch]$Data) {
-        $widths = @(50, 12, 10, 12, 8, 8)
-        $formatted = for ($i = 0; $i -lt 6; $i++) { if ($Data -and $i -ge 2) { $Cells[$i].PadLeft($widths[$i]) } else { $Cells[$i].PadRight($widths[$i]) } }
+    function Format-Row([string[]]$Cells, [switch]$Data, [int[]]$Widths = @(41, 12, 10, 12, 8, 8, 9)) {
+        $widths = $Widths
+        $formatted = for ($i = 0; $i -lt $widths.Count; $i++) { if ($Data -and $i -ge 2) { $Cells[$i].PadLeft($widths[$i]) } else { $Cells[$i].PadRight($widths[$i]) } }
         Format-Padded ('|' + ($formatted -join '|') + '|')
     }
 }
@@ -82,7 +87,7 @@ foreach ($directory in $Directories.Split('|')) {
 Describe 'Invoke-QuietScriptWatchTests' {
     It 'renders every scenario without error' {
         $driverError | Should -BeNullOrEmpty
-        $frames.Keys | Sort-Object | Should -BeExactly @('container', 'end', 'malformed', 'missing', 'runs', 'single', 'wide')
+        $frames.Keys | Sort-Object | Should -BeExactly @('container', 'end', 'malformed', 'missing', 'mutation', 'runs', 'single', 'wide')
     }
 
     It 'renders nothing until a readable status exists' {
@@ -92,14 +97,14 @@ Describe 'Invoke-QuietScriptWatchTests' {
 
     It 'renders a single run with its identity, counts, error and report activity' {
         $frame = Get-Frame 'single'
-        $border = '─' * 50 + '┬' + '─' * 12 + '┬' + '─' * 10 + '┬' + '─' * 12 + '┬' + '─' * 8 + '┬' + '─' * 8
+        $border = '─' * 41 + '┬' + '─' * 12 + '┬' + '─' * 10 + '┬' + '─' * 12 + '┬' + '─' * 8 + '┬' + '─' * 8 + '┬' + '─' * 9
         $frame[0..10] | Should -BeExactly @(
             Format-Padded 'Projet : FrenchExDev2.QuietCli.Core.Tests.PoSh | Tâche : Tests Core'
             Format-Padded 'C:/ws'
             Format-Padded 'C:/ws/core'
             Format-Padded ('┌' + $border + '┐')
-            Format-Row @('Platform', 'State', 'Duration', 'Process', 'Passed', 'Failed')
-            Format-Row @('win-x64', 'Running', '1m5s', '4242', '3', '-') -Data
+            Format-Row @('Platform', 'State', 'Duration', 'Process', 'Passed', 'Failed', 'Total')
+            Format-Row @('win-x64', 'Running', '1m5s', '4242', '3', '-', '40+') -Data
             Format-Padded ('└' + $border.Replace('┬', '┴') + '┘')
             Format-Padded 'case-one'
             Format-Padded "Rapport : $($dirs.Single)"
@@ -119,13 +124,25 @@ Describe 'Invoke-QuietScriptWatchTests' {
         )
     }
 
+    It 'shows the counters a status names in place of Passed and Failed' {
+        $frame = Get-Frame 'mutation'
+        $widths = @(19, 12, 10, 12, 9, 9, 9, 9, 9)
+        $frame[3..6] | Should -BeExactly @(
+            Format-Padded ('┌' + (($widths | ForEach-Object { '─' * $_ }) -join '┬') + '┐')
+            Format-Row @('Platform', 'State', 'Duration', 'Process', 'Killed', 'Survived', 'Timeout', 'Cached', 'Total') -Widths $widths
+            Format-Row @('win-x64', 'Running', '1m5s', '516', '11', '1', '1', '3', '40') -Data -Widths $widths
+            Format-Padded ('└' + (($widths | ForEach-Object { '─' * $_ }) -join '┴') + '┘')
+        )
+        $frame[7] | Should -BeExactly (Format-Padded 'Sign 13/40')
+    }
+
     It 'lists the jobs of a multi-run status' {
         $frame = Get-Frame 'runs'
         $frame[4..7] | Should -BeExactly @(
-            Format-Row @('Platform', 'State', 'Duration', 'Job', 'Passed', 'Failed')
-            Format-Row @('linux-x64', 'Success', '1m5s', 'job-1', '-', '-') -Data
-            Format-Row @('linux-arm64', 'Pending', '-', 'job-2', '-', '-') -Data
-            Format-Padded ('└' + ('─' * 50) + '┴' + ('─' * 12) + '┴' + ('─' * 10) + '┴' + ('─' * 12) + '┴' + ('─' * 8) + '┴' + ('─' * 8) + '┘')
+            Format-Row @('Platform', 'State', 'Duration', 'Job', 'Passed', 'Failed', 'Total')
+            Format-Row @('linux-x64', 'Success', '1m5s', 'job-1', '-', '-', '-') -Data
+            Format-Row @('linux-arm64', 'Pending', '-', 'job-2', '-', '-', '-') -Data
+            Format-Padded ('└' + ('─' * 41) + '┴' + ('─' * 12) + '┴' + ('─' * 10) + '┴' + ('─' * 12) + '┴' + ('─' * 8) + '┴' + ('─' * 8) + '┴' + ('─' * 9) + '┘')
         )
         $frame[10] | Should -BeExactly (Format-Padded 'Report activity | bytes=0 | lines=0 (not test counts)')
         $frame.Count | Should -Be 11
@@ -133,7 +150,7 @@ Describe 'Invoke-QuietScriptWatchTests' {
 
     It 'identifies a container run and clips an overlong case' {
         $frame = Get-Frame 'container'
-        $frame[5] | Should -BeExactly (Format-Row @('linux-musl-x64', 'Failed', '1m5s', 'c0ffee', '-', '2') -Data)
+        $frame[5] | Should -BeExactly (Format-Row @('linux-musl-x64', 'Failed', '1m5s', 'c0ffee', '-', '2', '-') -Data)
         $frame[7] | Should -BeExactly (('x' * 109) + '…')
     }
 
@@ -173,7 +190,7 @@ Describe 'Invoke-QuietScriptWatchTests in process' {
         $directory = New-WatchRun ('interactive-' + [guid]::NewGuid().ToString('N')) ([ordered]@{
                 Project = 'FrenchExDev2.QuietCli.Core.Tests.PoSh'; Task = 'Tests Core'; Workspace = 'W'; ProjectDirectory = 'D'; Platform = 'win-x64'; State = 'Running'
                 StartedUtc = $started; FinishedUtc = $null; ProcessId = 9; Passed = 3; Failed = 0; Case = 'case'
-            }) 'one line'
+            }) ('[a][' + [char]0x2713 + "][t]`n[b][" + [char]0x2717 + '][u]')
         $script:interactiveRun = $directory
         $script:cursor = [Collections.Generic.List[bool]]::new()
         $script:drawn = [Collections.Generic.List[object]]::new()
@@ -198,7 +215,10 @@ Describe 'Invoke-QuietScriptWatchTests in process' {
         $script:drawn[0].Width, $script:drawn[0].Height | Should -Be @(60, 12)
         $script:drawn[0].Lines[0] | Should -BeExactly 'P:Core.Tests | T:Tests'.PadRight(60)
         $script:drawn[0].Lines[3] | Should -Match '^win-x64 \| Running \| .* \| PID 9 +$'
-        $script:drawn[0].Lines[4] | Should -BeExactly 'Passed 3 | Failed 0'.PadRight(60)
+        $script:drawn[0].Lines[4] | Should -BeExactly 'Passed 3 | Failed 0 | Total -'.PadRight(60)
+        $escape = [string][char]27
+        $script:drawn[0].Lines | Should -Contain ('[a][' + $escape + '[32m' + [char]0x2713 + $escape + '[0m][t]' + ' ' * 51) -Because 'a terminal shows the mark in color, padded by its display width'
+        $script:drawn[0].Lines | Should -Contain ('[b][' + $escape + '[31m' + [char]0x2717 + $escape + '[0m][u]' + ' ' * 51) -Because 'the pending line too'
         $script:drawn[1].Lines[3] | Should -Match '^win-x64 \| Success '
         $script:cursor | Should -Be @($false, $true)
     }

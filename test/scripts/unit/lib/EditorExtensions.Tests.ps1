@@ -376,6 +376,16 @@ Describe 'Resolve-DevelopmentEditorCli' {
         $cli.Windows|Should -BeFalse
     }
 
+    It 'discovers the Linux <Channel> CLI when no path is given' -Skip:$IsWindows -ForEach @(@{Channel='Stable';Insiders=$false},@{Channel='Insiders';Insiders=$true}) {
+        $script:foundEditor=New-QuietTestFile ([IO.Path]::Combine($base,'code')) ''
+        $script:insidersWanted=$Insiders
+        Mock Find-DevelopmentEditor -ModuleName EditorExtensions {$script:foundEditor} -ParameterFilter {[bool]$Insiders -eq $script:insidersWanted -and !$Windows}
+        $cli=Resolve-DevelopmentEditorCli -Insiders:$Insiders
+        $cli.FilePath|Should -BeExactly $script:foundEditor
+        $cli.Channel|Should -BeExactly $Channel
+        Should -Invoke Find-DevelopmentEditor -ModuleName EditorExtensions -Exactly 1
+    }
+
     Context 'on Windows' -Skip:(!$IsWindows) {
         It 'uses the CLI script beside the native executable' {
             $editor=New-QuietTestFile ([IO.Path]::Combine($base,'Code.exe')) ''

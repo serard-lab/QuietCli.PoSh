@@ -85,7 +85,7 @@ Solid, carefully-written infrastructure that the whole folder depends on, now fu
 
 ## Live administrative reporting
 
-Invoke-WorkspaceNative prints operation progress and a terminal outcome/line summary. Wait-WorkspaceWorker streams bounded tails of the owned stdout/stderr logs through ReportStreaming.ps1, with an elapsed/observed-line heartbeat and the saved terminal state. No objective announcement is printed when this library is loaded. Diagnostic activity is distinct from test counters and never enables product event collection.
+Invoke-WorkspaceNative prints operation progress and a terminal outcome/line summary. Wait-WorkspaceWorker streams bounded tails of the owned stdout/stderr logs through ReportStreaming.ps1, colors their test marks when it writes to a terminal (`Test-QuietWorkspaceColorOutput`), with an elapsed/observed-line heartbeat and the saved terminal state. No objective announcement is printed when this library is loaded. Diagnostic activity is distinct from test counters and never enables product event collection.
 
 ## Explicit local cancellation
 

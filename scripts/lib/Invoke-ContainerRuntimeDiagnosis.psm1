@@ -71,13 +71,13 @@ if(!$Worker){
     if(Test-Path -LiteralPath $RunDirectory){throw 'RuntimeDiagnosisRunExists'}
     [void][IO.Directory]::CreateDirectory($RunDirectory)
     Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'request.json')) @{Image=$Image;ExpectedRuntimeIdentifier=$ExpectedRuntimeIdentifier;RuntimeRoots=$RuntimeRoots;ExpectedRuntimeMajor=$ExpectedRuntimeMajor}
-    $runner=[IO.Path]::Combine($PSHOME,$(if($IsWindows){'pwsh.exe'}else{'pwsh'}))
+    $runner=[IO.Path]::Combine($PSHOME,$(if($IsWindows){'pwsh.exe'}else{'pwsh'})) # coverage: windows-only
     $arguments=@('-NoProfile','-File',(ConvertTo-CiArgument ([IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot,'../Invoke-ContainerRuntimeDiagnosis.ps1')))),'-WorkspaceRoot',(ConvertTo-CiArgument $WorkspaceRoot),'-RunDirectory',(ConvertTo-CiArgument $RunDirectory),'-Image',(ConvertTo-CiArgument $Image),'-ExpectedRuntimeIdentifier',$ExpectedRuntimeIdentifier,'-Worker')
     $options=@{FilePath=$runner;ArgumentList=$arguments;PassThru=$true;RedirectStandardOutput=([IO.Path]::Combine($RunDirectory,'worker.stdout.log'));RedirectStandardError=([IO.Path]::Combine($RunDirectory,'worker.stderr.log'))}
-    if($IsWindows){$options.WindowStyle='Hidden'}
+    if($IsWindows){$options.WindowStyle='Hidden'} # coverage: windows-only
     $process=Start-Process @options
     $monitor=$null
-    if(!$Headless){$opened=Start-QuietDiagnosisMonitor $runner ([IO.Path]::GetDirectoryName($PSScriptRoot)) $RunDirectory;$monitor=$opened.Process;$opened.Command}
+    if(!$Headless){$opened=Start-QuietDiagnosisMonitor $runner ([IO.Path]::GetDirectoryName($PSScriptRoot)) $RunDirectory;$monitor=$opened.Process;$opened.Command} # coverage: windows-only
     $summary=Wait-WorkspaceWorker -Worker $process -Monitor $monitor -Runner $runner -RunDirectory $RunDirectory -WorkspaceRoot $WorkspaceRoot -TimeoutSeconds 600
     [pscustomobject]@{State=$summary.State.State;Decision=$summary.Diagnosis.Decision;RunDirectory=$RunDirectory;Cleanup=$summary.State.Cleanup}
     if($summary.State.State -ne 'Success'){throw "Runtime diagnosis incomplete: $RunDirectory"};return

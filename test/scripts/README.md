@@ -19,7 +19,7 @@ Without `-Coverage`, a run starts one `pwsh` worker per test file, up to one per
 | `unit/quality/` | Repository-wide rules run as tests, such as the export inventory ratchet (`Inventory.Tests.ps1`). |
 | `integration/` | Real entry points run in a child `pwsh` (`Invoke-QuietTestScript`) against fixture workspaces in `$TestDrive`, plus workflow contracts. |
 | `support/` | Shared helpers, no business logic: `TestWorkspace` (paths, library import, fixture files, child processes), `Generators` (seeded generators), `Property` (property runner), `CiFixtures` (fixture catalogues and plans for the CI libraries). |
-| `coverage.targets.psd1` | Libraries measured by `-Coverage`, with the minimum line coverage `Threshold` (raise it, never lower it). |
+| `coverage.targets.psd1` | Libraries measured by `-Coverage`, with the minimum line coverage `Threshold` (raise it, never lower it). Outside Windows, lines marked [Windows-only](../../docs/scripts/lib/ScriptsTests.md#windows-only-lines) are left out. |
 | `mutation.targets.psd1` | Targets of [Invoke-ScriptsMutation.ps1](../../docs/scripts/Invoke-ScriptsMutation.md): library, functions, unit test files and minimum score `Break` (raise it, never lower it). |
 | `coverage.inventory.json` | Shrink-only list of legacy `scripts/lib` exports that no test names yet. The blocking [ScriptsInventory check](../../docs/scripts/Test-ScriptsInventory.md) fails on any new untested export. After you add a test, run `./scripts/Test-ScriptsInventory.ps1 -UpdateBaseline` to prune the entry. |
 | `ScriptAnalyzerSettings.psd1`, `analyzer/`, `ScriptAnalyzer.baseline.json` | Settings, repository rules and shrink-only baseline of the blocking [ScriptAnalyzer check](../../docs/scripts/Test-ScriptAnalysis.md). |
@@ -62,7 +62,7 @@ Outcomes are cached in `.cache/script-mutation`. A mutant's key covers the engin
 
 Two rules keep the cache sound:
 - **Import by literal file name.** The closure scan follows quoted `<name>.psm1`/`<name>.ps1` literals and `Import-QuietTestLibrary <name>`. A library name built at run time is not seen.
-- **Declare repository reads in `Inputs`.** A unit test that reads a file outside `scripts/` and `test/scripts/` (the companion catalogue, a lock file, a workflow) must name it in its target's `Inputs` globs. Otherwise an edit of that file would reuse stale outcomes. Prefer a `$TestDrive` fixture when the test does not need the real file.
+- **Declare repository reads in `Inputs`.** A unit test that reads a file outside `scripts/` and `test/scripts/` (the companion catalogue, a lock file, a workflow) must name it in its target's `Inputs` globs. Otherwise an edit of that file would reuse stale outcomes. The campaign also copies each declared file outside `scripts/` into every slot, at the same repository path, so a library that finds a repository file from its own location (the pinned YAML parser of the workflow map) finds it in the slot too. Prefer a `$TestDrive` fixture when the test does not need the real file.
 
 Over-inclusion only costs reuse, so a broad glob is safer than a missing one. Keep globs away from ignored build outputs such as `obj/`, which make the fingerprint unstable.
 

@@ -187,7 +187,7 @@ function Invoke-QuietReleaseFlow {
     $phaseNames=Get-QuietReleaseFlowPhaseNames
     if($PSCmdlet.ParameterSetName -ceq 'Resume'){
         $state=Read-QuietReleaseFlowState -Path ([IO.Path]::GetFullPath($Resume,$PWD.Path))
-        $comparison=if($IsWindows){[StringComparison]::OrdinalIgnoreCase}else{[StringComparison]::Ordinal}
+        $comparison=if($IsWindows){[StringComparison]::OrdinalIgnoreCase}else{[StringComparison]::Ordinal} # coverage: windows-only
         if(![string]::Equals([string]$state.WorkspaceRoot,$WorkspaceRoot,$comparison)){throw 'ReleaseResumeWorkspaceMismatch'}
         if($state.Completed){throw ('ReleaseResumeAlreadyCompleted: '+$state.Receipt)}
         if($Merge){$state.Request.Merge=$true}

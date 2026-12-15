@@ -96,12 +96,12 @@ function Invoke-QuietScriptAnalysisProcess {
     [void][IO.Directory]::CreateDirectory($run)
     $requestPath=[IO.Path]::Combine($run,'request.json')
     Write-WorkspaceJson $requestPath ([ordered]@{AnalyzerModulePath=$AnalyzerModulePath;Version=$Version;Settings=$Settings;TestSettings=$TestSettings;RulesPath=$RulesPath;Files=@($Files)})
-    $runner=[IO.Path]::Combine($PSHOME,$(if($IsWindows){'pwsh.exe'}else{'pwsh'}))
+    $runner=[IO.Path]::Combine($PSHOME,$(if($IsWindows){'pwsh.exe'}else{'pwsh'})) # coverage: windows-only
     $command="Import-Module '"+([IO.Path]::Combine($PSScriptRoot,'Test-ScriptAnalysis.psm1')).Replace("'","''")+"' -DisableNameChecking -ErrorAction Stop; Invoke-QuietScriptAnalysisWorker -RequestPath '"+$requestPath.Replace("'","''")+"'"
     $encoded=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
     $stdout=[IO.Path]::Combine($run,'worker.stdout.log');$stderr=[IO.Path]::Combine($run,'worker.stderr.log')
     $options=@{FilePath=$runner;ArgumentList=@('-NoProfile','-NonInteractive','-EncodedCommand',$encoded);PassThru=$true;RedirectStandardOutput=$stdout;RedirectStandardError=$stderr}
-    if($IsWindows){$options.WindowStyle='Hidden'}
+    if($IsWindows){$options.WindowStyle='Hidden'} # coverage: windows-only
     $worker=Start-Process @options
     if(!$worker.WaitForExit($TimeoutSeconds*1000)){
         try{$worker.Kill($true)}catch{Write-Verbose ('Analyzer worker already stopped: '+$_.Exception.Message)}

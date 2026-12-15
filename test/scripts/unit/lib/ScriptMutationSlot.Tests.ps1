@@ -32,6 +32,7 @@ Describe 'Submit-QuietScriptsMutationJob' {
     $job.Name|Should -BeExactly 'm1'
     @($job.UnitTestFiles)|Should -Be @('unit/A.Tests.ps1','unit/B.Tests.ps1')
     $job.Bail|Should -BeTrue
+    $job.Live|Should -BeFalse -Because 'a mutant run stays silent unless asked'
     ($slot.Job.Deadline-$slot.Job.Started).TotalSeconds|Should -Be 90
     $slot.Job.Sequence|Should -Be 1
   }
@@ -43,6 +44,12 @@ Describe 'Submit-QuietScriptsMutationJob' {
     & $submit $slot
     $slot.Sequence|Should -Be 2
     (Get-Content -LiteralPath ([IO.Path]::Combine($slot.Directory,'job-2.json')) -Raw|ConvertFrom-Json).Bail|Should -BeFalse
+  }
+
+  It 'records a live run' {
+    $slot=& $newSlot
+    Submit-QuietScriptsMutationJob -Slot $slot -Name 'baseline' -UnitTestFiles @('unit/A.Tests.ps1') -TimeoutSeconds 60 -Live
+    (Get-Content -LiteralPath ([IO.Path]::Combine($slot.Directory,'job-1.json')) -Raw|ConvertFrom-Json).Live|Should -BeTrue
   }
 
   It 'records no phase by default and each phase as a list of patterns, in order' {
@@ -268,6 +275,18 @@ Describe 'Wait-QuietScriptsMutationJob' {
     $process.Reads|Should -Be 2
   }
 
+  It 'calls OnPoll after each running check and once when the job ends' {
+    $process=[pscustomobject]@{Reads=0;ExitCode=4}
+    $process|Add-Member -MemberType ScriptProperty -Name HasExited -Value {$this.Reads++;$this.Reads -ge 3}
+    $slot=& $newSlot $process
+    & $submit $slot
+    $polls=[Collections.Generic.List[int]]::new()
+    $outcome=Wait-QuietScriptsMutationJob -Slot $slot -PollMilliseconds 1 -OnPoll {$polls.Add($process.Reads);'ignored output'}
+    $outcome.Error|Should -BeExactly 'ScriptMutationSlotExited: 4'
+    @($outcome).Count|Should -Be 1 -Because 'what OnPoll returns is discarded'
+    @($polls)|Should -Be @(1,2,3)
+  }
+
   It 'returns a crash once the worker exits' {
     $slot=& $newSlot (& $newProcess -HasExited $true -ExitCode 1)
     & $submit $slot
@@ -448,14 +467,15 @@ Describe 'Invoke-QuietScriptsMutationSlotJob' {
     @{Case='adds the counts and failures of every phase';Bail=$false;Phases=@(@('a*'),$null,@('b*'));Expected='Failed';Runs=@('a*','b*');Passed=3;Failed=1}
     @{Case='stops after the first failing phase under bail';Bail=$true;Phases=@(@('a*'),@('b*'));Expected='Failed';Runs=@('a*');Passed=1;Failed=1}
     @{Case='runs the files once unfiltered without a phase';Bail=$false;Phases=@();Expected='Success';Runs=@('');Passed=2;Failed=0}
+    @{Case='prints each test of a live run';Bail=$false;Phases=@();Expected='Success';Runs=@('');Passed=2;Failed=0;Live=$true}
   ) {
     # Pester itself is a double: the job calls it from its own scope module, which the alias double still reaches.
     $root=[IO.Path]::Combine($TestDrive,'run-'+[guid]::NewGuid().ToString('N'))
-    $script:runs=[Collections.Generic.List[string]]::new()
+    $script:runs=[Collections.Generic.List[string]]::new();$script:verbosity=[Collections.Generic.List[string]]::new()
     $doubles=@{
       'Get-QuietScriptsTestPlan'={param($TestsRoot,$Kind,$Path,$FullNameFilter) $script:runs.Add((@($FullNameFilter) -join ','));[pscustomobject]@{Files=$Path;Filter=@($FullNameFilter)}}
       'New-QuietScriptsPesterConfiguration'={@{Run=@{};TestResult=@{};Output=@{}}}
-      'Invoke-Pester'={param($Configuration) [pscustomobject]@{Run=$Configuration.Run.SkipRemainingOnFailure.Value}}
+      'Invoke-Pester'={param($Configuration) $script:verbosity.Add($Configuration.Output.Verbosity.Value);[pscustomobject]@{Run=$Configuration.Run.SkipRemainingOnFailure.Value}}
       'ConvertTo-QuietScriptsTestReport'={param($Result,$Plan,$Seed)
         if($Plan.Filter -ccontains 'a*'){[ordered]@{State='Failed';Passed=1;Failed=1;Failures=@([ordered]@{Name='a fails'})}}
         elseif($Plan.Filter -ccontains 'b*'){[ordered]@{State='Success';Passed=2;Failed=0;Failures=@()}}
@@ -463,7 +483,7 @@ Describe 'Invoke-QuietScriptsMutationSlotJob' {
       }
     }
     $request=@{ScriptsRoot=[IO.Path]::Combine($root,'s');TestsRoot=[IO.Path]::Combine($root,'t');WorkspaceRoot=$root;Directory=$root;Seed=7}
-    $job=@{Sequence=6;UnitTestFiles=@('unit/A.Tests.ps1');Bail=$Bail;Phases=$Phases}
+    $job=@{Sequence=6;UnitTestFiles=@('unit/A.Tests.ps1');Bail=$Bail;Phases=$Phases;Live=[bool]$Live}
     $state=Get-QuietScriptsMutationSlotState
     $result=Use-QuietTestFunctionDouble -Module $script:slotLibrary -Doubles $doubles -Action {Invoke-QuietScriptsMutationSlotJob -Request $request -Job $job -State $state -Scope (New-Module -ScriptBlock {})}
     $result.State|Should -BeExactly $Expected -Because $result.Error
@@ -472,6 +492,7 @@ Describe 'Invoke-QuietScriptsMutationSlotJob' {
     $result.Failed|Should -Be $Failed
     @($result.Failures).Count|Should -Be $Failed
     @($script:runs)|Should -Be $Runs
+    @($script:verbosity|Select-Object -Unique)|Should -Be @($(if($Live){'Detailed'}else{'None'}))
     $env:QUIETCLI_TEST_SEED|Should -BeExactly '7'
     $env:QUIETCLI_SCRIPTS_ROOT|Should -BeExactly $request.ScriptsRoot
   }

@@ -182,7 +182,7 @@ function Read-QuietScriptMutationTargets {
     Each target is @{Name; Module; Functions; UnitTestFiles; Break; Inputs?; Equivalent?}. Module is relative to the
     scripts root (lib/*.psm1), UnitTestFiles are relative to the tests root and must lie under unit/. Inputs (optional)
     lists the repository files or globs (* within a segment, ** across segments) that the unit tests read, for the
-    incremental cache key. Equivalent (optional) declares mutants that no test can kill because the mutated code behaves
+    incremental cache key; the campaign copies those outside the scripts root into every slot. Equivalent (optional) declares mutants that no test can kill because the mutated code behaves
     the same: @{Function; Mutator; Original; Replacement; Reason; Platform?}, where Function is one of Functions, Mutator
     is a catalog mutator, Original is non-empty, Reason says why the behavior is unchanged (at least 20 characters) and
     Platform (Windows, Linux or MacOS) limits the entry to the runs on that platform. Errors:

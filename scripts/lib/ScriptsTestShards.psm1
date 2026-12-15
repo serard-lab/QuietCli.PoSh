@@ -234,7 +234,7 @@ function New-QuietScriptsTestShardRequest {
     if(@($Item.ExcludedLines).Count){$configuration.Filter['ExcludeLine']=[string[]]@($Item.ExcludedLines)}
     [ordered]@{
         WorkspaceRoot=$Request['WorkspaceRoot'];ScriptsRoot=$Request['ScriptsRoot'];RunDirectory=$Directory;Seed=$Request['Seed'];PesterModulePath=$Request['PesterModulePath']
-        Plan=$plan;CoverageTarget=$null;CoverageCommands=[bool]$group;Configuration=$configuration
+        Plan=$plan;CoverageTarget=$null;CoverageCommands=[bool]$group;Configuration=$configuration;Announce=$true
     }
 }
 
@@ -465,6 +465,93 @@ function Stop-QuietScriptsTestShardWorker {
     try{$Process.Kill($true);$Process.WaitForExit()}finally{$Process.Dispose()}
 }
 
+function New-QuietScriptsTestLiveShard {
+    <#
+    .SYNOPSIS
+    Creates the live reading state of one running work item: its output log, its label and its counts so far.
+    .PARAMETER Path
+    The item's output log (output.log).
+    .PARAMETER Label
+    Name printed in front of each of its tests.
+    #>
+    param([Parameter(Mandatory)][string]$Path,[Parameter(Mandatory)][string]$Label)
+    @{Path=$Path;Label=$Label;Position=0L;Decoder=[Text.Encoding]::UTF8.GetDecoder();Pending='';Blocks=[Collections.Generic.List[string]]::new();Passed=0;Failed=0;Skipped=0;Inconclusive=0;Expected=$null;Finished=$false}
+}
+
+function Add-QuietScriptsTestLiveLine {
+    <#
+    .SYNOPSIS
+    Applies one line of a worker's detailed Pester output to its live state, and returns the event to print, if any.
+    .DESCRIPTION
+    'Tests expected: <n>' sets the item's expected count and prints nothing. 'Describing <name>' and 'Context <name>' open a block at the
+    depth of their indentation (two spaces a level), so a file's first Describe replaces the previous file's blocks. A
+    result line '[+]', '[-]', '[!]' or '[?]' counts a passed, failed, skipped or inconclusive test and returns
+    '[<symbol>][<label>][<blocks> > <test>]', without Pester's durations, where the symbol is a check mark (U+2713)
+    for a passed test, a ballot X (U+2717) for a failed one, an infinity sign (U+221E) for a skipped one and '?' for an
+    inconclusive one. Every other line returns nothing.
+    .PARAMETER State
+    Result of New-QuietScriptsTestLiveShard.
+    .PARAMETER Line
+    One complete output line.
+    #>
+    param([Parameter(Mandatory)][hashtable]$State,[AllowEmptyString()][Parameter(Mandatory)][string]$Line)
+    if($Line -cmatch '\ATests expected: (?<count>\d+)\z'){
+        $State.Expected=[int]$Matches.count
+        # Only the run's discovered total is printed; an item's count feeds the total until that one is known.
+        return
+    }
+    if($Line -cmatch '\A(?<indent>(?:  )*)(?:Describing|Context) (?<name>.+)\z'){
+        $level=$Matches.indent.Length/2
+        # The blocks deeper than this one end here; no loop, so a mutated bound cannot spin.
+        $keep=[Math]::Min($level,$State.Blocks.Count)
+        $State.Blocks.RemoveRange($keep,$State.Blocks.Count-$keep)
+        $State.Blocks.Add($Matches.name)
+        return
+    }
+    if($Line -cnotmatch '\A(?<indent>(?:  )+)\[(?<mark>[-+!?])\] (?<name>.+)\z'){return}
+    $depth=$Matches.indent.Length/2;$mark=$Matches.mark;$text=$Matches.name
+    # The counter and the symbol printed for it: U+2713 check mark, U+2717 ballot X, U+221E infinity, '?'.
+    $result,$symbol=switch -CaseSensitive ($mark){'+'{'Passed',[char]0x2713}'-'{'Failed',[char]0x2717}'!'{'Skipped',[char]0x221E}default{'Inconclusive','?'}}
+    $State[$result]++
+    # Pester appends the duration, and for a failure the split of test and setup time: '12ms (10ms|2ms)'.
+    $name=$text -creplace '(?: is (?:skipped|inconclusive)\b.*)?(?:\s+\d[\d.,]*(?:ms|s|m))*(?:\s+\([^()]*\))?\z',''
+    $blocks=@($State.Blocks|Select-Object -First $depth)
+    # The mark first, so the eye finds a failure down the left edge.
+    '[{0}][{1}][{2}]' -f $symbol,$State.Label,((@($blocks)+@($name)) -join ' > ')
+}
+
+function Read-QuietScriptsTestLiveShard {
+    <#
+    .SYNOPSIS
+    Reads what a running worker appended to its output log since the last call and returns the events of its lines.
+    .DESCRIPTION
+    Keeps an incomplete last line, and an incomplete UTF-8 sequence, for the next call. A log that does not exist yet
+    reads as empty. Each complete line goes through Add-QuietScriptsTestLiveLine; the events are returned one by one.
+    .PARAMETER State
+    Result of New-QuietScriptsTestLiveShard.
+    #>
+    param([Parameter(Mandatory)][hashtable]$State)
+    $events=[Collections.Generic.List[string]]::new()
+    if(![IO.File]::Exists($State.Path)){return}
+    $stream=[IO.FileStream]::new($State.Path,[IO.FileMode]::Open,[IO.FileAccess]::Read,([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+    try{
+        $stream.Position=$State.Position
+        # One read of what the log holds now; what the worker appends meanwhile waits for the next call.
+        $bytes=[byte[]]::new($stream.Length-$State.Position)
+        $stream.ReadExactly($bytes,0,$bytes.Length)
+        # A UTF-8 byte gives at most one char, plus the ones held from an incomplete sequence.
+        $chars=[char[]]::new($bytes.Length+4)
+        $length=$State.Decoder.GetChars($bytes,0,$bytes.Length,$chars,0,$false)
+        $parts=($State.Pending+[string]::new($chars,0,$length)).Split("`n")
+        for($index=0;$index -lt $parts.Length-1;$index++){
+            $found=Add-QuietScriptsTestLiveLine -State $State -Line $parts[$index].TrimEnd()
+            if($null -ne $found){$events.Add($found)}
+        }
+        $State.Pending=$parts[-1]
+        $State.Position=$stream.Position
+    }finally{$stream.Dispose()}
+    $events.ToArray()
+}
 function Invoke-QuietScriptsTestShards {
     <#
     .SYNOPSIS
@@ -483,8 +570,11 @@ function Invoke-QuietScriptsTestShards {
     Library exporting Invoke-QuietScriptsTestWorker.
     .PARAMETER OnShard
     Called with each finished result, the finished count and the total.
+    .PARAMETER OnTick
+    Called at every poll, at most every 100 ms, with the running workers {Item, Index, Directory, Process, Clock},
+    including those that just exited and are not collected yet.
     #>
-    param([Parameter(Mandatory)][Collections.IDictionary]$Request,[Parameter(Mandatory)][object[]]$Items,[Parameter(Mandatory)][ValidateRange(1,64)][int]$ThrottleLimit,[Parameter(Mandatory)][string]$ModulePath,[scriptblock]$OnShard)
+    param([Parameter(Mandatory)][Collections.IDictionary]$Request,[Parameter(Mandatory)][object[]]$Items,[Parameter(Mandatory)][ValidateRange(1,64)][int]$ThrottleLimit,[Parameter(Mandatory)][string]$ModulePath,[scriptblock]$OnShard,[scriptblock]$OnTick)
     $pending=[Collections.Generic.Queue[object]]::new($Items)
     $active=[Collections.Generic.List[object]]::new()
     $results=[Collections.Generic.List[object]]::new()
@@ -499,12 +589,15 @@ function Invoke-QuietScriptsTestShards {
                 $requestPath=[IO.Path]::Combine($directory,'request.json')
                 Write-WorkspaceJson $requestPath (New-QuietScriptsTestShardRequest -Request $Request -Item $item -Directory $directory)
                 $process=Start-QuietScriptsWorkerProcess -ModulePath $ModulePath -WorkerFunction 'Invoke-QuietScriptsTestWorker' -RequestPath $requestPath -StandardOutput ([IO.Path]::Combine($directory,'output.log')) -StandardError ([IO.Path]::Combine($directory,'error.log'))
-                $active.Add([pscustomobject]@{Item=$item;Directory=$directory;Process=$process;Clock=[Diagnostics.Stopwatch]::StartNew()})
+                $active.Add([pscustomobject]@{Item=$item;Index=$index-1;Directory=$directory;Process=$process;Clock=[Diagnostics.Stopwatch]::StartNew()})
             }
             # Every pass has started at least one worker that has not been collected yet.
             Wait-QuietScriptsTestShardExit -Process $active[0].Process
-            foreach($shard in @($active.ToArray())){
-                if(!$shard.Process.HasExited){continue}
+            # The workers that have exited are noted before OnTick, so that OnTick has read all their output when
+            # they are collected; one exiting meanwhile waits for the next pass.
+            $exited=@($active|Where-Object {$_.Process.HasExited})
+            if($OnTick){$null=& $OnTick $active.ToArray()}
+            foreach($shard in $exited){
                 $result=Read-QuietScriptsTestShard -Item $shard.Item -Directory $shard.Directory -Seconds $shard.Clock.Elapsed.TotalSeconds
                 $shard.Process.Dispose();[void]$active.Remove($shard);$results.Add($result)
                 if($OnShard){$null=& $OnShard $result $results.Count $Items.Count}
@@ -516,4 +609,4 @@ function Invoke-QuietScriptsTestShards {
     Write-Output -NoEnumerate -InputObject $results.ToArray()
 }
 
-Export-ModuleMember -Function Get-QuietScriptsTestWorkerCount,ConvertTo-QuietScriptsTestKey,Read-QuietScriptsTestDurations,Get-QuietScriptsTestLines,Get-QuietScriptsTestShardPlan,Get-QuietScriptsCoverageGroups,New-QuietScriptsTestShardRequest,Read-QuietScriptsTestShard,Merge-QuietScriptsTestShardReports,Merge-QuietScriptsCoverageGroupReports,Format-QuietScriptsCoverageSummary,Merge-QuietScriptsJUnitDocuments,Invoke-QuietScriptsTestShards
+Export-ModuleMember -Function New-QuietScriptsTestLiveShard,Add-QuietScriptsTestLiveLine,Read-QuietScriptsTestLiveShard,Get-QuietScriptsTestWorkerCount,ConvertTo-QuietScriptsTestKey,Read-QuietScriptsTestDurations,Get-QuietScriptsTestLines,Get-QuietScriptsTestShardPlan,Get-QuietScriptsCoverageGroups,New-QuietScriptsTestShardRequest,Read-QuietScriptsTestShard,Merge-QuietScriptsTestShardReports,Merge-QuietScriptsCoverageGroupReports,Format-QuietScriptsCoverageSummary,Merge-QuietScriptsJUnitDocuments,Invoke-QuietScriptsTestShards

@@ -1,4 +1,6 @@
-# Watch-Tests.psm1
+
+   - A status that carries `Counters` (a mutation campaign: `Killed`, `Survived`, `Timeout`, `Cached`) shows one column per counter, 9 wide, in place of `Passed` and `Failed`; the narrow layout lists them the same way.
+   - On an interactive console, the test marks of the log tail are colored (`Format-QuietReportMarks`) after the clipping, so their escape sequences never count as width.# Watch-Tests.psm1
 
 <!-- script-source:begin -->
 Source file: [`lib/Watch-Tests.psm1`](../../../scripts/lib/Watch-Tests.psm1)
@@ -85,6 +87,9 @@ pwsh -NoProfile -File ./scripts/Watch-Tests.ps1 -RunDirectory C:\...\artifacts\t
     `Format-Table`.
   - A `Duration` column exists with compact units (`Get-QuietMonitorDuration` produces `1s`/`1m30s`/
     `1h5m`), exactly matching AGENTS.md's required format.
+  - A `Total` column shows the status's `Expected` count, followed by `+` while `ExpectedPartial` is true, and `-` when the status has none; the narrow layout prints it after `Passed` and `Failed`. A parallel script test run fills it (see [Invoke-ScriptsTests.psm1](Invoke-ScriptsTests.md)).
+  - A status that carries `Counters` (a mutation campaign: `Killed`, `Survived`, `Timeout`, `Cached`) shows one column per counter, 9 wide, in place of `Passed` and `Failed`; the narrow layout lists them the same way.
+  - On an interactive console, the test marks of the log tail are colored (`Format-QuietReportMarks`) after the clipping, so their escape sequences never count as width.
   - Column widths are recomputed every poll iteration from `[Console]::WindowWidth`/`WindowHeight`
     (lines 65-66), not just once at startup — satisfying the "recalculate even if data hasn't changed"
     dynamic-resize requirement.
@@ -121,7 +126,7 @@ pwsh -NoProfile -File ./scripts/Watch-Tests.ps1 -RunDirectory C:\...\artifacts\t
   stale `RunDirectory` with no live writer, it will spin at a 400ms poll interval indefinitely with no
   "no update received in N seconds" indication to the viewer.
 - CONVENTION: UI text is a mix of French (`"Projet : ... | Tâche : ..."`, `"Rapport : $RunDirectory"`)
-  and English column headers (`Platform`, `State`, `Duration`, `Process`/`Job`, `Passed`, `Failed`) —
+  and English column headers (`Platform`, `State`, `Duration`, `Process`/`Job`, `Passed`, `Failed`, `Total`) —
   this matches AGENTS.md's explicit example line ("Projet : AIWebsiteDetector | Tâche : mutation C# et
   PowerShell") and its "You can talk in UI in user language" allowance, so this is not a violation,
   just worth noting for consistency with sibling scripts that are entirely French in their UI output
@@ -129,7 +134,7 @@ pwsh -NoProfile -File ./scripts/Watch-Tests.ps1 -RunDirectory C:\...\artifacts\t
 - Tests: `test/scripts/unit/lib/Watch-Tests.Tests.ps1` runs the monitor in one child `pwsh` with
   redirected output, which takes the non-interactive path: one 110x20 frame per call, then return. It
   asserts the exact frame of a single run (identity, the bordered table with right-aligned counters,
-  `-` for a missing counter, error line with ANSI sequences excluded from the width, report activity
+  `-` for a missing counter, the `Total` column with the expected count and a `+` while it is partial, error line with ANSI sequences excluded from the width, report activity
   bytes/lines), the tail of both worker logs including the pending partial line, a multi-run job
   table, a container identity, and clipping of overlong, wide-CJK, combining-mark and multi-line
   cells. Missing and malformed `status.json` render nothing. Untested: the interactive path (cursor,

@@ -162,4 +162,4 @@ function Invoke-CiProcess {
     }finally{if($started -and !$process.HasExited){Stop-CiProcessTree -Process $process};$process.Dispose()}
 }
 
-Export-ModuleMember -Function 'ConvertTo-CiArgument','Start-CiProcess','Invoke-CiProcess'
+Export-ModuleMember -Function 'Initialize-CiConsoleEncoding','ConvertTo-CiArgument','Start-CiProcess','Invoke-CiProcess'

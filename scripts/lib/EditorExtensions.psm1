@@ -14,10 +14,11 @@ function Resolve-DevelopmentEditorCli {
     #>
     param([switch]$Insiders,[string]$EditorPath)
     $channel=if($Insiders){'Insiders'}else{'Stable'}
-    if(!$EditorPath){$EditorPath=Find-DevelopmentEditor -Insiders:$Insiders -Windows $IsWindows -UserPrograms $env:LOCALAPPDATA -MachinePrograms $env:ProgramFiles}
+    if(!$EditorPath){$EditorPath=Find-DevelopmentEditor -Insiders:$Insiders -Windows $IsWindows -UserPrograms $env:LOCALAPPDATA -MachinePrograms $env:ProgramFiles} # coverage: windows-only
     if(!$EditorPath -or !(Test-Path -LiteralPath $EditorPath -PathType Leaf)){throw "EditorExecutableNotFound: $channel; supply -EditorPath."}
     $EditorPath=[IO.Path]::GetFullPath($EditorPath)
     $prefix=@()
+    # coverage: windows-only begin
     if($IsWindows){
         if([IO.Path]::GetExtension($EditorPath) -ine '.exe'){throw 'EditorNativeExecutableRequired: supply Code.exe or Code - Insiders.exe.'}
         $base=Split-Path $EditorPath -Parent
@@ -40,6 +41,7 @@ function Resolve-DevelopmentEditorCli {
         }
         $prefix=@($cli)
     }
+    # coverage: windows-only end
     [pscustomobject]@{FilePath=$EditorPath;PrefixArguments=$prefix;Channel=$channel;Windows=[bool]$IsWindows}
 }
 

@@ -84,7 +84,7 @@ function Test-WorkstationDirectoryBoundary {
     param([string]$Root,[string]$Path)
     $rootFull=[IO.Path]::GetFullPath($Root).TrimEnd([IO.Path]::DirectorySeparatorChar)
     $pathFull=[IO.Path]::GetFullPath($Path)
-    $comparison=if($IsWindows){[StringComparison]::OrdinalIgnoreCase}else{[StringComparison]::Ordinal}
+    $comparison=if($IsWindows){[StringComparison]::OrdinalIgnoreCase}else{[StringComparison]::Ordinal} # coverage: windows-only
     if(!$pathFull.StartsWith($rootFull+[IO.Path]::DirectorySeparatorChar,$comparison)){return $false}
     # The loops advance in their headers, so every walk ends even when its body does nothing.
     for($current=[IO.DirectoryInfo]::new($pathFull);$current;$current=$current.Parent){if($current.Attributes -band [IO.FileAttributes]::ReparsePoint){return $false};if($current.FullName -eq $rootFull){break}}

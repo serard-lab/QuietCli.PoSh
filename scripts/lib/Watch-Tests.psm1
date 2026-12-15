@@ -74,30 +74,40 @@ try{
             $lines=[Collections.Generic.List[string]]::new()
             $heading=if($width -lt 75){'P:'+($state.Project -replace 'FrenchExDev2.QuietCli.','' -replace '\.PoSh','')+' | T:Tests'}else{$title}
             $lines.Add((Format-Cell $heading $width));$lines.Add((Format-Cell $state.Workspace $width));$lines.Add((Format-Cell $state.ProjectDirectory $width))
+            # The expected total, with a + while some work items have not announced their count yet.
+            $total=if(!$state.PSObject.Properties['Expected'] -or $null -eq $state.Expected){'-'}else{[string]$state.Expected+$(if($state.ExpectedPartial){'+'})}
+            # A status may name its own counters (a mutation campaign: Killed, Survived...); they replace Passed and Failed.
+            $counters=[ordered]@{}
+            if($state.PSObject.Properties['Counters'] -and $null -ne $state.Counters){foreach($counter in $state.Counters.PSObject.Properties){$counters[$counter.Name]=[string]$counter.Value}}
+            else{$counters['Passed']=if($null -eq $state.Passed){'-'}else{[string]$state.Passed};$counters['Failed']=if($null -eq $state.Failed){'-'}else{[string]$state.Failed}}
+            $names=[string[]]@($counters.Keys)
             if($width -ge 75){
-                $columns=@([Math]::Max(12,$width-60),12,10,12,8,8)
+                # Two counters keep their historic width of 8; more get 9, so a long name such as Survived fits.
+                $counterWidth=if($names.Count -gt 2){9}else{8}
+                $fixed=12+10+12+$names.Count*$counterWidth+9
+                $columns=@(@([Math]::Max(12,$width-$fixed-$names.Count-8),12,10,12)+@($names|ForEach-Object{$counterWidth})+@(9))
                 $border='┌'+(($columns|ForEach-Object{'─'*$_}) -join '┬')+'┐'
                 $lines.Add((Format-Cell $border $width))
                 $identity=if($state.PSObject.Properties['ContainerId']){$state.ContainerId}else{[string]$state.ProcessId}
-                $passed=if($null -eq $state.Passed){'-'}else{[string]$state.Passed};$failed=if($null -eq $state.Failed){'-'}else{[string]$state.Failed}
-                $rows=[Collections.Generic.List[object]]::new();$rows.Add(@('Platform','State','Duration','Process','Passed','Failed'))
+                $rows=[Collections.Generic.List[object]]::new();$rows.Add(@(@('Platform','State','Duration','Process')+$names+@('Total')))
                 if($state.PSObject.Properties['Runs'] -and $state.Runs.Count){
-                    $rows[0]=@('Platform','State','Duration','Job','Passed','Failed')
-                    foreach($run in $state.Runs){$elapsed=if($run.StartedUtc){Get-QuietMonitorDuration -StartedUtc $run.StartedUtc -FinishedUtc $run.FinishedUtc}else{'-'};$rows.Add(@($run.Platform,$run.State,$elapsed,$run.Identity,'-','-'))}
-                }else{$rows.Add(@($state.Platform,$state.State,$duration,$identity,$passed,$failed))}
+                    $rows[0]=@(@('Platform','State','Duration','Job')+$names+@('Total'))
+                    foreach($run in $state.Runs){$elapsed=if($run.StartedUtc){Get-QuietMonitorDuration -StartedUtc $run.StartedUtc -FinishedUtc $run.FinishedUtc}else{'-'};$rows.Add(@(@($run.Platform,$run.State,$elapsed,$run.Identity)+@($names|ForEach-Object{'-'})+@('-')))}
+                }else{$rows.Add(@(@($state.Platform,$state.State,$duration,$identity)+@($names|ForEach-Object{$counters[$_]})+@($total)))}
                 $rowNumber=0
-                foreach($row in $rows){$cells=for($i=0;$i -lt 6;$i++){Format-Cell ([string]$row[$i]) $columns[$i] -Right:($rowNumber -gt 0 -and $i -ge 2)};$rowNumber++;$lines.Add((Format-Cell ('|'+($cells -join '|')+'|') $width))}
+                foreach($row in $rows){$cells=for($i=0;$i -lt $columns.Count;$i++){Format-Cell ([string]$row[$i]) $columns[$i] -Right:($rowNumber -gt 0 -and $i -ge 2)};$rowNumber++;$lines.Add((Format-Cell ('|'+($cells -join '|')+'|') $width))}
                 $lines.Add((Format-Cell ('└'+(($columns|ForEach-Object{'─'*$_}) -join '┴')+'┘') $width))
-            }else{$lines.Add((Format-Cell "$($state.Platform) | $($state.State) | $duration | PID $($state.ProcessId)" $width));$lines.Add((Format-Cell "Passed $($state.Passed) | Failed $($state.Failed)" $width))}
+            }else{$lines.Add((Format-Cell "$($state.Platform) | $($state.State) | $duration | PID $($state.ProcessId)" $width));$lines.Add((Format-Cell ((@($names|ForEach-Object{"$_ $($counters[$_])"})+@("Total $total")) -join ' | ') $width))}
             $lines.Add((Format-Cell $state.Case $width));$lines.Add((Format-Cell "Rapport : $RunDirectory" $width))
             if($state.Error){$lines.Add((Format-Cell $state.Error $width))}
             $lines.Add((Format-Cell ('Report activity | bytes='+(($streams|ForEach-Object {$_.TotalBytes}|Measure-Object -Sum).Sum)+' | lines='+(($streams|ForEach-Object {$_.TotalLines}|Measure-Object -Sum).Sum)+' (not test counts)') $width))
             $room=[Math]::Max(0,$height-$lines.Count-1)
             foreach($stream in $streams){
                 foreach($line in @($stream.Lines)|Select-Object -Last ([Math]::Max(1,[int]($room/2)))){
-                    if($lines.Count -lt $height){$lines.Add((Format-Cell $line $width))}
+                    # Colored after the clipping, so the marks' escape sequences never count as width.
+                    if($lines.Count -lt $height){$cell=Format-Cell $line $width;$lines.Add($(if($interactive){Format-QuietReportMarks $cell}else{$cell}))}
                 }
-                if($stream.Pending -and $lines.Count -lt $height){$lines.Add((Format-Cell $stream.Pending $width))}
+                if($stream.Pending -and $lines.Count -lt $height){$cell=Format-Cell $stream.Pending $width;$lines.Add($(if($interactive){Format-QuietReportMarks $cell}else{$cell}))}
             }
             if($interactive){Write-QuietWatchFrame -Lines $lines -Width $width -Height $height}else{$lines|ForEach-Object{[Console]::WriteLine($_)}}
             $terminal=$state.State -in @('Success','Failed','Crash','Timeout','Cancelled')

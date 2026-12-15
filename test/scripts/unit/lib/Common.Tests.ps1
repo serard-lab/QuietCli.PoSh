@@ -314,6 +314,23 @@ Describe 'Wait-WorkspaceWorker' {
         $outcome.Polls | Should -BeGreaterThan 1
     }
 
+    It 'colors the test marks of the relayed lines on a terminal, and only there' {
+        $check = [string][char]0x2713; $cross = [string][char]0x2717; $escape = [string][char]27
+        $run = & $newRun
+        & $write $run 'summary.json' $saved
+        & $write $run 'worker.stdout.log' "[a][$check][one]`n[a][$cross][two]`n"
+        Mock Test-QuietWorkspaceColorOutput -ModuleName 'Common' { $true }
+        $worker = & $startWorker $run 2
+        $outcome = & $supervise $worker $run
+        $outcome.Hosted[0..1] | Should -Be @("[report] [a][$escape[32m$check$escape[0m][one]", "[report] [a][$escape[31m$cross$escape[0m][two]")
+        Mock Test-QuietWorkspaceColorOutput -ModuleName 'Common' { $false }
+        $run = & $newRun
+        & $write $run 'summary.json' $saved
+        & $write $run 'worker.stdout.log' "[a][$check][one]`n"
+        $plain = & $supervise (& $startWorker $run 2) $run
+        $plain.Hosted[0] | Should -BeExactly "[report] [a][$check][one]" -Because 'a redirected output keeps the plain line'
+    }
+
     It 'prints the last six new lines when the worker has already exited' {
         $run = & $newRun
         & $write $run 'summary.json' $saved
@@ -507,6 +524,12 @@ Describe 'Write-WorkspaceFailureDiagnostics' {
         $lines = @(& $commonModule { param($s,$r) Write-WorkspaceFailureDiagnostics -Summary $s -RunDirectory $r } $summary $TestDrive 6>&1 | ForEach-Object { "$($_.MessageData)" })
         @($lines | Where-Object { $_ -like 'CI failed case:*' }).Count | Should -Be 0
         ($lines | Where-Object { $_ -like 'CI reports:*' }) | Should -Match 'failed cases shown: 0/0'
+    }
+}
+
+Describe 'Test-QuietWorkspaceWindowsHost' {
+    It 'tells whether this process runs on Windows' {
+        & $commonModule { Test-QuietWorkspaceWindowsHost } | Should -Be $IsWindows
     }
 }
 

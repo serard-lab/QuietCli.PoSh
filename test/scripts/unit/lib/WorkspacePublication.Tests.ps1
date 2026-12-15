@@ -75,10 +75,10 @@ Describe 'Invoke-WorkspacePublication' {
         Should -Invoke Invoke-WorkspaceNative -ModuleName WorkspacePublication -Exactly 0
     }
 
-    It 'refuses an output reached through a directory link' -Skip:(!$IsWindows) {
+    It 'refuses an output reached through a directory link' {
         $target=[IO.Path]::Combine($TestDrive,'target-'+[guid]::NewGuid().ToString('N'))
         [void][IO.Directory]::CreateDirectory($target)
-        $null=New-Item -ItemType Junction -Path ([IO.Path]::Combine($root,'linked')) -Target $target
+        $null=New-Item -ItemType $(if($IsWindows){'Junction'}else{'SymbolicLink'}) -Path ([IO.Path]::Combine($root,'linked')) -Target $target
         {Invoke-WorkspacePublication -Arguments (& $script:arguments ([IO.Path]::Combine($root,'linked','engine'))) -WorkspaceRoot $root -Confirm:$false}|Should -Throw -ExpectedMessage 'WorkspacePublicationLinkedDirectory'
         Should -Invoke Invoke-WorkspaceNative -ModuleName WorkspacePublication -Exactly 0
     }

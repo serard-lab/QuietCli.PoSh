@@ -36,6 +36,27 @@ function Get-QuietBumpedModuleVersion {
     [version]::new($parts[0],$parts[1],$parts[2]).ToString()
 }
 
+function Invoke-QuietModuleVersionFileRetry {
+    <#
+    .SYNOPSIS
+    Runs one file operation again, a bounded number of times, while another process briefly holds the file.
+    .PARAMETER Operation
+    File operation to run; only an IOException or an UnauthorizedAccessException is retried.
+    .PARAMETER Attempts
+    Maximum number of runs before the last error is raised.
+    .PARAMETER DelayMilliseconds
+    Wait between runs, multiplied by the number of the failed run.
+    #>
+    param([scriptblock]$Operation,[ValidateRange(1,20)][int]$Attempts=5,[ValidateRange(0,1000)][int]$DelayMilliseconds=100)
+    for ($attempt = 1; ; $attempt++) {
+        try { return (& $Operation) }
+        catch [IO.IOException],[UnauthorizedAccessException] {
+            if ($attempt -ge $Attempts) { throw }
+            Start-Sleep -Milliseconds ($DelayMilliseconds * $attempt)
+        }
+    }
+}
+
 function Update-QuietModuleVersionFiles {
     <#
     .SYNOPSIS
@@ -76,7 +97,9 @@ function Update-QuietModuleVersionFiles {
                     [IO.File]::ReadAllText($path,$Encoding) -cne $entry.Change.UpdatedText) {
                     throw "ModuleVersionManifestChanged: $path"
                 }
-                [IO.File]::Replace($entry.Backup,$path,[NullString]::Value)
+                # A file replaced a moment ago can still be held by a scanner or an indexer on Windows.
+                $backup = $entry.Backup
+                Invoke-QuietModuleVersionFileRetry -Operation { [IO.File]::Replace($backup,$path,[NullString]::Value) }
             } catch {
                 $entry.Backup
             }

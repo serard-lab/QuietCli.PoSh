@@ -32,7 +32,7 @@ function Restore-QuietScriptsMutationSlotState {
     Directories whose modules must be reloaded (slot scripts root and tests root).
     #>
     param([Parameter(Mandatory)]$State,[Parameter(Mandatory)][string[]]$Roots)
-    $comparison=if($IsWindows){[StringComparison]::OrdinalIgnoreCase}else{[StringComparison]::Ordinal}
+    $comparison=if($IsWindows){[StringComparison]::OrdinalIgnoreCase}else{[StringComparison]::Ordinal} # coverage: windows-only
     foreach($entry in @([Environment]::GetEnvironmentVariables().GetEnumerator())){
         # [NullString]::Value deletes the variable: a $null argument reaches .NET as '' and leaves it set to the empty string.
         if(!$State.Environment.ContainsKey([string]$entry.Key)){[Environment]::SetEnvironmentVariable([string]$entry.Key,[NullString]::Value)}
@@ -81,10 +81,10 @@ function Start-QuietScriptsMutationSlot {
         Index=$Index;Directory=$Directory;ScriptsRoot=$ScriptsRoot;TestsRoot=$TestsRoot;WorkspaceRoot=$WorkspaceRoot;PesterModulePath=$PesterModulePath;Seed=$Seed
         ParentProcessId=$parent.Id;ParentStartTicks=$parent.StartTime.ToUniversalTime().Ticks
     })
-    $runner=[IO.Path]::Combine($PSHOME,$(if($IsWindows){'pwsh.exe'}else{'pwsh'}))
+    $runner=[IO.Path]::Combine($PSHOME,$(if($IsWindows){'pwsh.exe'}else{'pwsh'})) # coverage: windows-only
     $command='[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); $OutputEncoding=[Console]::OutputEncoding; $ErrorActionPreference=''Stop''; Import-Module '''+$PSCommandPath.Replace("'","''")+''' -DisableNameChecking -ErrorAction Stop; Invoke-QuietScriptsMutationSlotWorker -RequestPath '''+$requestPath.Replace("'","''")+''''
     $options=@{FilePath=$runner;ArgumentList=@('-NoProfile','-NonInteractive','-OutputFormat','Text','-EncodedCommand',[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command)));PassThru=$true;RedirectStandardOutput=[IO.Path]::Combine($Directory,'worker.stdout.log');RedirectStandardError=[IO.Path]::Combine($Directory,'worker.stderr.log')}
-    if($IsWindows){$options.WindowStyle='Hidden'}
+    if($IsWindows){$options.WindowStyle='Hidden'} # coverage: windows-only
     $process=Start-Process @options
     [pscustomobject]@{Index=$Index;Directory=$Directory;ScriptsRoot=$ScriptsRoot;Process=$process;Sequence=0;Jobs=0;Job=$null;Alive=$true}
 }
@@ -106,8 +106,10 @@ function Submit-QuietScriptsMutationJob {
     unfiltered. With Bail, a failing phase skips the next ones.
     .PARAMETER TimeoutSeconds
     Deadline after which the watchdog kills the worker.
+    .PARAMETER Live
+    Prints Pester's detailed output, one line per test, to the worker's standard output log.
     #>
-    param([Parameter(Mandatory)]$Slot,[Parameter(Mandatory)][string]$Name,[Parameter(Mandatory)][string[]]$UnitTestFiles,[switch]$Bail,[AllowEmptyCollection()][object[]]$Phases=@(),[Parameter(Mandatory)][ValidateRange(1,86400)][int]$TimeoutSeconds)
+    param([Parameter(Mandatory)]$Slot,[Parameter(Mandatory)][string]$Name,[Parameter(Mandatory)][string[]]$UnitTestFiles,[switch]$Bail,[AllowEmptyCollection()][object[]]$Phases=@(),[Parameter(Mandatory)][ValidateRange(1,86400)][int]$TimeoutSeconds,[switch]$Live)
     if(!$Slot.Alive){throw 'ScriptMutationSlotDead'}
     if($null -ne $Slot.Job){throw 'ScriptMutationSlotBusy'}
     $filters=[Collections.Generic.List[object]]::new()
@@ -118,7 +120,7 @@ function Submit-QuietScriptsMutationJob {
     }
     $Slot.Sequence=[int]$Slot.Sequence+1
     $now=[DateTimeOffset]::UtcNow
-    Write-WorkspaceJson ([IO.Path]::Combine($Slot.Directory,'job-'+$Slot.Sequence+'.json')) ([ordered]@{Sequence=$Slot.Sequence;Name=$Name;UnitTestFiles=[string[]]$UnitTestFiles;Bail=[bool]$Bail;Phases=$filters.ToArray()})
+    Write-WorkspaceJson ([IO.Path]::Combine($Slot.Directory,'job-'+$Slot.Sequence+'.json')) ([ordered]@{Sequence=$Slot.Sequence;Name=$Name;UnitTestFiles=[string[]]$UnitTestFiles;Bail=[bool]$Bail;Phases=$filters.ToArray();Live=[bool]$Live})
     $Slot.Job=[pscustomobject]@{Sequence=$Slot.Sequence;Name=$Name;Started=$now;Deadline=$now.AddSeconds($TimeoutSeconds)}
 }
 
@@ -183,11 +185,15 @@ function Wait-QuietScriptsMutationJob {
     Handle with a submitted job.
     .PARAMETER PollMilliseconds
     Delay between checks.
+    .PARAMETER OnPoll
+    Runs after every check that finds the job running, and once more when it ends (the caller follows its log).
     #>
-    param([Parameter(Mandatory)]$Slot,[ValidateRange(1,5000)][int]$PollMilliseconds=25)
+    param([Parameter(Mandatory)]$Slot,[ValidateRange(1,5000)][int]$PollMilliseconds=25,[scriptblock]$OnPoll)
     while(!($outcome=Receive-QuietScriptsMutationJob -Slot $Slot)){
+        if($OnPoll){$null=& $OnPoll}
         [void][Threading.Tasks.Task]::Delay($PollMilliseconds).GetAwaiter().GetResult()
     }
+    if($OnPoll){$null=& $OnPoll}
     $outcome
 }
 
@@ -291,7 +297,8 @@ function Invoke-QuietScriptsMutationSlotJob {
             $plan=Get-QuietScriptsTestPlan -TestsRoot $Request.TestsRoot -Kind Unit -Path ([string[]]@($Job.UnitTestFiles)) -FullNameFilter $filter
             $settings=New-QuietScriptsPesterConfiguration -Plan $plan -RunDirectory $Request.Directory
             $settings.TestResult.Enabled=$false
-            $settings.Output.Verbosity='None'
+            # A live job prints each test as it ends; the mutant runs stay silent.
+            $settings.Output.Verbosity=if($Job['Live']){'Detailed'}else{'None'}
             if($Job.Bail){$settings.Run.SkipRemainingOnFailure='Run'}
             $configuration=New-PesterConfiguration -Hashtable $settings
             $result=& $Scope { param($InvokePester,$Configuration) & $InvokePester -Configuration $Configuration } (Get-Command Invoke-Pester) $configuration
@@ -336,12 +343,14 @@ function Invoke-QuietScriptsMutationSlotWorker {
         try{
             $jobJson=Get-Content -LiteralPath $jobPath -Raw -Encoding utf8 -ErrorAction Stop
         }catch{
+            # coverage: windows-only begin
             $cause=$_.Exception.GetBaseException()
             $code=$cause.HResult -band 65535
             if(!$IsWindows -or $cause -isnot [IO.IOException] -or $code -notin @(32,33)){throw}
             # The queue file is already published atomically. Leave this sequence pending while the share is held.
             [void][Threading.Tasks.Task]::Delay(20).GetAwaiter().GetResult()
             continue
+            # coverage: windows-only end
         }
         $job=$jobJson|ConvertFrom-Json -AsHashtable
         $result=Invoke-QuietScriptsMutationSlotJob -Request $request -Job $job -State $state -Scope $scope

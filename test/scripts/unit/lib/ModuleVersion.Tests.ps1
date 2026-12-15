@@ -307,3 +307,34 @@ Describe 'Update-QuietModuleVersionFiles' {
     }
   }
 }
+
+Describe 'Invoke-QuietModuleVersionFileRetry' {
+  BeforeEach {
+    $retry = {param([scriptblock]$Operation,[int]$Attempts) & $versionLibrary {param($o,$a) Invoke-QuietModuleVersionFileRetry -Operation $o -Attempts $a -DelayMilliseconds 0} $Operation $Attempts}
+    $state = @{Runs = 0}
+  }
+
+  It 'runs a held file operation again until it succeeds and returns its result' {
+    $operation = { $state.Runs++; if ($state.Runs -lt 3) { [IO.File]::Open([IO.Path]::Combine($TestDrive,'missing','file.txt'),[IO.FileMode]::Open) }; 'done' }
+    & $retry $operation 3 | Should -BeExactly 'done'
+    $state.Runs | Should -Be 3
+  }
+
+  It 'retries a refused access like a held file' {
+    $operation = { $state.Runs++; if ($state.Runs -lt 2) { throw [UnauthorizedAccessException]::new('held') }; 'done' }
+    & $retry $operation 2 | Should -BeExactly 'done'
+    $state.Runs | Should -Be 2
+  }
+
+  It 'raises the last file error once every attempt failed' {
+    $operation = { $state.Runs++; throw [IO.IOException]::new('held ' + $state.Runs) }
+    { & $retry $operation 3 } | Should -Throw -ExpectedMessage 'held 3'
+    $state.Runs | Should -Be 3
+  }
+
+  It 'raises any other error at once' {
+    $operation = { $state.Runs++; throw [InvalidOperationException]::new('broken') }
+    { & $retry $operation 3 } | Should -Throw -ExpectedMessage 'broken'
+    $state.Runs | Should -Be 1
+  }
+}

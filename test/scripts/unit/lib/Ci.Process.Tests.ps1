@@ -25,6 +25,16 @@ Describe 'ConvertTo-CiArgument' {
     }
 }
 
+Describe 'Initialize-CiConsoleEncoding' {
+    It 'switches a profile-less session from another code page to UTF-8 without BOM' {
+        $modulePath=[IO.Path]::Combine((Get-QuietTestScriptsRoot),'lib','Ci.Process.psm1').Replace("'","''")
+        $command="[Console]::OutputEncoding=[Text.Encoding]::ASCII; Import-Module '$modulePath' -DisableNameChecking -ErrorAction Stop; Initialize-CiConsoleEncoding; [Console]::OutputEncoding.WebName; [Console]::OutputEncoding.GetPreamble().Length"
+        $output=@(& ([Environment]::ProcessPath) -NoProfile -NonInteractive -Command $command)
+        $LASTEXITCODE | Should -Be 0
+        $output | Should -Be @('utf-8','0')
+    }
+}
+
 Describe 'Start-CiProcess' {
     It 'does not start a process when ShouldProcess declines the operation' {
         $application=[Environment]::ProcessPath
@@ -115,7 +125,9 @@ Describe 'Invoke-CiProcess' {
     }
 
     It 'refuses a record longer than the limit <Case>' -ForEach @(
-        @{ Case = 'before its line break'; Script = "[Console]::Out.Write(('x' * 2000) + [char]10)" }
+        # One write of the raw stream: Console.Out on Unix flushes every 256 characters, so the reader could
+        # see the record grow past the limit before its line break and fail on the other check.
+        @{ Case = 'before its line break'; Script = '$o = [Console]::OpenStandardOutput(); $b = [Text.Encoding]::ASCII.GetBytes(("x" * 2000) + [char]10); $o.Write($b, 0, $b.Length); $o.Flush()' }
         @{ Case = 'without a line break'; Script = "[Console]::Out.Write('x' * 6000)" }
     ) {
         $lines = [Collections.Generic.List[string]]::new()
