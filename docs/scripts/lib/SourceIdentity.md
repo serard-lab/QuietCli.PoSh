@@ -39,6 +39,7 @@ checks. Pinned third-party profiler files retain their original bytes and are no
 - `scripts/lib/SourceIdentity.psm1:84` compares source snapshots before recording a build. ReadyToRun format verification precedes the receipt; a flag alone cannot qualify IL as precompiled output.
 - `scripts/lib/SourceIdentity.psm1:115` rechecks hashes and RID architecture, including Linux R2R machine encoding. Older manifests without R2R fields remain portable-compatible.
 - `scripts/lib/SourceIdentity.psm1:158` includes selected net10.0 RID slots as well as portable builds and embedded net11.0 publications. Inactive stale net10.0 slots are not treated as current qualification evidence.
+- `scripts/lib/SourceIdentity.psm1:88` and `:96` read a backslash in an `Import`, `ProjectReference` or `Compile` path as a separator on every host, as MSBuild does. Fixed defect: on Linux the backslash stayed part of a file name, so a reference that left the workspace was read as a missing file inside it instead of being refused.
 - Hashes bind observed bytes to source inputs; they are not signatures or evidence that an unexecuted platform passed tests. The final Gallery package is rebuilt on Windows after source-revision matrix qualification.
 
 ## Verdict

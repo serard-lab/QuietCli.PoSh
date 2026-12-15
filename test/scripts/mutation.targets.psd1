@@ -985,5 +985,12 @@
             UnitTestFiles = @('unit/lib/GitHubCi.Tests.ps1')
             Break = 100
         }
+        @{
+            Name = 'ContainerScriptsTests'
+            Module = 'lib/ContainerScriptsTests.psm1'
+            Functions = @('Get-QuietContainerScriptsTestsImage', 'Get-QuietContainerScriptsTestsArguments', 'Get-QuietContainerScriptsTestsPrepareCommand', 'Invoke-QuietContainerScriptsTestsProcess', 'Get-QuietContainerScriptsTestsImageIdentity', 'New-QuietContainerScriptsTestsStage', 'Read-QuietContainerScriptsTestsReport', 'Invoke-QuietContainerScriptsTests')
+            UnitTestFiles = @('unit/lib/ContainerScriptsTests.Tests.ps1')
+            Break = 100
+        }
     )
 }

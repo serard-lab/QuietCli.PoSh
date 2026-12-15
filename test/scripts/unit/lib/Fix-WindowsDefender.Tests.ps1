@@ -306,6 +306,8 @@ Describe 'Temporary Defender exclusions' {
             if ($Released) { [IO.File]::WriteAllText([IO.Path]::Combine($signals, 'defender-exclusion.released'), $Released) }
             $release = [Threading.EventWaitHandle]::new($false, [Threading.EventResetMode]::ManualReset)
             $process = & $startProcess $Seconds
+            # The exclusion disposes the process object, so its identifier is kept for the cleanup below.
+            $guardianId = $process.Id
             # A guardian meant to have ended has ended before the one-second wait starts, however loaded the machine is.
             if (!$Seconds) { $process.WaitForExit(60000) | Should -BeTrue }
             $probe = $release
@@ -316,7 +318,12 @@ Describe 'Temporary Defender exclusions' {
                 { $release.WaitOne(0) } | Should -Throw -Because 'the release event is disposed after being set'
                 $process.Id | Should -BeNullOrEmpty -Because 'the guardian process object is disposed'
                 Should -Invoke -ModuleName Fix-WindowsDefender Remove-MpPreference -Exactly -Times 0
-            } finally { $probe = $null; try { [Diagnostics.Process]::GetProcessById($process.Id).Kill() } catch { $null = $_ } }
+            } finally {
+                $probe = $null
+                # Never look up a null identifier: it becomes process 0, and killing process 0 on Linux kills the
+                # whole process group of the test run.
+                if ($guardianId) { try { [Diagnostics.Process]::GetProcessById($guardianId).Kill() } catch { $null = $_ } }
+            }
         }
     }
 }

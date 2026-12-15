@@ -2,6 +2,8 @@
 BeforeAll {
   Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','TestWorkspace.psm1')) -Force -DisableNameChecking -ErrorAction Stop
   $script:slotLibrary=Import-QuietTestLibrary -Name ScriptMutationSlot
+  # Linux pwsh rejects -WindowStyle, so only Windows starts helper processes hidden.
+  $script:hiddenWindow=if($IsWindows){@{WindowStyle='Hidden'}}else{@{}}
   # Process double: records Kill and WaitForExit; Exits decides whether WaitForExit ends the process.
   $newProcess={param([bool]$HasExited=$false,[int]$ExitCode=0,[bool]$Exits=$true)
     $process=[pscustomobject]@{HasExited=$HasExited;ExitCode=$ExitCode;Exits=$Exits;Killed=@();Waits=0;Disposed=$false}
@@ -618,7 +620,7 @@ Describe 'Invoke-QuietScriptsMutationSlotWorker' {
   }
 
   It 'returns without running anything once its parent is gone' {
-    $gone=Start-Process -FilePath ([Environment]::ProcessPath) -ArgumentList '-NoProfile','-NonInteractive','-Command','exit' -PassThru -WindowStyle Hidden
+    $gone=Start-Process -FilePath ([Environment]::ProcessPath) -ArgumentList '-NoProfile','-NonInteractive','-Command','exit' -PassThru @hiddenWindow
     $gone.WaitForExit()
     $request=& $script:writeRequest $gone.Id
     $doubles=& $script:workerDoubles (& $script:stopAfter 1)
@@ -639,7 +641,7 @@ Describe 'Invoke-QuietScriptsMutationSlotWorker' {
     $job=[IO.Path]::Combine($script:workerDirectory,'job-1.json')
     $marker=[IO.Path]::Combine($script:workerDirectory,'held')
     $hold='$h=[IO.File]::Open('''+$job+''',''Open'',''Read'',''None'');[IO.File]::WriteAllText('''+$marker+''','''');Start-Sleep -Milliseconds 600;$h.Dispose()'
-    $holder=Start-Process -FilePath ([Environment]::ProcessPath) -ArgumentList '-NoProfile','-NonInteractive','-Command',$hold -PassThru -WindowStyle Hidden
+    $holder=Start-Process -FilePath ([Environment]::ProcessPath) -ArgumentList '-NoProfile','-NonInteractive','-Command',$hold -PassThru @hiddenWindow
     try{
       $clock=[Diagnostics.Stopwatch]::StartNew()
       while(![IO.File]::Exists($marker) -and $clock.Elapsed.TotalSeconds -lt 30){[void][Threading.Tasks.Task]::Delay(20).GetAwaiter().GetResult()}

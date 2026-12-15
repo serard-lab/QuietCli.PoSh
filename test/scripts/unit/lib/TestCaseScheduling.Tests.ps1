@@ -41,7 +41,7 @@ if([IO.File]::Exists($specPath)){
     [IO.File]::WriteAllText([IO.Path]::Combine($RunDirectory,'summary.json'),$text)
     exit ([int]$spec.Exit)
 }
-if($name -like 'tree*'){$child=Start-Process -FilePath ([Diagnostics.Process]::GetCurrentProcess().MainModule.FileName) -ArgumentList '-NoProfile','-NonInteractive','-Command','Start-Sleep -Seconds 60' -WindowStyle Hidden -PassThru;[IO.File]::WriteAllText([IO.Path]::Combine($RunDirectory,'child.pid'),[string]$child.Id);Start-Sleep -Seconds 60}
+if($name -like 'tree*'){$hidden=if($IsWindows){@{WindowStyle='Hidden'}}else{@{}};$child=Start-Process -FilePath ([Diagnostics.Process]::GetCurrentProcess().MainModule.FileName) -ArgumentList '-NoProfile','-NonInteractive','-Command','Start-Sleep -Seconds 60' -PassThru @hidden;[IO.File]::WriteAllText([IO.Path]::Combine($RunDirectory,'child.pid'),[string]$child.Id);Start-Sleep -Seconds 60}
 if($name -like 'slow*'){Start-Sleep -Seconds 60}
 if($name -like 'wait*'){Start-Sleep -Milliseconds 1500}
 if($name -like 'silent*'){exit 0}

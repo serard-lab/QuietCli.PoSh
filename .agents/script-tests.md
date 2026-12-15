@@ -14,10 +14,12 @@ pwsh -NoProfile -File scripts/Initialize-TestTools.ps1                    # pinn
 pwsh -File scripts/Invoke-ScriptsTests.ps1                                # unit and integration, visible monitor
 pwsh -File scripts/Invoke-ScriptsTests.ps1 -Kind Unit -Path unit/lib/CiImpact.Tests.ps1 -Seed 61207
 pwsh -File scripts/Invoke-ScriptsMutation.ps1 -Target CiImpact            # one mutation target
+pwsh -NoProfile -File scripts/Invoke-ContainerScriptsTests.ps1 -Coverage  # Linux, in a disposable Alpine SDK container
 ```
 
 - Tests are Pester 6.2.0 `Describe`/`It` files, imported from the pinned `Initialize-TestTools.ps1` cache, never from a global module.
 - Run them through `Invoke-ScriptsTests.ps1`. A filtered run is partial and never qualifies.
+- `Invoke-ContainerScriptsTests.ps1` measures Linux results locally. It is Alpine (musl), not the hosted runner: report it apart from hosted results.
 
 ## Placement
 

@@ -4,7 +4,7 @@ BeforeAll {
     $script:shards = Import-QuietTestLibrary -Name 'ScriptsTestShards'
     $script:root = [IO.Path]::Combine($TestDrive, 'tests')
     $script:file = { param([string]$Name) [IO.Path]::Combine($script:root, 'unit', $Name) }
-    $script:item = { param([string]$File, [int]$Part = 1, [int]$Parts = 1, [string[]]$Lines = @()) [pscustomobject]@{ File = $File; Part = $Part; Parts = $Parts; Lines = $Lines; Known = $true; Weight = 1.0 } }
+    $script:item = { param([string]$File, [int]$Part = 1, [int]$Parts = 1, [string[]]$Lines = @(), [string[]]$ExcludedLines = @()) [pscustomobject]@{ File = $File; Part = $Part; Parts = $Parts; Lines = $Lines; ExcludedLines = $ExcludedLines; Known = $true; Weight = 1.0 } }
     $script:report = { param([int]$Passed = 1, [int]$Failed = 0, [int]$Skipped = 0, [int]$NotRun = 0, [object[]]$Cases = @(), [object[]]$Failures = @(), $Incomplete = $false)
         @{ Passed = [long]$Passed; Failed = [long]$Failed; Skipped = [long]$Skipped; NotRun = [long]$NotRun; Incomplete = $Incomplete; Cases = $Cases; Failures = $Failures } }
     $script:shard = { param($Item, $Report, $JUnit, [string]$Problem) [pscustomobject]@{ Item = $Item; File = $Item.File; Directory = 'd'; Seconds = 1.0; Report = $Report; JUnit = $JUnit; Error = $Problem } }
@@ -104,8 +104,9 @@ Describe 'd' {
         $lines | Should -Be @(2, 3, 8) -Because 'Pester filters a test by the line of its It command, not of its script block'
     }
 
-    It 'selects, through a real Pester line filter, every test of the file exactly once' {
-        # The contract with Pester itself: each returned line selects its tests, and together they select all of them.
+    It 'selects, through a real Pester exclude-line filter, every test of the file exactly once and keeps -Skip' {
+        # The contract with Pester itself: excluding every line but one runs that line's tests, together they run all of
+        # them, and a skipped test stays skipped (a line include filter would run it explicitly).
         $path = New-QuietTestFile -Path (& $file 'Real.Tests.ps1') -Text (@(
                 "Describe 'd' {"
                 "    It 'one' { 1 }"
@@ -117,22 +118,23 @@ Describe 'd' {
                 '    }'
                 "    Context 'c' { It 'three' ``"
                 '        { 3 } }'
+                "    It 'four' -Skip:`$true { 4 }"
                 '}'
             ) -join "`n")
         $lines = Get-QuietScriptsTestLines -Path $path
-        $lines | Should -Be @(2, 3, 9)
+        $lines | Should -Be @(2, 3, 9, 11)
         $runner = New-QuietTestFile -Path (& $file 'run-filter.ps1') -Text (@(
-                'param($Pester, $Path, $Line)'
+                'param($Pester, $Path, [string]$Excluded)'
                 'Import-Module $Pester -Force'
                 '$configuration = New-PesterConfiguration'
                 "`$configuration.Run.Path = `$Path; `$configuration.Run.PassThru = `$true; `$configuration.Output.Verbosity = 'None'"
-                '$configuration.Filter.Line = "${Path}:$Line"'
+                '$configuration.Filter.ExcludeLine = @($Excluded -split '','' | ForEach-Object { "${Path}:$_" })'
                 '$result = Invoke-Pester -Configuration $configuration'
-                "(`$result.Tests | Where-Object Result -EQ 'Passed' | ForEach-Object ExpandedName) -join '|'"
+                "(@(`$result.Tests | Where-Object Result -EQ 'Passed' | ForEach-Object ExpandedName) + @(`$result.Tests | Where-Object Result -EQ 'Skipped' | ForEach-Object { 'skipped ' + `$_.ExpandedName })) -join '|'"
             ) -join "`n")
         $pwsh = [IO.Path]::Combine($PSHOME, $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' }))
-        $selected = foreach ($line in $lines) { & $pwsh -NoProfile -NonInteractive -File $runner (Get-Module Pester).Path $path $line }
-        $selected | Should -Be @('one', 'two 1|two 2', 'three')
+        $selected = foreach ($line in $lines) { & $pwsh -NoProfile -NonInteractive -File $runner (Get-Module Pester).Path $path (@($lines | Where-Object { $_ -ne $line }) -join ',') }
+        $selected | Should -Be @('one', 'two 1|two 2', 'three', 'skipped four')
     }
 
     It 'returns no line for a syntax error, a body that is not literal, or no test' {
@@ -188,11 +190,15 @@ Describe 'Get-QuietScriptsTestShardPlan' {
         $items = & $planOf @{ 'unit/A.Tests.ps1' = 300; 'unit/B.Tests.ps1' = 60; 'unit/C.Tests.ps1' = 30; 'unit/D.Tests.ps1' = 10 } -Lines @{ $a = [int[]](3, 8, 13, 21, 34, 55, 89); $b = [int[]](1, 2) }
         & $describe $items | Should -Be @('A.Tests.ps1:1/3', 'A.Tests.ps1:2/3', 'A.Tests.ps1:3/3', 'B.Tests.ps1:1/1', 'C.Tests.ps1:1/1', 'D.Tests.ps1:1/1')
         $items[0].Lines | Should -Be @("${a}:3", "${a}:21", "${a}:89")
+        $items[0].ExcludedLines | Should -Be @("${a}:8", "${a}:13", "${a}:34", "${a}:55")
         $items[1].Lines | Should -Be @("${a}:8", "${a}:34")
         $items[2].Lines | Should -Be @("${a}:13", "${a}:55")
+        $items[2].ExcludedLines | Should -Be @("${a}:3", "${a}:8", "${a}:21", "${a}:34", "${a}:89")
         @($items[0..2].Weight) | Should -Be @(100, 100, 100)
         $items[3].Lines.GetType() | Should -Be ([string[]])
         $items[3].Lines.Count | Should -Be 0
+        $items[3].ExcludedLines.GetType() | Should -Be ([string[]])
+        $items[3].ExcludedLines.Count | Should -Be 0
     }
 
     It 'never makes more parts than tests, nor splits a file without two tests, an untimed file or a filtered run' {
@@ -235,7 +241,7 @@ Describe 'New-QuietScriptsTestShardRequest' {
         $measured = @{} + $request
         $measured.CoverageTarget = 85
         $measured.Configuration = @{ CodeCoverage = @{ Path = @('s/lib/A.psm1', 's/lib/B.psm1') } }
-        $group = [pscustomobject]@{ File = 'x'; Files = @('x', 'y'); Part = 1; Parts = 1; Lines = @() }
+        $group = [pscustomobject]@{ File = 'x'; Files = @('x', 'y'); Part = 1; Parts = 1; Lines = @(); ExcludedLines = @() }
         $directory = [IO.Path]::Combine($TestDrive, 'group')
         $child = New-QuietScriptsTestShardRequest -Request $measured -Item $group -Directory $directory
         $child.Plan.Files | Should -Be @('x', 'y')
@@ -249,8 +255,10 @@ Describe 'New-QuietScriptsTestShardRequest' {
         ($child.Keys -join ',') | Should -BeExactly 'WorkspaceRoot,ScriptsRoot,RunDirectory,Seed,PesterModulePath,Plan,CoverageTarget,CoverageCommands,Configuration'
     }
 
-    It 'selects the tests of a part with a line filter' {
-        (New-QuietScriptsTestShardRequest -Request $request -Item (& $item 'x' 2 3 @('x:4', 'x:9')) -Directory 'd').Configuration.Filter.Line | Should -Be @('x:4', 'x:9')
+    It 'selects the tests of a part by excluding the others, so a -Skip condition still applies' {
+        $filter = (New-QuietScriptsTestShardRequest -Request $request -Item (& $item 'x' 2 3 @('x:4', 'x:9') @('x:2', 'x:7')) -Directory 'd').Configuration.Filter
+        $filter.ExcludeLine | Should -Be @('x:2', 'x:7')
+        $filter.Contains('Line') | Should -BeFalse
     }
 }
 
@@ -302,50 +310,6 @@ Describe 'Read-QuietScriptsTestShard' {
         (Read-QuietScriptsTestShard -Item (& $item 'f') -Directory $directory).Error | Should -BeExactly 'the worker saved no report'
         [IO.File]::Delete([IO.Path]::Combine($directory, 'status.json'))
         (Read-QuietScriptsTestShard -Item (& $item 'f') -Directory $directory).Error | Should -BeExactly 'the worker saved no report'
-    }
-}
-
-Describe 'Invoke-QuietScriptsTestShards' {
-    BeforeAll {
-        # Real short-lived processes stand in for workers: the scheduler waits on, reads and kills real handles.
-        $script:startChild = { param([string]$Command)
-            $info = [Diagnostics.ProcessStartInfo]::new([Environment]::ProcessPath)
-            foreach ($argument in '-NoProfile', '-NonInteractive', '-Command', $Command) { $info.ArgumentList.Add($argument) }
-            $info.UseShellExecute = $false
-            $info.CreateNoWindow = $true
-            [Diagnostics.Process]::Start($info)
-        }
-    }
-
-    BeforeEach {
-        $script:run = [IO.Path]::Combine($TestDrive, 'run-' + [guid]::NewGuid().ToString('N'))
-        $script:started = [Collections.Generic.List[int]]::new()
-        $script:runRequest = @{ WorkspaceRoot = 'w'; ScriptsRoot = 's'; RunDirectory = $script:run; Seed = 1; PesterModulePath = 'p'
-            Plan = @{ Kind = 'Unit'; TestsRoot = 't'; Files = @('a', 'b'); FullNameFilter = @(); Tag = @(); ExcludeTag = @(); Partial = $false } }
-        Mock Start-QuietScriptsWorkerProcess -ModuleName ScriptsTestShards {
-            $process = & $script:startChild $script:commands[$script:started.Count]
-            $script:started.Add($process.Id)
-            $process
-        }
-    }
-
-    It 'runs the items in order within the limit, saves each request and reports each finished item' {
-        $script:commands = @('exit 0', 'exit 0')
-        $script:seen = [Collections.Generic.List[string]]::new()
-        $results = Invoke-QuietScriptsTestShards -Request $script:runRequest -Items @((& $item 'a'), (& $item 'b')) -ThrottleLimit 1 -ModulePath 'm.psm1' -OnShard { param($Result, $Done, $Total) $script:seen.Add("$($Result.File) $Done/$Total") }
-        @($results).File | Should -Be @('a', 'b')
-        @($results).Error | Should -Be @('the worker saved no report', 'the worker saved no report')
-        @($results).Directory | Should -Be @([IO.Path]::Combine($script:run, 'shards', '0000'), [IO.Path]::Combine($script:run, 'shards', '0001'))
-        $script:seen | Should -Be @('a 1/2', 'b 2/2')
-        [IO.File]::Exists([IO.Path]::Combine($script:run, 'shards', '0001', 'request.json')) | Should -BeTrue
-        Should -Invoke Start-QuietScriptsWorkerProcess -ModuleName ScriptsTestShards -Exactly 2 -ParameterFilter { $WorkerFunction -ceq 'Invoke-QuietScriptsTestWorker' -and $ModulePath -ceq 'm.psm1' -and $StandardError.EndsWith('error.log') }
-    }
-
-    It 'kills the workers still running when the run stops' {
-        $script:commands = @('exit 0', 'Start-Sleep -Seconds 60')
-        { Invoke-QuietScriptsTestShards -Request $script:runRequest -Items @((& $item 'a'), (& $item 'b')) -ThrottleLimit 2 -ModulePath 'm.psm1' -OnShard { throw 'stop' } } | Should -Throw -ExpectedMessage 'stop'
-        $script:started | Should -HaveCount 2
-        Get-Process -Id $script:started[1] -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
     }
 }
 
@@ -463,6 +427,7 @@ Describe 'Get-QuietScriptsCoverageGroups' {
         $groups[1].File | Should -BeExactly (& $file 'b.Tests.ps1')
         @($groups.Part) + @($groups.Parts) | Should -Be @(1, 1, 1, 1)
         $groups[0].Lines.Count | Should -Be 0 -Because 'a group runs whole files'
+        $groups[0].ExcludedLines.Count | Should -Be 0 -Because 'a group runs whole files'
         , $groups | Should -BeOfType ([object[]])
     }
 
@@ -511,7 +476,7 @@ Describe 'Get-QuietScriptsCoverageGroups' {
 
 Describe 'Merge-QuietScriptsCoverageGroupReports' {
     BeforeAll {
-        $script:group = { param([string[]]$Files) [pscustomobject]@{ File = $Files[0]; Files = $Files; Part = 1; Parts = 1; Lines = @() } }
+        $script:group = { param([string[]]$Files) [pscustomobject]@{ File = $Files[0]; Files = $Files; Part = 1; Parts = 1; Lines = @(); ExcludedLines = @() } }
         $script:measured = { param($Group, $Report, $Coverage) $result = & $shard $Group $Report; $result | Add-Member -NotePropertyName Coverage -NotePropertyValue $Coverage; $result }
         $script:first = & $group @('f1', 'f2')
         $script:second = & $group @('f3')
@@ -657,11 +622,11 @@ function Invoke-QuietScriptsTestWorker {
     $name = [IO.Path]::GetFileName($request.Plan.Files[0]).Split('.')[0]
     Add-FakeLog ('start {0} {1}' -f $name, [DateTime]::UtcNow.Ticks)
     if ($name -eq 'slow') {
-        $child = Start-Process -FilePath ([Diagnostics.Process]::GetCurrentProcess().MainModule.FileName) -ArgumentList '-NoProfile', '-NonInteractive', '-Command', 'Start-Sleep -Seconds 60' -WindowStyle Hidden -PassThru
+        $hidden=if($IsWindows){@{WindowStyle='Hidden'}}else{@{}};$child = Start-Process -FilePath ([Diagnostics.Process]::GetCurrentProcess().MainModule.FileName) -ArgumentList '-NoProfile', '-NonInteractive', '-Command', 'Start-Sleep -Seconds 60' -PassThru @hidden
         Add-FakeLog ('child {0} {1}' -f $child.Id, [DateTime]::UtcNow.Ticks)
     }
     Start-Sleep -Milliseconds $(if ($name -eq 'slow') { 30000 } else { 700 })
-    if ($name -ne 'crash') { [IO.File]::WriteAllText([IO.Path]::Combine($request.RunDirectory, 'report.json'), ('{"Passed":1,"Lines":' + ($request.Configuration.Filter.Line | ConvertTo-Json -Compress -AsArray) + '}')) }
+    if ($name -ne 'crash') { [IO.File]::WriteAllText([IO.Path]::Combine($request.RunDirectory, 'report.json'), ('{"Passed":1,"Lines":' + ($request.Configuration.Filter.ExcludeLine | ConvertTo-Json -Compress -AsArray) + '}')) }
     Add-FakeLog ('end {0} {1}' -f $name, [DateTime]::UtcNow.Ticks)
 }
 '@
@@ -705,12 +670,12 @@ function Invoke-QuietScriptsTestWorker {
     It 'runs every item once in its own directory, no more than the limit at once, and reports each one' {
         $seen = [Collections.Generic.List[string]]::new()
         $items = @(foreach ($name in 'one', 'two', 'three', 'four', 'five') { & $item ([IO.Path]::Combine($root, "$name.Tests.ps1")) })
-        $items[4] = & $item $items[4].File 1 2 @('five:3')
+        $items[4] = & $item $items[4].File 1 2 @('five:3') @('five:7')
         $outcome = & $runShards $items 2 'param($result, $done, $total, $seen) $seen.Add((''{0}/{1} {2}'' -f $done, $total, [IO.Path]::GetFileName($result.File)))' $seen
         @($outcome.Results).Count | Should -Be 5
         @($outcome.Results | ForEach-Object { $_.Report.Passed }) | Should -Be @(1, 1, 1, 1, 1)
         @(Get-ChildItem -LiteralPath ([IO.Path]::Combine($outcome.Run, 'shards')) -Directory | ForEach-Object Name) | Should -Be @('0000', '0001', '0002', '0003', '0004')
-        ($outcome.Results | Where-Object { $_.File -like '*five*' }).Report.Lines | Should -Be @('five:3')
+        ($outcome.Results | Where-Object { $_.File -like '*five*' }).Report.Lines | Should -Be @('five:7')
         & $peak $outcome.Log | Should -Be 2
         # The first two workers start a few milliseconds apart and may log in either order; the next ones wait for a free slot.
         @(@($outcome.Log | Where-Object { $_ -like 'start *' } | ForEach-Object { ($_ -split ' ')[1] })[0..1] | Sort-Object) | Should -Be @('one', 'two') -Because 'items start in plan order'
@@ -728,15 +693,68 @@ function Invoke-QuietScriptsTestWorker {
     It 'stops the running workers and their child processes when the run is interrupted' {
         $items = @(foreach ($name in 'slow', 'fast', 'later') { & $item ([IO.Path]::Combine($root, "$name.Tests.ps1")) })
         $clock = [Diagnostics.Stopwatch]::StartNew()
-        { & $runShards $items 2 'throw ''interrupted''' } | Should -Throw '*interrupted*'
-        $clock.Elapsed.TotalSeconds | Should -BeLessThan 20 -Because 'the slow worker is not awaited'
+        # The interruption waits until the slow worker has logged its child: on a loaded host, starting it takes longer
+        # than the fast worker.
+        $interrupt = '$deadline = [DateTime]::UtcNow.AddSeconds(15); while ([DateTime]::UtcNow -lt $deadline -and !([IO.File]::Exists($env:QUIETCLI_FAKE_LOG) -and @([IO.File]::ReadAllLines($env:QUIETCLI_FAKE_LOG) | Where-Object { $_ -like ''child *'' }).Count)) { Start-Sleep -Milliseconds 50 }; throw ''interrupted'''
+        { & $runShards $items 2 $interrupt } | Should -Throw '*interrupted*'
+        $clock.Elapsed.TotalSeconds | Should -BeLessThan 25 -Because 'the slow worker is not awaited'
         Start-Sleep -Milliseconds 1000
         $log = [IO.File]::ReadAllLines(@(Get-ChildItem -LiteralPath $TestDrive -Filter '*.log' | Sort-Object LastWriteTimeUtc)[-1].FullName)
-        $childId = [int](@($log | Where-Object { $_ -like 'child *' })[0] -split ' ')[1]
+        $childLine = @($log | Where-Object { $_ -like 'child *' })[0]
+        $childLine | Should -Not -BeNullOrEmpty -Because 'the slow worker started its child before the interruption'
+        $childId = [int]($childLine -split ' ')[1]
+        # Never look up process 0: on Linux it stands for the process group, and killing it kills the whole test run.
+        $childId | Should -BeGreaterThan 0
         $child = Get-Process -Id $childId -ErrorAction SilentlyContinue
         try { $child | Should -BeNullOrEmpty -Because 'the whole process tree of the slow worker is killed' }
         finally { if ($child) { $child.Kill(); $child.Dispose() } }
         @($log | Where-Object { $_ -like 'start *' } | ForEach-Object { ($_ -split ' ')[1] } | Sort-Object) | Should -Be @('fast', 'slow') -Because 'no item starts after the interruption'
         @($log | Where-Object { $_ -like 'end *' } | ForEach-Object { ($_ -split ' ')[1] }) | Should -Be @('fast') -Because 'the slow worker still running is killed'
+    }
+}
+
+# The scheduler in process, for coverage of its real adapters: no watchdog bounds it, so it comes after the watchdog
+# tests above, which a mutation run (stopping at its first failure) reaches first when a mutant never returns.
+Describe 'Invoke-QuietScriptsTestShards' {
+    BeforeAll {
+        # Real short-lived processes stand in for workers: the scheduler waits on, reads and kills real handles.
+        $script:startChild = { param([string]$Command)
+            $info = [Diagnostics.ProcessStartInfo]::new([Environment]::ProcessPath)
+            foreach ($argument in '-NoProfile', '-NonInteractive', '-Command', $Command) { $info.ArgumentList.Add($argument) }
+            $info.UseShellExecute = $false
+            $info.CreateNoWindow = $true
+            [Diagnostics.Process]::Start($info)
+        }
+    }
+
+    BeforeEach {
+        $script:run = [IO.Path]::Combine($TestDrive, 'run-' + [guid]::NewGuid().ToString('N'))
+        $script:started = [Collections.Generic.List[int]]::new()
+        $script:runRequest = @{ WorkspaceRoot = 'w'; ScriptsRoot = 's'; RunDirectory = $script:run; Seed = 1; PesterModulePath = 'p'
+            Plan = @{ Kind = 'Unit'; TestsRoot = 't'; Files = @('a', 'b'); FullNameFilter = @(); Tag = @(); ExcludeTag = @(); Partial = $false } }
+        Mock Start-QuietScriptsWorkerProcess -ModuleName ScriptsTestShards {
+            $process = & $script:startChild $script:commands[$script:started.Count]
+            $script:started.Add($process.Id)
+            $process
+        }
+    }
+
+    It 'runs the items in order within the limit, saves each request and reports each finished item' {
+        $script:commands = @('exit 0', 'exit 0')
+        $script:seen = [Collections.Generic.List[string]]::new()
+        $results = Invoke-QuietScriptsTestShards -Request $script:runRequest -Items @((& $item 'a'), (& $item 'b')) -ThrottleLimit 1 -ModulePath 'm.psm1' -OnShard { param($Result, $Done, $Total) $script:seen.Add("$($Result.File) $Done/$Total") }
+        @($results).File | Should -Be @('a', 'b')
+        @($results).Error | Should -Be @('the worker saved no report', 'the worker saved no report')
+        @($results).Directory | Should -Be @([IO.Path]::Combine($script:run, 'shards', '0000'), [IO.Path]::Combine($script:run, 'shards', '0001'))
+        $script:seen | Should -Be @('a 1/2', 'b 2/2')
+        [IO.File]::Exists([IO.Path]::Combine($script:run, 'shards', '0001', 'request.json')) | Should -BeTrue
+        Should -Invoke Start-QuietScriptsWorkerProcess -ModuleName ScriptsTestShards -Exactly 2 -ParameterFilter { $WorkerFunction -ceq 'Invoke-QuietScriptsTestWorker' -and $ModulePath -ceq 'm.psm1' -and $StandardError.EndsWith('error.log') }
+    }
+
+    It 'kills the workers still running when the run stops' {
+        $script:commands = @('exit 0', 'Start-Sleep -Seconds 60')
+        { Invoke-QuietScriptsTestShards -Request $script:runRequest -Items @((& $item 'a'), (& $item 'b')) -ThrottleLimit 2 -ModulePath 'm.psm1' -OnShard { throw 'stop' } } | Should -Throw -ExpectedMessage 'stop'
+        $script:started | Should -HaveCount 2
+        Get-Process -Id $script:started[1] -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
     }
 }

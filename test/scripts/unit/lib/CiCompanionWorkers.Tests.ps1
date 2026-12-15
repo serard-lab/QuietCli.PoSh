@@ -5,7 +5,7 @@ BeforeAll {
     $script:validCore=[pscustomobject]@{Failed=0;Partial=$false;Incomplete=$false}
 
     # A stand-in companion worker. Its behavior comes from spec-<Suite>.json in the workspace: receipts to publish,
-    # an optional release file to wait for, a sleep, the summary text and the exit code. It records its own command
+    # an optional release file to wait for, an optional number of started peers to wait for, a sleep, the summary text and the exit code. It records its own command
     # line, working directory and PID, and appends start/end events to a shared log.
     $script:fakeWorker=[IO.Path]::Combine($TestDrive,'fake','Invoke-FakeCompanion.ps1')
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($fakeWorker))
@@ -30,7 +30,16 @@ if($spec.Release){
     $clock=[Diagnostics.Stopwatch]::StartNew()
     while(!(Test-Path -LiteralPath $release) -and $clock.Elapsed.TotalSeconds -lt 20){Start-Sleep -Milliseconds 50}
 }
-if($spec.Child){$child=Start-Process -FilePath ([Diagnostics.Process]::GetCurrentProcess().MainModule.FileName) -ArgumentList '-NoProfile','-NonInteractive','-Command','Start-Sleep -Seconds 60' -WindowStyle Hidden -PassThru;[IO.File]::WriteAllText([IO.Path]::Combine($RunDirectory,'child.pid'),[string]$child.Id)}
+if($spec.Child){$hidden=if($IsWindows){@{WindowStyle='Hidden'}}else{@{}};$child=Start-Process -FilePath ([Diagnostics.Process]::GetCurrentProcess().MainModule.FileName) -ArgumentList '-NoProfile','-NonInteractive','-Command','Start-Sleep -Seconds 60' -PassThru @hidden;[IO.File]::WriteAllText([IO.Path]::Combine($RunDirectory,'child.pid'),[string]$child.Id)}
+# Peers: wait until that many workers have started, so admitted workers overlap whatever the start-up time of pwsh.
+if($spec.Peers){
+    $log=[IO.Path]::Combine($WorkspaceRoot,'log.txt');$clock=[Diagnostics.Stopwatch]::StartNew()
+    while($clock.Elapsed.TotalSeconds -lt 15){
+        $started=try{@([IO.File]::ReadAllLines($log)|Where-Object {$_ -like 'start *'}).Count}catch [IO.IOException]{0}
+        if($started -ge $spec.Peers){break}
+        Start-Sleep -Milliseconds 50
+    }
+}
 if($spec.SleepMilliseconds){Start-Sleep -Milliseconds $spec.SleepMilliseconds}
 if($null -ne $spec.Summary){[IO.File]::WriteAllText([IO.Path]::Combine($RunDirectory,'summary.json'),$spec.Summary)}
 Add-FakeLog ('end {0} {1}' -f $Suite,[DateTime]::UtcNow.Ticks)
@@ -44,7 +53,7 @@ exit ([int]$spec.Exit)
         $workspace=[IO.Path]::Combine($TestDrive,[guid]::NewGuid().ToString('N'))
         [void][IO.Directory]::CreateDirectory($workspace)
         foreach($entry in $Specs.GetEnumerator()){
-            $spec=@{Receipts=@();Release=$false;SleepMilliseconds=0;Child=$false;Summary=(& $summary);Exit=0}
+            $spec=@{Receipts=@();Release=$false;SleepMilliseconds=0;Peers=0;Child=$false;Summary=(& $summary);Exit=0}
             foreach($key in $entry.Value.Keys){$spec[$key]=$entry.Value[$key]}
             [IO.File]::WriteAllText([IO.Path]::Combine($workspace,"spec-$($entry.Key).json"),($spec|ConvertTo-Json -Depth 6 -Compress))
         }
@@ -209,7 +218,7 @@ Describe 'Invoke-QuietCiCompanionWorkers runs' {
         @{Max=3;Budget=0;Count=1;Expected=1;Internal='1'}
     ){
         $names=@('Alpha','Beta','Gamma')[0..($Count-1)]
-        $specs=@{};foreach($name in $names){$specs[$name]=@{SleepMilliseconds=900}}
+        $specs=@{};foreach($name in $names){$specs[$name]=@{SleepMilliseconds=900;Peers=$Expected}}
         $workspace=& $newWorkspace $specs
         $outcome=& $runWorkers $workspace $names @{MaxConcurrency=$Max;WorkerBudget=$Budget}
         $outcome.Failure|Should -BeNullOrEmpty
@@ -377,8 +386,12 @@ Describe 'Invoke-QuietCiCompanionWorkers in process' {
 
     It 'stops a worker past its deadline and releases it' {
         $workspace=& $newWorkspace @{Git=@{SleepMilliseconds=30000}}
-        {Invoke-QuietCiCompanionWorkers -WorkspaceRoot $workspace -RunDirectory ([IO.Path]::Combine($workspace,'run')) -Selections @([pscustomobject]@{Name='Git'}) -CoreSummary $validCore -WorkerPath $fakeWorker -TimeoutSeconds 2 -Confirm:$false}|Should -Throw -ExpectedMessage 'CompanionWorkerTimeout: Git'
-        $id=(Get-Content -LiteralPath ([IO.Path]::Combine($workspace,'run','companions','Git','invocation.json')) -Raw|ConvertFrom-Json).ProcessId
+        {Invoke-QuietCiCompanionWorkers -WorkspaceRoot $workspace -RunDirectory ([IO.Path]::Combine($workspace,'run')) -Selections @([pscustomobject]@{Name='Git'}) -CoreSummary $validCore -WorkerPath $fakeWorker -TimeoutSeconds 10 -Confirm:$false}|Should -Throw -ExpectedMessage 'CompanionWorkerTimeout: Git'
+        # The deadline leaves a loaded host time to start pwsh, so the worker records its PID before it is stopped.
+        $record=[IO.Path]::Combine($workspace,'run','companions','Git','invocation.json')
+        Test-Path -LiteralPath $record|Should -BeTrue
+        $id=(Get-Content -LiteralPath $record -Raw|ConvertFrom-Json).ProcessId
+        $id|Should -BeGreaterThan 0
         Get-Process -Id $id -ErrorAction SilentlyContinue|Should -BeNullOrEmpty
     }
 

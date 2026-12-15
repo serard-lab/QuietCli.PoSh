@@ -448,7 +448,7 @@ Describe 'Get-DotNetRuntimeFrameworkPlan' {
         $null=& $script:project 'src/A.csproj' '<Project/>'
         $real=[IO.Path]::Combine($TestDrive,'real-'+[guid]::NewGuid().ToString('N'))
         $null=New-Item -ItemType Directory -Path $real
-        $null=New-Item -ItemType Junction -Path ([IO.Path]::Combine($root,'src','Link')) -Target $real
+        $null=New-Item -ItemType $(if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }) -Path ([IO.Path]::Combine($root,'src','Link')) -Target $real
         {Get-DotNetRuntimeFrameworkPlan -WorkspaceRoot $root -Version '11.0.2'}|Should -Throw -ExpectedMessage 'Source project links are not followed.'
     }
 
@@ -457,7 +457,7 @@ Describe 'Get-DotNetRuntimeFrameworkPlan' {
         $null=New-Item -ItemType Directory -Path $real
         $null=New-Item -ItemType Directory -Path $root
         $link=[IO.Path]::Combine($root,'J.csproj')
-        $null=New-Item -ItemType Junction -Path $link -Target $real
+        $null=New-Item -ItemType $(if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }) -Path $link -Target $real
         {Get-DotNetRuntimeFrameworkPlan -WorkspaceRoot $root -Version '11.0.2' -Path $link}|Should -Throw -ExpectedMessage 'Source project links are not followed.'
     }
 

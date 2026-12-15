@@ -1,0 +1,584 @@
+#requires -Version 7.6
+BeforeAll {
+    Import-Module ([IO.Path]::Combine($PSScriptRoot, '..', '..', 'support', 'TestWorkspace.psm1')) -DisableNameChecking -ErrorAction Stop
+    $script:library = Import-QuietTestLibrary -Name 'ContainerScriptsTests'
+    $script:imageId = 'sha256:' + ('b' * 64)
+    $script:runner = [IO.Path]::Combine($PSHOME, $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' }))
+
+    function New-GitFixture {
+        param([switch]$NoTools)
+        $root = [IO.Path]::Combine($TestDrive, [guid]::NewGuid().ToString('N'))
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($root, 'tracked.txt')) -Text "one`ntwo`n"
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($root, '.gitignore')) -Text ".cache/`n"
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($root, '.gitattributes')) -Text "* text=auto eol=lf`n"
+        if (!$NoTools) {
+            $null = New-QuietTestFile -Path ([IO.Path]::Combine($root, '.cache', 'test-tools', 'Pester', 'Pester.6.3.0.nupkg')) -Text 'archive'
+            $null = New-QuietTestFile -Path ([IO.Path]::Combine($root, '.cache', 'test-tools', 'Pester', 'Pester.psd1')) -Text 'extracted'
+        }
+        foreach ($arguments in @(@('init', '-q'), @('add', '-A'), @('-c', 'user.name=Fixture', '-c', 'user.email=fixture@quietcli.invalid', '-c', 'core.autocrlf=false', 'commit', '-qm', 'fixture'))) {
+            & git -C $root @arguments
+            if ($LASTEXITCODE) { throw 'GitFixtureFailed' }
+        }
+        $root
+    }
+
+    function Read-TarText([string]$Archive, [string]$Entry) {
+        $target = [IO.Path]::Combine($TestDrive, 'tar-' + [guid]::NewGuid().ToString('N'))
+        [void][IO.Directory]::CreateDirectory($target)
+        & tar -xf $Archive -C $target
+        if ($LASTEXITCODE) { throw 'TarFailed' }
+        $path = [IO.Path]::Combine($target, $Entry)
+        if (Test-Path -LiteralPath $path) { [IO.File]::ReadAllText($path) } else { $null }
+    }
+
+    # Records every engine call; a step whose name or verb is listed in $script:fail returns Failed.
+    function New-EngineDouble {
+        $script:calls = [Collections.Generic.List[string]]::new()
+        $script:hostLines = [Collections.Generic.List[string]]::new()
+        $script:stageConfirm = $null
+        $script:fail = @()
+        $script:report = '{"State":"Success","Passed":3,"Failed":0,"Skipped":1,"Partial":false,"Seed":7,"Coverage":{"Percent":100,"Target":100,"Met":true,"Commands":5}}'
+        @{
+            'Resolve-QuietVirtEngine' = { param($ContainerRuntime, $WorkspaceRoot) 'podman' }
+            'Get-QuietContainerScriptsTestsImageIdentity' = { param($Engine, $Image, $WorkingDirectory, [switch]$Pull)
+                $script:calls.Add('identity ' + $Image + ' ' + [bool]$Pull)
+                if ('identity' -in $script:fail) { throw 'ContainerScriptsTestsImageMissing: ' + $Image }
+                [pscustomobject]@{ Reference = $Image; Id = $script:imageId; Os = 'linux'; Architecture = 'amd64' } }
+            'New-QuietContainerScriptsTestsStage' = { param($WorkspaceRoot, $Destination, [switch]$Confirm)
+                $script:calls.Add('stage')
+                $script:stageConfirm = $PSBoundParameters.ContainsKey('Confirm') -and !$Confirm.ToBool()
+                [void][IO.Directory]::CreateDirectory($Destination)
+                [pscustomobject]@{ Head = 'h'; Snapshot = 's'; Dirty = $true; ToolArchives = 2 } }
+            'Invoke-QuietContainerScriptsTestsProcess' = { param($FilePath, [string[]]$Arguments, $WorkingDirectory, $TimeoutSeconds, [switch]$Stream)
+                $verb = $Arguments[0]
+                $label = if ($verb -eq 'exec') { $Arguments[$Arguments.Count - 1] } else { $verb }
+                $script:calls.Add($FilePath + ' ' + ($Arguments -join ' ') + ' timeout=' + $TimeoutSeconds + ' stream=' + [bool]$Stream)
+                $fromGuest = $verb -eq 'cp' -and $Arguments[1] -like 'quietcli-scripts-*:*'
+                $export = $verb -eq 'exec' -and $Arguments[$Arguments.Count - 1] -like '*container-scripts-export*'
+                $failed = $verb -in $script:fail -or @($Arguments | Where-Object { $_ -in $script:fail }).Count -or ($fromGuest -and 'report' -in $script:fail) -or ($export -and 'export' -in $script:fail)
+                if ($fromGuest -and !$failed -and $null -ne $script:report) {
+                    $null = New-QuietTestFile -Path ([IO.Path]::Combine($Arguments[2], 'report.json')) -Text $script:report
+                }
+                [pscustomobject]@{ Command = $label; Outcome = $(if ($failed) { 'Failed' } else { 'Success' }); ExitCode = $(if ($failed) { 1 } else { 0 }); ElapsedMs = 1; Lines = @('line') } }
+            'Write-Host' = { param($Object) $script:hostLines.Add([string]$Object) }
+        }
+    }
+
+    function Invoke-Run {
+        param([hashtable]$Options = @{})
+        $workspace = [IO.Path]::Combine($TestDrive, 'workspace')
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($workspace, 'global.json')) -Text '{"sdk":{"version":"11.0.100"}}'
+        $run = [IO.Path]::Combine($TestDrive, 'run-' + [guid]::NewGuid().ToString('N'))
+        $doubles = New-EngineDouble
+        $result = Use-QuietTestFunctionDouble -Module $script:library -Doubles $doubles -Action {
+            Invoke-QuietContainerScriptsTests -WorkspaceRoot $workspace -RunDirectory $run -Confirm:$false @Options
+        }
+        [pscustomobject]@{ Result = $result; Run = $run; Calls = @($script:calls) }
+    }
+}
+
+Describe 'Get-QuietContainerScriptsTestsImage' {
+    It 'names the SDK Alpine image of the global.json SDK' {
+        $root = [IO.Path]::Combine($TestDrive, 'image')
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($root, 'global.json')) -Text '{"sdk":{"version":"11.0.100","rollForward":"latestFeature"}}'
+        Get-QuietContainerScriptsTestsImage -WorkspaceRoot $root | Should -BeExactly 'mcr.microsoft.com/dotnet/sdk:11.0.100-alpine3.24'
+        Get-QuietContainerScriptsTestsImage -WorkspaceRoot $root -AlpineVersion '3.25' | Should -BeExactly 'mcr.microsoft.com/dotnet/sdk:11.0.100-alpine3.25'
+    }
+
+    It 'refuses <Name>' -ForEach @(
+        @{ Name = 'a missing sdk'; Json = '{"tools":{}}' }
+        @{ Name = 'an sdk that is not an object'; Json = '{"sdk":"11.0.100"}' }
+        @{ Name = 'a version range'; Json = '{"sdk":{"version":"11.0"}}' }
+        @{ Name = 'a prerelease'; Json = '{"sdk":{"version":"11.0.100-rc.1"}}' }
+        @{ Name = 'a document that is not an object'; Json = '[1]' }
+    ) {
+        $root = [IO.Path]::Combine($TestDrive, [guid]::NewGuid().ToString('N'))
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($root, 'global.json')) -Text $Json
+        { Get-QuietContainerScriptsTestsImage -WorkspaceRoot $root } | Should -Throw 'ContainerScriptsTestsSdkVersionInvalid'
+    }
+
+    It 'refuses an Alpine version that is not major.minor' {
+        { Get-QuietContainerScriptsTestsImage -WorkspaceRoot $TestDrive -AlpineVersion '3' } | Should -Throw '*AlpineVersion*'
+    }
+}
+
+Describe 'Get-QuietContainerScriptsTestsArguments' {
+    It 'runs every test headless with offline tools by default' {
+        (Get-QuietContainerScriptsTestsArguments -GuestRunDirectory '/run') -join ' ' |
+            Should -BeExactly "-NoProfile -Command & '/workspace/scripts/Invoke-ScriptsTests.ps1' -Headless -Offline -Kind All -RunDirectory '/run' -TimeoutSeconds 1800"
+    }
+
+    It 'forwards a selection, a seed, coverage and a deadline' {
+        $arguments = Get-QuietContainerScriptsTestsArguments -Kind Unit -Path @('unit/lib/A.Tests.ps1', 'unit') -Seed 42 -Coverage -TimeoutSeconds 60 -GuestRunDirectory '/run'
+        $arguments.Count | Should -Be 3
+        $arguments[2] | Should -BeExactly "& '/workspace/scripts/Invoke-ScriptsTests.ps1' -Headless -Offline -Kind Unit -RunDirectory '/run' -TimeoutSeconds 60 -Path 'unit/lib/A.Tests.ps1','unit' -Seed 42 -Coverage"
+        , $arguments | Should -BeOfType [string[]]
+    }
+
+    It 'refuses a guest run directory that is not a plain absolute path' {
+        { Get-QuietContainerScriptsTestsArguments -GuestRunDirectory "/run'x" } | Should -Throw '*GuestRunDirectory*'
+        { Get-QuietContainerScriptsTestsArguments -GuestRunDirectory 'run' } | Should -Throw '*GuestRunDirectory*'
+    }
+
+    It 'refuses the path <Item>' -ForEach @(
+        @{ Item = '../outside' }, @{ Item = 'unit/../../x' }, @{ Item = '/abs/path' }, @{ Item = 'unit\lib' }, @{ Item = 'a b' }, @{ Item = '' }, @{ Item = 'unit/' }
+    ) {
+        { Get-QuietContainerScriptsTestsArguments -Path @($Item) -GuestRunDirectory '/run' } | Should -Throw 'ContainerScriptsTestsPathInvalid'
+    }
+
+    It 'accepts generated relative paths and refuses generated traversals' {
+        $random = [Random]::new(([int]$env:QUIETCLI_TEST_SEED) -bxor 0x5C17)
+        $alphabet = 'abcXYZ019_.-'
+        for ($index = 0; $index -lt 50; $index++) {
+            $segments = @(for ($part = 0; $part -lt $random.Next(1, 4); $part++) { -join @(for ($char = 0; $char -lt $random.Next(1, 6); $char++) { $alphabet[$random.Next($alphabet.Length)] }) })
+            $path = $segments -join '/'
+            if ($segments -contains '..') { { Get-QuietContainerScriptsTestsArguments -Path @($path) -GuestRunDirectory '/r' } | Should -Throw 'ContainerScriptsTestsPathInvalid' }
+            else { (Get-QuietContainerScriptsTestsArguments -Path @($path) -GuestRunDirectory '/r')[2] | Should -BeLike "* -Path '$path'" }
+            { Get-QuietContainerScriptsTestsArguments -Path @($path + '/../x') -GuestRunDirectory '/r' } | Should -Throw 'ContainerScriptsTestsPathInvalid'
+        }
+    }
+}
+
+Describe 'Get-QuietContainerScriptsTestsPrepareCommand' {
+    It 'unpacks the snapshot into a Git checkout that tracks every snapshot file and repairs the PowerShell launcher, stopping at the first error' {
+        $command = Get-QuietContainerScriptsTestsPrepareCommand
+        $command | Should -BeLike 'set -eu; apk add --no-cache sqlite-libs >/dev/null; adduser -D -u 1001 runner; cd /workspace; tar -xf source.tar; tar -tf source.tar | grep -v "/$" > /tmp/snapshot-files; rm source.tar; git init -q; git --literal-pathspecs add -f --pathspec-from-file=/tmp/snapshot-files; rm /tmp/snapshot-files; git -c gc.auto=0 -c maintenance.auto=false *commit -qm*'
+        $command | Should -BeLike '*"$home/pwsh" -Version >/dev/null 2>&1 || ln -sf "$(readlink -f "$(command -v pwsh)")" "$home/pwsh"; "$home/pwsh" -Version; chown -R runner:runner /workspace'
+        $command | Should -BeLike '*user.email=container@quietcli.invalid*'
+    }
+}
+
+Describe 'Invoke-QuietContainerScriptsTestsProcess' {
+    It 'keeps the outcome and only the last 40 lines' {
+        $record = Invoke-QuietContainerScriptsTestsProcess -FilePath $script:runner -Arguments @('-NoProfile', '-Command', '1..45') -WorkingDirectory $TestDrive -TimeoutSeconds 60
+        $record.Outcome | Should -BeExactly 'Success'
+        $record.ExitCode | Should -Be 0
+        $record.Lines.Count | Should -Be 40
+        $record.Lines[0] | Should -BeExactly '6'
+        $record.Lines[39] | Should -BeExactly '45'
+        $record.Command | Should -BeExactly ($script:runner + ' -NoProfile -Command 1..45')
+        $record.ElapsedMs | Should -BeGreaterOrEqual 0
+    }
+
+    It 'streams each line to the host only on request' {
+        $script:written = [Collections.Generic.List[string]]::new()
+        Use-QuietTestFunctionDouble -Module $script:library -Doubles @{ 'Write-Host' = { param($Object) $script:written.Add([string]$Object) } } -Action {
+            $null = Invoke-QuietContainerScriptsTestsProcess -FilePath $script:runner -Arguments @('-NoProfile', '-Command', "'quiet'") -WorkingDirectory $TestDrive
+            $script:written.Count | Should -Be 0
+            $null = Invoke-QuietContainerScriptsTestsProcess -FilePath $script:runner -Arguments @('-NoProfile', '-Command', "'loud'") -WorkingDirectory $TestDrive -Stream
+        }
+        @($script:written) | Should -Be @('loud')
+    }
+
+    It 'reports a failed command' {
+        $record = Invoke-QuietContainerScriptsTestsProcess -FilePath $script:runner -Arguments @('-NoProfile', '-Command', 'exit 3') -WorkingDirectory $TestDrive
+        $record.Outcome | Should -Not -BeExactly 'Success'
+        $record.ExitCode | Should -Be 3
+    }
+}
+
+Describe 'Get-QuietContainerScriptsTestsImageIdentity' {
+    BeforeAll {
+        $script:identity = { param([switch]$Pull)
+            $doubles = @{ 'Invoke-QuietContainerScriptsTestsProcess' = { param($FilePath, [string[]]$Arguments, $WorkingDirectory, $TimeoutSeconds)
+                    $script:engineCalls.Add(($Arguments -join ' ') + ' ' + $TimeoutSeconds)
+                    $answer = $script:answers.Dequeue()
+                    [pscustomobject]@{ Outcome = $answer.Outcome; Lines = @($answer.Lines) } } }
+            Use-QuietTestFunctionDouble -Module $script:library -Doubles $doubles -Action {
+                Get-QuietContainerScriptsTestsImageIdentity -Engine podman -Image 'repo/image:tag' -WorkingDirectory $TestDrive -Pull:$Pull
+            }
+        }
+        $script:found = @{ Outcome = 'Success'; Lines = @(('  ' + $script:imageId + ' linux'), 'amd64 ') }
+        $script:missing = @{ Outcome = 'Failed'; Lines = @() }
+        $script:inspectCall = 'image inspect --format {{.Id}} {{.Os}} {{.Architecture}} repo/image:tag 30'
+    }
+    BeforeEach {
+        $script:engineCalls = [Collections.Generic.List[string]]::new()
+        $script:answers = [Collections.Generic.Queue[object]]::new()
+    }
+
+    It 'resolves a local image without pulling it' {
+        $script:answers.Enqueue($script:found)
+        $result = & $script:identity
+        $result.Id | Should -BeExactly $script:imageId
+        $result.Os | Should -BeExactly 'linux'
+        $result.Architecture | Should -BeExactly 'amd64'
+        $result.Reference | Should -BeExactly 'repo/image:tag'
+        @($script:engineCalls) | Should -Be @($script:inspectCall)
+    }
+
+    It 'refuses a missing image unless asked to pull it' {
+        $script:answers.Enqueue($script:missing)
+        { & $script:identity } | Should -Throw 'ContainerScriptsTestsImageMissing: repo/image:tag'
+        @($script:engineCalls) | Should -Be @($script:inspectCall)
+    }
+
+    It 'pulls a missing image on request' {
+        foreach ($answer in @($script:missing, @{ Outcome = 'Success'; Lines = @() }, $script:found)) { $script:answers.Enqueue($answer) }
+        (& $script:identity -Pull).Id | Should -BeExactly $script:imageId
+        @($script:engineCalls) | Should -Be @($script:inspectCall, 'pull repo/image:tag 1800', $script:inspectCall)
+    }
+
+    It 'pulls nothing when the image is already there' {
+        $script:answers.Enqueue($script:found)
+        $null = & $script:identity -Pull
+        @($script:engineCalls) | Should -Be @($script:inspectCall)
+    }
+
+    It 'refuses <Name>' -ForEach @(
+        @{ Name = 'a failed pull'; Answers = @(@{ Outcome = 'Failed'; Lines = @() }, @{ Outcome = 'Failed'; Lines = @() }); Expected = 'ContainerScriptsTestsImagePullFailed: repo/image:tag' }
+        @{ Name = 'an image still missing after the pull'; Answers = @(@{ Outcome = 'Failed'; Lines = @() }, @{ Outcome = 'Success'; Lines = @() }, @{ Outcome = 'Failed'; Lines = @() }); Expected = 'ContainerScriptsTestsImageMissing: repo/image:tag' }
+        @{ Name = 'a short identity'; Answers = @(@{ Outcome = 'Success'; Lines = @('abc linux amd64') }); Expected = 'ContainerScriptsTestsImageIdentityInvalid' }
+        @{ Name = 'a Windows image'; Answers = @(@{ Outcome = 'Success'; Lines = @(('b' * 64) + ' windows amd64') }); Expected = 'ContainerScriptsTestsImageIdentityInvalid' }
+        @{ Name = 'a missing field'; Answers = @(@{ Outcome = 'Success'; Lines = @(('b' * 64) + ' linux') }); Expected = 'ContainerScriptsTestsImageIdentityInvalid' }
+        @{ Name = 'an extra field'; Answers = @(@{ Outcome = 'Success'; Lines = @(('b' * 64) + ' linux amd64 v8') }); Expected = 'ContainerScriptsTestsImageIdentityInvalid' }
+        @{ Name = 'an uppercase digest'; Answers = @(@{ Outcome = 'Success'; Lines = @(('B' * 64) + ' linux amd64') }); Expected = 'ContainerScriptsTestsImageIdentityInvalid' }
+    ) {
+        foreach ($answer in $Answers) { $script:answers.Enqueue($answer) }
+        { & $script:identity -Pull } | Should -Throw $Expected
+    }
+}
+
+Describe 'New-QuietContainerScriptsTestsStage' {
+    It 'snapshots the HEAD tree of a clean checkout with the pinned tool archives only' {
+        $root = New-GitFixture
+        $stage = [IO.Path]::Combine($TestDrive, 'stage-clean')
+        $result = New-QuietContainerScriptsTestsStage -WorkspaceRoot $root -Destination $stage -Confirm:$false
+        $headTree = (& git -C $root rev-parse 'HEAD^{tree}').Trim()
+        $result.HeadTree | Should -BeExactly $headTree
+        $result.Snapshot | Should -BeExactly $headTree
+        $result.Dirty | Should -BeFalse
+        $result.ToolArchives | Should -Be 1
+        [IO.File]::ReadAllText([IO.Path]::Combine($stage, '.cache', 'test-tools', 'Pester', 'Pester.6.3.0.nupkg')) | Should -BeExactly 'archive'
+        Test-Path -LiteralPath ([IO.Path]::Combine($stage, '.cache', 'test-tools', 'Pester', 'Pester.psd1')) | Should -BeFalse
+        Test-Path -LiteralPath ([IO.Path]::Combine($stage, 'snapshot.index')) | Should -BeFalse
+        Read-TarText ([IO.Path]::Combine($stage, 'source.tar')) 'tracked.txt' | Should -BeExactly "one`ntwo`n"
+    }
+
+    It 'keeps a tracked file that an ignore rule also matches, and builds the snapshot without a checkout index' {
+        $root = New-GitFixture
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($root, '.cache', 'kept.lock')) -Text "kept`n"
+        & git -C $root add -f -- .cache/kept.lock
+        & git -C $root -c user.name=Fixture -c user.email=fixture@quietcli.invalid commit -qm kept
+        $withIndex = New-QuietContainerScriptsTestsStage -WorkspaceRoot $root -Destination ([IO.Path]::Combine($TestDrive, 'stage-kept')) -Confirm:$false
+        Read-TarText ([IO.Path]::Combine($TestDrive, 'stage-kept', 'source.tar')) '.cache/kept.lock' | Should -BeExactly "kept`n"
+        $withIndex.Dirty | Should -BeFalse
+        Remove-Item -LiteralPath ([IO.Path]::Combine($root, '.git', 'index'))
+        $withoutIndex = New-QuietContainerScriptsTestsStage -WorkspaceRoot $root -Destination ([IO.Path]::Combine($TestDrive, 'stage-no-index')) -Confirm:$false
+        Read-TarText ([IO.Path]::Combine($TestDrive, 'stage-no-index', 'source.tar')) 'tracked.txt' | Should -BeExactly "one`ntwo`n"
+        Read-TarText ([IO.Path]::Combine($TestDrive, 'stage-no-index', 'source.tar')) '.cache/kept.lock' | Should -BeNullOrEmpty
+        $withoutIndex.Dirty | Should -BeTrue
+    }
+
+    It 'snapshots changed and new files with LF endings, leaves ignored files out and the checkout untouched' {
+        $root = New-GitFixture
+        [IO.File]::WriteAllText([IO.Path]::Combine($root, 'tracked.txt'), "changed`r`nline`r`n")
+        [IO.File]::WriteAllText([IO.Path]::Combine($root, 'new.txt'), "fresh`r`n")
+        $statusBefore = @(& git -C $root status --porcelain) -join '|'
+        $previousIndex = $env:GIT_INDEX_FILE
+        $stage = [IO.Path]::Combine($TestDrive, 'stage-dirty')
+        $result = New-QuietContainerScriptsTestsStage -WorkspaceRoot $root -Destination $stage -Confirm:$false
+        $result.Dirty | Should -BeTrue
+        $result.Snapshot | Should -Not -BeExactly $result.HeadTree
+        $archive = [IO.Path]::Combine($stage, 'source.tar')
+        Read-TarText $archive 'tracked.txt' | Should -BeExactly "changed`nline`n"
+        Read-TarText $archive 'new.txt' | Should -BeExactly "fresh`n"
+        Read-TarText $archive '.cache/test-tools/Pester/Pester.6.3.0.nupkg' | Should -BeNullOrEmpty
+        [IO.File]::ReadAllText([IO.Path]::Combine($root, 'tracked.txt')) | Should -BeExactly "changed`r`nline`r`n"
+        @(& git -C $root status --porcelain) -join '|' | Should -BeExactly $statusBefore
+        @(& git -C $root diff --cached --name-only).Count | Should -Be 0
+        @(& git -C $root stash list).Count | Should -Be 0
+        $env:GIT_INDEX_FILE | Should -Be $previousIndex
+    }
+
+    It 'keeps the object ID that Git prints next to a warning' {
+        $root = New-GitFixture
+        $script:realProcess = & $script:library { Get-Command Invoke-QuietContainerScriptsTestsProcess -CommandType Function }
+        $doubles = @{ 'Invoke-QuietContainerScriptsTestsProcess' = { param($FilePath, [string[]]$Arguments, $WorkingDirectory, $TimeoutSeconds)
+                $record = & $script:realProcess -FilePath $FilePath -Arguments $Arguments -WorkingDirectory $WorkingDirectory -TimeoutSeconds $TimeoutSeconds
+                if ($Arguments -contains 'write-tree') { $record.Lines = @("warning: in the working copy of 'tracked.txt', CRLF will be replaced by LF") + $record.Lines }
+                $record } }
+        $result = Use-QuietTestFunctionDouble -Module $script:library -Doubles $doubles -Action {
+            New-QuietContainerScriptsTestsStage -WorkspaceRoot $root -Destination ([IO.Path]::Combine($TestDrive, 'stage-warning')) -Confirm:$false
+        }
+        $result.Snapshot | Should -BeExactly $result.HeadTree
+    }
+
+    It 'refuses a checkout without pinned test tools' {
+        $root = New-GitFixture -NoTools
+        { New-QuietContainerScriptsTestsStage -WorkspaceRoot $root -Destination ([IO.Path]::Combine($TestDrive, 'no-tools')) -Confirm:$false } | Should -Throw 'ContainerScriptsTestToolsMissing'
+    }
+
+    It 'refuses a directory that is not a Git checkout' {
+        $root = [IO.Path]::Combine($TestDrive, 'plain')
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($root, '.cache', 'test-tools', 'Pester', 'Pester.nupkg')) -Text 'archive'
+        # The test drive can sit inside a checkout: stop Git from finding it above the fixture.
+        $ceiling = $env:GIT_CEILING_DIRECTORIES
+        $env:GIT_CEILING_DIRECTORIES = $TestDrive
+        try {
+            { New-QuietContainerScriptsTestsStage -WorkspaceRoot $root -Destination ([IO.Path]::Combine($TestDrive, 'plain-stage')) -Confirm:$false } | Should -Throw 'ContainerScriptsTestsSnapshotFailed'
+        } finally { $env:GIT_CEILING_DIRECTORIES = $ceiling }
+    }
+
+    It 'refuses <Name> and restores the index variable' -ForEach @(
+        @{ Name = 'an unreadable HEAD tree'; Case = 'HEAD^{tree}' }
+        @{ Name = 'an unknown index path'; Case = '--git-path' }
+        @{ Name = 'an empty index path'; Case = 'empty-path' }
+        @{ Name = 'a failed add'; Case = 'add' }
+        @{ Name = 'a failed write-tree'; Case = 'write-tree' }
+        @{ Name = 'a malformed tree'; Case = 'malformed' }
+        @{ Name = 'two trees'; Case = 'twice' }
+        @{ Name = 'a failed archive'; Case = 'archive' }
+    ) {
+        $root = New-GitFixture
+        $script:gitCase = $Case
+        $script:realProcess = & $script:library { Get-Command Invoke-QuietContainerScriptsTestsProcess -CommandType Function }
+        $doubles = @{ 'Invoke-QuietContainerScriptsTestsProcess' = { param($FilePath, [string[]]$Arguments, $WorkingDirectory, $TimeoutSeconds)
+                $verb = @($Arguments | Where-Object { $_ -in @('HEAD^{tree}', '--git-path', 'add', 'write-tree', 'archive') })[0]
+                if ($verb -eq '--git-path' -and $script:gitCase -eq 'empty-path') { return [pscustomobject]@{ Outcome = 'Success'; Lines = @() } }
+                if ($verb -eq $script:gitCase) { return [pscustomobject]@{ Outcome = 'Failed'; Lines = @() } }
+                if ($verb -eq 'write-tree' -and $script:gitCase -eq 'malformed') { return [pscustomobject]@{ Outcome = 'Success'; Lines = @('not-a-tree') } }
+                if ($verb -eq 'write-tree' -and $script:gitCase -eq 'twice') { return [pscustomobject]@{ Outcome = 'Success'; Lines = @(('c' * 40), ('d' * 40)) } }
+                & $script:realProcess -FilePath $FilePath -Arguments $Arguments -WorkingDirectory $WorkingDirectory -TimeoutSeconds $TimeoutSeconds } }
+        $previousIndex = $env:GIT_INDEX_FILE
+        $stage = [IO.Path]::Combine($TestDrive, 'failed-' + $Case)
+        Use-QuietTestFunctionDouble -Module $script:library -Doubles $doubles -Action {
+            { New-QuietContainerScriptsTestsStage -WorkspaceRoot $root -Destination $stage -Confirm:$false } | Should -Throw 'ContainerScriptsTestsSnapshotFailed'
+        }
+        $env:GIT_INDEX_FILE | Should -Be $previousIndex
+        Test-Path -LiteralPath ([IO.Path]::Combine($stage, 'snapshot.index')) | Should -BeFalse
+    }
+
+    It 'writes nothing under -WhatIf' {
+        $root = New-GitFixture
+        $stage = [IO.Path]::Combine($TestDrive, 'stage-whatif')
+        New-QuietContainerScriptsTestsStage -WorkspaceRoot $root -Destination $stage -WhatIf | Should -BeNullOrEmpty
+        Test-Path -LiteralPath $stage | Should -BeFalse
+    }
+}
+
+Describe 'Read-QuietContainerScriptsTestsReport' {
+    It 'reads the state, counters and coverage of a guest report' {
+        $path = New-QuietTestFile -Path ([IO.Path]::Combine($TestDrive, 'report', 'report.json')) -Text '{"State":"Failed","Passed":5,"Failed":1,"Skipped":2,"Partial":true,"Seed":9,"Coverage":{"Percent":98.5,"Target":100,"Met":false,"Missed":["x"]}}'
+        $report = Read-QuietContainerScriptsTestsReport -Path $path
+        $report.State | Should -BeExactly 'Failed'
+        $report.Error | Should -BeNullOrEmpty
+        $report.Passed | Should -Be 5
+        $report.Failed | Should -Be 1
+        $report.Skipped | Should -Be 2
+        $report.Partial | Should -BeTrue
+        $report.Seed | Should -Be 9
+        $report.Coverage.Percent | Should -Be 98.5
+        $report.Coverage.Target | Should -Be 100
+        $report.Coverage.Met | Should -BeFalse
+        $report.Coverage.PSObject.Properties.Name | Should -Not -Contain 'Missed'
+    }
+
+    It 'reads a report without coverage' {
+        $path = New-QuietTestFile -Path ([IO.Path]::Combine($TestDrive, 'plain-report', 'report.json')) -Text '{"State":"Success","Passed":1,"Failed":0,"Coverage":null}'
+        $report = Read-QuietContainerScriptsTestsReport -Path $path
+        $report.State | Should -BeExactly 'Success'
+        $report.Coverage | Should -BeNullOrEmpty
+    }
+
+    It 'turns a missing report into a crash' {
+        $report = Read-QuietContainerScriptsTestsReport -Path ([IO.Path]::Combine($TestDrive, 'absent', 'report.json'))
+        $report.State | Should -BeExactly 'Crash'
+        $report.Error | Should -BeExactly 'ContainerScriptsTestsReportMissing'
+        $report.Passed | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Invoke-QuietContainerScriptsTests' {
+    It 'runs every step in one owned container, returns the guest report and removes the container' {
+        $outcome = Invoke-Run -Options @{ Coverage = $true; Seed = 5 }
+        $result = $outcome.Result
+        $result.State | Should -BeExactly 'Success'
+        $result.Error | Should -BeNullOrEmpty
+        $result.Engine | Should -BeExactly 'podman'
+        $result.Image.Id | Should -BeExactly $script:imageId
+        $result.Source.Dirty | Should -BeTrue
+        $result.Report.Passed | Should -Be 3
+        $result.Report.Coverage.Met | Should -BeTrue
+        $result.Cleanup | Should -BeExactly 'RemovedOwnedContainer'
+        $result.Partial | Should -BeFalse
+        $result.Coverage | Should -BeTrue
+        $result.Container | Should -Match '\Aquietcli-scripts-[a-f0-9]{12}\z'
+        @($result.Steps.Name) -join ',' | Should -BeExactly 'Create,Copy source,Start,Prepare,Test tools,Resources,Build,Tests,Export report,Copy report'
+        $name = $result.Container
+        $calls = $outcome.Calls
+        $calls[0] | Should -BeExactly 'identity mcr.microsoft.com/dotnet/sdk:11.0.100-alpine3.24 False'
+        $calls[1] | Should -BeExactly 'stage'
+        $calls[2] | Should -BeLike ('podman create --pull=never --name ' + $name + ' --label org.frenchexdev.quietcli2.owner=* --init --entrypoint sleep ' + $script:imageId + ' infinity timeout=60 stream=False')
+        $calls[3] | Should -BeExactly ('podman cp ' + ([IO.Path]::Combine($outcome.Run, 'stage')).Replace('\', '/') + '/. ' + $name + ':/workspace timeout=600 stream=False')
+        $calls[4] | Should -BeExactly ('podman start ' + $name + ' timeout=60 stream=False')
+        $calls[5] | Should -BeExactly ('podman exec ' + $name + ' sh -c ' + (Get-QuietContainerScriptsTestsPrepareCommand) + ' timeout=300 stream=False')
+        $calls[6] | Should -BeExactly ('podman exec --user runner --env HOME=/home/runner -w /workspace ' + $name + ' pwsh -NoProfile -File scripts/Initialize-TestTools.ps1 -Offline timeout=300 stream=False')
+        $calls[7] | Should -BeExactly ('podman exec --user runner --env HOME=/home/runner -w /workspace ' + $name + ' pwsh -NoProfile -File scripts/Initialize-Workspace.ps1 -Restore timeout=900 stream=False')
+        $calls[8] | Should -BeExactly ('podman exec --user runner --env HOME=/home/runner -w /workspace ' + $name + ' pwsh -NoProfile -File scripts/Build-Workspace.ps1 -Suite Git timeout=1800 stream=True')
+        $calls[9] | Should -BeExactly ('podman exec --user runner --env HOME=/home/runner -w /workspace ' + $name + ' pwsh -NoProfile -Command & ''/workspace/scripts/Invoke-ScriptsTests.ps1'' -Headless -Offline -Kind All -RunDirectory ''/workspace/artifacts/container-scripts-tests'' -TimeoutSeconds 3600 -Seed 5 -Coverage timeout=4200 stream=True')
+        $calls[10] | Should -BeExactly ('podman exec ' + $name + ' sh -c set -eu; mkdir -p /workspace/artifacts/container-scripts-export; cd /workspace/artifacts/container-scripts-tests; find . -path ./tmp -prune -o -type f -print | tar -cf - -T - | tar -C /workspace/artifacts/container-scripts-export -xf - timeout=120 stream=False')
+        $calls[11] | Should -BeExactly ('podman cp ' + $name + ':/workspace/artifacts/container-scripts-export ' + [IO.Path]::Combine($outcome.Run, 'guest') + ' timeout=600 stream=False')
+        $calls[12] | Should -BeExactly ('podman rm --force ' + $name + ' timeout=60 stream=False')
+        $calls.Count | Should -Be 13
+        Test-Path -LiteralPath ([IO.Path]::Combine($outcome.Run, 'stage')) | Should -BeFalse
+        Test-Path -LiteralPath ([IO.Path]::Combine($outcome.Run, 'guest', 'report.json')) | Should -BeTrue
+        $script:stageConfirm | Should -BeTrue
+        @($script:hostLines)[0] | Should -BeExactly 'Container step: Create'
+        $result.StartedUtc | Should -Match '\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{7}\+00:00\z'
+        $result.FinishedUtc | Should -Match '\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{7}\+00:00\z'
+        $saved = Get-Content -LiteralPath ([IO.Path]::Combine($outcome.Run, 'summary.json')) -Raw | ConvertFrom-Json
+        $saved.State | Should -BeExactly 'Success'
+        $saved.Image.Id | Should -BeExactly $script:imageId
+        $saved.Report.Coverage.Percent | Should -Be 100
+        $saved.FinishedUtc | Should -Not -BeNullOrEmpty
+        @($saved.Steps).Count | Should -Be 10
+    }
+
+    It 'forwards an image, a pull, a partial selection and skips the build on request' {
+        $outcome = Invoke-Run -Options @{ Image = 'local/sdk:x'; Pull = $true; Kind = 'Unit'; Path = @('unit/lib/A.Tests.ps1'); SkipBuild = $true; TimeoutSeconds = 100 }
+        $outcome.Result.State | Should -BeExactly 'Success'
+        $outcome.Result.Partial | Should -BeTrue
+        $outcome.Result.Kind | Should -BeExactly 'Unit'
+        $outcome.Calls[0] | Should -BeExactly 'identity local/sdk:x True'
+        @($outcome.Result.Steps.Name) | Should -Not -Contain 'Build'
+        @($outcome.Result.Steps.Name) | Should -Not -Contain 'Resources'
+        @($outcome.Calls | Where-Object { $_ -like '*Invoke-ScriptsTests.ps1*' }) | Should -BeLike "*-Kind Unit * -TimeoutSeconds 100 -Path 'unit/lib/A.Tests.ps1' timeout=700 stream=True"
+    }
+
+    It 'stops at <Name> with <Expected> and still removes the container' -ForEach @(
+        @{ Name = 'the copy of the source'; Fail = 'cp'; Expected = 'ContainerScriptsTestsCopyFailed'; Steps = 'Create,Copy source' }
+        @{ Name = 'the start'; Fail = 'start'; Expected = 'ContainerScriptsTestsStartFailed'; Steps = 'Create,Copy source,Start' }
+        @{ Name = 'the preparation'; Fail = 'sh'; Expected = 'ContainerScriptsTestsPrepareFailed'; Steps = 'Create,Copy source,Start,Prepare' }
+        @{ Name = 'the test tools'; Fail = '-Offline'; Expected = 'ContainerScriptsTestsToolsFailed'; Steps = 'Create,Copy source,Start,Prepare,Test tools' }
+        @{ Name = 'the resources'; Fail = '-Restore'; Expected = 'ContainerScriptsTestsResourcesFailed'; Steps = 'Create,Copy source,Start,Prepare,Test tools,Resources' }
+        @{ Name = 'the build'; Fail = 'Git'; Expected = 'ContainerScriptsTestsBuildFailed'; Steps = 'Create,Copy source,Start,Prepare,Test tools,Resources,Build' }
+    ) {
+        $workspace = [IO.Path]::Combine($TestDrive, 'workspace')
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($workspace, 'global.json')) -Text '{"sdk":{"version":"11.0.100"}}'
+        $run = [IO.Path]::Combine($TestDrive, 'run-' + [guid]::NewGuid().ToString('N'))
+        $doubles = New-EngineDouble
+        $script:fail = @($Fail)
+        $result = Use-QuietTestFunctionDouble -Module $script:library -Doubles $doubles -Action {
+            Invoke-QuietContainerScriptsTests -WorkspaceRoot $workspace -RunDirectory $run -Confirm:$false
+        }
+        $result.State | Should -BeExactly 'Crash'
+        $result.Error | Should -BeExactly $Expected
+        @($result.Steps.Name) -join ',' | Should -BeExactly $Steps
+        $result.Cleanup | Should -BeExactly 'RemovedOwnedContainer'
+        @($script:calls)[-1] | Should -BeLike 'podman rm --force *'
+        Test-Path -LiteralPath ([IO.Path]::Combine($run, 'stage')) | Should -BeFalse
+    }
+
+    It 'crashes without a container when <Name>' -ForEach @(
+        @{ Name = 'the image is missing'; Fail = 'identity'; Expected = 'ContainerScriptsTestsImageMissing: *'; Stage = $false }
+        @{ Name = 'the container cannot be created'; Fail = 'create'; Expected = 'ContainerScriptsTestsCreateFailed'; Stage = $true }
+    ) {
+        $workspace = [IO.Path]::Combine($TestDrive, 'workspace')
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($workspace, 'global.json')) -Text '{"sdk":{"version":"11.0.100"}}'
+        $run = [IO.Path]::Combine($TestDrive, 'run-' + [guid]::NewGuid().ToString('N'))
+        $doubles = New-EngineDouble
+        $script:fail = @($Fail)
+        $result = Use-QuietTestFunctionDouble -Module $script:library -Doubles $doubles -Action {
+            Invoke-QuietContainerScriptsTests -WorkspaceRoot $workspace -RunDirectory $run -Confirm:$false
+        }
+        $result.State | Should -BeExactly 'Crash'
+        $result.Error | Should -BeLike $Expected
+        $result.Cleanup | Should -BeExactly 'NotCreated'
+        @($script:calls | Where-Object { $_ -like 'podman rm*' }).Count | Should -Be 0
+        @($script:calls) -contains 'stage' | Should -Be $Stage
+        Test-Path -LiteralPath ([IO.Path]::Combine($run, 'summary.json')) | Should -BeTrue
+    }
+
+    It 'reports failed tests as Failed and a missing guest report as a crash' {
+        $workspace = [IO.Path]::Combine($TestDrive, 'workspace')
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($workspace, 'global.json')) -Text '{"sdk":{"version":"11.0.100"}}'
+        foreach ($case in @(@{ Report = '{"State":"Failed","Passed":1,"Failed":2}'; State = 'Failed'; Error = $null }, @{ Report = $null; State = 'Crash'; Error = 'ContainerScriptsTestsReportMissing' })) {
+            $run = [IO.Path]::Combine($TestDrive, 'run-' + [guid]::NewGuid().ToString('N'))
+            $doubles = New-EngineDouble
+            $script:report = $case.Report
+            $result = Use-QuietTestFunctionDouble -Module $script:library -Doubles $doubles -Action {
+                Invoke-QuietContainerScriptsTests -WorkspaceRoot $workspace -RunDirectory $run -Confirm:$false
+            }
+            $result.State | Should -BeExactly $case.State
+            $result.Error | Should -Be $case.Error
+            $result.Cleanup | Should -BeExactly 'RemovedOwnedContainer'
+        }
+    }
+
+    It 'crashes when the guest report cannot be <Name>' -ForEach @(
+        @{ Name = 'exported'; Fail = 'export'; Steps = 'Tests,Export report' }
+        @{ Name = 'copied back'; Fail = 'report'; Steps = 'Tests,Export report,Copy report' }
+    ) {
+        $workspace = [IO.Path]::Combine($TestDrive, 'workspace')
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($workspace, 'global.json')) -Text '{"sdk":{"version":"11.0.100"}}'
+        $run = [IO.Path]::Combine($TestDrive, 'run-' + [guid]::NewGuid().ToString('N'))
+        $doubles = New-EngineDouble
+        $script:fail = @($Fail)
+        $result = Use-QuietTestFunctionDouble -Module $script:library -Doubles $doubles -Action {
+            Invoke-QuietContainerScriptsTests -WorkspaceRoot $workspace -RunDirectory $run -Confirm:$false
+        }
+        $result.State | Should -BeExactly 'Crash'
+        $result.Error | Should -BeExactly 'ContainerScriptsTestsReportCopyFailed'
+        @($result.Steps.Name)[7..(@($result.Steps).Count - 1)] -join ',' | Should -BeExactly $Steps
+    }
+
+    It 'fails a successful run whose container removal is unconfirmed, and keeps a crash a crash' {
+        $workspace = [IO.Path]::Combine($TestDrive, 'workspace')
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($workspace, 'global.json')) -Text '{"sdk":{"version":"11.0.100"}}'
+        foreach ($case in @(@{ Fail = @('rm'); State = 'Failed'; Error = 'ContainerScriptsTestsCleanupFailed' }, @{ Fail = @('rm', 'start'); State = 'Crash'; Error = 'ContainerScriptsTestsStartFailed' })) {
+            $run = [IO.Path]::Combine($TestDrive, 'run-' + [guid]::NewGuid().ToString('N'))
+            $doubles = New-EngineDouble
+            $script:fail = $case.Fail
+            $result = Use-QuietTestFunctionDouble -Module $script:library -Doubles $doubles -Action {
+                Invoke-QuietContainerScriptsTests -WorkspaceRoot $workspace -RunDirectory $run -Confirm:$false
+            }
+            $result.State | Should -BeExactly $case.State
+            $result.Error | Should -BeExactly $case.Error
+            $result.Cleanup | Should -BeExactly ('Unconfirmed: ' + $result.Container)
+        }
+    }
+
+    It 'creates its run directory under the report root by default' {
+        $workspace = [IO.Path]::Combine($TestDrive, 'workspace')
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($workspace, 'global.json')) -Text '{"sdk":{"version":"11.0.100"}}'
+        $doubles = New-EngineDouble
+        $doubles['Get-QuietReportRoot'] = { param($WorkspaceRoot, $Category) $script:category = $Category; [IO.Path]::Combine($TestDrive, 'reports') }
+        $result = Use-QuietTestFunctionDouble -Module $script:library -Doubles $doubles -Action {
+            Invoke-QuietContainerScriptsTests -WorkspaceRoot $workspace -Confirm:$false
+        }
+        $script:category | Should -BeExactly 'container-scripts-tests'
+        $result.RunDirectory | Should -Match ('\A' + [regex]::Escape([IO.Path]::Combine($TestDrive, 'reports')) + '[\\/]\d{8}-\d{6}-[a-f0-9]{8}\z')
+        Test-Path -LiteralPath ([IO.Path]::Combine($result.RunDirectory, 'summary.json')) | Should -BeTrue
+    }
+
+    It 'refuses an existing run directory before any container effect' {
+        $run = [IO.Path]::Combine($TestDrive, 'existing-run')
+        [void][IO.Directory]::CreateDirectory($run)
+        $workspace = [IO.Path]::Combine($TestDrive, 'workspace')
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($workspace, 'global.json')) -Text '{"sdk":{"version":"11.0.100"}}'
+        $doubles = New-EngineDouble
+        Use-QuietTestFunctionDouble -Module $script:library -Doubles $doubles -Action {
+            { Invoke-QuietContainerScriptsTests -WorkspaceRoot $workspace -RunDirectory $run -Confirm:$false } | Should -Throw 'ContainerScriptsTestsRunExists'
+        }
+        $script:calls.Count | Should -Be 0
+    }
+
+    It 'refuses an invalid selection before creating anything' {
+        $run = [IO.Path]::Combine($TestDrive, 'invalid-run')
+        { Invoke-QuietContainerScriptsTests -WorkspaceRoot $TestDrive -Image 'x' -RunDirectory $run -Path @('../x') -Confirm:$false } | Should -Throw 'ContainerScriptsTestsPathInvalid'
+        Test-Path -LiteralPath $run | Should -BeFalse
+    }
+
+    It 'does nothing under -WhatIf' {
+        $workspace = [IO.Path]::Combine($TestDrive, 'workspace')
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($workspace, 'global.json')) -Text '{"sdk":{"version":"11.0.100"}}'
+        $run = [IO.Path]::Combine($TestDrive, 'whatif-run')
+        $doubles = New-EngineDouble
+        Use-QuietTestFunctionDouble -Module $script:library -Doubles $doubles -Action {
+            Invoke-QuietContainerScriptsTests -WorkspaceRoot $workspace -RunDirectory $run -WhatIf | Should -BeNullOrEmpty
+        }
+        Test-Path -LiteralPath $run | Should -BeFalse
+        $script:calls.Count | Should -Be 0
+    }
+}

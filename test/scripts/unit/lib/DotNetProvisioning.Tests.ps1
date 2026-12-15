@@ -28,7 +28,7 @@ BeforeAll {
         param([string]$Path)
         $real=[IO.Path]::Combine($TestDrive,'real-'+[guid]::NewGuid().ToString('N'))
         $null=New-Item -ItemType Directory -Path $real
-        $null=New-Item -ItemType Junction -Path $Path -Target $real
+        $null=New-Item -ItemType $(if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }) -Path $Path -Target $real
     }
 }
 

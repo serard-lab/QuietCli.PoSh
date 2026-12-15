@@ -50,8 +50,9 @@ Describe 'Windows Hibernation host and command' {
     }
 
     It 'runs powercfg.exe and returns its exit code last' {
-        # The help switch is read-only; elsewhere than Windows the tool is missing and only the call path is exercised.
-        $output = @(& ($script:library) { Invoke-QuietWindowsHibernationCommand -Arguments @('/?') -ErrorAction SilentlyContinue })
-        if ($IsWindows) { $output[-1] | Should -Be 0 }
+        # The help switch is read-only; elsewhere than Windows the tool is missing, so the call path ends in CommandNotFoundException.
+        $call = { @(& ($script:library) { Invoke-QuietWindowsHibernationCommand -Arguments @('/?') -ErrorAction SilentlyContinue }) }
+        if ($IsWindows) { @(& $call)[-1] | Should -Be 0 }
+        else { $call | Should -Throw -ExceptionType ([Management.Automation.CommandNotFoundException]) }
     }
 }

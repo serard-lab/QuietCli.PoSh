@@ -84,7 +84,8 @@ function Get-QuietBinaryInputs {
         }
         if($document.SelectNodes('//Import').Count){$unknownPackages=$true}
         foreach($import in $document.SelectNodes('//Import[@Project]')){
-            $include=$import.GetAttribute('Project')
+            # MSBuild separates with a backslash and reads it as a separator on every host, as here.
+            $include=$import.GetAttribute('Project').Replace('\','/')
             if($include -notmatch '[$*?;]'){
                 $imported=[IO.Path]::GetFullPath($include,$directory)
                 if(!$imported.StartsWith($workspace,[StringComparison]::OrdinalIgnoreCase)){throw 'BinaryInputOutsideWorkspace'}
@@ -92,7 +93,7 @@ function Get-QuietBinaryInputs {
             }
         }
         foreach($reference in $document.SelectNodes('//ProjectReference[@Include]|//Compile[@Include]')){
-            $include=$reference.GetAttribute('Include')
+            $include=$reference.GetAttribute('Include').Replace('\','/')
             if($include -match '[$*?;]'){throw ('BinaryInputExpressionUnsupported: '+$include)}
             $dependency=[IO.Path]::GetFullPath(([IO.Path]::Combine($directory,$include)))
             # A referenced project is checked when it is taken from the stack, like the selected project.

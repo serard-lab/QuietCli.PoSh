@@ -1,0 +1,66 @@
+# ContainerScriptsTests.psm1
+
+<!-- script-source:begin -->
+Source file: [`lib/ContainerScriptsTests.psm1`](../../../scripts/lib/ContainerScriptsTests.psm1)
+<!-- script-source:end -->
+
+## Library boundary
+
+Located at `scripts/lib/ContainerScriptsTests.psm1`. Load with `Import-Module ([IO.Path]::Combine($root,'scripts/lib/ContainerScriptsTests.psm1')) -DisableNameChecking -ErrorAction Stop`. Import loads `Common.psm1` and defines functions without running business operations. Paths use `System.IO.Path`.
+
+```powershell
+Export-ModuleMember -Function 'Get-QuietContainerScriptsTestsImage','Get-QuietContainerScriptsTestsArguments','Get-QuietContainerScriptsTestsPrepareCommand','Invoke-QuietContainerScriptsTestsProcess','Get-QuietContainerScriptsTestsImageIdentity','New-QuietContainerScriptsTestsStage','Read-QuietContainerScriptsTestsReport','Invoke-QuietContainerScriptsTests'
+```
+
+## Purpose and usage
+
+Runs the script tests (`test/scripts`) on Linux from a Windows or Linux workstation. It uses a disposable container of the official .NET SDK Alpine image, so the results and the coverage of a local change can be measured before any push. [Invoke-ContainerScriptsTests.ps1](../Invoke-ContainerScriptsTests.md) is its entry point.
+
+| Function | Role |
+| --- | --- |
+| `Get-QuietContainerScriptsTestsImage` | `mcr.microsoft.com/dotnet/sdk:<global.json sdk.version>-alpine<AlpineVersion>`; refuses a missing, ranged or prerelease version (`ContainerScriptsTestsSdkVersionInvalid`). |
+| `Get-QuietContainerScriptsTestsArguments` | Guest `Invoke-ScriptsTests.ps1 -Headless -Offline` vector; `-Path` items must be relative `/`-separated paths without `..` (`ContainerScriptsTestsPathInvalid`). It is passed as one `pwsh -Command` string, because `pwsh -File` cannot bind several values to `-Path`. |
+| `Get-QuietContainerScriptsTestsPrepareCommand` | Root guest step: install `sqlite-libs`, create user `runner`, unpack the snapshot into a Git checkout owned by `runner`, repair the PowerShell launcher. |
+| `Invoke-QuietContainerScriptsTestsProcess` | One native command through `Invoke-CiProcess`; keeps the outcome, the exit code and the last 40 lines; `-Stream` echoes lines. |
+| `Get-QuietContainerScriptsTestsImageIdentity` | Immutable image ID, `linux` OS and architecture; pulls only with `-Pull`. |
+| `New-QuietContainerScriptsTestsStage` | `source.tar` of the working tree (every file Git does not ignore) and the pinned `.nupkg` test tool archives. |
+| `Read-QuietContainerScriptsTestsReport` | State, counters, seed and coverage of the guest `report.json`; a missing report is `Crash`. |
+| `Invoke-QuietContainerScriptsTests` | The whole run, with one `summary.json` in the host run directory. |
+
+## Dependencies and side effects
+
+- **Snapshot.** A private copy of the checkout's index, under the staging directory, receives `git add -A`, and `git write-tree` records it as a tree. The checkout's own index, stash list and history stay untouched. The snapshot holds every tracked file, an ignore rule notwithstanding, and every new file Git does not ignore; `.env` and caches stay out. `git archive` writes it with `core.autocrlf=false`, so the guest receives LF text as on a Linux checkout. `Snapshot` is the tree ID and `Dirty` says whether it differs from the `HEAD` tree. The guest commits every file of the snapshot by name with force, so a file tracked despite an ignore rule, such as the Core `dependencies.lock.json`, stays tracked in the guest checkout as on the host.
+- **Test tools.** The host's pinned archives under `.cache/test-tools` are copied; the guest verifies their checksums with `Initialize-TestTools.ps1 -Offline`. Without them the run stops with `ContainerScriptsTestToolsMissing`: run `Initialize-TestTools.ps1` on the host first.
+- **Image.** It is never pulled implicitly: a missing image fails with `ContainerScriptsTestsImageMissing` unless `-Pull` is given. The container is created with `--pull=never` from the resolved ID.
+- **Container.** One container `quietcli-scripts-<12 hex>`, labelled with its owner, runs `sleep infinity` under the engine's `--init`, which reaps the exited processes of the tests. Each step is a separate `exec` process: prepare as root, then as `runner` the test tools, then, unless `-SkipBuild`, `Initialize-Workspace.ps1 -Restore` and `Build-Workspace.ps1 -Suite Git` as the hosted job runs them, `Invoke-ScriptsTests.ps1`, report export. The container is removed with `rm --force` in every case. An unconfirmed removal turns a success into `Failed` (`ContainerScriptsTestsCleanupFailed`).
+- **Guest environment.** The prepare step installs `sqlite-libs` (the product needs the system SQLite library; the hosted runner has it) and creates the non-root user `runner` with uid 1001, as on GitHub. The snapshot commit disables automatic garbage collection, which would otherwise repack objects while their owner changes.
+- **Network.** The guest keeps the engine's default network, because the prepare step installs a package, the resource step downloads Core's pinned resources and the build restores NuGet packages. The tests themselves run with `-Offline` tools.
+- **Host files.** `stage/` is deleted at the end. `guest/` holds the regular files of the guest run directory, except `tmp/`: `report.json`, `summary.json`, `coverage.xml`, logs, and each coverage group's logs under `shards/`. `summary.json` records the image ID, the snapshot, the steps with their last lines, the report and the cleanup.
+
+## Critical review and verdict
+
+- `scripts/lib/ContainerScriptsTests.psm1:61` repairs the image rather than the repository. The SDK image ships PowerShell as a .NET tool whose `$PSHOME/pwsh` launcher is built for glibc and cannot start on musl. Every worker launcher of the repository starts `$PSHOME/pwsh`, so the step links it to the image's musl launcher inside the disposable container only.
+- `scripts/lib/ContainerScriptsTests.psm1:252` exports only the regular files of the guest run directory, without `tmp/`. That directory holds .NET diagnostic pipes, which an engine copy cannot create on a Windows host.
+- `scripts/lib/ContainerScriptsTests.psm1:241` leaves the network on. A networkless run would need a Linux restore cache staged from the host, which a Windows restore does not provide.
+- `scripts/lib/ContainerScriptsTests.psm1:47` runs the guest suite with `pwsh -Command`. The vector only quotes values that the parameter validation restricts to letters, digits, `_`, `.`, `-` and `/`, so nothing of the caller reaches the command unquoted.
+- `scripts/lib/ContainerScriptsTests.psm1:241` creates the container with `--init`. Without it `sleep` is process 1, reaps nothing, and process-tree tests see zombies as running processes.
+- The guest is Alpine (musl, BusyBox) as user `runner`, not the hosted `ubuntu-26.04` runner (glibc, GNU tools). A local result is evidence for this container only, never a substitute for the hosted script-tests job.
+- Unit tests double the engine and use real Git fixtures for the snapshot; no test starts a container.
+
+Verdict: suitable for local Linux measurement before a push; report its results separately from hosted ones.
+
+<!-- script-contract:begin -->
+## Execution contract
+
+Purpose: Names the official .NET SDK Alpine image whose SDK is the exact version pinned by global.json.
+
+Boundary: **Library**. Preview API: **Library**. Guarded functions: 2.
+
+See [the complete review](../preview-support.md) for orchestration guards, delegated effects and static-analysis limits.
+<!-- script-contract:end -->
+
+<!-- credits:begin -->
+## Credits
+
+This document is covered by the mandatory [CREDITS.md](../../../CREDITS.md), which records the licenses of all softwares which have QuietCli companions
+<!-- credits:end -->

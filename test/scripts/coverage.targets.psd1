@@ -18,6 +18,7 @@
         'lib/CiProjectGraph.psm1'
         'lib/Commit-Workspace.psm1'
         'lib/Common.psm1'
+        'lib/ContainerScriptsTests.psm1'
         'lib/CompanionBuildCache.psm1'
         'lib/CompanionWorkflows.psm1'
         'lib/ContainerInputs.psm1'

@@ -25,7 +25,9 @@ Describe 'Get-QuietReportRoot' {
         $module=$script:library
         $lower=[IO.Path]::Combine($TestDrive,'case','workspace')
         $upper=[IO.Path]::Combine($TestDrive,'case','WORKSPACE')
-        $roots={@((Get-QuietReportRoot -WorkspaceRoot $lower -Category 'tests' -ContinuousIntegration $false),(Get-QuietReportRoot -WorkspaceRoot $upper -Category 'tests' -ContinuousIntegration $false))}
+        # The command of the shadowed module itself: in a coverage group another file may import a second instance.
+        $get=$module.ExportedCommands['Get-QuietReportRoot']
+        $roots={@((& $get -WorkspaceRoot $lower -Category 'tests' -ContinuousIntegration $false),(& $get -WorkspaceRoot $upper -Category 'tests' -ContinuousIntegration $false))}
         $windows=Invoke-QuietTestAsPlatform -Module $module -Platform Windows -ScriptBlock $roots
         $windows[0]|Should -BeExactly $windows[1]
         $linux=Invoke-QuietTestAsPlatform -Module $module -Platform Linux -ScriptBlock $roots

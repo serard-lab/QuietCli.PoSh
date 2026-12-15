@@ -550,6 +550,7 @@ Describe 'Commit workspace paths in process' {
                 'Invoke-CiProcess' = { param($FilePath, $ArgumentList, $WorkingDirectory, $State, $OnOutput)
                     $script:plannerArguments = @($ArgumentList)
                     $snapshot = $ArgumentList[[array]::IndexOf($ArgumentList, '-SourceRoot') + 1]
+                    $script:plannerSnapshot = $snapshot
                     $script:parserCopied = [IO.File]::Exists([IO.Path]::Combine($snapshot, 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/yaml/YamlDotNet.dll'))
                     foreach ($index in 1..9) { & $OnOutput @{ Stream = 'stderr'; Text = "diagnostic $index" } $State }
                     & $OnOutput @{ Stream = 'stdout'; Text = 'planner progress' } $State
@@ -567,7 +568,10 @@ Describe 'Commit workspace paths in process' {
             $script:plannerArguments[$script:plannerArguments.IndexOf('-Base') + 1] | Should -BeExactly ('e' * 40)
             $script:parserCopied | Should -BeTrue
             $script:plannerLines | Should -Be @('planner progress', "CI plan for $('a' * 40) written to $planFile")
-            @(Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Filter "quiet-commit-plan-*" -ErrorAction SilentlyContinue | Where-Object LastWriteTime -GT (Get-Date).AddMinutes(-1)).Count | Should -Be 0
+            # Checks this run's own snapshot: other workers share the temporary directory.
+            $script:plannerSnapshot | Should -BeLike '*quiet-commit-plan-*'
+            [IO.Directory]::Exists($script:plannerSnapshot) | Should -BeFalse
+            [IO.File]::Exists($script:plannerSnapshot + '.tar') | Should -BeFalse
         }
 
         It 'plans a first commit against the empty tree and reports a failed planner with its last diagnostics' {

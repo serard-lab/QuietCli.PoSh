@@ -374,7 +374,7 @@ Describe 'Get-DevelopmentInventory' {
         Mock Find-DevelopmentApplication -ModuleName DevelopmentWorkstation {param($Name) $script:apps[$Name]}
         Mock Invoke-DevelopmentCommand -ModuleName DevelopmentWorkstation {
             param($FilePath,$Arguments)
-            $key=[IO.Path]::GetFileNameWithoutExtension($FilePath)+' '+($Arguments -join ' ')
+            $key=[IO.Path]::GetFileNameWithoutExtension($FilePath.Replace('\','/'))+' '+($Arguments -join ' ')
             $answer=if($script:answers.ContainsKey($key)){$script:answers[$key]}else{@{Outcome='Failed';Lines=@()}}
             [pscustomobject]@{Outcome=$answer.Outcome;ExitCode=0;Lines=@($answer.Lines);Diagnostics=@('diagnostic')}
         }
@@ -526,7 +526,9 @@ Describe 'Invoke-DevelopmentProvisioning' {
             }
             $inventory
         }
-        $script:after=& $script:state @{} @{Sdk=[IO.Path]::Combine($install,'dotnet','dotnet.exe');Git='C:\git\cmd\git.exe'}
+        # A host path: Split-Path reads only the host separator.
+        $script:gitDirectory=[IO.Path]::Combine($TestDrive,'git','cmd')
+        $script:after=& $script:state @{} @{Sdk=[IO.Path]::Combine($install,'dotnet','dotnet.exe');Git=[IO.Path]::Combine($script:gitDirectory,'git.exe')}
         Mock Get-DevelopmentInventory -ModuleName DevelopmentWorkstation {$script:after}
         foreach($name in 'Install-DevelopmentPackages','Install-DevelopmentSdk','Install-DevelopmentGit','Install-DevelopmentNativeTools','Install-DevelopmentWrkflw','Install-DevelopmentEditor','Install-DevelopmentExtensions','Initialize-DevelopmentPodman'){
             Mock $name -ModuleName DevelopmentWorkstation {}
@@ -572,7 +574,7 @@ Describe 'Invoke-DevelopmentProvisioning' {
         $report.ActivationScript|Should -BeExactly ([IO.Path]::Combine($install,'Activate-DevelopmentEnvironment.ps1'))
         $script|Should -Match ([regex]::Escape('$env:DOTNET_ROOT = '''+[IO.Path]::Combine($install,'dotnet')+''''))
         $script|Should -Match ([regex]::Escape('$env:DOTNET_ROOT_X64 = $env:DOTNET_ROOT'))
-        $script|Should -Match ([regex]::Escape("`$env:PATH = 'C:\git\cmd'"))
+        $script|Should -Match ([regex]::Escape('$env:PATH = '''+$script:gitDirectory+''''))
         $script|Should -Not -Match 'CONTAINER_CONNECTION'
     }
 
@@ -914,7 +916,7 @@ Describe 'Workstation installation in process' {
                 'Test-DevelopmentAdministrator'={$script:administrator}
                 'Find-DevelopmentApplication'={param($Name,$Candidates) $script:apps[$Name]}
                 'Invoke-DevelopmentCommand'={param($FilePath,$Arguments,$WorkingDirectory,[switch]$Capture,[switch]$AllowFailure)
-                    $key=[IO.Path]::GetFileNameWithoutExtension($FilePath)+' '+($Arguments -join ' ')
+                    $key=[IO.Path]::GetFileNameWithoutExtension($FilePath.Replace('\','/'))+' '+($Arguments -join ' ')
                     $script:recorded.Add($key)
                     $answer=if($script:answers.ContainsKey($key)){$script:answers[$key]}else{@{Outcome='Success';Lines=@()}}
                     [pscustomobject]@{Outcome=$answer.Outcome;ExitCode=$(if($answer.ContainsKey('ExitCode')){$answer.ExitCode}else{0});Lines=@($answer.Lines);Diagnostics=@()}}

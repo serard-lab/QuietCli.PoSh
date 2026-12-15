@@ -78,8 +78,8 @@ Describe 'Get-QuietSourceFiles' {
         @($files.Path) | Should -Contain 'a.txt'
     }
 
-    It 'rejects a reparse point such as a directory junction' -Skip:(-not $IsWindows) {
-        New-Item -ItemType Junction -Path ([IO.Path]::Combine($script:tree,'link')) -Target ([IO.Path]::Combine($script:tree,'sub')) | Out-Null
+    It 'rejects a reparse point such as a directory junction or a symbolic link' {
+        New-Item -ItemType $(if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }) -Path ([IO.Path]::Combine($script:tree,'link')) -Target ([IO.Path]::Combine($script:tree,'sub')) | Out-Null
         { & $identityModule { param($r) Get-QuietSourceFiles $r } $script:tree } | Should -Throw '*SourceLinkNotAllowed*'
     }
 }

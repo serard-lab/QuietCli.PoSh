@@ -102,7 +102,8 @@ function Get-QuietScriptsTestShardPlan {
     .DESCRIPTION
     A file whose recorded duration exceeds the target (the recorded total over twice the workers, at least MinimumSeconds)
     is split into that many parts, its It bodies dealt round-robin so neighbouring slow tests land in different parts.
-    Each part runs the file with a Pester line filter. Files without a recorded duration lead, largest first, and are
+    Each part runs the file excluding the lines of the other parts: a Pester line filter would include its tests explicitly,
+    which runs them despite their -Skip condition. Files without a recorded duration lead, largest first, and are
     never split. Ties keep ordinal path order, then part order.
     .PARAMETER Files
     Full test file paths.
@@ -138,7 +139,9 @@ function Get-QuietScriptsTestShardPlan {
         $parts=if(!$NoSplit -and $lines.Count -ge 2){[int][Math]::Min($lines.Count,[Math]::Max(1,[Math]::Ceiling([double]$known[$file]/$target)))}else{1}
         for($part=0;$part -lt $parts;$part++){
             $selected=[string[]]@(if($parts -gt 1){for($index=$part;$index -lt $lines.Count;$index+=$parts){$file+':'+$lines[$index]}})
-            $items.Add([pscustomobject]@{File=$file;Part=$part+1;Parts=$parts;Lines=$selected;Known=$isKnown;Weight=$(if($isKnown){$known[$file]/$parts}else{[double]$Sizes[$file]})})
+            # One part excludes nothing: every index modulo 1 is its own part.
+            $excluded=[string[]]@(for($index=0;$index -lt $lines.Count;$index++){if($index % $parts -ne $part){$file+':'+$lines[$index]}})
+            $items.Add([pscustomobject]@{File=$file;Part=$part+1;Parts=$parts;Lines=$selected;ExcludedLines=$excluded;Known=$isKnown;Weight=$(if($isKnown){$known[$file]/$parts}else{[double]$Sizes[$file]})})
         }
     }
     $items.Sort([Comparison[object]]{param($left,$right)
@@ -202,7 +205,7 @@ function Get-QuietScriptsCoverageGroups {
     }
     $groups=@(for($index=0;$index -lt $count;$index++){
         $own=[string[]]@($Files|Where-Object {$members[$index].Contains($_)})
-        [pscustomobject]@{File=$own[0];Files=$own;Part=1;Parts=1;Lines=[string[]]@();Weight=$loads[$index]}
+        [pscustomobject]@{File=$own[0];Files=$own;Part=1;Parts=1;Lines=[string[]]@();ExcludedLines=[string[]]@();Weight=$loads[$index]}
     })
     Write-Output -NoEnumerate -InputObject $groups
 }
@@ -217,7 +220,7 @@ function New-QuietScriptsTestShardRequest {
     .PARAMETER Request
     Run request (request.json read as a hashtable).
     .PARAMETER Item
-    Work item (Get-QuietScriptsTestShardPlan or Get-QuietScriptsCoverageGroups); its Lines become a Pester line filter.
+    Work item (Get-QuietScriptsTestShardPlan or Get-QuietScriptsCoverageGroups); its ExcludedLines become a Pester exclude-line filter.
     .PARAMETER Directory
     The item's own run directory.
     #>
@@ -228,7 +231,7 @@ function New-QuietScriptsTestShardRequest {
     $plan['Files']=[string[]]@(if($group){$group.Value}else{$Item.File})
     $targets=if($group){[pscustomobject]@{Paths=[string[]]@($Request['Configuration']['CodeCoverage']['Path']);Threshold=[double]$Request['CoverageTarget']}}
     $configuration=New-QuietScriptsPesterConfiguration -Plan $plan -RunDirectory $Directory -CoverageTargets $targets
-    if(@($Item.Lines).Count){$configuration.Filter['Line']=[string[]]@($Item.Lines)}
+    if(@($Item.ExcludedLines).Count){$configuration.Filter['ExcludeLine']=[string[]]@($Item.ExcludedLines)}
     [ordered]@{
         WorkspaceRoot=$Request['WorkspaceRoot'];ScriptsRoot=$Request['ScriptsRoot'];RunDirectory=$Directory;Seed=$Request['Seed'];PesterModulePath=$Request['PesterModulePath']
         Plan=$plan;CoverageTarget=$null;CoverageCommands=[bool]$group;Configuration=$configuration

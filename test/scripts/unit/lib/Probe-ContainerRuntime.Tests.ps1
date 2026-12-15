@@ -311,12 +311,17 @@ Describe 'Invoke-QuietScriptProbeContainerRuntime' {
             $script:phases = [Collections.Generic.List[string]]::new()
             # Each load records the phase already saved on disk when it starts.
             Mock Get-QuietNativeExportString -ModuleName 'Probe-ContainerRuntime' { $script:phases.Add((Get-Content -LiteralPath $script:output -Raw | ConvertFrom-Json).Phase); '3.46.1' }
-            $script:assets = New-ProbeAssets @{ $script:rid = 62; 'linux-x64' = 62; 'linux-musl-x64' = 62 }
+            # The host identifier may be one of the two fixed ones (on Linux hosts), which a literal would duplicate.
+            $assetMachines = @{ 'linux-x64' = 62; 'linux-musl-x64' = 62 }
+            $assetMachines[$script:rid] = 62
+            $script:assets = New-ProbeAssets $assetMachines
         }
 
         It 'saves each phase before its load and completes the report' {
             Invoke-QuietScriptProbeContainerRuntime -OutputPath $script:output -AssetsRoot $script:assets -ExpectedRuntimeIdentifier 'linux-x64' -Confirm:$false
-            @($script:phases) | Should -Be @('RawNativeLoad', 'ExpectedNativeLoad')
+            # The raw identifier is the real host's: on a musl host its library does not match the doubled glibc host and is not loaded.
+            $rawLoads = $script:rid -notlike '*-musl-*'
+            @($script:phases) | Should -Be @(@(if ($rawLoads) { 'RawNativeLoad' }) + 'ExpectedNativeLoad')
             $text = [IO.File]::ReadAllText($script:output)
             $text | Should -Not -Match "`r"
             $report = $text | ConvertFrom-Json
@@ -325,7 +330,7 @@ Describe 'Invoke-QuietScriptProbeContainerRuntime' {
             $report.ElfMachine | Should -Be 62
             $report.Libc | Should -BeExactly 'Gnu'
             $report.OSRelease.ID | Should -BeExactly 'ubuntu'
-            $report.RawNative.Outcome | Should -BeExactly 'Success'
+            $report.RawNative.Outcome | Should -BeExactly $(if ($rawLoads) { 'Success' } else { 'SkippedIncompatibleHost' })
             $report.RawNative.Path | Should -BeExactly (Get-ProbeAsset $script:assets $script:rid)
             $report.ExpectedNative.Outcome | Should -BeExactly 'Success'
             $report.ExpectedNative.Path | Should -BeExactly (Get-ProbeAsset $script:assets 'linux-x64')

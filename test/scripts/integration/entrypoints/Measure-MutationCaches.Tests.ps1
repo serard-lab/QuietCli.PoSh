@@ -23,7 +23,8 @@ BeforeAll {
     # The child formats its report for a console: no colour, and wrapped lines joined again.
     $run={param([string[]]$Arguments)
         $result=Invoke-QuietTestScript -ScriptPath $entry -ArgumentList $Arguments -Environment @{NO_COLOR='1'}
-        [pscustomobject]@{ExitCode=$result.ExitCode;Error=$result.Error;Output=($result.Output -replace '\s+',' ')}
+        # A narrow console (as on Linux without a terminal) also wraps inside a value: Compact drops every blank.
+        [pscustomobject]@{ExitCode=$result.ExitCode;Error=$result.Error;Output=($result.Output -replace '\s+',' ');Compact=($result.Output -replace '\s+','')}
     }
     $snapshot={@(Get-ChildItem -LiteralPath $directory -Recurse -File|Sort-Object FullName|ForEach-Object {$_.FullName+'='+(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash}) -join ';'}
 }
@@ -39,8 +40,8 @@ Describe 'Measure-MutationCaches entry point' {
         $result.Output|Should -Match ' SameSizeAsPrevious : 1 '
         $result.Output|Should -Match ' DistinctSizes : 3 '
         $result.Output|Should -Match ' Bytes : 2300 '
-        $result.Output|Should -Match 'Target=CiImpact; Os=Linux; Ref=refs/pull/7/merge; Entries=3; SameSizeAsPrevious=1; DistinctSizes=2; Bytes=1400; LastBytes=500;'
-        $result.Output|Should -Match 'Target=ScriptMutation; Os=Linux; Ref=refs/pull/7/merge; Entries=1; SameSizeAsPrevious=0; DistinctSizes=1; Bytes=900; LastBytes=900;'
+        $result.Compact|Should -Match 'Target=CiImpact;Os=Linux;Ref=refs/pull/7/merge;Entries=3;SameSizeAsPrevious=1;DistinctSizes=2;Bytes=1400;LastBytes=500;'
+        $result.Compact|Should -Match 'Target=ScriptMutation;Os=Linux;Ref=refs/pull/7/merge;Entries=1;SameSizeAsPrevious=0;DistinctSizes=1;Bytes=900;LastBytes=900;'
         (& $snapshot)|Should -BeExactly $before
     }
 

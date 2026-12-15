@@ -3,6 +3,9 @@ BeforeAll {
     Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','TestWorkspace.psm1')) -DisableNameChecking -ErrorAction Stop
     $commonModule = Import-QuietTestLibrary -Name 'Common'
     $script:pwshPath = (Get-Command pwsh -CommandType Application | Select-Object -First 1).Source
+    # Linux pwsh rejects -WindowStyle, so only Windows starts helper processes hidden.
+    $script:hiddenWindow = if ($IsWindows) { @{ WindowStyle = 'Hidden' } } else { @{} }
+    $script:hiddenWindowText = if ($IsWindows) { ' -WindowStyle Hidden' } else { '' }
 }
 
 Describe 'ConvertTo-QuietByteCount' {
@@ -205,12 +208,12 @@ Describe 'Wait-WorkspaceWorker' {
         $script:startWorker = { param([string]$Run, [double]$Seconds = 0, [switch]$Child)
             $script = "Start-Sleep -Milliseconds $([int]($Seconds * 1000))"
             if ($Child) {
-                $script = "`$c = Start-Process -FilePath '$($pwshPath.Replace("'", "''"))' -ArgumentList '-NoProfile','-NonInteractive','-Command','Start-Sleep -Seconds 60' -PassThru -WindowStyle Hidden; [IO.File]::WriteAllText('$([IO.Path]::Combine($Run, 'child.pid').Replace("'", "''"))', [string]`$c.Id); $script"
+                $script = "`$c = Start-Process -FilePath '$($pwshPath.Replace("'", "''"))' -ArgumentList '-NoProfile','-NonInteractive','-Command','Start-Sleep -Seconds 60' -PassThru$hiddenWindowText; [IO.File]::WriteAllText('$([IO.Path]::Combine($Run, 'child.pid').Replace("'", "''"))', [string]`$c.Id); $script"
             }
-            Start-Process -FilePath $pwshPath -ArgumentList '-NoProfile', '-NonInteractive', '-Command', $script -PassThru -WindowStyle Hidden
+            Start-Process -FilePath $pwshPath -ArgumentList '-NoProfile', '-NonInteractive', '-Command', $script -PassThru @hiddenWindow
         }
         $script:exitedProcess = {
-            $process = Start-Process -FilePath $pwshPath -ArgumentList '-NoProfile', '-NonInteractive', '-Command', 'exit 0' -PassThru -WindowStyle Hidden
+            $process = Start-Process -FilePath $pwshPath -ArgumentList '-NoProfile', '-NonInteractive', '-Command', 'exit 0' -PassThru @hiddenWindow
             $process.WaitForExit()
             $process
         }
@@ -515,7 +518,7 @@ Describe 'Stop-WorkspaceWorker' {
             $worker = New-QuietTestFile -Path ([IO.Path]::Combine($workspace, 'scripts', 'Invoke-TestWorker.ps1')) -Text "param(`$RunDirectory)`n$Script`n"
             $run = [IO.Path]::Combine($workspace, 'run')
             $null = [IO.Directory]::CreateDirectory($run)
-            $process = Start-Process -FilePath $pwshPath -ArgumentList @('-NoProfile', '-NonInteractive', '-File', ('"' + $worker + '"'), '-RunDirectory', ('"' + $run + '"')) -PassThru -WindowStyle Hidden
+            $process = Start-Process -FilePath $pwshPath -ArgumentList @('-NoProfile', '-NonInteractive', '-File', ('"' + $worker + '"'), '-RunDirectory', ('"' + $run + '"')) -PassThru @hiddenWindow
             [pscustomobject]@{ Workspace = $workspace; Run = $run; Process = $process }
         }
         $script:writeStatus = { param($Owned, [hashtable]$Override = @{})
@@ -549,7 +552,7 @@ Describe 'Stop-WorkspaceWorker' {
     }
 
     It 'saves the cancellation and stops the whole worker tree' -Skip:(-not $IsWindows) {
-        $script:owned = & $startOwned "`$child = Start-Process -FilePath '$($pwshPath.Replace("'", "''"))' -ArgumentList '-NoProfile','-Command','Start-Sleep -Seconds 60' -PassThru -WindowStyle Hidden; [IO.File]::WriteAllText([IO.Path]::Combine(`$RunDirectory, 'child.pid'), [string]`$child.Id); Start-Sleep -Seconds 60"
+        $script:owned = & $startOwned "`$child = Start-Process -FilePath '$($pwshPath.Replace("'", "''"))' -ArgumentList '-NoProfile','-Command','Start-Sleep -Seconds 60' -PassThru$hiddenWindowText; [IO.File]::WriteAllText([IO.Path]::Combine(`$RunDirectory, 'child.pid'), [string]`$child.Id); Start-Sleep -Seconds 60"
         $childFile = [IO.Path]::Combine($owned.Run, 'child.pid')
         for ($i = 0; $i -lt 200 -and ![IO.File]::Exists($childFile); $i++) { Start-Sleep -Milliseconds 50 }
         & $writeStatus $owned
@@ -601,7 +604,7 @@ Describe 'Stop-WorkspaceWorker' {
         $worker = New-QuietTestFile -Path ([IO.Path]::Combine($workspace, 'scripts', 'Invoke-TestWorker.ps1')) -Text "param(`$RunDirectory)`nStart-Sleep -Seconds 60`n"
         $run = [IO.Path]::Combine($workspace, 'run')
         $null = [IO.Directory]::CreateDirectory($run)
-        $process = Start-Process -FilePath $pwshPath -ArgumentList @('-NoProfile', '-NonInteractive', '-File', ('"' + $worker.Replace('\', '/') + '"'), '-RunDirectory', ('"' + $run.Replace('\', '/') + '"')) -PassThru -WindowStyle Hidden
+        $process = Start-Process -FilePath $pwshPath -ArgumentList @('-NoProfile', '-NonInteractive', '-File', ('"' + $worker.Replace('\', '/') + '"'), '-RunDirectory', ('"' + $run.Replace('\', '/') + '"')) -PassThru @hiddenWindow
         $script:owned = [pscustomobject]@{ Workspace = $workspace; Run = $run; Process = $process }
         & $writeStatus $owned
         (& $stopOwned $owned).Stopped | Should -BeTrue
@@ -636,7 +639,7 @@ Describe 'Stop-WorkspaceWorker' {
             $null = [IO.Directory]::CreateDirectory($run)
             $worker = [IO.Path]::Combine($workspace, 'scripts', 'Invoke-TestWorker.ps1')
             # cmd.exe names the expected script and run in its command line, but it is not pwsh.
-            $process = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', ('ping -n 60 127.0.0.1 >nul & rem "' + $worker + '" "' + $run + '"') -PassThru -WindowStyle Hidden
+            $process = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', ('ping -n 60 127.0.0.1 >nul & rem "' + $worker + '" "' + $run + '"') -PassThru @hiddenWindow
             $script:owned = [pscustomobject]@{ Workspace = $workspace; Run = $run; Process = $process }
         } elseif ($Script -or $Arguments) {
             $workspace = [IO.Path]::Combine($TestDrive, 'ws-' + [guid]::NewGuid().ToString('N'))
@@ -645,7 +648,7 @@ Describe 'Stop-WorkspaceWorker' {
             $name = if ($Script) { 'Invoke-OtherWorker.ps1' } else { 'Invoke-TestWorker.ps1' }
             $worker = New-QuietTestFile -Path ([IO.Path]::Combine($workspace, 'scripts', $name)) -Text "param(`$RunDirectory)`nStart-Sleep -Seconds 60`n"
             $target = if ($Arguments) { [IO.Path]::Combine($workspace, 'other') } else { $run }
-            $process = Start-Process -FilePath $pwshPath -ArgumentList @('-NoProfile', '-File', ('"' + $worker + '"'), '-RunDirectory', ('"' + $target + '"')) -PassThru -WindowStyle Hidden
+            $process = Start-Process -FilePath $pwshPath -ArgumentList @('-NoProfile', '-File', ('"' + $worker + '"'), '-RunDirectory', ('"' + $target + '"')) -PassThru @hiddenWindow
             $script:owned = [pscustomobject]@{ Workspace = $workspace; Run = $run; Process = $process }
         } else {
             $script:owned = & $startOwned
