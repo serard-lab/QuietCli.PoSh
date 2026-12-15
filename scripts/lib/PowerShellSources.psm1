@@ -38,10 +38,9 @@ function Test-QuietPowerShellSources {
             }
         }
     }
-    if($accumulatedErrors.Count){
-        [pscustomobject]@{Check='PowerShellSources';Files=$files;Functions=$functions;State='Error';Errors=$accumulatedErrors}
-    }else{
-        [pscustomobject]@{Check='PowerShellSources';Files=$files;Functions=$functions;State='Success'}
-    }
+    # Callers such as the shared check registry discard the result: a defect must stop them, not be returned.
+    # Every defect is listed, the first one giving the diagnostic category.
+    if($accumulatedErrors.Count){throw ($accumulatedErrors -join "`n")}
+    [pscustomobject]@{Check='PowerShellSources';Files=$files;Functions=$functions;State='Success'}
 }
 Export-ModuleMember -Function Test-QuietPowerShellSources

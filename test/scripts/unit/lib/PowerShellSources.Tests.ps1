@@ -26,14 +26,16 @@ Describe 'Test-QuietPowerShellSources' {
         $result.PSObject.Properties['Errors']|Should -BeNullOrEmpty
     }
 
-    It 'collects every syntax error and missing synopsis instead of stopping at the first' {
+    It 'collects every syntax error and missing synopsis instead of stopping at the first, then throws them all' {
         $null=New-QuietTestFile ([IO.Path]::Combine($root,'scripts','Broken.ps1')) 'function Get-Broken {'
         $null=New-QuietTestFile ([IO.Path]::Combine($root,'src','Mod','Undocumented.ps1')) "function Get-Bare { 1 }`nfunction Get-Empty {`n<#`n.SYNOPSIS`n`n#>`n}`n"
-        $result=Test-QuietPowerShellSources -WorkspaceRoot $root
-        $result.State|Should -BeExactly 'Error'
-        $result.Errors|Should -Contain 'Unreadable function help: Undocumented.ps1 / Get-Bare'
-        $result.Errors|Should -Contain 'Unreadable function help: Undocumented.ps1 / Get-Empty'
-        @($result.Errors|Where-Object {$_ -like 'PowerShell syntax: Broken.ps1: *'})|Should -HaveCount 1
+        $failure=try{$null=Test-QuietPowerShellSources -WorkspaceRoot $root;$null}catch{$_}
+        # A returned failure would pass the shared registry, which discards results.
+        $failure|Should -Not -BeNullOrEmpty
+        $errors=@($failure.Exception.Message -split "`n")
+        $errors|Should -Contain 'Unreadable function help: Undocumented.ps1 / Get-Bare'
+        $errors|Should -Contain 'Unreadable function help: Undocumented.ps1 / Get-Empty'
+        @($errors|Where-Object {$_ -like 'PowerShell syntax: Broken.ps1: *'})|Should -HaveCount 1
     }
 
     It 'walks nested source directories' {
@@ -48,9 +50,9 @@ Describe 'Test-QuietPowerShellSources' {
         [void][IO.Directory]::CreateDirectory($target)
         $link=[IO.Path]::Combine($root,'src','Mod','Linked')
         if($IsWindows){$null=New-Item -ItemType Junction -Path $link -Target $target}else{$null=New-Item -ItemType SymbolicLink -Path $link -Target $target}
-        $result=Test-QuietPowerShellSources -WorkspaceRoot $root
-        $result.State|Should -BeExactly 'Error'
-        $result.Errors|Should -Contain ('PowerShellSourceLinkRejected: '+$link)
+        $failure=try{$null=Test-QuietPowerShellSources -WorkspaceRoot $root;$null}catch{$_}
+        $failure|Should -Not -BeNullOrEmpty
+        @($failure.Exception.Message -split "`n")|Should -Contain ('PowerShellSourceLinkRejected: '+$link)
     }
 
     It 'rejects a source that is not valid UTF-8' {

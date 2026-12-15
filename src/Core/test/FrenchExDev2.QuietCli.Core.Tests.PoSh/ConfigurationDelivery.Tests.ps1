@@ -52,7 +52,8 @@ function Invoke-QuietConfigurationDeliveryTests {
     }
     $checks['configuration snapshots reload atomically and ignore legacy environment settings']={
         Stop-QuietEngine
-        $path=[IO.Path]::Combine($directory,'snapshot/config.yaml');[void][IO.Directory]::CreateDirectory((Split-Path $path))
+        # Separate segments: the engine reports the native separator, and Combine keeps a literal slash.
+        $path=[IO.Path]::Combine($directory,'snapshot','config.yaml');[void][IO.Directory]::CreateDirectory((Split-Path $path))
         $body="schemaVersion: 1`ntokenization:`n  tokenizer: cl100k_base`ndelivery:`n  maxItems: 3`ntelemetry:`n  database: local.sqlite`n"
         [void][IO.File]::WriteAllTextAsync($path,$body,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
         $oldTokenizer=$env:QUIETCLI_TOKENIZER;$oldDatabase=$env:QUIETCLI_DATABASE;$oldMode=$env:QUIETCLI_ENGINE_MODE

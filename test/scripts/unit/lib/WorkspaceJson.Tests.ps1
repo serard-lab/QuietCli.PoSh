@@ -4,9 +4,12 @@ BeforeAll {
     $script:module = Import-QuietTestLibrary -Name 'WorkspaceJson'
     # The mutation worker loads its own WorkspaceJson too, so Mock -ModuleName would be ambiguous: the double replaces the retry
     # adapter inside the imported module itself, counts its calls and is restored after the test.
-    # The double goes into the instance that Write-WorkspaceJson resolves to: a library imported meanwhile can load another.
-    $script:countWaits = { & (Get-Command Write-WorkspaceJson -CommandType Function).Module { $script:waits = 0; $script:realWait = ${function:script:Wait-QuietWorkspaceJsonRetry}; ${function:script:Wait-QuietWorkspaceJsonRetry} = { $script:waits++ } } }
-    $script:restoreWaits = { & (Get-Command Write-WorkspaceJson -CommandType Function).Module { ${function:script:Wait-QuietWorkspaceJsonRetry} = $script:realWait; $script:waits } }
+    # The double and the counted call both run inside this imported instance. The global name Write-WorkspaceJson can
+    # designate another one (a support module defines its own, other files mock it in their libraries), and Get-Command
+    # -CommandType Function ignores the aliases the call resolves first: a double put elsewhere would count nothing.
+    $script:countWaits = { & $script:module { $script:waits = 0; $script:realWait = ${function:script:Wait-QuietWorkspaceJsonRetry}; ${function:script:Wait-QuietWorkspaceJsonRetry} = { $script:waits++ } } }
+    $script:restoreWaits = { & $script:module { ${function:script:Wait-QuietWorkspaceJsonRetry} = $script:realWait; $script:waits } }
+    $script:writeCounted = { param([string]$Path, $Value) & $script:module { param($Path, $Value) Write-WorkspaceJson -Path $Path -Value $Value } $Path $Value }
     $script:read = { param([string]$Path) [IO.File]::ReadAllBytes($Path) }
     $script:leftovers = { param([string]$Directory) @([IO.Directory]::GetFiles($Directory, '*.tmp')) }
 }
@@ -107,7 +110,7 @@ Describe 'Write-WorkspaceJson' {
         $clock.ElapsedMilliseconds | Should -BeGreaterOrEqual 90
         & $script:countWaits
         $handle = [IO.File]::Open($path, 'Open', 'Read', 'None')
-        try { { Write-WorkspaceJson -Path $path -Value 'third' } | Should -Throw } finally { $handle.Dispose(); $waits = & $script:restoreWaits }
+        try { { & $script:writeCounted $path 'third' } | Should -Throw } finally { $handle.Dispose(); $waits = & $script:restoreWaits }
         $waits | Should -Be 5
         [IO.File]::ReadAllText($path) | Should -BeExactly '"first"'
         & $script:leftovers $directory | Should -HaveCount 0
@@ -118,7 +121,7 @@ Describe 'Write-WorkspaceJson' {
         $path = [IO.Path]::Combine($directory, 'state.json')
         [void][IO.Directory]::CreateDirectory($path)
         & $script:countWaits
-        try { { Write-WorkspaceJson -Path $path -Value 1 } | Should -Throw } finally { $waits = & $script:restoreWaits }
+        try { { & $script:writeCounted $path 1 } | Should -Throw } finally { $waits = & $script:restoreWaits }
         # Counted rather than timed: a busy machine can take longer than one wait without any retry.
         $waits | Should -Be 0
     }

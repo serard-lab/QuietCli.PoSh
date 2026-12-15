@@ -1,8 +1,8 @@
 @{ SchemaVersion=1; Mutants=@(
     @{ Name = 'name-anchor-loose'; File = 'lib/RunProfileStore.psm1'; From = '{0,63}\z''' ; To = '{0,63}$''' }
     @{ Name = 'name-length-off-by-one'; File = 'lib/RunProfileStore.psm1'; From = '{0,63}\z'; To = '{0,64}\z' }
-    @{ Name = 'restricted-language-off'; File = 'lib/RunProfileStore.psm1'; From = '$block.CheckRestrictedLanguage([string[]]@(), [string[]]@(''true'', ''false'', ''null''), $false)'; To = '$block | Out-Null' }
-    @{ Name = 'restricted-env-allowed'; File = 'lib/RunProfileStore.psm1'; From = '''null''), $false)'; To = '''null''), $true)' }
+    @{ Name = 'restricted-language-off'; File = 'lib/RunProfileStore.psm1'; From = '$block.CheckRestrictedLanguage([string[]]@(), [string[]]@(), $false)'; To = '$block | Out-Null' }
+    @{ Name = 'restricted-env-allowed'; File = 'lib/RunProfileStore.psm1'; From = '[string[]]@(), $false)'; To = '[string[]]@(), $true)' }
     @{ Name = 'unknown-key-allowed'; File = 'lib/RunProfileStore.psm1'; From = 'if ($key -cnotin $script:AllowedKeys)'; To = 'if ($false)' }
     @{ Name = 'name-mismatch-ignored'; File = 'lib/RunProfileStore.psm1'; From = 'if ($ExpectedName -and $runProfile.Name -cne $ExpectedName)'; To = 'if ($false)' }
     @{ Name = 'script-pattern-open'; File = 'lib/RunProfileStore.psm1'; From = '''^[A-Za-z0-9][A-Za-z0-9._-]*\.ps1\z'''; To = '''^.*\.ps1\z''' }

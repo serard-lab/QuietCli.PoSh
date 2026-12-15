@@ -551,7 +551,15 @@ Register-QuietHandler -Id 'Sample.QuietStatus.PoSh' -Definition @{
         $run=[IO.Path]::Combine($WorkspaceRoot,'artifacts/security-regressions/'+[guid]::NewGuid().ToString('N'))
         $worker=[IO.Path]::Combine($PSScriptRoot,'audit/Invoke-AuditWorker.ps1')
         $r=quiet -AsObject -Role Infrastructure -TimeoutSeconds 120 -Data ([Text.StringBuilder]::new()) -Output {param($e,$r)if($e.Stream -eq 'stdout'){[void]$r.Data.Append($e.Text)}} -Complete {param($r)$r.Data.ToString()|ConvertFrom-Json} pwsh -NoProfile -File $worker -WorkspaceRoot $WorkspaceRoot -RunDirectory $run
-        Assert-QuietEqual $r.Outcome Success ('Audit regression failed: '+$run)
+        # The failure bundle keeps no audit summary: the message names each unresolved check and its evidence.
+        $detail=''
+        $summaryPath=[IO.Path]::Combine($run,'summary.json')
+        if($r.Outcome -ne 'Success' -and [IO.File]::Exists($summaryPath)){
+            $summary=[IO.File]::ReadAllText($summaryPath,[Text.Encoding]::UTF8)|ConvertFrom-Json
+            $unresolved=@($summary.Checks|Where-Object {!$_.Resolved}|ForEach-Object {$_.Id+'='+($_.Evidence|ConvertTo-Json -Compress -Depth 4)})
+            $detail=' | unresolved: '+($unresolved -join '; ')+' | error: '+$summary.State.Error
+        }
+        Assert-QuietEqual $r.Outcome Success ('Audit regression failed: '+$run+$detail)
         Assert-QuietEqual $r.Data.State Success
         Assert-QuietEqual $r.Data.Failed 0
     }

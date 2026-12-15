@@ -24,7 +24,8 @@ function New-QuietCommitWorkspaceFixture {
     [IO.File]::WriteAllText([IO.Path]::Combine($scriptTestsDirectory,'ScriptAnalyzer.baseline.json'), '{"SchemaVersion":1,"Analyzer":"PSScriptAnalyzer 1.25.0","Entries":[]}' + "`n", [Text.UTF8Encoding]::new($false))
     Write-WorkspaceJson ([IO.Path]::Combine($scriptTestsDirectory,'coverage.inventory.json')) @{
         SchemaVersion = 1
-        Untested = @('lib/Sync-ScriptsReadme.psm1::Invoke-QuietScriptSyncScriptsReadme')
+        # The fixture copies these libraries without their tests: their exports are baselined.
+        Untested = @('lib/Sync-ScriptsReadme.psm1::Invoke-QuietScriptSyncScriptsReadme','lib/TextLines.psm1::ConvertTo-QuietLfText')
     }
     $realTestScriptsDirectory = [IO.Path]::Combine([IO.Path]::GetDirectoryName($RealScriptsPath),'test','scripts')
     Copy-Item -LiteralPath ([IO.Path]::Combine($realTestScriptsDirectory,'ScriptAnalyzerSettings.psd1')) -Destination $scriptTestsDirectory
@@ -79,7 +80,8 @@ function Invoke-QuietCoreTests {
     [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($scriptsDirectory,'lib'))
     [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($docsScriptsDirectory,'lib'))
     foreach ($name in 'lib/Sync-ScriptsReadme.psm1','lib/TextLines.psm1') { Copy-Item -LiteralPath ([IO.Path]::Combine($RealScriptsPath,$name)) -Destination ([IO.Path]::Combine($scriptsDirectory,'lib')) }
-    Copy-Item -LiteralPath ([IO.Path]::Combine([IO.Path]::GetDirectoryName($RealScriptsPath),'docs/scripts/lib/Sync-ScriptsReadme.md')) -Destination ([IO.Path]::Combine($docsScriptsDirectory,'lib'))
+    # Every copied library keeps its documentation: the contract gate refuses a reviewed library without one.
+    foreach ($name in 'Sync-ScriptsReadme.md','TextLines.md') { Copy-Item -LiteralPath ([IO.Path]::Combine([IO.Path]::GetDirectoryName($RealScriptsPath),'docs/scripts/lib',$name)) -Destination ([IO.Path]::Combine($docsScriptsDirectory,'lib')) }
     [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($path,'build'))
     Write-WorkspaceJson ([IO.Path]::Combine($path,'build/script-shouldprocess.json')) @{SchemaVersion=1;LegacyPaths=@();ReadOnlyExceptions=@()}
     $null=& ([IO.Path]::Combine($RealScriptsPath,'Sync-WorkspaceSolutions.ps1')) -WorkspaceRoot $path -Apply

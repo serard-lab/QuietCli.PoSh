@@ -621,6 +621,18 @@ function Invoke-QuietScriptsTestWorker {
     $request = Get-Content -LiteralPath $RequestPath -Raw | ConvertFrom-Json -AsHashtable
     $name = [IO.Path]::GetFileName($request.Plan.Files[0]).Split('.')[0]
     Add-FakeLog ('start {0} {1}' -f $name, [DateTime]::UtcNow.Ticks)
+    # Paired workers wait, bounded, for each other's start: their overlap then proves concurrency without relying on
+    # process start-up being faster than the sleep below. A scheduler that serializes them still yields a peak of 1.
+    $pair = @($env:QUIETCLI_FAKE_PAIR -split ',' | Where-Object { $_ })
+    if ($name -in $pair) {
+        $peer = 'start ' + @($pair | Where-Object { $_ -ne $name })[0] + ' '
+        $deadline = [DateTime]::UtcNow.AddSeconds(15)
+        while ([DateTime]::UtcNow -lt $deadline) {
+            $lines = try { [IO.File]::ReadAllLines($env:QUIETCLI_FAKE_LOG) } catch [IO.IOException] { @() }
+            if (@($lines | Where-Object { $_.StartsWith($peer) }).Count) { break }
+            Start-Sleep -Milliseconds 20
+        }
+    }
     if ($name -eq 'slow') {
         $hidden=if($IsWindows){@{WindowStyle='Hidden'}}else{@{}};$child = Start-Process -FilePath ([Diagnostics.Process]::GetCurrentProcess().MainModule.FileName) -ArgumentList '-NoProfile', '-NonInteractive', '-Command', 'Start-Sleep -Seconds 60' -PassThru @hidden
         Add-FakeLog ('child {0} {1}' -f $child.Id, [DateTime]::UtcNow.Ticks)
@@ -671,7 +683,9 @@ function Invoke-QuietScriptsTestWorker {
         $seen = [Collections.Generic.List[string]]::new()
         $items = @(foreach ($name in 'one', 'two', 'three', 'four', 'five') { & $item ([IO.Path]::Combine($root, "$name.Tests.ps1")) })
         $items[4] = & $item $items[4].File 1 2 @('five:3') @('five:7')
-        $outcome = & $runShards $items 2 'param($result, $done, $total, $seen) $seen.Add((''{0}/{1} {2}'' -f $done, $total, [IO.Path]::GetFileName($result.File)))' $seen
+        $env:QUIETCLI_FAKE_PAIR = 'one,two'
+        try { $outcome = & $runShards $items 2 'param($result, $done, $total, $seen) $seen.Add((''{0}/{1} {2}'' -f $done, $total, [IO.Path]::GetFileName($result.File)))' $seen }
+        finally { $env:QUIETCLI_FAKE_PAIR = $null }
         @($outcome.Results).Count | Should -Be 5
         @($outcome.Results | ForEach-Object { $_.Report.Passed }) | Should -Be @(1, 1, 1, 1, 1)
         @(Get-ChildItem -LiteralPath ([IO.Path]::Combine($outcome.Run, 'shards')) -Directory | ForEach-Object Name) | Should -Be @('0000', '0001', '0002', '0003', '0004')

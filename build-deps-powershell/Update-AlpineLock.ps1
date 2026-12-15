@@ -1,4 +1,4 @@
-﻿[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Medium')]
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Medium')]
 param(
   # Image used by the build stage where these packages are installed.
   # Pinning the image by digest is recommended for reproducible builds.
@@ -274,9 +274,10 @@ foreach ($entry in $lockEntries) {
   $lockLines += "$($entry.Distribution)`t$($entry.Package)`t$($entry.Version)"
 }
 try {
-  [System.IO.File]::WriteAllLines(
+  # LF on every host: the repository stores text with LF only.
+  [System.IO.File]::WriteAllText(
     $tempPath,
-    $lockLines,
+    ((@($lockLines) -join "`n") + "`n"),
     [System.Text.UTF8Encoding]::new($false)
   )
   Move-Item -LiteralPath $tempPath -Destination $OutputPath -Force

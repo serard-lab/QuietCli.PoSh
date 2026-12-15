@@ -127,6 +127,8 @@ function Test-QuietReleaseTags {
     $deliveryMutant=[IO.Path]::Combine($RunDirectory,'release-delivery-mutant/ReleaseTagsDeliveryMutant.psm1')
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($deliveryMutant))
     [IO.File]::WriteAllText($deliveryMutant,$releaseSource.Replace($deliveryAnchor,'if($false)'),[Text.UTF8Encoding]::new($false))
+    # The mutant keeps the library graph it imports when it loads.
+    Copy-Item -LiteralPath ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/TextLines.psm1')) -Destination ([IO.Path]::GetDirectoryName($deliveryMutant))
     $mutantModule=Import-Module $deliveryMutant -PassThru -DisableNameChecking -Prefix DeliveryMutant
     try{$mutantTip=& $mutantModule {param($tags,$revision,$gitCommand) Assert-QuietReleaseDelivery -Tag $tags -Revision $revision -Remote origin -DeliveryBranch develop -GitCommand $gitCommand} $next.Created $next.Revision $git}
     finally{Remove-Module $mutantModule -Force}

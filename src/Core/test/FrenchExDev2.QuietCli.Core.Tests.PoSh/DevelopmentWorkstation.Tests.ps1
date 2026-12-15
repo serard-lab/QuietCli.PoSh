@@ -140,9 +140,24 @@ function Test-QuietDevelopmentWorkstation {
                     param($Target,$Packages)
                     $script:GitInstallCalls.Add(@('packages',$Target.Id,@($Packages)))
                 }
-                function script:Get-DevelopmentArchive {param($Url,$Digest,$Destination)$script:GitInstallCalls.Add(@('archive',$Url,$Digest,$Destination));'verified-git-archive'}
-                function script:Expand-DevelopmentArchive {param($Archive,$Destination,$StripComponents)$script:GitInstallCalls.Add(@('extract',$Archive,$Destination,$StripComponents))}
-                function script:Invoke-DevelopmentCommand {param($FilePath,$Arguments,$WorkingDirectory,[switch]$Capture,[switch]$AllowFailure,$TimeoutSeconds)$script:GitInstallCalls.Add(@('command',$FilePath,@($Arguments),$WorkingDirectory,$TimeoutSeconds));[pscustomobject]@{Outcome='Success';ExitCode=0;Lines=@();Diagnostics=@()}}
+                function script:Get-DevelopmentArchive {
+                    <#
+                    .SYNOPSIS
+                    Records a Git source archive request without opening the network.
+                    #>
+                    param($Url,$Digest,$Destination)$script:GitInstallCalls.Add(@('archive',$Url,$Digest,$Destination));'verified-git-archive'}
+                function script:Expand-DevelopmentArchive {
+                    <#
+                    .SYNOPSIS
+                    Records the Git source extraction without starting a process.
+                    #>
+                    param($Archive,$Destination,$StripComponents)$script:GitInstallCalls.Add(@('extract',$Archive,$Destination,$StripComponents))}
+                function script:Invoke-DevelopmentCommand {
+                    <#
+                    .SYNOPSIS
+                    Records a Git installer command without starting a process.
+                    #>
+                    param($FilePath,$Arguments,$WorkingDirectory,[switch]$Capture,[switch]$AllowFailure,$TimeoutSeconds)$script:GitInstallCalls.Add(@('command',$FilePath,@($Arguments),$WorkingDirectory,$TimeoutSeconds));[pscustomobject]@{Outcome='Success';ExitCode=0;Lines=@();Diagnostics=@()}}
                 $linuxTarget=[pscustomobject]@{Id='fedora';Architecture='x64'}
                 $linuxSpec=[pscustomobject]@{GitVersion='2.56.0';GitSource=[pscustomobject]@{URL='https://example.invalid/git.tar.gz';SHA256=('a'*64)}}
                 $linuxPlan=[pscustomobject]@{Target=$linuxTarget;InstallRoot=[IO.Path]::Combine($output,'git-linux');Specification=$linuxSpec}
@@ -255,7 +270,7 @@ param($Name,$Preferred) if($Name -in @('dotnet','git') -or ($Name -ceq 'wrkflw' 
                 }
                 Install-DevelopmentWrkflw $workflowPlan
                 $expectedArtifact=$workflowLock.Artifacts[0]
-                $expectedCache=[IO.Path]::Combine($workflowPlan.InstallRoot,'downloads/wrkflw-0.8.0-wrkflw-x86_64-pc-windows-msvc.zip')
+                $expectedCache=[IO.Path]::Combine($workflowPlan.InstallRoot,'downloads','wrkflw-0.8.0-wrkflw-x86_64-pc-windows-msvc.zip')
                 if($script:ArchiveRequest[0] -cne $expectedArtifact.Url -or $script:ArchiveRequest[1] -cne $expectedArtifact.SHA256 -or $script:ArchiveRequest[2] -cne $expectedCache -or
                     $script:ExtractionRequest[0] -cne 'verified-wrkflw-fixture.zip' -or $script:ExtractionRequest[1] -cne [IO.Path]::Combine($workflowPlan.InstallRoot,'wrkflw')){throw 'Wrkflw installation lost artifact identity or isolation'}
                 $counts.Examples+=3

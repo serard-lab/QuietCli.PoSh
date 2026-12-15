@@ -315,7 +315,8 @@ Describe 'Export-QuietSqliteDocumentation' {
     It 'refuses a checkout whose sources hold no SQL statement' {
         $target = [IO.Path]::Combine($TestDrive, 'empty-' + [guid]::NewGuid().ToString('N') + '.md')
         $failure = Use-QuietTestFunctionDouble -Module $script:sqliteDocumentationModule -Doubles @{ 'Get-QuietSqliteSourceStatement' = { } } -Action {
-            try { Export-QuietSqliteDocumentation -WorkspaceRoot (Get-QuietTestWorkspaceRoot) -OutputPath $target -Confirm:$false; $null } catch { $_ }
+            # Called inside the instance holding the double: the global name can designate another loaded instance.
+            try { $null = & $script:sqliteDocumentationModule { param($Root, $Target) Export-QuietSqliteDocumentation -WorkspaceRoot $Root -OutputPath $Target -Confirm:$false } (Get-QuietTestWorkspaceRoot) $target; $null } catch { $_ }
         }
         $failure.Exception.Message | Should -BeExactly 'SqliteDocumentationStatementsMissing'
         [IO.File]::Exists($target) | Should -BeFalse

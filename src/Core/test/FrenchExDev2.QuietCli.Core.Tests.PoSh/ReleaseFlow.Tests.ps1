@@ -155,6 +155,9 @@ function Test-QuietReleaseFlow {
     }
     $null=& $fixtureGit @('remote','add','origin',$world.Remote)
     [IO.File]::WriteAllText([IO.Path]::Combine($world.Fixture,'.gitignore'),"artifacts/`n",[Text.UTF8Encoding]::new($false))
+    # The flow reads the pull request template of the checkout it releases, committed so the checkout stays clean.
+    [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($world.Fixture,'.github'))
+    Copy-Item -LiteralPath ([IO.Path]::Combine($WorkspaceRoot,'.github','pull_request_template.md')) -Destination ([IO.Path]::Combine($world.Fixture,'.github'))
     foreach($component in @('Core','Git')){
         $name="FrenchExDev2.QuietCli.$component.PoSh";$directory=[IO.Path]::Combine($world.Fixture,$name)
         [void][IO.Directory]::CreateDirectory($directory)
@@ -223,9 +226,6 @@ function Test-QuietReleaseFlow {
     }
     $mutantLibrary=[IO.Path]::Combine($root,'mutants/lib')
     Copy-Item ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib')) $mutantLibrary -Recurse
-    $templateDirectory=[IO.Path]::Combine($root,'.github')
-    [void][IO.Directory]::CreateDirectory($templateDirectory)
-    Copy-Item -LiteralPath ([IO.Path]::Combine($WorkspaceRoot,'.github/pull_request_template.md')) -Destination $templateDirectory
     $source=[IO.File]::ReadAllText($library,[Text.UTF8Encoding]::new($false,$true))
     $newMutant={
         param([string]$Name,[string]$Anchor,[string]$Replacement,[switch]$Regex)
@@ -391,7 +391,7 @@ function Test-QuietReleaseFlow {
     if($world.Merges -ne 3){throw 'ReleaseFlowUncertainMergeRepeated'}
 
     # Stop mutants: no receipt write in finally leaves a non-interrupted receipt; one long wait delays the stop.
-    $finallyMutant=& $newMutant 'ReleaseFlowFinallyMutant' ([regex]::Escape('if(!$state.Failure){$state.Interrupted=$true}')+'\r?\n[ \t]*Write-QuietReleaseFlowState \$state') 'if(!$state.Failure){$state.Interrupted=$true}' -Regex
+    $finallyMutant=& $newMutant 'ReleaseFlowFinallyMutant' ([regex]::Escape('if(!$State.Failure){$State.Interrupted=$true}')+'\r?\n[ \t]*Write-QuietReleaseFlowState \$State') 'if(!$State.Failure){$State.Interrupted=$true}' -Regex
     $world.Check='PENDING'
     $mutantStop=& $stopChild $finallyMutant ((& $with @{Merge=$true;PollSeconds=2;TimeoutMinutes=5})) {$world.Views -ge 1}
     if((Read-QuietReleaseFlowState -Path $mutantStop.Receipt).Interrupted){throw 'ReleaseFlowFinallyMutantInvalid'}

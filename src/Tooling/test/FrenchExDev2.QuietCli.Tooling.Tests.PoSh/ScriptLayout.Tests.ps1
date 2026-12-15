@@ -116,7 +116,7 @@ function Test-QuietScriptLayoutContract {
     $null=Copy-QuietRuntimeProbeInputs -ScriptsRoot ([IO.Path]::Combine($WorkspaceRoot,'scripts')) -Destination $stage -WhatIf
     if(Test-Path -LiteralPath $stage){throw 'ProbePreviewCreatedInputs'}
     $null=Copy-QuietRuntimeProbeInputs -ScriptsRoot ([IO.Path]::Combine($WorkspaceRoot,'scripts')) -Destination $stage -Confirm:$false
-    $expected=@('Probe-ContainerRuntime.ps1','lib/Probe-ContainerRuntime.psm1','lib/Ci.Process.psm1','lib/RuntimeTargets.psm1','lib/BinaryHeaders.psm1','lib/RuntimeDiagnosis.psm1')
+    $expected=@('Probe-ContainerRuntime.ps1','lib/Probe-ContainerRuntime.psm1','lib/BinaryHeaders.psm1','lib/TextLines.psm1','lib/RuntimeDiagnosis.psm1')
     $actual=@(Get-ChildItem -LiteralPath $stage -Recurse -File | ForEach-Object {[IO.Path]::GetRelativePath($stage,$_.FullName).Replace('\','/')})
     if((($actual|Sort-Object) -join '|') -cne (($expected|Sort-Object) -join '|')){throw 'ProbeDependencyLayoutChanged'}
     foreach($relative in $expected){

@@ -1,4 +1,4 @@
-﻿[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Medium')]
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Medium')]
 param(
   [string]$DebianImage = "docker.io/library/debian@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc",
   [string]$AlpineImage = "alpine:3.24",
@@ -74,8 +74,8 @@ $header = @(
   "# Format: distribution<TAB>package<TAB>version"
 )
 
-Set-Content -Path ([IO.Path]::Combine($OutputDirectory,"tools-versions.lock")) -Value (@($header) + $debianRows + $alpineRows) -Encoding utf8
-Set-Content -Path ([IO.Path]::Combine($OutputDirectory,"tools-versions.debian.lock")) -Value (@($header) + $debianRows) -Encoding utf8
-Set-Content -Path ([IO.Path]::Combine($OutputDirectory,"tools-versions.alpine.lock")) -Value (@($header) + $alpineRows) -Encoding utf8
+[IO.File]::WriteAllText(([IO.Path]::Combine($OutputDirectory,"tools-versions.lock")), (((@($header) + $debianRows + $alpineRows) -join "`n") + "`n"), [Text.UTF8Encoding]::new($false))
+[IO.File]::WriteAllText(([IO.Path]::Combine($OutputDirectory,"tools-versions.debian.lock")), (((@($header) + $debianRows) -join "`n") + "`n"), [Text.UTF8Encoding]::new($false))
+[IO.File]::WriteAllText(([IO.Path]::Combine($OutputDirectory,"tools-versions.alpine.lock")), (((@($header) + $alpineRows) -join "`n") + "`n"), [Text.UTF8Encoding]::new($false))
 
 Write-Host "All lock files generated in $OutputDirectory" -ForegroundColor Green

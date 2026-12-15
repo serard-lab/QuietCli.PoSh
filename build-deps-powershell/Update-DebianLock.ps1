@@ -1,4 +1,4 @@
-﻿[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Medium')]
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Medium')]
 param(
   # Use the same image (ideally the same digest) as the Dockerfile build stage.
   [string]$BaseImage = "docker.io/library/debian:bookworm-slim",
@@ -265,9 +265,10 @@ foreach ($entry in $lockEntries) {
   $lockLines += "$($entry.Distribution)`t$($entry.Package)`t$($entry.Version)"
 }
 try {
-  [System.IO.File]::WriteAllLines(
+  # LF on every host: the repository stores text with LF only.
+  [System.IO.File]::WriteAllText(
     $tempPath,
-    $lockLines,
+    ((@($lockLines) -join "`n") + "`n"),
     [System.Text.UTF8Encoding]::new($false)
   )
   Move-Item -LiteralPath $tempPath -Destination $OutputPath -Force

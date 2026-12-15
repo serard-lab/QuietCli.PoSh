@@ -9,6 +9,10 @@ Source file: [`lib/PowerShellSources.psm1`](../../../scripts/lib/PowerShellSourc
 `Test-QuietPowerShellSources -WorkspaceRoot $root` discovers inert module declarations
 through WorkspaceProjects and parses their PowerShell sources plus scripts entry
 points. It returns Check, Files, Functions and State after successful inspection.
+Otherwise it inspects every source first, then throws one error that lists every
+defect, one per line; the first line gives the diagnostic category. It never returns
+a failed result: the shared check registry discards the output, so only an error
+stops it.
 
 ## Dependencies and boundaries
 
