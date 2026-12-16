@@ -80,9 +80,14 @@
         @{
             Name = 'InvokeScriptsTests'
             Module = 'lib/Invoke-ScriptsTests.psm1'
-            Functions = @('Invoke-QuietScriptInvokeScriptsTests', 'Invoke-QuietScriptsTestWorker', 'Set-QuietScriptsTestTemporaryDirectory', 'Write-QuietScriptsTestFailures', 'Invoke-QuietScriptsParallelTestWorker', 'Measure-QuietScriptsTestCount', 'Invoke-QuietScriptsTestCountWorker')
+            Functions = @('Split-QuietScriptsTestPath', 'Invoke-QuietScriptInvokeScriptsTests', 'Invoke-QuietScriptsTestWorker', 'Set-QuietScriptsTestTemporaryDirectory', 'Write-QuietScriptsTestFailures', 'Invoke-QuietScriptsParallelTestWorker', 'Measure-QuietScriptsTestCount', 'Invoke-QuietScriptsTestCountWorker', 'Resolve-QuietScriptsTestEngine', 'Invoke-QuietScriptsTestQuietLauncher', 'Resolve-QuietScriptsTestLocation', 'Get-QuietScriptsTestSkippedSelection', 'Invoke-QuietScriptsTestsInContainer')
             UnitTestFiles = @('unit/lib/Invoke-ScriptsTests.Tests.ps1')
             Break = 100
+            Equivalent = @(
+                @{Function = 'Invoke-QuietScriptInvokeScriptsTests'; Mutator = 'StringLiteral'; Original = "'auto'"; Replacement = "''"; Reason = 'The QuietCli setting is only compared with on and off: an empty default resolves the engine and tolerates its absence exactly like auto.'}
+                @{Function = 'Get-QuietScriptsTestSkippedSelection'; Mutator = 'BlockStatement'; Original = '{$null}'; Replacement = '{}'; Reason = 'A catch block that outputs nothing assigns null to the report, exactly like one that outputs null.'}
+                @{Function = 'Invoke-QuietScriptsTestQuietLauncher'; Mutator = 'BlockStatement'; Original = '{$null}'; Replacement = '{}'; Reason = 'A catch block that outputs nothing assigns null to the saved error, exactly like one that outputs null.'}
+            )
         }
         @{
             Name = 'ScriptsTestShards'
@@ -369,7 +374,7 @@
         @{
             Name = 'ScriptsImpact'
             Module = 'lib/ScriptsImpact.psm1'
-            Functions = @('Get-QuietScriptsTestFiles','Get-QuietScriptsImpact','Get-QuietScriptMutationBatches','Resolve-QuietScriptsCiSelection')
+            Functions = @('Get-QuietScriptsTestFiles','Get-QuietScriptsImpact','Get-QuietScriptMutationBatches','Test-QuietScriptsTestFileRequiresBuild','Test-QuietScriptsTestsRequireBuild','Resolve-QuietScriptsCiSelection')
             UnitTestFiles = @('unit/lib/ScriptsImpact.Tests.ps1')
             Break = 100
         }
@@ -991,6 +996,39 @@
             UnitTestFiles = @('unit/lib/ContainerScriptsTests.Tests.ps1')
             # The image guard reads the workflow pin and the SDK of global.json in every slot.
             Inputs = @('.github/workflows/tooling-ci.yml', 'global.json')
+            Break = 100
+        }
+        @{
+            Name = 'ContainerConfiguration'
+            Module = 'lib/ContainerConfiguration.psm1'
+            Functions = @('Read-QuietContainerConfigurationFile', 'Get-QuietContainerConfiguration', 'Resolve-QuietContainerRuntime', 'Use-QuietContainerMachine', 'Format-QuietContainerMachineText')
+            UnitTestFiles = @('unit/lib/ContainerConfiguration.Tests.ps1')
+            # The tests read the checkout's own .container.yaml and load the pinned YamlDotNet its lock names.
+            Inputs = @('.container.yaml', 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/dependencies.lock.json')
+            Break = 100
+        }
+        @{
+            Name = 'WslConfiguration'
+            Module = 'lib/WslConfiguration.psm1'
+            Functions = @('ConvertFrom-QuietWslIni', 'Get-QuietWslTemplateText', 'Get-QuietWslTemplate', 'Invoke-QuietWslCommand', 'Get-QuietWslDistribution', 'Stop-QuietWslDistribution', 'Read-QuietWslDistributionFile', 'Write-QuietWslDistributionFile', 'Read-QuietWslWindowsFile', 'Write-QuietWslWindowsFile', 'Get-QuietWslDistributionCompletion', 'Invoke-QuietScriptSetWslConfiguration')
+            UnitTestFiles = @('unit/lib/WslConfiguration.Tests.ps1')
+            Break = 100
+        }
+        @{
+            Name = 'Podman'
+            Module = 'lib/Podman.psm1'
+            Functions = @('Get-QuietPodmanWslDistributionName', 'Invoke-QuietPodmanCommand', 'Get-QuietPodmanMachineName', 'Get-QuietPodmanMachineCompletion', 'Get-QuietPodmanMachine', 'Invoke-QuietPodmanStep', 'Invoke-QuietScriptNewPodmanMachine', 'Invoke-QuietScriptSetPodmanMachine', 'Resolve-QuietPodmanMachineName', 'Get-QuietPodmanMachineLifecyclePlan', 'Invoke-QuietPodmanMachinePlan', 'Invoke-QuietScriptStartPodmanMachine', 'Invoke-QuietScriptStopPodmanMachine', 'Invoke-QuietScriptRestartPodmanMachine', 'Invoke-QuietScriptSwitchPodman')
+            UnitTestFiles = @('unit/lib/Podman.Tests.ps1')
+            # One test reads the checkout's shared machine template by default.
+            Inputs = @('.wsl/podman-machine-default.wsl.conf')
+            Break = 100
+        }
+        @{
+            Name = 'InvokeScriptsMutation'
+            Module = 'lib/Invoke-ScriptsMutation.psm1'
+            # The journal, deadline and stop-report helpers. The launcher and the worker, which drive processes and slots, stay out.
+            Functions = @('Get-QuietScriptsMutationDeadline', 'Add-QuietScriptsMutantJournal', 'Read-QuietScriptsMutantJournal', 'Get-QuietScriptsMutationJournalProgress', 'New-QuietScriptsMutationStopReport', 'Write-QuietScriptsMutationReports')
+            UnitTestFiles = @('unit/lib/Invoke-ScriptsMutation.Tests.ps1')
             Break = 100
         }
     )

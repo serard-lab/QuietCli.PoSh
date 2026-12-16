@@ -120,6 +120,33 @@ Export-ModuleMember -Function Get-Fixture -Alias Ensure-Fixture
         [IO.File]::WriteAllText($library,"function Invoke-QuietScriptFixture { [CmdletBinding(SupportsShouldProcess)]param(); 'no guard' }`n",[Text.UTF8Encoding]::new($false))
         Get-QuietScriptShouldProcess $wrapper|Should -BeExactly 'Unclassified'
     }
+    It 'accepts a thin wrapper that first sets the error preference to <Assignment>' -ForEach @(@{ Assignment = "`$ErrorActionPreference='Stop'" }, @{ Assignment = "`$ErrorActionPreference = 'Stop'" }) {
+        $scripts=[IO.Path]::Combine($TestDrive,'thin-stop',[guid]::NewGuid().ToString('N'),'scripts')
+        $null=New-Item -ItemType Directory -Path ([IO.Path]::Combine($scripts,'lib')) -Force
+        $wrapper=[IO.Path]::Combine($scripts,'Invoke-Fixture.ps1')
+        [IO.File]::WriteAllText([IO.Path]::Combine($scripts,'lib','Fixture.psm1'),"function Invoke-QuietScriptFixture { [CmdletBinding(SupportsShouldProcess)]param(); if(!`$PSCmdlet.ShouldProcess('fixture','write')){return} }`n",[Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllText($wrapper,"[CmdletBinding(SupportsShouldProcess)]param()`n$Assignment`nImport-Module ([IO.Path]::Combine(`$PSScriptRoot,'lib/Fixture.psm1')) -DisableNameChecking -ErrorAction Stop`nInvoke-QuietScriptFixture @PSBoundParameters`n",[Text.UTF8Encoding]::new($false))
+        Get-QuietScriptShouldProcess $wrapper|Should -BeExactly 'ShouldProcess'
+    }
+    It 'rejects a thin wrapper whose extra first statement is <Case>' -ForEach @(
+        @{ Case = 'another preference'; Body = "`$ErrorActionPreference='Continue'`n{0}" }
+        @{ Case = 'a lower-case value'; Body = "`$ErrorActionPreference='stop'`n{0}" }
+        @{ Case = 'another variable'; Body = "`$WarningPreference='Stop'`n{0}" }
+        @{ Case = 'a command'; Body = "Write-Output x`n{0}" }
+        @{ Case = 'the preference after the import'; Body = "{1}`n`$ErrorActionPreference='Stop'`n{2}" }
+        @{ Case = 'the preference set twice'; Body = "`$ErrorActionPreference='Stop'`n`$ErrorActionPreference='Stop'`n{0}" }
+        @{ Case = 'the preference with a trailing command'; Body = "`$ErrorActionPreference='Stop'; Write-Output x`n{0}" }
+    ) {
+        $scripts=[IO.Path]::Combine($TestDrive,'thin-stop-invalid',[guid]::NewGuid().ToString('N'),'scripts')
+        $null=New-Item -ItemType Directory -Path ([IO.Path]::Combine($scripts,'lib')) -Force
+        $wrapper=[IO.Path]::Combine($scripts,'Invoke-Fixture.ps1')
+        [IO.File]::WriteAllText([IO.Path]::Combine($scripts,'lib','Fixture.psm1'),"function Invoke-QuietScriptFixture { [CmdletBinding(SupportsShouldProcess)]param(); if(!`$PSCmdlet.ShouldProcess('fixture','write')){return} }`n",[Text.UTF8Encoding]::new($false))
+        $import="Import-Module ([IO.Path]::Combine(`$PSScriptRoot,'lib/Fixture.psm1')) -DisableNameChecking -ErrorAction Stop"
+        $call='Invoke-QuietScriptFixture @PSBoundParameters'
+        $body=$Body -f ($import+"`n"+$call),$import,$call
+        [IO.File]::WriteAllText($wrapper,"[CmdletBinding(SupportsShouldProcess)]param()`n$body`n",[Text.UTF8Encoding]::new($false))
+        Get-QuietScriptShouldProcess $wrapper|Should -BeExactly 'Unclassified'
+    }
     It 'rejects thin wrappers with extra commands, malformed imports, wrong target names, or unguarded target declarations' {
         $scripts=[IO.Path]::Combine($TestDrive,'thin-invalid','scripts')
         $null=New-Item -ItemType Directory -Path ([IO.Path]::Combine($scripts,'lib')) -Force

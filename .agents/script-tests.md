@@ -13,6 +13,7 @@ Guide: [test/scripts/README.md](../test/scripts/README.md). Strategy: [testing](
 pwsh -NoProfile -File scripts/Initialize-TestTools.ps1                    # pinned Pester and PSScriptAnalyzer
 pwsh -File scripts/Invoke-ScriptsTests.ps1                                # unit and integration, visible monitor
 pwsh -File scripts/Invoke-ScriptsTests.ps1 -Kind Unit -Path unit/lib/CiImpact.Tests.ps1 -Seed 61207
+pwsh -File scripts/Invoke-ScriptsTests.ps1 -Kind Unit -Path unit/lib/A.Tests.ps1,unit/lib/B.Tests.ps1   # several files, one run
 pwsh -File scripts/Invoke-ScriptsMutation.ps1 -Target CiImpact            # one mutation target
 pwsh -NoProfile -File scripts/Invoke-ContainerScriptsTests.ps1 -Coverage  # Linux, in a disposable Alpine SDK container
 ```
@@ -45,7 +46,7 @@ A header sits on a line of its own near the top of the test file.
 | Header | Use it when the test |
 | --- | --- |
 | `#ScriptsImpact: AllScripts` | reads every script without naming it |
-| `#ScriptsImpact: RequiresBuild` | drives the built engine |
+| `#ScriptsImpact: RequiresBuild` | drives the built engine; without one, a local container run skips its build |
 
 ## Ratchets
 

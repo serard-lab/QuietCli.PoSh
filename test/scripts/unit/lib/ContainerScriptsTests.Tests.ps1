@@ -114,13 +114,13 @@ Describe 'Get-QuietContainerScriptsTestsImage' {
 Describe 'Get-QuietContainerScriptsTestsArguments' {
     It 'runs every test headless with offline tools by default' {
         (Get-QuietContainerScriptsTestsArguments -GuestRunDirectory '/run') -join ' ' |
-            Should -BeExactly "-NoProfile -Command & '/workspace/scripts/Invoke-ScriptsTests.ps1' -Headless -Offline -Kind All -RunDirectory '/run' -TimeoutSeconds 1800"
+            Should -BeExactly "-NoProfile -Command & '/workspace/scripts/Invoke-ScriptsTests.ps1' -Headless -Offline -Location host -Kind All -RunDirectory '/run' -TimeoutSeconds 1800"
     }
 
     It 'forwards a selection, a seed, coverage and a deadline' {
         $arguments = Get-QuietContainerScriptsTestsArguments -Kind Unit -Path @('unit/lib/A.Tests.ps1', 'unit') -Seed 42 -Coverage -TimeoutSeconds 60 -GuestRunDirectory '/run'
         $arguments.Count | Should -Be 3
-        $arguments[2] | Should -BeExactly "& '/workspace/scripts/Invoke-ScriptsTests.ps1' -Headless -Offline -Kind Unit -RunDirectory '/run' -TimeoutSeconds 60 -Path 'unit/lib/A.Tests.ps1','unit' -Seed 42 -Coverage"
+        $arguments[2] | Should -BeExactly "& '/workspace/scripts/Invoke-ScriptsTests.ps1' -Headless -Offline -Location host -Kind Unit -RunDirectory '/run' -TimeoutSeconds 60 -Path 'unit/lib/A.Tests.ps1','unit' -Seed 42 -Coverage"
         , $arguments | Should -BeOfType [string[]]
     }
 
@@ -425,7 +425,7 @@ Describe 'Invoke-QuietContainerScriptsTests' {
         $calls[6] | Should -BeExactly ('podman exec --user runner --env HOME=/home/runner -w /workspace ' + $name + ' pwsh -NoProfile -File scripts/Initialize-TestTools.ps1 -Offline timeout=300 stream=False')
         $calls[7] | Should -BeExactly ('podman exec --user runner --env HOME=/home/runner -w /workspace ' + $name + ' pwsh -NoProfile -File scripts/Initialize-Workspace.ps1 -Restore timeout=900 stream=False')
         $calls[8] | Should -BeExactly ('podman exec --user runner --env HOME=/home/runner -w /workspace ' + $name + ' pwsh -NoProfile -File scripts/Build-Workspace.ps1 -Suite Git timeout=1800 stream=True')
-        $calls[9] | Should -BeExactly ('podman exec --user runner --env HOME=/home/runner -w /workspace ' + $name + ' pwsh -NoProfile -Command & ''/workspace/scripts/Invoke-ScriptsTests.ps1'' -Headless -Offline -Kind All -RunDirectory ''/workspace/artifacts/container-scripts-tests'' -TimeoutSeconds 3600 -Seed 5 -Coverage timeout=4200 stream=True')
+        $calls[9] | Should -BeExactly ('podman exec --user runner --env HOME=/home/runner -w /workspace ' + $name + ' pwsh -NoProfile -Command & ''/workspace/scripts/Invoke-ScriptsTests.ps1'' -Headless -Offline -Location host -Kind All -RunDirectory ''/workspace/artifacts/container-scripts-tests'' -TimeoutSeconds 3600 -Seed 5 -Coverage timeout=4200 stream=True')
         $calls[10] | Should -BeExactly ('podman exec ' + $name + ' sh -c set -eu; mkdir -p /workspace/artifacts/container-scripts-export; cd /workspace/artifacts/container-scripts-tests; find . -path ./tmp -prune -o -type f -print | tar -cf - -T - | tar -C /workspace/artifacts/container-scripts-export -xf - timeout=120 stream=False')
         $calls[11] | Should -BeExactly ('podman cp ' + $name + ':/workspace/artifacts/container-scripts-export ' + [IO.Path]::Combine($outcome.Run, 'guest') + ' timeout=600 stream=False')
         $calls[12] | Should -BeExactly ('podman rm --force ' + $name + ' timeout=60 stream=False')

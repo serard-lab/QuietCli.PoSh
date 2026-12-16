@@ -61,9 +61,15 @@ function Invoke-QuietScriptInvokeScriptsMutation {
     Keeps Defender scanning the campaign's temporary directory (slot scripts copies, TEMP and Pester's TestDrive of every
     mutant run). Otherwise, on Windows, it is excluded until the campaign ends through an elevated guardian: in an
     elevated session, after one elevation prompt in an interactive run, and not at all in an unelevated Headless run.
+    .PARAMETER Resume
+    Earlier run directory whose mutants.jsonl outcomes are reused when their key equals the current one; the other
+    mutants run. Its seed is reused when Seed is 0. Rejected with NoCache or NoInputCache (ScriptMutationResumeConflict).
     #>
-    param([Parameter(Mandatory)][string]$WorkspaceRoot,[Parameter(Mandatory)][string]$ScriptsRoot,[Parameter(Mandatory)][string]$TestsRoot,[Parameter(Mandatory)][string]$TargetsPath,[string[]]$Target=@(),[ValidateRange(1,32)][int]$ThrottleLimit=1,[int]$Seed,[switch]$Headless,[string]$RunDirectory,[int]$TimeoutSeconds=3600,[switch]$Offline,[switch]$NoCache,[switch]$NoInputCache,[string]$CacheDirectory,[switch]$PruneCache,[ValidateRange(1,100000)][int]$RecycleAfter=200,[switch]$NoDefenderExclusion)
+    param([Parameter(Mandatory)][string]$WorkspaceRoot,[Parameter(Mandatory)][string]$ScriptsRoot,[Parameter(Mandatory)][string]$TestsRoot,[Parameter(Mandatory)][string]$TargetsPath,[string[]]$Target=@(),[ValidateRange(1,32)][int]$ThrottleLimit=1,[int]$Seed,[switch]$Headless,[string]$RunDirectory,[int]$TimeoutSeconds=3600,[switch]$Offline,[switch]$NoCache,[switch]$NoInputCache,[string]$CacheDirectory,[switch]$PruneCache,[ValidateRange(1,100000)][int]$RecycleAfter=200,[switch]$NoDefenderExclusion,[string]$Resume)
     if($NoCache -and ($PruneCache -or $NoInputCache)){throw 'ScriptMutationCacheOptionsConflict'}
+    $resuming=![string]::IsNullOrWhiteSpace($Resume)
+    # Both options promise that every mutant runs; a resumed campaign reuses outcomes.
+    if($resuming -and ($NoCache -or $NoInputCache)){throw 'ScriptMutationResumeConflict'}
     $WorkspaceRoot=[IO.Path]::GetFullPath($WorkspaceRoot);$ScriptsRoot=[IO.Path]::GetFullPath($ScriptsRoot);$TestsRoot=[IO.Path]::GetFullPath($TestsRoot)
     if(![IO.Directory]::Exists($ScriptsRoot)){throw 'ScriptMutationPathInvalid: scripts-root'}
     if(![IO.Directory]::Exists($TestsRoot)){throw 'ScriptMutationPathInvalid: tests-root'}
@@ -73,7 +79,18 @@ function Invoke-QuietScriptInvokeScriptsMutation {
     if($selected.Count){$targets=@($targets|Where-Object {$_.Name -cin $selected})}
     $platform=Get-QuietScriptsMutationPlatform
     # A stale Equivalent declaration fails here, before any slot starts.
-    $counts=foreach($entry in $targets){$all=@(Get-QuietScriptMutants -Text ([IO.File]::ReadAllText($entry.ModulePath)) -Functions $entry.Functions -Module $entry.Module);$null=Select-QuietScriptMutationEquivalents -Mutants $all -Equivalent @($entry.Equivalent) -Platform $platform -Target $entry.Name;$all.Count}
+    $counts=[int[]]@(foreach($entry in $targets){$all=@(Get-QuietScriptMutants -Text ([IO.File]::ReadAllText($entry.ModulePath)) -Functions $entry.Functions -Module $entry.Module);$null=Select-QuietScriptMutationEquivalents -Mutants $all -Equivalent @($entry.Equivalent) -Platform $platform -Target $entry.Name;$all.Count})
+    $resumeJournal='';$resumable=0
+    if($resuming){
+        $resumeRoot=[IO.Path]::GetFullPath($Resume,$PWD.ProviderPath)
+        $resumeJournal=[IO.Path]::Combine($resumeRoot,'mutants.jsonl')
+        if(![IO.File]::Exists($resumeJournal)){throw "ScriptMutationResumeInvalid: $resumeRoot"}
+        # Read once here so a damaged journal fails before any directory or process exists.
+        $resumable=@(Read-QuietScriptsMutantJournal -Path $resumeJournal).Count
+        # The earlier outcomes ran with its seed: keep it unless one is given.
+        $previous=[IO.Path]::Combine($resumeRoot,'request.json')
+        if($Seed -eq 0 -and [IO.File]::Exists($previous)){$Seed=[int](Get-Content -LiteralPath $previous -Raw -Encoding utf8|ConvertFrom-Json).Seed}
+    }
     if($Seed -eq 0){$Seed=[Random]::Shared.Next(1,[int]::MaxValue)}
     $windows=Test-QuietScriptsMutationWindowsHost
     if(!$Headless -and !$windows){throw 'Use the Windows host launcher for a visible local monitor; Headless is reserved for CI.'}
@@ -92,11 +109,13 @@ function Invoke-QuietScriptInvokeScriptsMutation {
     $request=[ordered]@{
         WorkspaceRoot=$WorkspaceRoot;ScriptsRoot=$ScriptsRoot;TestsRoot=$TestsRoot;RunDirectory=$RunDirectory;TempDirectory=$temporary;Seed=$Seed;ThrottleLimit=$ThrottleLimit
         PesterModulePath=$tools.PesterModulePath;CacheDirectory=$cache;NoInputCache=[bool]$NoInputCache;PruneCache=[bool]$PruneCache;RecycleAfter=$RecycleAfter
+        ResumeJournal=$resumeJournal;DeadlineUtc=(Get-QuietScriptsMutationDeadline -TimeoutSeconds $TimeoutSeconds -Now ([DateTimeOffset]::UtcNow)).ToString('o')
         Targets=@($targets|ForEach-Object {[ordered]@{Name=$_.Name;Module=$_.Module;Functions=$_.Functions;UnitTestFiles=$_.UnitTestFiles;Break=$_.Break;Inputs=[string[]]@($_.Inputs);Equivalent=@($_.Equivalent)}})
     }
     $requestPath=[IO.Path]::Combine($RunDirectory,'request.json')
     Write-WorkspaceJson $requestPath $request
     Write-Host ("Scripts mutation: targets=$(@($targets.Name) -join ',') mutants=$(($counts|Measure-Object -Sum).Sum) throttle=$ThrottleLimit seed=$Seed cache=$(if($cache){if($PruneCache){'on,prune'}else{'on'}}else{'off'}) run=$RunDirectory")
+    if($resuming){Write-Host "Resume: $resumable recorded outcomes in $resumeJournal; an outcome is reused only under its current key"}
     $exclusion=$null
     if(!$NoDefenderExclusion -and $windows){
         $reason=if($Headless){'needs an elevated session'}else{'needs Microsoft Defender and its PowerShell cmdlets'}
@@ -117,10 +136,23 @@ function Invoke-QuietScriptInvokeScriptsMutation {
     }
     $state=[string]$summary.State.State
     $reportPath=[IO.Path]::Combine($RunDirectory,'report.json')
+    # A worker killed by the supervisor's timeout, or dead before its reports, leaves only its journal: the report is
+    # rebuilt from it, Incomplete and never Passed.
+    if(![IO.File]::Exists($reportPath)){
+        try{
+            $recorded=@(Read-QuietScriptsMutantJournal -Path ([IO.Path]::Combine($RunDirectory,'mutants.jsonl')))
+            $progress=Get-QuietScriptsMutationJournalProgress -Targets $targets -Results $recorded -Totals $counts
+            $rebuilt=New-QuietScriptsMutationStopReport -Targets $targets -Results $recorded -Seed $Seed -Reason ("ScriptMutationWorkerStopped: state=$state without a report; rebuilt from mutants.jsonl") -Finished $progress.Finished -Current $progress.Current -Total $progress.Total
+            Write-QuietScriptsMutationReports -RunDirectory $RunDirectory -Report $rebuilt -Results $recorded
+            Write-Host "Mutation report: rebuilt from $($recorded.Count) recorded outcomes in mutants.jsonl"
+        }catch{Write-Host ('Partial report failed: '+$_.Exception.Message)}
+    }
     $report=if([IO.File]::Exists($reportPath)){Get-Content -LiteralPath $reportPath -Raw -Encoding utf8|ConvertFrom-Json}else{$null}
     foreach($entry in @(if($report){$report.Targets})){Write-Host ('Mutation score: {0} {1:0.##} % (break {2} %) killed={3} timeout={4} survived={5} compile={6} equivalent={7} cached={8}' -f $entry.Name,[double]$entry.Score,$entry.Break,$entry.Killed,$entry.Timeout,$entry.Survived,$entry.CompileError,$entry.Equivalent,$entry.Cached)}
     $incomplete=$null -eq $report -or $true -eq $report.PSObject.Properties['Incomplete']?.Value
     if($report -and $incomplete){Write-Host ('Mutation stopped: target={0} not-run={1}; {2}' -f $report.Crash.Target,(@($report.Crash.NotRun) -join ','),$report.Crash.Error)}
+    $partial=if($report){$report.PSObject.Properties['Partial']?.Value}
+    if($partial){Write-Host ('Mutation partial: {0} recorded={1}/{2} killed={3} timeout={4} survived={5}; survivors in {6}' -f $partial.Name,$partial.Recorded,$partial.Total,$partial.Killed,$partial.Timeout,$partial.Survived,[IO.Path]::Combine($RunDirectory,'report.md'))}
     [pscustomobject][ordered]@{
         State=$state;Passed=[bool]($report -and $report.Passed);Incomplete=$incomplete;Seed=$Seed;RunDirectory=$RunDirectory;Report=$reportPath
         Markdown=[IO.Path]::Combine($RunDirectory,'report.md');Targets=@(if($report){$report.Targets|Select-Object Name,Score,Break,Passed,Killed,Timeout,Survived,CompileError,Equivalent,Cached})
@@ -262,6 +294,175 @@ function Copy-QuietScriptsMutationInputs {
     ,$copied.ToArray()
 }
 
+function Get-QuietScriptsMutationDeadline {
+    <#
+    .SYNOPSIS
+    Returns the moment the worker stops scheduling: the campaign timeout minus a margin to stop the slots and write the reports.
+    .DESCRIPTION
+    The margin is a twentieth of the timeout, at least 30 and at most 300 seconds, so the worker ends with its own
+    partial report before the supervisor kills it.
+    .PARAMETER TimeoutSeconds
+    Wall-clock limit of the whole campaign, enforced by the supervisor.
+    .PARAMETER Now
+    Start of the campaign.
+    #>
+    param([Parameter(Mandatory)][ValidateRange(1,[int]::MaxValue)][int]$TimeoutSeconds,[Parameter(Mandatory)][DateTimeOffset]$Now)
+    $margin=[Math]::Clamp([int][Math]::Ceiling($TimeoutSeconds/20.0),30,300)
+    $Now.AddSeconds([Math]::Max(0,$TimeoutSeconds-$margin))
+}
+
+function Get-QuietScriptsMutationUtcNow {
+    <#
+    .SYNOPSIS
+    Returns the current UTC time (adapter replaced by test doubles).
+    #>
+    [DateTimeOffset]::UtcNow
+}
+
+function Add-QuietScriptsMutantJournal {
+    <#
+    .SYNOPSIS
+    Appends one final mutant outcome to a run's mutants.jsonl as one UTF-8 line ended by LF, flushed to disk.
+    .DESCRIPTION
+    The line holds Id, Target, Function, Mutator, Line, Column, Original, Replacement, Status, Seconds, Cached and Key,
+    plus Reason when the outcome has one. A process killed while writing leaves at most one line without its LF, which
+    Read-QuietScriptsMutantJournal skips.
+    .PARAMETER Path
+    Journal file; created on the first line.
+    .PARAMETER Result
+    Mutant result of the worker.
+    #>
+    param([Parameter(Mandatory)][string]$Path,[Parameter(Mandatory)]$Result)
+    $entry=[ordered]@{}
+    foreach($name in 'Id','Target','Function','Mutator','Line','Column','Original','Replacement','Status','Seconds','Cached','Key'){$entry[$name]=$Result.$name}
+    if($Result.Reason){$entry.Reason=[string]$Result.Reason}
+    $bytes=[Text.UTF8Encoding]::new($false).GetBytes((ConvertTo-Json -InputObject $entry -Compress -Depth 2)+"`n")
+    $stream=[IO.FileStream]::new($Path,[IO.FileMode]::Append,[IO.FileAccess]::Write,[IO.FileShare]::Read)
+    try{$stream.Write($bytes,0,$bytes.Length);$stream.Flush($true)}finally{$stream.Dispose()}
+}
+
+function Read-QuietScriptsMutantJournal {
+    <#
+    .SYNOPSIS
+    Returns the outcomes of a mutants.jsonl in written order, one by one; a missing file has none.
+    .DESCRIPTION
+    Every complete line ends with LF, so a last line without one was cut short by a killed worker and is skipped. Any
+    other line that is not a JSON object with Id, Target, Status and Key fails with ScriptMutationJournalInvalid: <line>.
+    .PARAMETER Path
+    Journal file.
+    #>
+    param([Parameter(Mandatory)][string]$Path)
+    $entries=[Collections.Generic.List[object]]::new()
+    if(![IO.File]::Exists($Path)){return}
+    $lines=[IO.File]::ReadAllText($Path,[Text.UTF8Encoding]::new($false)).Split("`n")
+    for($index=0;$index -lt $lines.Count-1;$index++){
+        $entry=try{ConvertFrom-Json -InputObject $lines[$index] -ErrorAction Stop}catch{$null}
+        $valid=$entry -is [Management.Automation.PSCustomObject]
+        foreach($name in 'Id','Target','Status','Key'){$valid=$valid -and ![string]::IsNullOrEmpty([string]$entry.PSObject.Properties[$name]?.Value)}
+        if(!$valid){throw ('ScriptMutationJournalInvalid: {0}' -f ($index+1))}
+        $entries.Add($entry)
+    }
+    $entries.ToArray()
+}
+
+function Get-QuietScriptsMutationJournalProgress {
+    <#
+    .SYNOPSIS
+    From the recorded outcomes, tells how many targets finished in request order, the one that stopped and its mutant total.
+    .DESCRIPTION
+    A target is finished when it recorded as many distinct mutants as it has. Current is the first target that did
+    not, empty when every target finished; Total is then -1.
+    .PARAMETER Targets
+    Campaign targets, in request order.
+    .PARAMETER Results
+    Recorded outcomes, each with Target and Id.
+    .PARAMETER Totals
+    Mutant count of each target, in the same order.
+    #>
+    param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Targets,[AllowEmptyCollection()][object[]]$Results=@(),[Parameter(Mandatory)][AllowEmptyCollection()][int[]]$Totals)
+    if($Totals.Count -ne $Targets.Count){throw 'ScriptMutationJournalTotalsInvalid'}
+    $finished=0
+    while($finished -lt $Targets.Count){
+        $name=[string]$Targets[$finished].Name
+        $recorded=@($Results|Where-Object {$null -ne $_ -and [string]$_.Target -ceq $name}|ForEach-Object {[string]$_.Id}|Sort-Object -Unique -CaseSensitive).Count
+        if($recorded -lt $Totals[$finished]){break}
+        $finished++
+    }
+    $stopped=$finished -lt $Targets.Count
+    [pscustomobject][ordered]@{Finished=$finished;Current=$(if($stopped){[string]$Targets[$finished].Name}else{''});Total=$(if($stopped){$Totals[$finished]}else{-1})}
+}
+
+function New-QuietScriptsMutationStopReport {
+    <#
+    .SYNOPSIS
+    Builds the Incomplete report of a campaign that stopped: the finished targets scored, the target it stopped in unscored.
+    .DESCRIPTION
+    The report is New-QuietScriptMutationReport's with Crash {Target, Error, NotRun}, never Passed. When the target it
+    stopped in recorded outcomes, Partial adds them unscored: Name, Module, Recorded, Total, the status counts, Survivors
+    and Equivalents, so the survivors reached are named even though the target did not finish.
+    .PARAMETER Targets
+    Every campaign target, in request order, with Name, Module, Functions and Break.
+    .PARAMETER Results
+    Outcomes recorded so far.
+    .PARAMETER Seed
+    Test seed of the campaign.
+    .PARAMETER Reason
+    Error or reason of the stop.
+    .PARAMETER Finished
+    Targets finished in request order.
+    .PARAMETER Current
+    Target it stopped in; empty outside any target.
+    .PARAMETER Total
+    Mutant count of Current; -1 when unknown.
+    #>
+    param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Targets,[AllowEmptyCollection()][object[]]$Results=@(),[int]$Seed,[Parameter(Mandatory)][string]$Reason,[ValidateRange(0,[int]::MaxValue)][int]$Finished=0,[AllowEmptyString()][string]$Current='',[int]$Total=-1)
+    $shaped=@($Targets|ForEach-Object {[pscustomobject]@{Name=[string]$_.Name;Module=[string]$_.Module;Functions=[string[]]@($_.Functions);Break=[int]$_.Break}})
+    $notRun=[string[]]@($shaped|Select-Object -Skip ($Finished+[int][bool]$Current)|ForEach-Object {$_.Name})
+    $report=New-QuietScriptMutationReport -Targets @($shaped|Select-Object -First $Finished) -Results $Results -Seed $Seed -Crash ([pscustomobject]@{Target=$Current;Error=$Reason;NotRun=$notRun})
+    $stopped=@($shaped|Where-Object {$_.Name -ceq $Current})
+    $own=@($Results|Where-Object {$null -ne $_ -and [string]$_.Target -ceq $Current})
+    if($stopped.Count -and $own.Count){
+        $entry=@((New-QuietScriptMutationReport -Targets $stopped -Results $own -Seed $Seed).Targets)[0]
+        $partial=[pscustomobject][ordered]@{
+            Name=$entry.Name;Module=$entry.Module;Recorded=$own.Count;Total=$(if($Total -ge 0){$Total}else{$null})
+            Killed=$entry.Killed;Survived=$entry.Survived;Timeout=$entry.Timeout;CompileError=$entry.CompileError;Equivalent=$entry.Equivalent;Cached=$entry.Cached
+            Survivors=@($entry.Survivors);Equivalents=@($entry.Equivalents)
+        }
+        $report|Add-Member -NotePropertyName Partial -NotePropertyValue $partial
+    }
+    $report
+}
+
+function Write-QuietScriptsMutationReports {
+    <#
+    .SYNOPSIS
+    Writes report.json, mutants.json and report.md of a run; an Incomplete report's Partial target gets its own section.
+    .PARAMETER RunDirectory
+    Run directory.
+    .PARAMETER Report
+    Report from New-QuietScriptMutationReport or New-QuietScriptsMutationStopReport.
+    .PARAMETER Results
+    Every mutant outcome recorded.
+    #>
+    param([Parameter(Mandatory)][string]$RunDirectory,[Parameter(Mandatory)]$Report,[AllowEmptyCollection()][object[]]$Results=@())
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'report.json')) $Report
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'mutants.json')) @{Mutants=$Results}
+    $markdown=ConvertTo-QuietScriptMutationMarkdown $Report
+    $partial=$Report.PSObject.Properties['Partial']?.Value
+    if($partial){
+        $escape={param([string]$Value)$Value.Replace('|','\|').Replace("`r",' ').Replace("`n",' ').Replace('`',"'")}
+        $lines=[Collections.Generic.List[string]]::new()
+        $lines.Add('');$lines.Add('## Partial target: '+$partial.Name);$lines.Add('')
+        $lines.Add(('{0} of {1} mutants recorded before the stop, not scored: killed={2}, timeout={3}, survived={4}, compile errors={5}, equivalent={6}, cached={7}.' -f $partial.Recorded,$(if($null -ne $partial.Total){$partial.Total}else{'?'}),$partial.Killed,$partial.Timeout,$partial.Survived,$partial.CompileError,$partial.Equivalent,$partial.Cached))
+        if(@($partial.Survivors).Count){
+            $lines.Add('');$lines.Add('| Location | Function | Mutator | Before | After |');$lines.Add('| --- | --- | --- | --- | --- |')
+            foreach($row in @($partial.Survivors)){$lines.Add(('| `{0}:{1}:{2}` | {3} | {4} | `{5}` | `{6}` |' -f $partial.Module,$row.Line,$row.Column,$row.Function,$row.Mutator,(& $escape $row.Original),(& $escape $row.Replacement)))}
+        }
+        $markdown+=($lines -join "`n")+"`n"
+    }
+    [IO.File]::WriteAllText([IO.Path]::Combine($RunDirectory,'report.md'),$markdown,[Text.UTF8Encoding]::new($false))
+}
+
 function Invoke-QuietScriptsMutationWorker {
     <#
     .SYNOPSIS
@@ -274,7 +475,9 @@ function Invoke-QuietScriptsMutationWorker {
     its own test blocks runs them first, then the other blocks (Get-QuietScriptMutationFocus), once that split has
     passed every baseline test on the unmutated sources; the split is recorded with the baseline. Killed and Survived
     outcomes are written to the cache when it is enabled; with PruneCache, a complete campaign then deletes every cache
-    document it did not key.
+    document it did not key. Every final outcome is also appended to <run>/mutants.jsonl as it is known. With a
+    ResumeJournal, an outcome recorded there under the mutant's current key is reused. Past DeadlineUtc the worker stops
+    scheduling, abandons the jobs still running and writes its partial report with the Timeout state.
     .PARAMETER RequestPath
     request.json written by Invoke-QuietScriptInvokeScriptsMutation.
     #>
@@ -291,6 +494,11 @@ function Invoke-QuietScriptsMutationWorker {
     $cache=[string]$request.CacheDirectory
     $readCache=$cache -and !$request.NoInputCache
     $statusPath=[IO.Path]::Combine($runDirectory,'status.json');$summaryPath=[IO.Path]::Combine($runDirectory,'summary.json')
+    $journalPath=[IO.Path]::Combine($runDirectory,'mutants.jsonl')
+    # ConvertFrom-Json may already have turned the ISO text into a date; the cast accepts both.
+    $deadline=if($request.DeadlineUtc){[DateTimeOffset]$request.DeadlineUtc}else{$null}
+    $resumeEntries=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+    if($request.ResumeJournal){foreach($entry in @(Read-QuietScriptsMutantJournal -Path ([string]$request.ResumeJournal))){$resumeEntries[[string]$entry.Key]=$entry}}
     $status=[ordered]@{
         Project='FrenchExDev2.QuietCli.Scripts.Mutation';Task=('Mutation scripts ('+(@($request.Targets|ForEach-Object {$_.Name}) -join ', ')+')')
         Workspace=$request.WorkspaceRoot;ProjectDirectory=$request.ScriptsRoot;Platform=[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier
@@ -303,14 +511,13 @@ function Invoke-QuietScriptsMutationWorker {
     $usedKeys=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $report=$null
     # Targets run in request order: the first $finished are complete, $current is the one running (empty outside any).
-    $finished=0;$planned=0;$current=''
-    $writeReports={param($Crash)
-        $built=New-QuietScriptMutationReport -Targets @($request.Targets|Select-Object -First $finished|ForEach-Object {[pscustomobject]@{Name=$_.Name;Module=$_.Module;Functions=[string[]]@($_.Functions);Break=[int]$_.Break}}) -Results $results.ToArray() -Seed ([int]$request.Seed) -Crash $Crash
-        Write-WorkspaceJson ([IO.Path]::Combine($runDirectory,'report.json')) $built
-        Write-WorkspaceJson ([IO.Path]::Combine($runDirectory,'mutants.json')) @{Mutants=$results.ToArray()}
-        [IO.File]::WriteAllText([IO.Path]::Combine($runDirectory,'report.md'),(ConvertTo-QuietScriptMutationMarkdown $built),[Text.UTF8Encoding]::new($false))
-        $built
+    $finished=0;$planned=0;$current='';$currentTotal=-1
+    $record={param($Result)
+        $results.Add($Result)
+        Add-QuietScriptsMutantJournal -Path $journalPath -Result $Result
     }
+    $pastDeadline={$null -ne $deadline -and (Get-QuietScriptsMutationUtcNow) -ge $deadline}
+    $checkDeadline={if(& $pastDeadline){throw ('ScriptMutationDeadline: stopped scheduling at {0}, before the campaign timeout' -f $deadline.ToUniversalTime().ToString('o'))}}
     $count=[int]$request.ThrottleLimit
     $roots=[string[]]::new($count);$slots=[object[]]::new($count);$generations=[int[]]::new($count)
     # The trusted modules that load and run the tests are part of the engine: editing them invalidates the cache.
@@ -321,12 +528,12 @@ function Invoke-QuietScriptsMutationWorker {
     # Lines of the running target's library that only Windows reaches, set per target.
     $windowsOnly=[int[]]@()
     $platformName=Get-QuietScriptsMutationPlatform
-    $toResult={param([string]$TargetName,$Mutant,[string]$MutantStatus,[double]$Seconds,[bool]$Cached)
+    $toResult={param([string]$TargetName,$Mutant,[string]$MutantStatus,[double]$Seconds,[bool]$Cached,[string]$Key)
         $result=[ordered]@{Target=$TargetName}
         foreach($property in $Mutant.PSObject.Properties){$result[$property.Name]=$property.Value}
         $platform=Get-QuietScriptsMutantPlatformStatus -Mutant $Mutant -Status $MutantStatus -Platform $platformName -WindowsOnly $windowsOnly
         if($platform.Reason){$result.Reason=$platform.Reason}
-        $result.Status=$platform.Status;$result.Seconds=$Seconds;$result.Cached=$Cached
+        $result.Status=$platform.Status;$result.Seconds=$Seconds;$result.Cached=$Cached;$result.Key=$Key
         [pscustomobject]$result
     }
     $startSlot={param([int]$Index)
@@ -397,21 +604,30 @@ function Invoke-QuietScriptsMutationWorker {
             $windowsOnly=[int[]](Get-QuietScriptsCoverageExclusions -Path ([IO.Path]::Combine($request.ScriptsRoot,$relative)))
             # The tests may read repository files beside the scripts (declared as Inputs): every slot gets them.
             foreach($root in $roots){$null=Copy-QuietScriptsMutationInputs -WorkspaceRoot $request.WorkspaceRoot -ScriptsRoot $request.ScriptsRoot -Inputs ([string[]]@($targetEntry.Inputs)) -SlotRoot ([IO.Path]::GetDirectoryName($root))}
+            $currentTotal=$mutants.Count
             $split=Select-QuietScriptMutationEquivalents -Mutants $mutants -Equivalent @($targetEntry.Equivalent) -Platform (Get-QuietScriptsMutationPlatform) -Target $targetEntry.Name
-            foreach($mutant in $split.Equivalent){$results.Add((& $toResult $targetEntry.Name $mutant 'Equivalent' 0 $false))}
-            $fingerprint=if($cache){Get-QuietScriptMutationTargetFingerprint -ScriptsRoot $request.ScriptsRoot -TestsRoot $request.TestsRoot -WorkspaceRoot $request.WorkspaceRoot -Target $targetEntry}else{$null}
-            $keys=if($cache){Get-QuietScriptMutantCacheKeys -Mutants $mutants -TargetFingerprint $fingerprint -EngineFingerprint $engine}else{$null}
-            if($keys){foreach($value in $keys.Values){[void]$usedKeys.Add($value)}}
+            # Every outcome carries its key, cache or not: the journal and -Resume match on it.
+            $fingerprint=Get-QuietScriptMutationTargetFingerprint -ScriptsRoot $request.ScriptsRoot -TestsRoot $request.TestsRoot -WorkspaceRoot $request.WorkspaceRoot -Target $targetEntry
+            $keys=Get-QuietScriptMutantCacheKeys -Mutants $mutants -TargetFingerprint $fingerprint -EngineFingerprint $engine
+            if($cache){foreach($value in $keys.Values){[void]$usedKeys.Add($value)}}
+            foreach($mutant in $split.Equivalent){& $record (& $toResult $targetEntry.Name $mutant 'Equivalent' 0 $false $keys[[string]$mutant.Id])}
             $baselineKey=if($cache){Get-QuietScriptMutationBaselineKey -TargetFingerprint $fingerprint -EngineFingerprint $engine -Machine $machine}else{$null}
             if($baselineKey){[void]$usedKeys.Add($baselineKey)}
-            $queue=[Collections.Generic.Queue[object]]::new();$reused=0
+            $queue=[Collections.Generic.Queue[object]]::new();$reused=0;$resumed=0
             foreach($mutant in $split.Run){
+                $key=$keys[[string]$mutant.Id]
                 $source=New-QuietScriptMutantSource -Text $text -Mutant $mutant
-                if(!$source.Compiles){$results.Add((& $toResult $targetEntry.Name $mutant 'CompileError' 0 $false));continue}
-                $hit=if($readCache){Read-QuietScriptMutantCache -Directory $cache -Key $keys[[string]$mutant.Id]}else{$null}
-                if($null -ne $hit){$results.Add((& $toResult $targetEntry.Name $mutant $hit.Status $hit.Seconds $true));$reused++;continue}
+                if(!$source.Compiles){& $record (& $toResult $targetEntry.Name $mutant 'CompileError' 0 $false $key);continue}
+                $hit=if($readCache){Read-QuietScriptMutantCache -Directory $cache -Key $key}else{$null}
+                if($null -ne $hit){& $record (& $toResult $targetEntry.Name $mutant $hit.Status $hit.Seconds $true $key);$reused++;continue}
+                # An earlier run's outcome counts only under the same key: same engine, sources, tests, inputs and mutant.
+                $prior=$null
+                if($resumeEntries.TryGetValue($key,[ref]$prior) -and [string]$prior.Status -cin @('Killed','Survived','Timeout')){
+                    & $record (& $toResult $targetEntry.Name $mutant ([string]$prior.Status) ([double]$prior.Seconds) $true $key);$reused++;$resumed++;continue
+                }
                 $queue.Enqueue([pscustomobject]@{Mutant=$mutant;Text=$source.Text;Retries=0})
             }
+            if($resumed){Write-Host ("Progress: Resumed $($targetEntry.Name) | reused=$resumed from $($request.ResumeJournal)")}
             # The monitor's Total: the mutants that run, known in full once the last target is planned.
             $planned++
             $status.Expected=[int]$status.Expected+$queue.Count;$status.ExpectedPartial=$planned -lt @($request.Targets).Count
@@ -422,6 +638,7 @@ function Invoke-QuietScriptsMutationWorker {
                 $finished++
                 continue
             }
+            & $checkDeadline
             # A baseline already proven on this machine for the same engine, sources and tests is not run again.
             $known=if($readCache){Read-QuietScriptMutationBaseline -Directory $cache -Key $baselineKey}else{$null}
             if($null -ne $known){
@@ -460,6 +677,8 @@ function Invoke-QuietScriptsMutationWorker {
             }
             $active=@{};$done=0;$total=$queue.Count
             while($queue.Count -or $active.Count){
+                # The jobs still running are abandoned: their mutants have no outcome yet and rerun on resume.
+                & $checkDeadline
                 for($slot=0;$slot -lt $count -and $queue.Count;$slot++){
                     if($active.ContainsKey($slot)){continue}
                     if($null -eq $slots[$slot] -or !$slots[$slot].Alive -or $slots[$slot].Jobs -ge [int]$request.RecycleAfter){& $retireSlot $slot;& $startSlot $slot}
@@ -485,21 +704,23 @@ function Invoke-QuietScriptsMutationWorker {
                     }
                     $mutantStatus=Get-QuietScriptMutantStatus -State $outcome.State -Failed $outcome.Failed -TimedOut:$outcome.TimedOut
                     if($cache){$null=Write-QuietScriptMutantCache -Directory $cache -Key $keys[[string]$item.Mutant.Id] -Status $mutantStatus -Seconds $outcome.Seconds -Seed ([int]$request.Seed)}
-                    $result=& $toResult $targetEntry.Name $item.Mutant $mutantStatus $outcome.Seconds $false
-                    $results.Add($result)
+                    $result=& $toResult $targetEntry.Name $item.Mutant $mutantStatus $outcome.Seconds $false $keys[[string]$item.Mutant.Id]
+                    & $record $result
                     # The recorded status: a survivor on a Windows-only line counts as an equivalent outside Windows.
                     $done++;if($status.Counters.Contains($result.Status)){$status.Counters[$result.Status]++}
                     $status.Passed=[int]$status.Passed+$(if($result.Status -ceq 'Survived'){0}else{1});$status.Failed=[int]$status.Failed+$(if($result.Status -ceq 'Survived'){1}else{0})
                     $status.Case=('{0} {1}/{2}' -f $targetEntry.Name,$done,$total)
                     Write-WorkspaceJson $statusPath $status
-                    Write-Host ("Progress: Mutate $($targetEntry.Name) | $done/$total $(Get-QuietScriptsMutantMark $result.Status) $($result.Mutator) L$($result.Line)")
+                    # The shape of a test result line, '[<mark>][<label>][<subject>]': the mark first, so a survivor shows down the left edge.
+                    Write-Host ('[{0}][{1} {2}/{3}][{4} L{5}]' -f (Get-QuietScriptsMutantMark $result.Status),$targetEntry.Name,$done,$total,$result.Mutator,$result.Line)
                 }
                 if($active.Count){[void][Threading.Tasks.Task]::Delay(20).GetAwaiter().GetResult()}
             }
             $finished++
         }
         $current=''
-        $report=& $writeReports $null
+        $report=New-QuietScriptMutationReport -Targets @($request.Targets|ForEach-Object {[pscustomobject]@{Name=$_.Name;Module=$_.Module;Functions=[string[]]@($_.Functions);Break=[int]$_.Break}}) -Results $results.ToArray() -Seed ([int]$request.Seed)
+        Write-QuietScriptsMutationReports -RunDirectory $runDirectory -Report $report -Results $results.ToArray()
         # Only a campaign that keyed every selected target prunes: an aborted one would drop outcomes it never reached.
         if($cache -and $request.PruneCache){Write-Host ('Cache: pruned '+(Remove-QuietScriptMutantCacheUnused -Directory $cache -Keys @($usedKeys))+' unused documents, kept '+$usedKeys.Count+' keys')}
         $status.State=$(if($report.Passed){'Success'}else{'Failed'})
@@ -508,13 +729,16 @@ function Invoke-QuietScriptsMutationWorker {
         $message=$_.Exception.Message
         $detail=$message
         if($_.ScriptStackTrace){$detail+="`n"+[string]$_.ScriptStackTrace}
-        Write-Host ('Worker error: '+$message)
-        $status.State='Crash';$status.Failed=[int]$status.Failed+1;$status.Error=$detail
+        $timedOut=$message.StartsWith('ScriptMutationDeadline:',[StringComparison]::Ordinal)
+        Write-Host ($(if($timedOut){'Worker deadline: '}else{'Worker error: '})+$message)
+        $status.State=$(if($timedOut){'Timeout'}else{'Crash'});$status.Failed=[int]$status.Failed+1;$status.Error=$detail
         $status.Case=('Mutation campaign stopped{0}; {1} of {2} targets finished' -f $(if($current){' in '+$current}),$finished,@($request.Targets).Count)
         # The finished targets keep their report; a complete report already written (a prune failure) is kept as is.
         if($null -eq $report){
-            $notRun=[string[]]@($request.Targets|Select-Object -Skip ($finished+[int][bool]$current)|ForEach-Object {[string]$_.Name})
-            try{$null=& $writeReports ([pscustomobject]@{Target=$current;Error=$detail;NotRun=$notRun})}catch{Write-Host ('Partial report failed: '+$_.Exception.Message)}
+            try{
+                $stopped=New-QuietScriptsMutationStopReport -Targets @($request.Targets) -Results $results.ToArray() -Seed ([int]$request.Seed) -Reason $detail -Finished $finished -Current $current -Total $(if($current){$currentTotal}else{-1})
+                Write-QuietScriptsMutationReports -RunDirectory $runDirectory -Report $stopped -Results $results.ToArray()
+            }catch{Write-Host ('Partial report failed: '+$_.Exception.Message)}
         }
     }finally{
         for($index=0;$index -lt $count;$index++){try{& $retireSlot $index}catch{Write-Host ('Slot stop failed: '+$_.Exception.Message)}}
@@ -525,4 +749,4 @@ function Invoke-QuietScriptsMutationWorker {
     Write-WorkspaceJson $summaryPath @{State=$status}
 }
 
-Export-ModuleMember -Function Invoke-QuietScriptInvokeScriptsMutation,Copy-QuietScriptsMutationTree,Copy-QuietScriptsMutationInputs,Invoke-QuietScriptsMutationWorker
+Export-ModuleMember -Function Invoke-QuietScriptInvokeScriptsMutation,Copy-QuietScriptsMutationTree,Copy-QuietScriptsMutationInputs,Invoke-QuietScriptsMutationWorker,Get-QuietScriptsMutationDeadline,Add-QuietScriptsMutantJournal,Read-QuietScriptsMutantJournal,Get-QuietScriptsMutationJournalProgress,New-QuietScriptsMutationStopReport,Write-QuietScriptsMutationReports

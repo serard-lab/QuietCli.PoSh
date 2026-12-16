@@ -14,12 +14,12 @@ Export-ModuleMember -Function 'Get-QuietContainerScriptsTestsImage','Get-QuietCo
 
 ## Purpose and usage
 
-Runs the script tests (`test/scripts`) on Linux from a Windows or Linux workstation. It uses a disposable container of the official .NET SDK Alpine image, so the results and the coverage of a local change can be measured before any push. [Invoke-ContainerScriptsTests.ps1](../Invoke-ContainerScriptsTests.md) is its entry point.
+Runs the script tests (`test/scripts`) on Linux from a Windows or Linux workstation. It uses a disposable container of the official .NET SDK Alpine image, so the results and the coverage of a local change can be measured before any push. [Invoke-ContainerScriptsTests.ps1](../Invoke-ContainerScriptsTests.md) is its entry point. [Invoke-ScriptsTests.ps1](../Invoke-ScriptsTests.md) also runs through it when [`.container.yaml`](ContainerConfiguration.md) places the tests in a container.
 
 | Function | Role |
 | --- | --- |
 | `Get-QuietContainerScriptsTestsImage` | `mcr.microsoft.com/dotnet/sdk:<global.json sdk.version>-alpine<AlpineVersion>`; refuses a missing, ranged or prerelease version (`ContainerScriptsTestsSdkVersionInvalid`). |
-| `Get-QuietContainerScriptsTestsArguments` | Guest `Invoke-ScriptsTests.ps1 -Headless -Offline` vector; `-Path` items must be relative `/`-separated paths without `..` (`ContainerScriptsTestsPathInvalid`). It is passed as one `pwsh -Command` string, because `pwsh -File` cannot bind several values to `-Path`. |
+| `Get-QuietContainerScriptsTestsArguments` | Guest `Invoke-ScriptsTests.ps1 -Headless -Offline -Location host` vector: the guest runs where it is, whatever `.container.yaml` says; `-Path` items must be relative `/`-separated paths without `..` (`ContainerScriptsTestsPathInvalid`). It is passed as one `pwsh -Command` string, because `pwsh -File` cannot bind several values to `-Path`. |
 | `Get-QuietContainerScriptsTestsPrepareCommand` | Root guest step: install `sqlite-libs`, create user `runner`, unpack the snapshot into a Git checkout owned by `runner`, repair the PowerShell launcher. The copy leaves `/workspace` owned by the host user, so the step trusts it as a Git `safe.directory` through its own environment (`GIT_CONFIG_COUNT`), for these root commands only, without writing a Git configuration. |
 | `Invoke-QuietContainerScriptsTestsProcess` | One native command through `Invoke-CiProcess`; keeps the outcome, the exit code and the last 40 lines; `-Stream` echoes lines. |
 | `Get-QuietContainerScriptsTestsImageIdentity` | Immutable image ID, `linux` OS and architecture; pulls only with `-Pull`. |

@@ -39,8 +39,8 @@ function Get-QuietContainerScriptsTestsArguments {
         if($item -cnotmatch '\A[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*\z' -or $item.Split('/') -contains '..'){throw 'ContainerScriptsTestsPathInvalid'}
     }
     # pwsh -File cannot bind several values to one array parameter: the guest runs a command, whose literals the path
-    # pattern above keeps free of quotes.
-    $command="& '/workspace/scripts/Invoke-ScriptsTests.ps1' -Headless -Offline -Kind $Kind -RunDirectory '$GuestRunDirectory' -TimeoutSeconds $TimeoutSeconds"
+    # pattern above keeps free of quotes. The guest runs where it is: .container.yaml never sends it to a nested container.
+    $command="& '/workspace/scripts/Invoke-ScriptsTests.ps1' -Headless -Offline -Location host -Kind $Kind -RunDirectory '$GuestRunDirectory' -TimeoutSeconds $TimeoutSeconds"
     if($Path.Count){$command+=' -Path '+(@($Path|ForEach-Object {"'$_'"}) -join ',')}
     if($Seed){$command+=' -Seed '+$Seed}
     if($Coverage){$command+=' -Coverage'}

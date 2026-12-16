@@ -57,7 +57,9 @@ function Get-QuietScriptShouldProcess {
         $node.Expression.VariablePath.UserPath -ieq 'PSCmdlet'
     },$false).Count -gt 0
     if($supported -and $guard){return 'ShouldProcess'}
-    # A thin entry point forwards its standard parameters to one statically selected local command.
+    # A thin entry point forwards its standard parameters to one statically selected local command,
+    # optionally after making every error terminating.
+    if($statements.Count -eq 3 -and $statements[0] -is [Management.Automation.Language.AssignmentStatementAst] -and $statements[0].Extent.Text -cmatch '\A\$ErrorActionPreference\s*=\s*''Stop''\z'){$statements=@($statements[1],$statements[2])}
     if($supported -and $statements.Count -eq 2 -and [IO.Path]::GetExtension($Path) -eq '.ps1'){
         $imports=@($statements[0].FindAll({param($n)$n -is [Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Import-Module'},$false))
         $calls=@($statements[1].FindAll({param($n)$n -is [Management.Automation.Language.CommandAst]},$false))

@@ -143,6 +143,59 @@ Describe 'Invoke-ScriptsMutation.ps1' {
         $after.Report.Targets[0].Cached|Should -Be $refresh.Report.Targets[0].Mutants
     }
 
+    It 'journals every outcome in mutants.jsonl and resumes from it, rerunning only the mutants whose key changed' {
+        $workspace=& $newWorkspace @((& $target 'Strong' 'Strong.Tests.ps1'),(& $target 'Weak' 'Weak.Tests.ps1'))
+        $first=& $run $workspace @() 'journal'
+        $first.Report|Should -Not -BeNullOrEmpty -Because ($first.Output+$first.Error)
+        $journal=[IO.Path]::Combine($first.RunDirectory,'mutants.jsonl')
+        $bytes=[IO.File]::ReadAllBytes($journal)
+        $bytes[-1]|Should -Be 10 -Because 'every line ends with LF'
+        $bytes|Should -Not -Contain 13
+        $lines=@([Text.Encoding]::UTF8.GetString($bytes).TrimEnd("`n").Split("`n")|ForEach-Object {$_|ConvertFrom-Json})
+        $lines.Count|Should -Be (($first.Report.Targets|Measure-Object -Property Mutants -Sum).Sum)
+        @($lines[0].PSObject.Properties.Name)|Should -Be @('Id','Target','Function','Mutator','Line','Column','Original','Replacement','Status','Seconds','Cached','Key')
+        @($lines|Where-Object {$_.Key -cnotmatch '\A[0-9a-f]{64}\z'}).Count|Should -Be 0
+        @($lines|Where-Object {$_.Target -ceq 'Weak' -and $_.Status -ceq 'Survived'}).Count|Should -Be @($first.Report.Targets|Where-Object Name -CEQ 'Weak')[0].Survived
+
+        # Without the cache, every outcome comes back from the journal, with the earlier seed.
+        [IO.Directory]::Delete([IO.Path]::Combine($workspace,'cache'),$true)
+        $runDirectory=[IO.Path]::Combine($workspace,'resumed')
+        $resumed=Invoke-QuietTestScript -ScriptPath $entry -ArgumentList @('-WorkspaceRoot',$repository,'-ScriptsRoot',[IO.Path]::Combine($workspace,'scripts'),'-TestsRoot',[IO.Path]::Combine($workspace,'tests'),'-RunDirectory',$runDirectory,'-CacheDirectory',[IO.Path]::Combine($workspace,'cache'),'-Headless','-Offline','-ThrottleLimit','4','-NoDefenderExclusion','-Resume',$first.RunDirectory) -TimeoutSeconds 900
+        $report=Get-Content -LiteralPath ([IO.Path]::Combine($runDirectory,'report.json')) -Raw|ConvertFrom-Json
+        $report.Seed|Should -Be 4242 -Because 'a resumed campaign keeps the earlier seed'
+        foreach($row in @($report.Targets)){$row.Cached|Should -Be ($row.Killed+$row.Survived+$row.Timeout) -Because ($resumed.Output+$resumed.Error)}
+        $resumed.Output|Should -Match 'Resume: \d+ recorded outcomes in '
+        $resumed.Output|Should -Match 'Progress: Resumed Weak \| reused=\d+'
+
+        # An edited test changes the keys of its target: those mutants run again.
+        [IO.File]::AppendAllText([IO.Path]::Combine($workspace,'tests','unit','Weak.Tests.ps1'),"# edited`n")
+        $again=& $run $workspace @('-Resume',$first.RunDirectory) 'resumed-edited'
+        @($again.Report.Targets|Where-Object Name -CEQ 'Weak')[0].Cached|Should -Be 0
+        $strong=@($again.Report.Targets|Where-Object Name -CEQ 'Strong')[0]
+        $strong.Cached|Should -Be ($strong.Killed+$strong.Survived+$strong.Timeout)
+    }
+
+    It 'rebuilds an incomplete report naming the survivors already reached when the worker is killed at its deadline' {
+        # A test long enough that the worker's own deadline, 30 s before a 60 s timeout, falls inside the campaign.
+        $slow=$import+"Describe 'Get-Sign' { It 'classifies 5 slowly' { Start-Sleep -Seconds 4; Get-Sign 5 | Should -BeExactly 'positive' } }`n"
+        $workspace=& $newWorkspace @((& $target 'Slow' 'Slow.Tests.ps1'))
+        $null=New-QuietTestFile ([IO.Path]::Combine($workspace,'tests','unit','Slow.Tests.ps1')) $slow
+        $outcome=& $run $workspace @('-NoCache','-TimeoutSeconds','60','-ThrottleLimit','1')
+        $outcome.ExitCode|Should -Be 1
+        $outcome.Report|Should -Not -BeNullOrEmpty -Because ($outcome.Output+$outcome.Error)
+        $outcome.Report.Incomplete|Should -BeTrue
+        $outcome.Report.Passed|Should -BeFalse
+        $outcome.Report.Crash.Target|Should -BeExactly 'Slow'
+        $outcome.Report.Crash.Error|Should -Match '\AScriptMutation(Deadline|WorkerStopped): '
+        $status=Get-Content -LiteralPath ([IO.Path]::Combine($outcome.RunDirectory,'status.json')) -Raw|ConvertFrom-Json
+        $status.State|Should -BeExactly 'Timeout'
+        $recorded=@([IO.File]::ReadAllLines([IO.Path]::Combine($outcome.RunDirectory,'mutants.jsonl')))
+        $recorded.Count|Should -BeGreaterThan 0
+        $outcome.Report.Partial.Recorded|Should -Be $recorded.Count
+        $outcome.Report.Partial.Recorded|Should -BeLessThan $outcome.Report.Partial.Total
+        [IO.File]::ReadAllText([IO.Path]::Combine($outcome.RunDirectory,'report.md'))|Should -Match '## Partial target: Slow'
+    }
+
     It 'runs only the selected target and passes when it reaches its break' {
         $workspace=& $newWorkspace @((& $target 'Strong' 'Strong.Tests.ps1'),(& $target 'Weak' 'Weak.Tests.ps1'))
         $outcome=& $run $workspace @('-Target','Strong')
@@ -179,6 +232,8 @@ Describe 'Invoke-ScriptsMutation.ps1' {
         @{Case='an invalid targets file';Targets=@("@{Name='Strong'}");Arguments=@();Expected='ScriptMutationTargetsInvalid: module'}
         @{Case='pruning a disabled cache';Targets=@("@{Name='Strong';Module='lib/Sign.psm1';Functions=@('Get-Sign');UnitTestFiles=@('unit/Strong.Tests.ps1');Break=100}");Arguments=@('-NoCache','-PruneCache');Expected='ScriptMutationCacheOptionsConflict'}
         @{Case='refreshing a disabled cache';Targets=@("@{Name='Strong';Module='lib/Sign.psm1';Functions=@('Get-Sign');UnitTestFiles=@('unit/Strong.Tests.ps1');Break=100}");Arguments=@('-NoCache','-NoInputCache');Expected='ScriptMutationCacheOptionsConflict'}
+        @{Case='resuming without the cache';Targets=@("@{Name='Strong';Module='lib/Sign.psm1';Functions=@('Get-Sign');UnitTestFiles=@('unit/Strong.Tests.ps1');Break=100}");Arguments=@('-NoCache','-Resume','previous');Expected='ScriptMutationResumeConflict'}
+        @{Case='resuming a run without a journal';Targets=@("@{Name='Strong';Module='lib/Sign.psm1';Functions=@('Get-Sign');UnitTestFiles=@('unit/Strong.Tests.ps1');Break=100}");Arguments=@('-Resume','previous');Expected='ScriptMutationResumeInvalid: '}
     ) {
         $workspace=& $newWorkspace $Targets
         $outcome=& $run $workspace $Arguments

@@ -317,6 +317,35 @@ Describe 'Get-QuietScriptsImpact' {
     }
 }
 
+Describe 'Test-QuietScriptsTestsRequireBuild' {
+    BeforeAll {$testsRoot=[IO.Path]::Combine((& $newFixture),'test','scripts')}
+
+    It 'requires the build for <Case>: <Expected>' -ForEach @(
+        @{Case='every test';Kind='All';Path=@();Expected=$true}
+        @{Case='the unit tests';Kind='Unit';Path=@();Expected=$false}
+        @{Case='the integration tests';Kind='Integration';Path=@();Expected=$true}
+        @{Case='a kind in lower case';Kind='integration';Path=@();Expected=$true}
+        @{Case='the directory that holds the declaring file';Kind='All';Path=@('integration');Expected=$true}
+        @{Case='a directory with separators';Kind='All';Path=@('\integration\');Expected=$true}
+        @{Case='a file with a Windows separator';Kind='All';Path=@('integration\Entry.Tests.ps1');Expected=$true}
+        @{Case='the declaring file';Kind='All';Path=@('integration/Entry.Tests.ps1');Expected=$true}
+        @{Case='a partial directory name';Kind='All';Path=@('integ');Expected=$false}
+        @{Case='other files';Kind='All';Path=@('unit','unit/A.Tests.ps1');Expected=$false}
+        @{Case='a declaring file outside the kind';Kind='Unit';Path=@('integration/Entry.Tests.ps1');Expected=$false}
+        @{Case='a path that names no test';Kind='All';Path=@('unit/Missing.Tests.ps1');Expected=$false}
+    ) {
+        Test-QuietScriptsTestsRequireBuild -TestsRoot $testsRoot -Kind $Kind -Path $Path|Should -BeExactly $Expected
+    }
+
+    It 'requires the build for every test by default' {
+        Test-QuietScriptsTestsRequireBuild -TestsRoot $testsRoot|Should -BeTrue
+    }
+
+    It 'ignores a quoted header' {
+        Test-QuietScriptsTestsRequireBuild -TestsRoot $testsRoot -Path @('unit/Quoted.Tests.ps1')|Should -BeFalse
+    }
+}
+
 Describe 'Resolve-QuietScriptsCiSelection' {
     BeforeAll {$root=& $newFixture}
 

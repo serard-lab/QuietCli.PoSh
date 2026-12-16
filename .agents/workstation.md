@@ -1,6 +1,6 @@
 ---
 kind: scope
-scopes: .editorconfig, .gitattributes, .vscode/**, scripts/Initialize-Workspace.ps1, scripts/Install-DevelopmentWorkstation.ps1
+scopes: .editorconfig, .gitattributes, .vscode/**, .wsl/**, scripts/Initialize-Workspace.ps1, scripts/Install-DevelopmentWorkstation.ps1, scripts/Set-WslConfiguration.ps1, scripts/*-PodmanMachine.ps1, scripts/Switch-Podman.ps1
 facets: dependencies, platforms
 ---
 # Workstation, editor and daily loop
@@ -29,6 +29,11 @@ pwsh -NoProfile -File scripts/Invoke-WorkspaceChecks.ps1            # the gates 
 | `Initialize-Profilers.ps1` | downloads checksum-pinned diagnostic tools to an isolated cache | installs them globally |
 | `Install-DotNet.ps1` | installs the pinned SDK in its own version directory | repairs or deletes an existing version implicitly |
 | `Sync-DevelopmentEditorExtensions.ps1` | exports or installs the editor extension inventory | runs as a side effect of another script |
+| `Set-WslConfiguration.ps1` | copies `.wsl/wsl.conf.tpl` to `.wslconfig` and `.wsl/<distribution>.wsl.conf` to that distribution's `/etc/wsl.conf`, whole, after a backup | merges a template into the existing file, or restarts WSL |
+| `Set-PodmanMachine.ps1` | applies `.wsl/<distribution>.wsl.conf` to an existing Podman machine through `Set-WslConfiguration`; on request makes it the default connection (`-Default`) | creates, starts or restarts the machine |
+| `New-PodmanMachine.ps1` | creates a Podman machine with its `.wsl/` template; on request makes it the default connection (`-Default`) | resizes, starts or restarts a machine |
+| `Start-`, `Stop-`, `Restart-PodmanMachine.ps1` | start, stop or restart an existing machine, by default the configured one | create or reconfigure a machine |
+| `Switch-Podman.ps1` | writes `machine: <name>` to `.container.local.yaml`; on request starts it (`-Start`) or makes it the default connection (`-Default`) | edits the shared `.container.yaml` |
 
 - Nothing is installed as a side effect of a build, a test or a check. Preview first with `-WhatIf`.
 - Pins come from the locks under `build/`: see [build-locks](build-locks.md). The .NET SDK: see [dotnet](dotnet.md).
@@ -53,7 +58,7 @@ insert_final_newline = true
 
 - Reports, caches and temporary files live outside the checkout: see [reporting](reporting.md).
 - The workspace `.env` is local and private: see [environment](environment.md).
-- `artifacts/` is ignored. A one-off script goes there and is removed afterwards.
+- `artifacts/` is ignored and holds CI outputs. A one-off script goes in the ignored `.claude_tmp/`, previews with `-WhatIf`, and is removed afterwards: see [AGENTS.md](../AGENTS.md) rules 11 and 12.
 
 ## Host differences
 

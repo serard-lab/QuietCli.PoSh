@@ -18,6 +18,7 @@
         'lib/CiProjectGraph.psm1'
         'lib/Commit-Workspace.psm1'
         'lib/Common.psm1'
+        'lib/ContainerConfiguration.psm1'
         'lib/ContainerScriptsTests.psm1'
         'lib/CompanionBuildCache.psm1'
         'lib/CompanionWorkflows.psm1'
@@ -62,6 +63,7 @@
         'lib/PerformanceCharts.psm1'
         'lib/PerformanceStatistics.psm1'
         'lib/PerformanceWorkloads.psm1'
+        'lib/Podman.psm1'
         'lib/PowerShellReleases.psm1'
         'lib/PowerShellSources.psm1'
         'lib/PreviewTag.psm1'
@@ -132,5 +134,6 @@
         'lib/WorkspacePublication.psm1'
         'lib/WorkspaceSolutions.psm1'
         'lib/WorkstationResources.psm1'
+        'lib/WslConfiguration.psm1'
     )
 }

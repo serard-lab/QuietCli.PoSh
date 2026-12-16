@@ -247,6 +247,44 @@ function Get-QuietScriptMutationBatches {
     }
 }
 
+function Test-QuietScriptsTestFileRequiresBuild {
+    <#
+    .SYNOPSIS
+    Tells whether one test file declares '#ScriptsImpact: RequiresBuild' on a line of its own: it drives the built engine.
+    .PARAMETER Path
+    Test file.
+    #>
+    param([Parameter(Mandatory)][string]$Path)
+    [IO.File]::ReadAllText($Path) -cmatch '(?m)^#ScriptsImpact: RequiresBuild\s*$'
+}
+
+function Test-QuietScriptsTestsRequireBuild {
+    <#
+    .SYNOPSIS
+    Tells whether a scripts test selection holds a test file that declares '#ScriptsImpact: RequiresBuild'.
+    .DESCRIPTION
+    The selection is every test file of the kind (unit/, integration/ or both), narrowed to Path when it is given: a
+    test file, or a directory and the files below it. A Path entry that names no test file selects nothing.
+    .PARAMETER TestsRoot
+    Tests root.
+    .PARAMETER Kind
+    Unit, Integration or All.
+    .PARAMETER Path
+    Test files or directories relative to TestsRoot, with '/' or '\'.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$TestsRoot,[ValidateSet('Unit','Integration','All')][string]$Kind='All',[AllowEmptyCollection()][string[]]$Path=@())
+    $TestsRoot=[IO.Path]::GetFullPath($TestsRoot)
+    $selected=[string[]]@($Path|ForEach-Object {$_.Replace('\','/').Trim('/')})
+    foreach($file in @(Get-QuietScriptsTestFiles $TestsRoot)){
+        # The first segment of a listed file is its kind: unit or integration.
+        if($Kind -ine 'All' -and $file.Split('/')[0] -ine $Kind){continue}
+        if($selected.Count -and !@($selected|Where-Object {$file -ceq $_ -or $file.StartsWith($_+'/',[StringComparison]::Ordinal)}).Count){continue}
+        if(Test-QuietScriptsTestFileRequiresBuild ([IO.Path]::Combine($TestsRoot,$file))){return $true}
+    }
+    $false
+}
+
 function Resolve-QuietScriptsCiSelection {
     <#
     .SYNOPSIS
@@ -295,7 +333,7 @@ function Resolve-QuietScriptsCiSelection {
     foreach($name in $targetNames){if($name -cnotin $catalogue){throw ('ScriptsCiTargetUnknown: '+$name)}}
     $selectedTests=if($null -eq $testNames){$knownTests}else{@($knownTests|Where-Object {$_ -cin $testNames})}
     $selectedTargets=if($null -eq $targetNames){$catalogue}else{@($catalogue|Where-Object {$_ -cin $targetNames})}
-    $build=@($selectedTests|Where-Object {[IO.File]::ReadAllText([IO.Path]::Combine($testsRoot,$_)) -cmatch '(?m)^#ScriptsImpact: RequiresBuild\s*$'}).Count -gt 0
+    $build=@($selectedTests|Where-Object {Test-QuietScriptsTestFileRequiresBuild ([IO.Path]::Combine($testsRoot,$_))}).Count -gt 0
     [pscustomobject]@{
         AllTests=$null -eq $testNames
         TestFiles=[string[]]@($selectedTests)
@@ -304,4 +342,4 @@ function Resolve-QuietScriptsCiSelection {
         RequiresBuild=$build
     }
 }
-Export-ModuleMember -Function Get-QuietScriptsTestFiles,Get-QuietScriptsImpact,Get-QuietScriptMutationBatches,Resolve-QuietScriptsCiSelection
+Export-ModuleMember -Function Get-QuietScriptsTestFiles,Get-QuietScriptsImpact,Get-QuietScriptMutationBatches,Test-QuietScriptsTestsRequireBuild,Resolve-QuietScriptsCiSelection

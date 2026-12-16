@@ -26,6 +26,7 @@ $selection=Resolve-QuietScriptsCiSelection -WorkspaceRoot . -Scope scripts -Test
 | `Get-QuietScriptsTestFiles -TestsRoot` | Every `*.Tests.ps1` under `unit/` and `integration/`, relative to the tests root, in ordinal order. |
 | `Get-QuietScriptsImpact -WorkspaceRoot -ChangedPaths [-PreviousMutationCatalogue]` | `{SchemaVersion=1; AllTests; AllTargets; TestFiles; MutationTargets; Reasons}`. Files and targets keep their catalogue order. Each reason is `{Selection; Name; Reason}`, where `Reason` reads `<path>: <code>`. |
 | `Get-QuietScriptMutationBatches -Catalogue -Selected [-Count] [-Alone]` | One `{Name; Targets}` per batch that holds a selected target, in batch order. `Name` reads `batch-01`, `batch-02` and so on; `Targets` keeps the catalogue order. |
+| `Test-QuietScriptsTestsRequireBuild -TestsRoot [-Kind] [-Path]` | `$true` when the tests of the kind (`Unit`, `Integration` or `All`), narrowed to the given files or directories, include one that declares `#ScriptsImpact: RequiresBuild`. A path that names no test selects nothing. A local container run of [Invoke-ScriptsTests.psm1](Invoke-ScriptsTests.md) skips its build when this is `$false`. |
 | `Resolve-QuietScriptsCiSelection -WorkspaceRoot -Scope -Tests -Targets [-MutationBatchCount] [-MutationAlone]` | `{AllTests; TestFiles; MutationTargets; MutationBatches; RequiresBuild}`. `all` expands to every known test or target. `MutationBatches` is the result of `Get-QuietScriptMutationBatches` for the selected targets. |
 
 ### Mutation batches
@@ -73,7 +74,7 @@ Some changes select everything, with the reason recorded:
 
 Markdown paths select nothing.
 
-A test file that declares `#ScriptsImpact: RequiresBuild` drives the built quiet engine (for example `Start-QuietWorkBranch.Tests.ps1`). When such a file is selected, `RequiresBuild` is true, and `script-tests` builds Core and Git before it runs.
+A test file that declares `#ScriptsImpact: RequiresBuild` drives the built quiet engine (for example `Start-QuietWorkBranch.Tests.ps1`). When such a file is selected, `RequiresBuild` is true, and `script-tests` builds Core and Git before it runs. The same rule decides whether a local container run builds the engine (`Test-QuietScriptsTestsRequireBuild`).
 
 ### Errors
 

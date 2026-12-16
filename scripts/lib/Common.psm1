@@ -13,7 +13,8 @@ function Resolve-QuietVirtEngine {
     .PARAMETER Available
     Also requires an explicitly selected engine to exist as an application on PATH.
     .PARAMETER WorkspaceRoot
-    Checkout owning .env; its runtime key supplies the default before application discovery.
+    Checkout owning .env; its runtime key supplies the default before application discovery. Its container
+    configuration names the Podman machine a resolved Podman uses (Use-QuietContainerMachine).
     #>
     [CmdletBinding()]
     param([AllowEmptyString()][ValidateSet('','docker','podman')][string]$ContainerRuntime,[switch]$Available,[string]$WorkspaceRoot=(Split-Path ([IO.Path]::GetDirectoryName($PSScriptRoot)) -Parent))
@@ -24,15 +25,20 @@ function Resolve-QuietVirtEngine {
             $ContainerRuntime=$configured
         }
     }
+    $engine=$null
     if($ContainerRuntime){
         if($Available -and !(Get-Command $ContainerRuntime -CommandType Application -ErrorAction SilentlyContinue)){throw ('QuietVirtEngineUnavailable: '+$ContainerRuntime)}
-        return $ContainerRuntime.ToLowerInvariant()
+        $engine=$ContainerRuntime.ToLowerInvariant()
+    }else{
+        $engine=@('podman','docker')|Where-Object {Get-Command $_ -CommandType Application -ErrorAction SilentlyContinue}|Select-Object -First 1
+        if(!$engine){throw 'QuietVirtEngineUnavailable: install Docker or Podman, or select an available engine explicitly.'}
     }
-    $candidates=@('podman','docker')
-    foreach($candidate in $candidates){
-        if(Get-Command $candidate -CommandType Application -ErrorAction SilentlyContinue){return $candidate}
+    # Podman runs on the configured machine: every podman child of this process inherits its connection.
+    if($engine -ceq 'podman'){
+        Import-Module ([IO.Path]::Combine($PSScriptRoot,'ContainerConfiguration.psm1')) -DisableNameChecking -ErrorAction Stop
+        $null=Use-QuietContainerMachine -WorkspaceRoot $WorkspaceRoot
     }
-    throw 'QuietVirtEngineUnavailable: install Docker or Podman, or select an available engine explicitly.'
+    $engine
 }
 function Invoke-WorkspaceNative {
     <#

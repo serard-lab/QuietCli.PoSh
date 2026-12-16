@@ -15,6 +15,19 @@ BeforeAll {
     }
 }
 
+Describe 'Split-QuietScriptsTestPath' {
+    It 'splits <Case>' -ForEach @(
+        @{ Case = 'comma-joined paths'; Path = @('a,b'); Expected = 'a|b' }
+        @{ Case = 'several values, trimmed'; Path = @(' a ', 'b , c'); Expected = 'a|b|c' }
+        @{ Case = 'blank entries away'; Path = @('', ',', ' ,a,'); Expected = 'a' }
+        @{ Case = 'nothing into nothing'; Path = @(); Expected = '' }
+    ) {
+        $split = @(Split-QuietScriptsTestPath -Path $Path)
+        $split -join '|' | Should -BeExactly $Expected
+        $split | ForEach-Object { $_ | Should -BeOfType [string] }
+    }
+}
+
 Describe 'Invoke-QuietScriptInvokeScriptsTests' {
     BeforeEach {
         $script:fixture = New-RunnerFixture
@@ -31,6 +44,12 @@ Describe 'Invoke-QuietScriptInvokeScriptsTests' {
             }
             [pscustomobject]@{ State = [pscustomobject]@{ State = $script:workerState; Passed = 3; Failed = $(if ($script:workerState -ceq 'Success') { 0 } else { 2 }) } }
         }
+    }
+
+    It 'selects every path of a comma-joined -Path, as pwsh -File passes it' {
+        Mock Get-QuietScriptsTestPlan -ModuleName 'Invoke-ScriptsTests' { throw 'planned' }
+        { Invoke-QuietScriptInvokeScriptsTests -WorkspaceRoot $fixture.Root -TestsRoot $fixture.Tests -ScriptsRoot $fixture.Scripts -Path 'unit/A.Tests.ps1,integration/B.Tests.ps1' -Headless -RunDirectory $fixture.Run } | Should -Throw -ExpectedMessage 'planned'
+        Should -Invoke Get-QuietScriptsTestPlan -ModuleName 'Invoke-ScriptsTests' -Times 1 -Exactly -ParameterFilter { ($Path -join '|') -ceq 'unit/A.Tests.ps1|integration/B.Tests.ps1' -and $Kind -ceq 'All' }
     }
 
     It 'rejects a missing scripts root before preparing anything' {
@@ -330,6 +349,7 @@ Describe 'Worker request errors' {
     It 'stops at once when the request cannot be read (<Worker>)' -ForEach @(
         @{ Worker = 'Invoke-QuietScriptsTestWorker' }
         @{ Worker = 'Invoke-QuietScriptsParallelTestWorker' }
+        @{ Worker = 'Invoke-QuietScriptsTestCountWorker' }
     ) {
         $directory = [IO.Path]::Combine($TestDrive, [guid]::NewGuid().ToString('N'))
         $null = [IO.Directory]::CreateDirectory($directory)
@@ -530,10 +550,11 @@ Describe 'Write-QuietScriptsTestFailures' {
 
     It 'prints the name, file and message of each failure and keeps the stack traces in failures.log' {
         $run = [IO.Path]::Combine($TestDrive, 'failures-' + [guid]::NewGuid().ToString('N'))
-        $printed = & $printFailures @{ Failed = 2; Failures = @(@{ Name = 'a.one'; File = 'A.Tests.ps1'; Message = 'boom'; StackTrace = "at line 3`r`nat line 9`r`n" }, @{ Name = 'a.two'; File = 'A.Tests.ps1'; Message = 'bang'; StackTrace = 'at line 4' }) } $run
+        $printed = & $printFailures @{ Failed = 2; Failures = @(@{ Name = 'a.one'; File = 'A.Tests.ps1'; Message = 'boom'; StackTrace = "at line 3`r`nat line 9`r`n" }, @{ Name = 'a.two'; File = 'A.Tests.ps1'; Message = 'bang'; StackTrace = "at line 4`t" }) } $run
         $log = [IO.Path]::Combine($run, 'failures.log')
         $printed | Should -Be @('Failed test details (2 failure(s)):', '[FAILED] a.one', '  File: A.Tests.ps1', '  Message: boom', '[FAILED] a.two', '  File: A.Tests.ps1', '  Message: bang', "Failure details: $log")
-        [IO.File]::ReadAllText($log) | Should -BeExactly "[FAILED] a.one`n  File: A.Tests.ps1`n  Message: boom`n  Stack trace:`nat line 3`nat line 9`n[FAILED] a.two`n  File: A.Tests.ps1`n  Message: bang`n  Stack trace:`nat line 4`n"
+        # Only the trailing line breaks go: the rest of a stack trace, trailing white space included, is kept as written.
+        [IO.File]::ReadAllText($log) | Should -BeExactly "[FAILED] a.one`n  File: A.Tests.ps1`n  Message: boom`n  Stack trace:`nat line 3`nat line 9`n[FAILED] a.two`n  File: A.Tests.ps1`n  Message: bang`n  Stack trace:`nat line 4`t`n"
         [IO.File]::ReadAllBytes($log)[0] | Should -Be ([byte][char]'[') -Because 'the log has no byte order mark'
     }
 
@@ -751,7 +772,8 @@ Describe 'Scripts test workers in process' {
             $script:discoveryStart.StandardOutput | Should -BeExactly ([IO.Path]::Combine($run.Run, 'discovery.stdout.log'))
             $script:discoveryStart.StandardError | Should -BeExactly ([IO.Path]::Combine($run.Run, 'discovery.stderr.log'))
             $script:discoveryKilled | Should -BeNullOrEmpty -Because 'a discovery that exited is not stopped'
-            @($run.Lines | Where-Object { $_ -like '`[all`]*' }).Count | Should -Be 0 -Because 'a discovery without a count announces nothing'
+            @($run.Lines | Where-Object { $_ -ceq '[info] Computing # tests...' }).Count | Should -Be 1 -Because 'the discovery is announced once, when it starts'
+            @($run.Lines | Where-Object { $_ -like '`[info`] Found*' }).Count | Should -Be 0 -Because 'a discovery without a count finds nothing to print'
         }
 
         It 'takes the exact total from the discovery of every file once it is saved, then stops a discovery still running' {
@@ -759,7 +781,9 @@ Describe 'Scripts test workers in process' {
                 [IO.File]::WriteAllText([IO.Path]::Combine([IO.Path]::GetDirectoryName($RequestPath), 'expected.json'), '{"Count":5}')
                 & $script:newDiscovery $false }
             $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsParallelTestWorker' @{} $parallel
-            @($run.Lines | Where-Object { $_ -ceq '[all] 5 test(s) expected' }).Count | Should -Be 1 -Because 'the count is announced once'
+            $found = @($run.Lines | Where-Object { $_ -cmatch '\A\[info\] Found 5 tests \(\d+[.,]\d s\)\z' })
+            $found.Count | Should -Be 1 -Because 'the count is announced once, with the time the discovery took'
+            $run.Lines.IndexOf('[info] Computing # tests...') | Should -BeLessThan $run.Lines.IndexOf($found[0])
             $liveFirst.Expected, $liveFirst.ExpectedPartial | Should -Be @(5, $false) -Because 'the discovery outranks the items that have not announced yet'
             $liveFirst.Case | Should -BeExactly '2/5 test(s) run; 0/2 work item(s) finished'
             $run.Status.Expected | Should -Be 5
@@ -854,8 +878,8 @@ Describe 'Resolve-QuietScriptsTestEngine' {
             if (!$NoManifest) {
                 [IO.File]::WriteAllText([IO.Path]::Combine($module, 'FrenchExDev2.QuietCli.Core.PoSh.psd1'), "@{ ModuleVersion = '1.0.0'; PrivateData = @{ QuietCli = @{ BuildProjects = @(@{ Project = 'engine/E.csproj'; Outputs = @{ 'net10.0' = 'lib/inprocess'; 'net11.0' = 'lib/engine' } }, @{ Project = 'other/O.csproj'; Outputs = @{ 'net11.0' = 'lib/other' } }) } } }`n")
             }
-            # The resolver joins the repository-relative module path as written, with forward slashes.
-            [pscustomobject]@{ Root = $root; Manifest = [IO.Path]::Combine($root, 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh', 'FrenchExDev2.QuietCli.Core.PoSh.psd1') }
+            # The resolver returns the full path, with the platform's separators.
+            [pscustomobject]@{ Root = $root; Manifest = [IO.Path]::Combine($module, 'FrenchExDev2.QuietCli.Core.PoSh.psd1') }
         }
     }
 
@@ -919,6 +943,7 @@ Describe 'Invoke-QuietScriptsTestQuietLauncher' {
             } finally { [Console]::SetOut($previousOut); [Console]::SetError($previousError) }
             [pscustomobject]@{
                 Run = $run; RequestPath = $requestPath
+                OutText = $out.ToString()
                 Out = @($out.ToString().Split([Environment]::NewLine, [StringSplitOptions]::RemoveEmptyEntries))
                 Error = @($err.ToString().Split([Environment]::NewLine, [StringSplitOptions]::RemoveEmptyEntries))
                 Status = [IO.Path]::Combine($run, 'status.json')
@@ -937,6 +962,7 @@ Describe 'Invoke-QuietScriptsTestQuietLauncher' {
             @{ Stream = 'stdout'; Text = '  [+] first 3ms' }, @{ Stream = 'stderr'; Text = "child warning`n" }, @{ Stream = 'stdout'; Text = '  [-] second 4ms' }))
         $result = Invoke-Launcher 'relay'
         $result.Out | Should -Be @('Tests expected: 2', "[$($symbols.Passed)][Alpha > first]", "[$($symbols.Failed)][Alpha > second]")
+        $result.OutText | Should -BeExactly ((@('Tests expected: 2', "[$($symbols.Passed)][Alpha > first]", "[$($symbols.Failed)][Alpha > second]") -join [Environment]::NewLine) + [Environment]::NewLine) -Because 'a child line that parses to nothing writes no blank line'
         $result.Error | Should -Be @('child warning')
         [IO.File]::Exists($result.Status) | Should -BeFalse -Because 'a successful launcher leaves the status to the child'
         $call = [AppDomain]::CurrentDomain.GetData('QuietLauncherCall')
@@ -980,5 +1006,257 @@ Describe 'Invoke-QuietScriptsTestQuietLauncher' {
         [AppDomain]::CurrentDomain.SetData('QuietLauncherRecords', @())
         $result = Invoke-Launcher 'blank-status' -Prepare { param($run) [IO.File]::WriteAllText([IO.Path]::Combine($run, 'status.json'), '{"State":"Running","Error":" "}') }
         (Get-Content -LiteralPath $result.Status -Raw | ConvertFrom-Json).Error | Should -BeExactly 'Invoke-QuietCli outcome: Failed'
+    }
+}
+Describe 'Invoke-QuietScriptInvokeScriptsTests with a QuietCli setting' {
+    BeforeEach {
+        $script:fixture = New-RunnerFixture
+        Mock Write-Host -ModuleName 'Invoke-ScriptsTests' {}
+        Mock Initialize-QuietTestTools -ModuleName 'Invoke-ScriptsTests' { [pscustomobject]@{ PesterModulePath = 'C:/tools/Pester.psd1' } }
+        Mock Enter-QuietDefenderTemporaryExclusion -ModuleName 'Invoke-ScriptsTests' { $null }
+        Mock Exit-QuietDefenderTemporaryExclusion -ModuleName 'Invoke-ScriptsTests' {}
+        Mock Invoke-QuietScriptsSupervisedWorker -ModuleName 'Invoke-ScriptsTests' { [pscustomobject]@{ State = [pscustomobject]@{ State = 'Success'; Passed = 1; Failed = 0 } } }
+        $script:invokeRun = { param([string]$Setting) Invoke-QuietScriptInvokeScriptsTests -WorkspaceRoot $fixture.Root -TestsRoot $fixture.Tests -ScriptsRoot $fixture.Scripts -Seed 1 -Headless -RunDirectory $fixture.Run -QuietCli $Setting }
+        $script:readRequest = { Get-Content -LiteralPath ([IO.Path]::Combine($fixture.Run, 'request.json')) -Raw | ConvertFrom-Json -AsHashtable }
+    }
+
+    It 'never looks for the engine when off' {
+        Mock Resolve-QuietScriptsTestEngine -ModuleName 'Invoke-ScriptsTests' { throw 'not reached' }
+        $null = & $invokeRun 'off'
+        (& $readRequest).EngineManifest | Should -BeNullOrEmpty
+        Should -Invoke Write-Host -ModuleName 'Invoke-ScriptsTests' -ParameterFilter { "$Object" -ceq 'Runner: direct processes (QuietCli engine unavailable: quietCli: off)' }
+    }
+
+    It 'uses a current engine when <Setting>' -ForEach @(@{ Setting = 'auto' }, @{ Setting = 'on' }) {
+        Mock Resolve-QuietScriptsTestEngine -ModuleName 'Invoke-ScriptsTests' { [pscustomobject]@{ Manifest = 'C:/core/Core.psd1'; Reason = $null } }
+        $null = & $invokeRun $Setting
+        (& $readRequest).EngineManifest | Should -BeExactly 'C:/core/Core.psd1'
+        Should -Invoke Write-Host -ModuleName 'Invoke-ScriptsTests' -ParameterFilter { "$Object" -ceq 'Runner: Invoke-QuietCli (C:/core/Core.psd1)' }
+    }
+
+    It 'runs without the engine when auto finds none' {
+        Mock Resolve-QuietScriptsTestEngine -ModuleName 'Invoke-ScriptsTests' { [pscustomobject]@{ Manifest = $null; Reason = 'StaleBuild: engine' } }
+        $null = & $invokeRun 'auto'
+        (& $readRequest).EngineManifest | Should -BeNullOrEmpty
+    }
+
+    It 'fails before any effect when on finds no engine' {
+        Mock Resolve-QuietScriptsTestEngine -ModuleName 'Invoke-ScriptsTests' { [pscustomobject]@{ Manifest = $null; Reason = 'StaleBuild: engine' } }
+        { & $invokeRun 'on' } | Should -Throw -ExpectedMessage 'ScriptsTestQuietCliUnavailable: StaleBuild: engine'
+        Should -Invoke Initialize-QuietTestTools -ModuleName 'Invoke-ScriptsTests' -Times 0 -Exactly
+        [IO.Directory]::Exists($fixture.Run) | Should -BeFalse
+    }
+}
+
+Describe 'Resolve-QuietScriptsTestLocation' {
+    BeforeAll {
+        function New-Configuration([string]$Location = 'auto', [string]$Image = '', [string]$Runtime = 'auto') {
+            [pscustomobject]@{ Runtime = $Runtime; ScriptsTestsLocation = $Location; ScriptsTestsImage = $Image; ScriptsTestsQuietCli = 'auto' }
+        }
+    }
+    BeforeEach {
+        Mock Get-QuietContainerScriptsTestsImage -ModuleName 'Invoke-ScriptsTests' { 'sdk:alpine' }
+        Mock Resolve-QuietContainerRuntime -ModuleName 'Invoke-ScriptsTests' { [pscustomobject]@{ Engine = 'podman'; Reason = $null } }
+        Mock Invoke-QuietContainerScriptsTestsProcess -ModuleName 'Invoke-ScriptsTests' { [pscustomobject]@{ Outcome = 'Success'; Lines = @('sha256:x') } }
+    }
+
+    It 'stays on the host for location host, without probing' {
+        $placement = Resolve-QuietScriptsTestLocation -Configuration (New-Configuration 'host') -WorkspaceRoot 'w'
+        $placement.Engine | Should -BeNullOrEmpty
+        $placement.Reason | Should -BeExactly 'location: host'
+        $placement.Image | Should -BeNullOrEmpty
+        $placement.Pull | Should -BeFalse -Because 'a host run pulls no image'
+        Should -Invoke Resolve-QuietContainerRuntime -ModuleName 'Invoke-ScriptsTests' -Times 0 -Exactly
+    }
+
+    It 'lets an explicit location override the configuration' {
+        (Resolve-QuietScriptsTestLocation -Configuration (New-Configuration 'container') -Location 'Host' -WorkspaceRoot 'w').Reason | Should -BeExactly 'location: host'
+        (Resolve-QuietScriptsTestLocation -Configuration (New-Configuration 'host') -Location 'container' -WorkspaceRoot 'w').Engine | Should -BeExactly 'podman'
+    }
+
+    It 'runs in a container when asked, pulling a missing image' {
+        $placement = Resolve-QuietScriptsTestLocation -Configuration (New-Configuration 'container' -Runtime 'docker') -WorkspaceRoot 'w' -Headless
+        $placement.Engine, $placement.Image, $placement.Pull | Should -Be @('podman', 'sdk:alpine', $true)
+        Should -Invoke Resolve-QuietContainerRuntime -ModuleName 'Invoke-ScriptsTests' -Times 1 -Exactly -ParameterFilter { $Runtime -ceq 'docker' -and $WorkspaceRoot -ceq 'w' }
+        Should -Invoke Invoke-QuietContainerScriptsTestsProcess -ModuleName 'Invoke-ScriptsTests' -Times 0 -Exactly
+    }
+
+    It 'uses the configured image' {
+        (Resolve-QuietScriptsTestLocation -Configuration (New-Configuration 'container' 'my/image:1') -WorkspaceRoot 'w').Image | Should -BeExactly 'my/image:1'
+        Should -Invoke Get-QuietContainerScriptsTestsImage -ModuleName 'Invoke-ScriptsTests' -Times 0 -Exactly
+    }
+
+    It 'fails when a container is asked and no runtime is found' {
+        Mock Resolve-QuietContainerRuntime -ModuleName 'Invoke-ScriptsTests' { [pscustomobject]@{ Engine = $null; Reason = 'runtime: none' } }
+        { Resolve-QuietScriptsTestLocation -Configuration (New-Configuration 'container') -WorkspaceRoot 'w' } | Should -Throw -ExpectedMessage 'ScriptsTestContainerUnavailable: runtime: none'
+    }
+
+    It 'stays on the host for auto when no runtime is found' {
+        Mock Resolve-QuietContainerRuntime -ModuleName 'Invoke-ScriptsTests' { [pscustomobject]@{ Engine = $null; Reason = 'QuietVirtEngineUnavailable: x' } }
+        (Resolve-QuietScriptsTestLocation -Configuration (New-Configuration) -WorkspaceRoot 'w').Reason | Should -BeExactly 'QuietVirtEngineUnavailable: x'
+    }
+
+    It 'keeps a headless run on its host for auto, without probing' {
+        (Resolve-QuietScriptsTestLocation -Configuration (New-Configuration) -WorkspaceRoot 'w' -Headless).Reason | Should -BeExactly 'a -Headless run stays on its host'
+        Should -Invoke Resolve-QuietContainerRuntime -ModuleName 'Invoke-ScriptsTests' -Times 0 -Exactly
+    }
+
+    It 'runs an interactive auto run in a container when the image is local, without pulling' {
+        $placement = Resolve-QuietScriptsTestLocation -Configuration (New-Configuration) -WorkspaceRoot 'w'
+        $placement.Engine, $placement.Image, $placement.Pull | Should -Be @('podman', 'sdk:alpine', $false)
+        Should -Invoke Invoke-QuietContainerScriptsTestsProcess -ModuleName 'Invoke-ScriptsTests' -Times 1 -Exactly -ParameterFilter { $FilePath -ceq 'podman' -and ($Arguments -join ' ') -ceq 'image inspect --format {{.Id}} sdk:alpine' -and $WorkingDirectory -ceq 'w' -and $TimeoutSeconds -eq 30 }
+    }
+
+    It 'stays on the host for auto when the image is not local' {
+        Mock Invoke-QuietContainerScriptsTestsProcess -ModuleName 'Invoke-ScriptsTests' { [pscustomobject]@{ Outcome = 'Failed'; Lines = @() } }
+        (Resolve-QuietScriptsTestLocation -Configuration (New-Configuration) -WorkspaceRoot 'w').Reason | Should -BeExactly 'image not local: sdk:alpine'
+    }
+
+    It 'keeps a host-only run on the host for auto and refuses it a container' {
+        (Resolve-QuietScriptsTestLocation -Configuration (New-Configuration) -WorkspaceRoot 'w' -HostOnly 'a name selection').Reason | Should -BeExactly 'a name selection'
+        { Resolve-QuietScriptsTestLocation -Configuration (New-Configuration 'container') -WorkspaceRoot 'w' -HostOnly 'a name selection' } | Should -Throw -ExpectedMessage 'ScriptsTestContainerUnsupported: a name selection'
+        Should -Invoke Resolve-QuietContainerRuntime -ModuleName 'Invoke-ScriptsTests' -Times 0 -Exactly
+    }
+}
+
+Describe 'Get-QuietScriptsTestSkippedSelection' {
+    It 'selects the skipped tests by file and escaped full name' {
+        $report = [IO.Path]::Combine($TestDrive, 'skipped-report.json')
+        [IO.File]::WriteAllText($report, (ConvertTo-Json -Depth 5 -InputObject ([ordered]@{ Cases = @(
+                        [ordered]@{ Name = 'B.skips [here]*'; Result = 'Skipped'; File = '/workspace/test/scripts/unit/lib/B.Tests.ps1' }
+                        [ordered]@{ Name = 'A.passes'; Result = 'Passed'; File = '/workspace/test/scripts/unit/lib/A.Tests.ps1' }
+                        [ordered]@{ Name = 'A.skips'; Result = 'Skipped'; File = 'C:\w\test\scripts\unit\lib\A.Tests.ps1' }
+                        [ordered]@{ Name = 'B.again'; Result = 'Skipped'; File = '/workspace/test/scripts/unit/lib/B.Tests.ps1' }
+                        [ordered]@{ Name = 'C.outside'; Result = 'Skipped'; File = '/elsewhere/C.Tests.ps1' }
+                        [ordered]@{ Name = ''; Result = 'Skipped'; File = '/workspace/test/scripts/unit/D.Tests.ps1' }
+                        [ordered]@{ Name = 'E.at the root'; Result = 'Skipped'; File = '/test/scripts/unit/E.Tests.ps1' }
+                        'not a case'
+                    ) })))
+        $selection = Get-QuietScriptsTestSkippedSelection -ReportPath $report
+        $selection.Path | Should -Be @('unit/E.Tests.ps1', 'unit/lib/A.Tests.ps1', 'unit/lib/B.Tests.ps1')
+        $selection.FullNameFilter | Should -Be @('B.skips `[here`]`*', 'A.skips', 'B.again', 'E.at the root')
+    }
+
+    It 'selects nothing from a <Case>' -ForEach @(@{ Case = 'missing report'; Text = $null }, @{ Case = 'unreadable report'; Text = '{' }, @{ Case = 'report without cases'; Text = '{"State":"Crash"}' }, @{ Case = 'list document'; Text = '[1]' }) {
+        $report = [IO.Path]::Combine($TestDrive, [guid]::NewGuid().ToString('N') + '.json')
+        if ($null -ne $Text) { [IO.File]::WriteAllText($report, $Text) }
+        $selection = Get-QuietScriptsTestSkippedSelection -ReportPath $report
+        $selection.Path.Count + $selection.FullNameFilter.Count | Should -Be 0
+    }
+}
+
+Describe 'Invoke-QuietScriptsTestsInContainer' {
+    BeforeEach {
+        $script:fixture = New-RunnerFixture
+        $script:guestState = 'Success'
+        $script:guestCases = @([ordered]@{ Name = 'W.windows only'; Result = 'Skipped'; File = '/workspace/test/scripts/unit/W.Tests.ps1' })
+        $script:hostState = 'Success'
+        Mock Write-Host -ModuleName 'Invoke-ScriptsTests' {}
+        Mock Test-QuietScriptsTestsWindowsHost -ModuleName 'Invoke-ScriptsTests' { $true }
+        Mock Invoke-QuietContainerScriptsTests -ModuleName 'Invoke-ScriptsTests' {
+            $guest = [IO.Path]::Combine($RunDirectory, 'guest')
+            [void][IO.Directory]::CreateDirectory($guest)
+            [IO.File]::WriteAllText([IO.Path]::Combine($guest, 'report.json'), (ConvertTo-Json -Depth 5 -InputObject ([ordered]@{ Cases = $script:guestCases })))
+            [pscustomobject]@{ State = $script:guestState; Error = $null; RunDirectory = $RunDirectory; Report = [pscustomobject]@{ State = $script:guestState; Passed = 5; Failed = $(if ($script:guestState -ceq 'Success') { 0 } else { 1 }); Skipped = 1; Partial = $true; Seed = 99 } }
+        }
+        Mock Invoke-QuietScriptInvokeScriptsTests -ModuleName 'Invoke-ScriptsTests' { [pscustomobject]@{ State = $script:hostState; Passed = 1; Failed = $(if ($script:hostState -ceq 'Success') { 0 } else { 1 }); Incomplete = $false } }
+        $script:placement = [pscustomobject]@{ Engine = 'podman'; Image = 'sdk:alpine'; Pull = $false; Reason = $null }
+        $script:invokeContainer = { param([hashtable]$Extra = @{}) Invoke-QuietScriptsTestsInContainer -WorkspaceRoot $fixture.Root -TestsRoot $fixture.Tests -ScriptsRoot $fixture.Scripts -Placement $placement -RunDirectory $fixture.Run @Extra }
+    }
+
+    It 'runs the selection in the container, then the tests it skipped on the Windows host' {
+        $result = & $invokeContainer @{ Kind = 'Unit'; Path = @('unit\lib\', 'unit/W.Tests.ps1'); Seed = 0; Coverage = $true; Headless = $true; TimeoutSeconds = 7200; ThrottleLimit = 3; QuietCli = 'off'; NoDefenderExclusion = $true; Offline = $true }
+        Should -Invoke Invoke-QuietContainerScriptsTests -ModuleName 'Invoke-ScriptsTests' -Times 1 -Exactly -ParameterFilter {
+            $Image -ceq 'sdk:alpine' -and $ContainerRuntime -ceq 'podman' -and !$Pull -and $Kind -ceq 'Unit' -and ($Path -join ',') -ceq 'unit/lib,unit/W.Tests.ps1' -and $Coverage -and $SkipBuild -and $TimeoutSeconds -eq 6600 -and
+            $PesterBoundParameters.ContainsKey('Confirm') -and !$PesterBoundParameters['Confirm']
+        }
+        Should -Invoke Invoke-QuietScriptInvokeScriptsTests -ModuleName 'Invoke-ScriptsTests' -Times 1 -Exactly -ParameterFilter {
+            ($Path -join ',') -ceq 'unit/W.Tests.ps1' -and ($FullNameFilter -join ',') -ceq 'W.windows only' -and $Seed -eq 99 -and !$Coverage -and $Headless -and $Offline -and $NoDefenderExclusion -and
+            $ThrottleLimit -eq 3 -and $QuietCli -ceq 'off' -and $TimeoutSeconds -eq 7200 -and $RunDirectory -ceq ([IO.Path]::Combine($fixture.Run, 'host')) -and $Kind -ceq 'Unit'
+        }
+        $result.State | Should -BeExactly 'Success'
+        $result.Passed, $result.Failed | Should -Be @(6, 0) -Because 'the counts add up both runs'
+        $result.Location | Should -BeExactly 'Container'
+        $result.Container.Passed | Should -Be 5
+        $result.Host.Passed | Should -Be 1
+        $result.Partial | Should -BeTrue
+        $result.Seed | Should -Be 99
+        $result.Report | Should -BeExactly ([IO.Path]::Combine($fixture.Run, 'guest', 'report.json'))
+        $result.Incomplete | Should -BeFalse
+        $result.ExitCode | Should -Be 0
+        Should -Invoke Write-Host -ModuleName 'Invoke-ScriptsTests' -ParameterFilter { "$Object" -ceq 'Location: container (podman, sdk:alpine)' }
+        Should -Invoke Write-Host -ModuleName 'Invoke-ScriptsTests' -ParameterFilter { "$Object" -ceq 'Container: Success, 5 passed, 0 failed, 1 skipped' }
+        Should -Invoke Write-Host -ModuleName 'Invoke-ScriptsTests' -ParameterFilter { "$Object" -ceq 'Host: 1 test(s) the container skipped run on this Windows host' }
+        Should -Invoke Write-Host -ModuleName 'Invoke-ScriptsTests' -ParameterFilter { "$Object" -ceq 'Build: skipped, no selected test requires the engine' }
+    }
+
+    It 'builds in the container when <Case>' -ForEach @(
+        @{ Case = 'the run must use QuietCli'; QuietCli = 'on'; Header = $false }
+        @{ Case = 'a selected test drives the built engine'; QuietCli = 'auto'; Header = $true }
+    ) {
+        if ($Header) { $null = New-QuietTestFile -Path ([IO.Path]::Combine($fixture.Tests, 'integration', 'B.Tests.ps1')) -Text "#ScriptsImpact: RequiresBuild`nDescribe 'b' { }`n" }
+        $null = & $invokeContainer @{ Kind = 'All'; QuietCli = $QuietCli }
+        Should -Invoke Invoke-QuietContainerScriptsTests -ModuleName 'Invoke-ScriptsTests' -Times 1 -Exactly -ParameterFilter { !$SkipBuild }
+        Should -Invoke Write-Host -ModuleName 'Invoke-ScriptsTests' -Times 0 -Exactly -ParameterFilter { "$Object" -like 'Build: *' }
+    }
+
+    It 'sends every path of a comma-joined -Path to the container' {
+        $null = & $invokeContainer @{ Path = @('unit\A.Tests.ps1, integration/B.Tests.ps1', 'unit/') }
+        Should -Invoke Invoke-QuietContainerScriptsTests -ModuleName 'Invoke-ScriptsTests' -Times 1 -Exactly -ParameterFilter { ($Path -join '|') -ceq 'unit/A.Tests.ps1|integration/B.Tests.ps1|unit' }
+    }
+
+    It 'fails when the host run fails after a successful container run' {
+        $script:hostState = 'Failed'
+        $result = & $invokeContainer
+        $result.State | Should -BeExactly 'Failed'
+        $result.Passed, $result.Failed | Should -Be @(6, 1)
+        $result.ExitCode | Should -Be 1
+        $result.Partial | Should -BeTrue -Because 'the guest report is partial even when the run selects every test'
+    }
+
+    It 'reports an incomplete host run as incomplete' {
+        Mock Invoke-QuietScriptInvokeScriptsTests -ModuleName 'Invoke-ScriptsTests' { [pscustomobject]@{ State = 'Timeout'; Passed = 0; Failed = 0; Incomplete = $true } }
+        $result = & $invokeContainer
+        $result.Incomplete | Should -BeTrue
+        $result.State | Should -BeExactly 'Timeout'
+    }
+
+    It 'keeps the container failure first when both runs fail' {
+        $script:guestState = 'Crash'
+        $script:hostState = 'Failed'
+        (& $invokeContainer).State | Should -BeExactly 'Crash'
+    }
+
+    It 'runs nothing on a host that is not Windows' {
+        Mock Test-QuietScriptsTestsWindowsHost -ModuleName 'Invoke-ScriptsTests' { $false }
+        $result = & $invokeContainer
+        $result.Host | Should -BeNullOrEmpty
+        $result.Passed | Should -Be 5
+        Should -Invoke Invoke-QuietScriptInvokeScriptsTests -ModuleName 'Invoke-ScriptsTests' -Times 0 -Exactly
+    }
+
+    It 'runs nothing on the host when the container skipped nothing' {
+        $script:guestCases = @([ordered]@{ Name = 'A.passes'; Result = 'Passed'; File = '/workspace/test/scripts/unit/A.Tests.ps1' })
+        (& $invokeContainer).Host | Should -BeNullOrEmpty
+        Should -Invoke Invoke-QuietScriptInvokeScriptsTests -ModuleName 'Invoke-ScriptsTests' -Times 0 -Exactly
+    }
+
+    It 'reports a container run without report as incomplete, with its error' {
+        Mock Invoke-QuietContainerScriptsTests -ModuleName 'Invoke-ScriptsTests' { [pscustomobject]@{ State = 'Crash'; Error = 'ContainerScriptsTestsCreateFailed'; RunDirectory = $RunDirectory; Report = $null } }
+        $result = & $invokeContainer
+        $result.State | Should -BeExactly 'Crash'
+        $result.Incomplete | Should -BeTrue
+        $result.Passed, $result.Failed | Should -Be @(0, 0)
+        Should -Invoke Write-Host -ModuleName 'Invoke-ScriptsTests' -ParameterFilter { "$Object" -ceq 'Container: Crash (ContainerScriptsTestsCreateFailed)' }
+    }
+
+    It 'reuses the seed given when the guest records none' {
+        Mock Invoke-QuietContainerScriptsTests -ModuleName 'Invoke-ScriptsTests' {
+            $guest = [IO.Path]::Combine($RunDirectory, 'guest'); [void][IO.Directory]::CreateDirectory($guest)
+            [IO.File]::WriteAllText([IO.Path]::Combine($guest, 'report.json'), (ConvertTo-Json -Depth 5 -InputObject ([ordered]@{ Cases = $script:guestCases })))
+            [pscustomobject]@{ State = 'Success'; Error = $null; RunDirectory = $RunDirectory; Report = [pscustomobject]@{ Passed = 1; Failed = 0; Skipped = 1; Partial = $false; Seed = $null } }
+        }
+        $null = & $invokeContainer @{ Seed = 12 }
+        Should -Invoke Invoke-QuietScriptInvokeScriptsTests -ModuleName 'Invoke-ScriptsTests' -Times 1 -Exactly -ParameterFilter { $Seed -eq 12 }
     }
 }

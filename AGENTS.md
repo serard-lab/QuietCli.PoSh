@@ -6,7 +6,7 @@ Start with [README.md](README.md), then the README of the module you touch. Pres
 ## Always
 
 1. **Branch first.** Never edit, commit or push on `develop`: `pwsh -NoProfile -File scripts/Start-QuietWorkBranch.ps1 -Kind fix -Name <name>`.
-2. **Script first.** A repeatable operation runs through `scripts/` ([index](docs/scripts/README.md)). Extend a script before adding one. A one-off goes in a temporary `.ps1` under `artifacts/`.
+2. **Script first.** A repeatable operation runs through `scripts/` ([index](docs/scripts/README.md)). Extend a script before adding one. A one-off goes in a temporary `.ps1` under `.claude_tmp/` (rules 11 and 12).
 3. **One fresh process per command**: `pwsh -NoProfile -File scripts/<Script>.ps1`. Never nest it or reuse a session.
 4. **Native commands go through `quiet`.** Import the local Core manifest once per process (and Git's for Git commands). Rebuild stale binaries first. Automation scripts are the exception.
 5. **Nothing is implicit.** A build or a test never commits, pushes or publishes. A commit never pushes; a push never tags.
@@ -15,6 +15,8 @@ Start with [README.md](README.md), then the README of the module you touch. Pres
 8. **Secrets stay out.** Never print, stage, commit or pass a `.env` value or a token.
 9. **Text is UTF-8 with LF.** Never normalize binaries or recorded evidence.
 10. **Docs move with behaviour**, in the same change.
+11. **Temporary files stay in the workspace.** Write scratch files, intermediate outputs and throwaway scripts under `.claude_tmp/` at the repository root (gitignored), never under the system temp folder or `%LOCALAPPDATA%/Temp/claude/`.
+12. **Every script previews.** Each `.ps1` you write, even a throwaway such as `.claude_tmp/list-survivor-candidates.ps1`, declares `[CmdletBinding(SupportsShouldProcess)]` and guards its effects with `$PSCmdlet.ShouldProcess`, so `-WhatIf` runs it without changing anything.
 
 What needs permission: [conduct](.agents/conduct.md). Daily loop: [workstation](.agents/workstation.md).
 

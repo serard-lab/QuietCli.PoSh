@@ -107,6 +107,36 @@ Describe 'Resolve-QuietVirtEngine' {
         $script:installed = @()
         { & $commonModule { param($r) Resolve-QuietVirtEngine -WorkspaceRoot $r } $script:root } | Should -Throw '*QuietVirtEngineUnavailable*'
     }
+
+    Context 'the configured Podman machine' {
+        BeforeAll {
+            # The configuration reader loads on first use: load it now so that it can be doubled.
+            & $commonModule { param($path) Import-Module $path -DisableNameChecking -ErrorAction Stop } ([IO.Path]::Combine([IO.Path]::GetDirectoryName($commonModule.Path), 'ContainerConfiguration.psm1'))
+        }
+        BeforeEach {
+            Mock Use-QuietContainerMachine -ModuleName 'Common' { 'machine-connection' }
+        }
+
+        It 'points a resolved Podman at the checkout machine: <Case>' -ForEach @(
+            @{ Case = 'explicit'; Runtime = 'Podman'; Installed = @() }
+            @{ Case = 'discovered'; Runtime = ''; Installed = @('podman', 'docker') }
+        ) {
+            $script:installed = $Installed
+            (& $commonModule { param($r, $e) Resolve-QuietVirtEngine -ContainerRuntime $e -WorkspaceRoot $r } $script:root $Runtime) | Should -BeExactly 'podman' -Because 'the engine name stays the result'
+            Should -Invoke Use-QuietContainerMachine -ModuleName 'Common' -Times 1 -Exactly -ParameterFilter { $WorkspaceRoot -ceq $script:root }
+        }
+
+        It 'leaves Docker alone' {
+            $script:installed = @('docker')
+            (& $commonModule { param($r) Resolve-QuietVirtEngine -WorkspaceRoot $r } $script:root) | Should -BeExactly 'docker'
+            Should -Invoke Use-QuietContainerMachine -ModuleName 'Common' -Times 0 -Exactly
+        }
+
+        It 'fails when the machine cannot be used' {
+            Mock Use-QuietContainerMachine -ModuleName 'Common' { throw 'ContainerMachineNotRunning: dev' }
+            { & $commonModule { param($r) Resolve-QuietVirtEngine -ContainerRuntime podman -WorkspaceRoot $r } $script:root } | Should -Throw -ExpectedMessage 'ContainerMachineNotRunning: dev'
+        }
+    }
 }
 
 Describe 'Invoke-WorkspaceNative' {

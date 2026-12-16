@@ -8,6 +8,23 @@ Import-Module ([IO.Path]::Combine($PSScriptRoot,'ScriptsWorker.psm1')) -DisableN
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'ScriptsTestShards.psm1')) -DisableNameChecking -ErrorAction Stop
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'Fix-WindowsDefender.psm1')) -DisableNameChecking -ErrorAction Stop
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'SourceIdentity.psm1')) -DisableNameChecking -ErrorAction Stop
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'ContainerConfiguration.psm1')) -DisableNameChecking -ErrorAction Stop
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'ContainerScriptsTests.psm1')) -DisableNameChecking -ErrorAction Stop
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'ScriptsImpact.psm1')) -DisableNameChecking -ErrorAction Stop
+
+function Split-QuietScriptsTestPath {
+    <#
+    .SYNOPSIS
+    Splits each test path on commas and drops blank entries, so that 'a,b' selects two paths.
+    .DESCRIPTION
+    pwsh -File binds '-Path a,b' as the single string 'a,b', where a PowerShell session binds two strings. Test file and
+    directory names hold no comma, so both forms select the same files.
+    .PARAMETER Path
+    Test paths as given.
+    #>
+    param([AllowEmptyCollection()][string[]]$Path=@())
+    [string[]]@($Path|ForEach-Object {$_.Split(',')}|ForEach-Object {$_.Trim()}|Where-Object {$_.Length})
+}
 
 function Test-QuietScriptsTestsWindowsHost {
     <#
@@ -55,10 +72,19 @@ function Invoke-QuietScriptInvokeScriptsTests {
     Keeps Defender scanning the run's temporary directory. Otherwise Windows excludes it until the run ends: directly in an
     elevated session, through one elevation prompt in an interactive run, and not at all in an unelevated Headless run.
     The directory itself is deleted when the run ends, with or without the exclusion.
+    .PARAMETER QuietCli
+    auto (default) runs each work item through Invoke-QuietCli when this checkout's Core engine is built and current,
+    and starts the workers directly otherwise; on requires that engine and fails before any effect without it; off
+    always starts the workers directly.
     #>
-    param([Parameter(Mandatory)][string]$WorkspaceRoot,[Parameter(Mandatory)][string]$TestsRoot,[Parameter(Mandatory)][string]$ScriptsRoot,[string]$Kind='All',[string[]]$Path=@(),[string[]]$FullNameFilter=@(),[string[]]$Tag=@(),[string[]]$ExcludeTag=@(),[int]$Seed,[switch]$Coverage,[switch]$Headless,[string]$RunDirectory,[int]$TimeoutSeconds=1800,[switch]$Offline,[ValidateRange(0,64)][int]$ThrottleLimit=0,[switch]$NoDefenderExclusion)
+    param([Parameter(Mandatory)][string]$WorkspaceRoot,[Parameter(Mandatory)][string]$TestsRoot,[Parameter(Mandatory)][string]$ScriptsRoot,[string]$Kind='All',[string[]]$Path=@(),[string[]]$FullNameFilter=@(),[string[]]$Tag=@(),[string[]]$ExcludeTag=@(),[int]$Seed,[switch]$Coverage,[switch]$Headless,[string]$RunDirectory,[int]$TimeoutSeconds=1800,[switch]$Offline,[ValidateRange(0,64)][int]$ThrottleLimit=0,[switch]$NoDefenderExclusion,[ValidateSet('auto','on','off')][string]$QuietCli='auto')
     $WorkspaceRoot=[IO.Path]::GetFullPath($WorkspaceRoot);$ScriptsRoot=[IO.Path]::GetFullPath($ScriptsRoot)
+    $Path=[string[]]@(Split-QuietScriptsTestPath $Path)
     if(![IO.Directory]::Exists($ScriptsRoot)){throw 'ScriptsTestPathInvalid: scripts-root'}
+    # The run dogfoods QuietCli when this checkout's engine is built and current; otherwise it starts its workers itself.
+    # An explicit 'on' is never bypassed: a missing or stale engine fails the run before it starts.
+    $engine=if($QuietCli -ceq 'off'){[pscustomobject]@{Manifest=$null;Reason='quietCli: off'}}else{Resolve-QuietScriptsTestEngine -WorkspaceRoot $WorkspaceRoot}
+    if($QuietCli -ceq 'on' -and !$engine.Manifest){throw ('ScriptsTestQuietCliUnavailable: '+$engine.Reason)}
     $plan=Get-QuietScriptsTestPlan -TestsRoot $TestsRoot -Kind $Kind -Path $Path -FullNameFilter $FullNameFilter -Tag $Tag -ExcludeTag $ExcludeTag
     $targets=if($Coverage){Get-QuietScriptsCoverageTargets -TestsRoot $plan.TestsRoot -ScriptsRoot $ScriptsRoot}
     $workers=Get-QuietScriptsTestWorkerCount -ThrottleLimit $ThrottleLimit -FileCount $plan.Files.Count
@@ -75,8 +101,6 @@ function Invoke-QuietScriptInvokeScriptsTests {
     # Workers point TEMP here, so Pester's TestDrive and the files tests create stay inside the run.
     $temporary=[IO.Path]::Combine($RunDirectory,'tmp')
     [void][IO.Directory]::CreateDirectory($temporary)
-    # The run dogfoods QuietCli when this checkout's engine is built and current; otherwise it starts its workers itself.
-    $engine=Resolve-QuietScriptsTestEngine -WorkspaceRoot $WorkspaceRoot
     $request=[ordered]@{
         WorkspaceRoot=$WorkspaceRoot;ScriptsRoot=$ScriptsRoot;RunDirectory=$RunDirectory;Seed=$Seed;PesterModulePath=$tools.PesterModulePath
         Plan=$plan;CoverageTarget=$targets.Threshold;Workers=$workers;TempDirectory=$temporary;EngineManifest=$engine.Manifest;TimeoutSeconds=$TimeoutSeconds
@@ -119,6 +143,148 @@ function Invoke-QuietScriptInvokeScriptsTests {
     [pscustomobject][ordered]@{
         State=$state;Passed=[int]$summary.State.Passed;Failed=[int]$summary.State.Failed;Partial=[bool]$plan.Partial;Seed=$Seed
         RunDirectory=$RunDirectory;Report=$reportPath;Incomplete=$(if($report){[bool]$report.Incomplete}else{$true});ExitCode=(Get-QuietScriptsTestExitCode $state)
+    }
+}
+
+function Resolve-QuietScriptsTestLocation {
+    <#
+    .SYNOPSIS
+    Decides where a scripts test run executes, on this host or in a container: {Engine, Image, Pull, Reason}.
+    .DESCRIPTION
+    Location 'host' runs here. 'container' requires the configured runtime and fails without it (ScriptsTestContainerUnavailable),
+    pulling a missing image. 'auto' runs in a container only for an interactive run, when a runtime is found and the
+    image is already local; a -Headless (CI) run stays on its host, which its workflow chose. A run selected by name or
+    tag, or against another scripts root (a mutant copy), stays on the host: the container runs the checkout's own
+    scripts and selects by path only. Engine is null for the host, and Reason says why.
+    .PARAMETER Configuration
+    Result of Get-QuietContainerConfiguration.
+    .PARAMETER Location
+    Explicit location, which overrides the configuration; empty uses it.
+    .PARAMETER WorkspaceRoot
+    Checkout root.
+    .PARAMETER Headless
+    The run is a CI run without monitor.
+    .PARAMETER HostOnly
+    Why this run cannot leave the host (a name or tag selection, another scripts root); empty when it can.
+    #>
+    param([Parameter(Mandatory)]$Configuration,[AllowEmptyString()][ValidateSet('','auto','host','container')][string]$Location='',[Parameter(Mandatory)][string]$WorkspaceRoot,[switch]$Headless,[AllowEmptyString()][string]$HostOnly='')
+    $wanted=if($Location){$Location.ToLowerInvariant()}else{[string]$Configuration.ScriptsTestsLocation}
+    $onHost={param([string]$Reason)[pscustomobject]@{Engine=$null;Image=$null;Pull=$false;Reason=$Reason}}
+    if($wanted -ceq 'host'){return & $onHost 'location: host'}
+    if($HostOnly){
+        if($wanted -ceq 'container'){throw ('ScriptsTestContainerUnsupported: '+$HostOnly)}
+        return & $onHost $HostOnly
+    }
+    if($wanted -ceq 'auto' -and $Headless){return & $onHost 'a -Headless run stays on its host'}
+    $runtime=Resolve-QuietContainerRuntime -Runtime $Configuration.Runtime -WorkspaceRoot $WorkspaceRoot
+    $image=if($Configuration.ScriptsTestsImage){[string]$Configuration.ScriptsTestsImage}else{Get-QuietContainerScriptsTestsImage -WorkspaceRoot $WorkspaceRoot}
+    if(!$runtime.Engine){
+        if($wanted -ceq 'container'){throw ('ScriptsTestContainerUnavailable: '+$runtime.Reason)}
+        return & $onHost $runtime.Reason
+    }
+    if($wanted -ceq 'container'){return [pscustomobject]@{Engine=$runtime.Engine;Image=$image;Pull=$true;Reason=$null}}
+    # auto never downloads an image: a run that would wait for a pull stays on the host.
+    $found=Invoke-QuietContainerScriptsTestsProcess -FilePath $runtime.Engine -Arguments @('image','inspect','--format','{{.Id}}',$image) -WorkingDirectory $WorkspaceRoot -TimeoutSeconds 30
+    if($found.Outcome -ne 'Success'){return & $onHost ('image not local: '+$image)}
+    [pscustomobject]@{Engine=$runtime.Engine;Image=$image;Pull=$false;Reason=$null}
+}
+
+function Get-QuietScriptsTestSkippedSelection {
+    <#
+    .SYNOPSIS
+    Lists the tests a container run skipped, as the host selection that runs them again: {Path, FullNameFilter}.
+    .DESCRIPTION
+    Reads the guest report.json; each test whose Result is Skipped gives its file, relative to test/scripts, and its
+    full name with the wildcard characters escaped, since Pester matches full-name filters as wildcards. A missing or
+    unreadable report selects nothing.
+    .PARAMETER ReportPath
+    Host copy of the guest report.json.
+    #>
+    param([Parameter(Mandatory)][string]$ReportPath)
+    $report=try{Get-Content -LiteralPath $ReportPath -Raw -Encoding utf8|ConvertFrom-Json -AsHashtable}catch{$null}
+    $files=[Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
+    $names=[Collections.Generic.List[string]]::new()
+    foreach($case in @(if($report -is [Collections.IDictionary]){$report['Cases']})){
+        if($case -isnot [Collections.IDictionary] -or [string]$case['Result'] -cne 'Skipped'){continue}
+        $file=[string]$case['File'];$marker='/test/scripts/'
+        $at=$file.Replace('\','/').LastIndexOf($marker,[StringComparison]::Ordinal)
+        if($at -lt 0 -or [string]::IsNullOrEmpty([string]$case['Name'])){continue}
+        [void]$files.Add($file.Replace('\','/').Substring($at+$marker.Length))
+        $names.Add([Management.Automation.WildcardPattern]::Escape([string]$case['Name']))
+    }
+    [pscustomobject]@{Path=[string[]]@($files);FullNameFilter=[string[]]$names.ToArray()}
+}
+
+function Invoke-QuietScriptsTestsInContainer {
+    <#
+    .SYNOPSIS
+    Runs a scripts test selection in a container, then, on Windows, the tests it skipped on this host; returns the outcome.
+    .DESCRIPTION
+    Invoke-QuietContainerScriptsTests runs the selection on a snapshot of the checkout in the container, whose guest run
+    stays inside it (-Location host). Tests written for Windows skip there, so on a Windows host the tests the guest
+    skipped run again here through Invoke-QuietScriptInvokeScriptsTests, without coverage, in <run>/host. The outcome
+    has the shape of Invoke-QuietScriptInvokeScriptsTests plus Location, Container (the guest's counts) and Host (the
+    host run, or null): the run succeeds only when both do, and the counts add up both runs. The container restores
+    the resources and builds the engine only when QuietCli is 'on' or a selected test declares
+    '#ScriptsImpact: RequiresBuild' (Test-QuietScriptsTestsRequireBuild); otherwise its guest run starts its workers
+    directly.
+    .PARAMETER WorkspaceRoot
+    Checkout root.
+    .PARAMETER TestsRoot
+    Tests root, for the host run.
+    .PARAMETER ScriptsRoot
+    Scripts root, for the host run.
+    .PARAMETER Placement
+    Result of Resolve-QuietScriptsTestLocation with an engine.
+    .PARAMETER Kind
+    Unit, Integration or All.
+    .PARAMETER Path
+    Test files or directories relative to the tests root.
+    .PARAMETER Seed
+    Seed; 0 lets the guest generate one, which the host run then reuses.
+    .PARAMETER Coverage
+    Measures coverage in the container only.
+    .PARAMETER Headless
+    No monitor for the host run.
+    .PARAMETER RunDirectory
+    New run directory; defaults under the container-scripts-tests report root.
+    .PARAMETER TimeoutSeconds
+    Deadline of each run, at most 6600 s in the container.
+    .PARAMETER Offline
+    Requires the host's pinned test tools to be cached already.
+    .PARAMETER ThrottleLimit
+    Worker processes of the host run.
+    .PARAMETER NoDefenderExclusion
+    Keeps Defender scanning the host run's temporary directory.
+    .PARAMETER QuietCli
+    QuietCli runner setting of the host run.
+    #>
+    param([Parameter(Mandatory)][string]$WorkspaceRoot,[Parameter(Mandatory)][string]$TestsRoot,[Parameter(Mandatory)][string]$ScriptsRoot,[Parameter(Mandatory)]$Placement,[ValidateSet('Unit','Integration','All')][string]$Kind='All',[string[]]$Path=@(),[int]$Seed,[switch]$Coverage,[switch]$Headless,[string]$RunDirectory,[int]$TimeoutSeconds=1800,[switch]$Offline,[ValidateRange(0,64)][int]$ThrottleLimit=0,[switch]$NoDefenderExclusion,[ValidateSet('auto','on','off')][string]$QuietCli='auto')
+    $relative=[string[]]@(Split-QuietScriptsTestPath $Path|ForEach-Object {$_.Replace('\','/').TrimEnd('/')})
+    Write-Host ('Location: container ({0}, {1})' -f $Placement.Engine,$Placement.Image)
+    $build=$QuietCli -ceq 'on' -or (Test-QuietScriptsTestsRequireBuild -TestsRoot $TestsRoot -Kind $Kind -Path $relative)
+    if(!$build){Write-Host 'Build: skipped, no selected test requires the engine'}
+    $guest=Invoke-QuietContainerScriptsTests -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory -Image $Placement.Image -ContainerRuntime $Placement.Engine -Pull:$Placement.Pull -Kind $Kind -Path $relative -Seed $Seed -Coverage:$Coverage -SkipBuild:(!$build) -TimeoutSeconds ([Math]::Min($TimeoutSeconds,6600)) -Confirm:$false
+    $report=$guest.Report
+    $counts=@{Passed=[int]$report.Passed;Failed=[int]$report.Failed}
+    $state=[string]$guest.State
+    # A guest without report has no counts to print, only why.
+    $why=if($guest.Error){' ('+$guest.Error+')'}
+    Write-Host $(if($null -eq $report.Passed){'Container: {0}{1}' -f $state,$why}else{'Container: {0}, {1} passed, {2} failed, {3} skipped{4}' -f $state,$report.Passed,$report.Failed,$report.Skipped,$why})
+    $hostRun=$null
+    $selection=Get-QuietScriptsTestSkippedSelection -ReportPath ([IO.Path]::Combine($guest.RunDirectory,'guest','report.json'))
+    if((Test-QuietScriptsTestsWindowsHost) -and $selection.FullNameFilter.Count){
+        Write-Host ('Host: {0} test(s) the container skipped run on this Windows host' -f $selection.FullNameFilter.Count)
+        $hostSeed=if($report.Seed){[int]$report.Seed}else{$Seed}
+        $hostRun=Invoke-QuietScriptInvokeScriptsTests -WorkspaceRoot $WorkspaceRoot -TestsRoot $TestsRoot -ScriptsRoot $ScriptsRoot -Kind $Kind -Path $selection.Path -FullNameFilter $selection.FullNameFilter -Seed $hostSeed -Headless:$Headless -RunDirectory ([IO.Path]::Combine($guest.RunDirectory,'host')) -TimeoutSeconds $TimeoutSeconds -Offline:$Offline -ThrottleLimit $ThrottleLimit -NoDefenderExclusion:$NoDefenderExclusion -QuietCli $QuietCli
+        $counts.Passed+=$hostRun.Passed;$counts.Failed+=$hostRun.Failed
+        # The host run decides only when the container run succeeded: its failure is the first to report.
+        if($state -ceq 'Success'){$state=$hostRun.State}
+    }
+    [pscustomobject][ordered]@{
+        State=$state;Passed=$counts.Passed;Failed=$counts.Failed;Partial=[bool]($relative.Count -or [bool]$report.Partial);Seed=$report.Seed
+        RunDirectory=$guest.RunDirectory;Report=[IO.Path]::Combine($guest.RunDirectory,'guest','report.json');Incomplete=($null -eq $report.Passed -or ($null -ne $hostRun -and [bool]$hostRun.Incomplete));ExitCode=(Get-QuietScriptsTestExitCode $state)
+        Location='Container';Container=$report;Host=$hostRun
     }
 }
 
@@ -239,7 +405,8 @@ function Resolve-QuietScriptsTestEngine {
     #>
     param([Parameter(Mandatory)][string]$WorkspaceRoot)
     $relative='src/Core/src/FrenchExDev2.QuietCli.Core.PoSh'
-    $manifest=[IO.Path]::Combine($WorkspaceRoot,$relative,'FrenchExDev2.QuietCli.Core.PoSh.psd1')
+    # Full path: the separators of the relative path become the platform's, for the printed runner line.
+    $manifest=[IO.Path]::GetFullPath([IO.Path]::Combine($WorkspaceRoot,$relative,'FrenchExDev2.QuietCli.Core.PoSh.psd1'))
     try{
         if(![IO.File]::Exists($manifest)){throw 'CoreManifestMissing'}
         $data=Import-PowerShellDataFile -LiteralPath $manifest
@@ -387,12 +554,14 @@ function Invoke-QuietScriptsParallelTestWorker {
         $live=@{}
         # One discovery of every file runs beside the items and gives the exact total early; the items' own
         # announcements stand in until it ends, and for good when it fails.
-        $discovery=@{Count=$null;Path=[IO.Path]::Combine($runDirectory,'expected.json')}
+        # The clock covers the discovery's whole wall time, its process start included, until the run reads its count.
+        $discovery=@{Count=$null;Path=[IO.Path]::Combine($runDirectory,'expected.json');Clock=[Diagnostics.Stopwatch]::StartNew()}
+        Write-Host '[info] Computing # tests...'
         $discovery.Process=Start-QuietScriptsWorkerProcess -ModulePath ([IO.Path]::Combine($PSScriptRoot,'Invoke-ScriptsTests.psm1')) -WorkerFunction 'Invoke-QuietScriptsTestCountWorker' -RequestPath $RequestPath -StandardOutput ([IO.Path]::Combine($runDirectory,'discovery.stdout.log')) -StandardError ([IO.Path]::Combine($runDirectory,'discovery.stderr.log'))
         $publish={
             if($null -eq $discovery.Count -and [IO.File]::Exists($discovery.Path)){
                 $discovery.Count=[int](Get-Content -LiteralPath $discovery.Path -Raw -Encoding utf8|ConvertFrom-Json).Count
-                Write-Host ('[all] {0} test(s) expected' -f $discovery.Count)
+                Write-Host ('[info] Found {0} tests ({1:0.0} s)' -f $discovery.Count,$discovery.Clock.Elapsed.TotalSeconds)
             }
             $passed=$tally.Passed;$failed=$tally.Failed;$skipped=$tally.Skipped;$expected=0;$known=$live.Count -eq $items.Count
             foreach($state in $live.Values){
@@ -461,4 +630,4 @@ function Invoke-QuietScriptsParallelTestWorker {
     Write-WorkspaceJson $summaryPath @{State=$status}
 }
 
-Export-ModuleMember -Function Invoke-QuietScriptInvokeScriptsTests,Invoke-QuietScriptsTestWorker,Measure-QuietScriptsTestCount,Invoke-QuietScriptsTestCountWorker,Resolve-QuietScriptsTestEngine,Invoke-QuietScriptsTestQuietLauncher,Invoke-QuietScriptsParallelTestWorker
+Export-ModuleMember -Function Split-QuietScriptsTestPath,Invoke-QuietScriptInvokeScriptsTests,Resolve-QuietScriptsTestLocation,Get-QuietScriptsTestSkippedSelection,Invoke-QuietScriptsTestsInContainer,Invoke-QuietScriptsTestWorker,Measure-QuietScriptsTestCount,Invoke-QuietScriptsTestCountWorker,Resolve-QuietScriptsTestEngine,Invoke-QuietScriptsTestQuietLauncher,Invoke-QuietScriptsParallelTestWorker
