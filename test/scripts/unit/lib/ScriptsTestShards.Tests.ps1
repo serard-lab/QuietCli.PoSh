@@ -822,6 +822,17 @@ Describe 'Add-QuietScriptsTestLiveLine' {
         Add-QuietScriptsTestLiveLine -State $state -Line '  [+] it 3ms' | Should -BeExactly "[$($symbols.Passed)][G2][Two > it]"
     }
 
+    It 'labels and counts each result a QuietCli launcher relayed, with its blocks kept as they came' {
+        $lines = @(
+            "[$($symbols.Passed)][Alpha > first]", "[$($symbols.Failed)][Alpha > Inner > second]", "[$($symbols.Skipped)][Alpha > third]"
+            "[$($symbols.Inconclusive)][Alpha > fourth]", "[$($symbols.Passed)][Beta > fifth]"
+        )
+        $events = @(foreach ($line in $lines) { Add-QuietScriptsTestLiveLine -State $state -Line $line })
+        $events | Should -Be @("[$($symbols.Passed)][G2][Alpha > first]", "[$($symbols.Failed)][G2][Alpha > Inner > second]", "[$($symbols.Skipped)][G2][Alpha > third]", "[$($symbols.Inconclusive)][G2][Alpha > fourth]", "[$($symbols.Passed)][G2][Beta > fifth]")
+        $state.Passed, $state.Failed, $state.Skipped, $state.Inconclusive | Should -Be @(2, 1, 1, 1)
+        $state.Blocks.Count | Should -Be 0 -Because 'a relayed line carries its own blocks'
+    }
+
     It 'prints nothing for <Case>' -ForEach @(
         @{ Case = 'an empty line'; Line = '' }
         @{ Case = 'a Pester banner'; Line = 'Pester v6.3.0' }

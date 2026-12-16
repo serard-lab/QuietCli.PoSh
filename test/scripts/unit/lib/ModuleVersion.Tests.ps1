@@ -255,11 +255,17 @@ Describe 'Invoke-QuietScriptNewVersion' {
 
   It 'stops at the manifest that cannot be parsed, which Import-PowerShellDataFile reports without throwing' {
     # Without the function's Stop preference the read would go on with no manifest and fail later, for another reason.
+    # Discovery would reject the file first, under its own Stop preference: it returns the project as if the file had
+    # changed after it was read, so the function's own read is the one that meets it.
     $null = New-QuietTestFile -Path $git -Text "@{ModuleVersion='4.5.6'"
+    Mock -ModuleName ModuleVersion -CommandName Get-QuietWorkspaceProjects -MockWith {
+      [pscustomobject]@{IsTest=$false;Suite='Git';Name='FrenchExDev2.QuietCli.Git.PoSh';ManifestPath=$git}
+    }
     $thrown = $null
     try { $null = Invoke-QuietScriptNewVersion -WorkspaceRoot $root -Module Git -Bump patch -WhatIf } catch { $thrown = $_ }
     $thrown | Should -Not -BeNullOrEmpty
     $thrown.FullyQualifiedErrorId | Should -BeLike 'CouldNotParseAsPowerShellDataFile,*'
+    $thrown.ScriptStackTrace | Should -BeLike 'at Invoke-QuietScriptNewVersion,*'
     [IO.File]::ReadAllText($git,[Text.Encoding]::UTF8) | Should -BeExactly "@{ModuleVersion='4.5.6'"
   }
   It 'propagates a terminating error during workspace filtering' {
