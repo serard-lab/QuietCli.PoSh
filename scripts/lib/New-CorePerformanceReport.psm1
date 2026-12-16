@@ -606,7 +606,8 @@ function Write-QuietPerformanceReportManifest {
     }else{
         Write-WorkspaceJson $localManifest ([ordered]@{
             Revision=$Revision;Repository=$env:GITHUB_REPOSITORY;RunId=$env:GITHUB_RUN_ID;RunAttempt=$env:GITHUB_RUN_ATTEMPT
-            EvidenceGaps=$Gaps;SourceManifests=@(foreach($file in $Manifests){[ordered]@{Path=[IO.Path]::GetRelativePath([IO.Path]::GetFullPath($EvidenceRoot),$file.FullName).Replace('\','/');SHA256=(Get-FileHash $file.FullName -Algorithm SHA256).Hash}})
+            # Hashed through .NET: the PowerShell provider would read a backslash in a Linux name as a separator.
+            EvidenceGaps=$Gaps;SourceManifests=@(foreach($file in $Manifests){[ordered]@{Path=[IO.Path]::GetRelativePath([IO.Path]::GetFullPath($EvidenceRoot),$file.FullName).Replace('\','/');SHA256=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([IO.File]::ReadAllBytes($file.FullName)))}})
             Files=$records
         })
     }

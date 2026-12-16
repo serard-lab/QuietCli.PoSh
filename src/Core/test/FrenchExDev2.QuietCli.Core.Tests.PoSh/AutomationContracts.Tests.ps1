@@ -9,6 +9,8 @@ function Test-QuietAutomationContracts {
     #>
     param([string]$WorkspaceRoot,[string]$RunDirectory)
     Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/Common.psm1')) -DisableNameChecking -ErrorAction Stop
+    # The resolver copy below runs outside its module: it finds the Podman machine selection already loaded.
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/ContainerConfiguration.psm1')) -DisableNameChecking -ErrorAction Stop
     Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/ScriptShouldProcess.psm1')) -DisableNameChecking -ErrorAction Stop
     Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/WorkflowDocumentation.psm1')) -DisableNameChecking -ErrorAction Stop
     $resolverSource=(Get-Command Resolve-QuietVirtEngine).ScriptBlock.ToString()

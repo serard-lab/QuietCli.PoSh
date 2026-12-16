@@ -132,6 +132,16 @@ Describe 'Resolve-QuietVirtEngine' {
             Should -Invoke Use-QuietContainerMachine -ModuleName 'Common' -Times 0 -Exactly
         }
 
+        It 'resolves Podman from a copy outside its module once the configuration reader is loaded' {
+            # A copy has no $PSScriptRoot of its own: it must use the loaded reader instead of importing it again.
+            Import-Module ([IO.Path]::Combine([IO.Path]::GetDirectoryName($commonModule.Path), 'ContainerConfiguration.psm1')) -DisableNameChecking -ErrorAction Stop
+            function Use-QuietContainerMachine { param($WorkspaceRoot) $script:usedRoot = $WorkspaceRoot }
+            $script:usedRoot = $null
+            $copy = [scriptblock]::Create($commonModule.ExportedFunctions['Resolve-QuietVirtEngine'].ScriptBlock.ToString())
+            & $copy -ContainerRuntime podman -WorkspaceRoot $script:root | Should -BeExactly 'podman'
+            $script:usedRoot | Should -BeExactly $script:root
+        }
+
         It 'fails when the machine cannot be used' {
             Mock Use-QuietContainerMachine -ModuleName 'Common' { throw 'ContainerMachineNotRunning: dev' }
             { & $commonModule { param($r) Resolve-QuietVirtEngine -ContainerRuntime podman -WorkspaceRoot $r } $script:root } | Should -Throw -ExpectedMessage 'ContainerMachineNotRunning: dev'

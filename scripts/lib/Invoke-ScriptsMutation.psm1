@@ -336,9 +336,10 @@ function Add-QuietScriptsMutantJournal {
     $entry=[ordered]@{}
     foreach($name in 'Id','Target','Function','Mutator','Line','Column','Original','Replacement','Status','Seconds','Cached','Key'){$entry[$name]=$Result.$name}
     if($Result.Reason){$entry.Reason=[string]$Result.Reason}
-    $bytes=[Text.UTF8Encoding]::new($false).GetBytes((ConvertTo-Json -InputObject $entry -Compress -Depth 2)+"`n")
-    $stream=[IO.FileStream]::new($Path,[IO.FileMode]::Append,[IO.FileAccess]::Write,[IO.FileShare]::Read)
-    try{$stream.Write($bytes,0,$bytes.Length);$stream.Flush($true)}finally{$stream.Dispose()}
+    # GetBytes never writes a byte order mark; WriteThrough puts the line on disk when the stream closes.
+    $bytes=[Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $entry -Compress -Depth 2)+"`n")
+    $stream=[IO.FileStream]::new($Path,[IO.FileMode]::Append,[IO.FileAccess]::Write,[IO.FileShare]::Read,4096,[IO.FileOptions]::WriteThrough)
+    try{$stream.Write($bytes,0,$bytes.Length)}finally{$stream.Dispose()}
 }
 
 function Read-QuietScriptsMutantJournal {
@@ -354,9 +355,9 @@ function Read-QuietScriptsMutantJournal {
     param([Parameter(Mandatory)][string]$Path)
     $entries=[Collections.Generic.List[object]]::new()
     if(![IO.File]::Exists($Path)){return}
-    $lines=[IO.File]::ReadAllText($Path,[Text.UTF8Encoding]::new($false)).Split("`n")
+    $lines=[IO.File]::ReadAllText($Path).Split("`n")
     for($index=0;$index -lt $lines.Count-1;$index++){
-        $entry=try{ConvertFrom-Json -InputObject $lines[$index] -ErrorAction Stop}catch{$null}
+        $entry=if($lines[$index].Length -and (Test-Json -Json $lines[$index] -ErrorAction SilentlyContinue)){ConvertFrom-Json -InputObject $lines[$index]}
         $valid=$entry -is [Management.Automation.PSCustomObject]
         foreach($name in 'Id','Target','Status','Key'){$valid=$valid -and ![string]::IsNullOrEmpty([string]$entry.PSObject.Properties[$name]?.Value)}
         if(!$valid){throw ('ScriptMutationJournalInvalid: {0}' -f ($index+1))}
@@ -382,14 +383,15 @@ function Get-QuietScriptsMutationJournalProgress {
     param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Targets,[AllowEmptyCollection()][object[]]$Results=@(),[Parameter(Mandatory)][AllowEmptyCollection()][int[]]$Totals)
     if($Totals.Count -ne $Targets.Count){throw 'ScriptMutationJournalTotalsInvalid'}
     $finished=0
-    while($finished -lt $Targets.Count){
-        $name=[string]$Targets[$finished].Name
+    foreach($target in $Targets){
+        $name=[string]$target.Name
         $recorded=@($Results|Where-Object {$null -ne $_ -and [string]$_.Target -ceq $name}|ForEach-Object {[string]$_.Id}|Sort-Object -Unique -CaseSensitive).Count
         if($recorded -lt $Totals[$finished]){break}
         $finished++
     }
     $stopped=$finished -lt $Targets.Count
-    [pscustomobject][ordered]@{Finished=$finished;Current=$(if($stopped){[string]$Targets[$finished].Name}else{''});Total=$(if($stopped){$Totals[$finished]}else{-1})}
+    # Past the last target the index reads $null, so Current is empty when every target finished.
+    [pscustomobject][ordered]@{Finished=$finished;Current=[string]$Targets[$finished].Name;Total=$(if($stopped){$Totals[$finished]}else{-1})}
 }
 
 function New-QuietScriptsMutationStopReport {
@@ -424,7 +426,7 @@ function New-QuietScriptsMutationStopReport {
     if($stopped.Count -and $own.Count){
         $entry=@((New-QuietScriptMutationReport -Targets $stopped -Results $own -Seed $Seed).Targets)[0]
         $partial=[pscustomobject][ordered]@{
-            Name=$entry.Name;Module=$entry.Module;Recorded=$own.Count;Total=$(if($Total -ge 0){$Total}else{$null})
+            Name=$entry.Name;Module=$entry.Module;Recorded=$own.Count;Total=$(if($Total -ge 0){$Total})
             Killed=$entry.Killed;Survived=$entry.Survived;Timeout=$entry.Timeout;CompileError=$entry.CompileError;Equivalent=$entry.Equivalent;Cached=$entry.Cached
             Survivors=@($entry.Survivors);Equivalents=@($entry.Equivalents)
         }

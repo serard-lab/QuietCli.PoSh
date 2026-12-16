@@ -31,7 +31,9 @@ Export-ModuleMember -Function Get-Sign
     # test never changes the real Defender preferences, even from an elevated session.
     $run={param([string]$Workspace,[string[]]$Arguments=@(),[string]$RunName='run')
         $runDirectory=[IO.Path]::Combine($Workspace,$RunName)
-        $outcome=Invoke-QuietTestScript -ScriptPath $entry -ArgumentList (@('-WorkspaceRoot',$repository,'-ScriptsRoot',[IO.Path]::Combine($Workspace,'scripts'),'-TestsRoot',[IO.Path]::Combine($Workspace,'tests'),'-RunDirectory',$runDirectory,'-CacheDirectory',[IO.Path]::Combine($Workspace,'cache'),'-Headless','-Offline','-Seed','4242','-ThrottleLimit','4','-NoDefenderExclusion')+$Arguments) -TimeoutSeconds 900
+        # A case that sets its own -ThrottleLimit replaces the default one: the entry point rejects a repeated parameter.
+        $throttle=if($Arguments -ccontains '-ThrottleLimit'){@()}else{@('-ThrottleLimit','4')}
+        $outcome=Invoke-QuietTestScript -ScriptPath $entry -ArgumentList (@('-WorkspaceRoot',$repository,'-ScriptsRoot',[IO.Path]::Combine($Workspace,'scripts'),'-TestsRoot',[IO.Path]::Combine($Workspace,'tests'),'-RunDirectory',$runDirectory,'-CacheDirectory',[IO.Path]::Combine($Workspace,'cache'),'-Headless','-Offline','-Seed','4242')+$throttle+@('-NoDefenderExclusion')+$Arguments) -TimeoutSeconds 900
         $reportPath=[IO.Path]::Combine($runDirectory,'report.json')
         $outcome|Add-Member -NotePropertyName RunDirectory -NotePropertyValue $runDirectory
         $outcome|Add-Member -NotePropertyName Report -NotePropertyValue $(if([IO.File]::Exists($reportPath)){Get-Content -LiteralPath $reportPath -Raw|ConvertFrom-Json}else{$null})

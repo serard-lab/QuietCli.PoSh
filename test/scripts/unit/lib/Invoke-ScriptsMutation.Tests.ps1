@@ -673,7 +673,7 @@ Describe 'Get-QuietScriptsMutationJournalProgress' {
 Describe 'New-QuietScriptsMutationStopReport' {
     BeforeAll {
         $script:stopTargets = @(
-            @{ Name = 'A'; Module = 'lib/A.psm1'; Functions = @('Get-A'); Break = 100 }
+            @{ Name = 'A'; Module = 'lib/A.psm1'; Functions = @('Get-A', 'Set-A'); Break = 100 }
             @{ Name = 'B'; Module = 'lib/B.psm1'; Functions = @('Get-B', 'Set-B'); Break = 90 }
             @{ Name = 'C'; Module = 'lib/C.psm1'; Functions = @('Get-C'); Break = 100 }
         )
@@ -693,7 +693,7 @@ Describe 'New-QuietScriptsMutationStopReport' {
         $report.Seed | Should -Be 7
         @($report.Targets.Name) | Should -Be @('A')
         $report.Targets[0].Mutants | Should -Be 2
-        $report.Targets[0].Functions | Should -Be 1
+        $report.Targets[0].Functions | Should -Be 2 -Because 'every function of a finished target is counted'
         $report.Targets[0].Break | Should -Be 100
         $report.Crash.Target | Should -BeExactly 'B'
         $report.Crash.Error | Should -BeExactly 'ScriptMutationDeadline: x'
@@ -730,6 +730,13 @@ Describe 'New-QuietScriptsMutationStopReport' {
         $report.Passed | Should -BeFalse
     }
 
+    It 'stops outside any target when -Current is not given' {
+        $report = New-QuietScriptsMutationStopReport -Targets $stopTargets -Results $stopResults -Reason 'r' -Finished 1
+        $report.Crash.Target | Should -BeExactly ''
+        @($report.Crash.NotRun) | Should -Be @('B', 'C')
+        $report.PSObject.Properties['Partial'] | Should -BeNullOrEmpty
+    }
+
     It 'is rejected by the shard assertion' {
         $authoritative = @($stopTargets | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Module = $_.Module; Functions = $_.Functions; Break = $_.Break } })
         $report = New-QuietScriptsMutationStopReport -Targets $stopTargets -Results $stopResults -Reason 'r' -Finished 1 -Current 'B' -Total 9
@@ -755,7 +762,8 @@ Describe 'Write-QuietScriptsMutationReports' {
         $bytes[0] | Should -Be ([byte][char]'#')
         $markdown = [Text.Encoding]::UTF8.GetString($bytes)
         $markdown | Should -Match 'Verdict: \*\*incomplete\*\*'
-        $expected = "`n## Partial target: B`n`n2 of 5 mutants recorded before the stop, not scored: killed=1, timeout=0, survived=1, compile errors=0, equivalent=0, cached=0.`n`n| Location | Function | Mutator | Before | After |`n| --- | --- | --- | --- | --- |`n| ``lib/B.psm1:8:2`` | Get-B | StringLiteral | ``'a\|b'`` | ``''`` |`n"
+        # The section starts after a blank line, whatever ends the scored part.
+        $expected = "`n`n## Partial target: B`n`n2 of 5 mutants recorded before the stop, not scored: killed=1, timeout=0, survived=1, compile errors=0, equivalent=0, cached=0.`n`n| Location | Function | Mutator | Before | After |`n| --- | --- | --- | --- | --- |`n| ``lib/B.psm1:8:2`` | Get-B | StringLiteral | ``'a\|b'`` | ``''`` |`n"
         $markdown.EndsWith($expected) | Should -BeTrue -Because $markdown
     }
 

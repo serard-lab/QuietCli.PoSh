@@ -1365,19 +1365,23 @@ flowchart TD
     j6["script-tests"]
     click j6 href "#workflow-tooling-ci-yml-23-job-j6" "Open section" _self
     entry -->|declares| j6
-    j7["script-mutation"]
+    j7["script-tests-alpine"]
     click j7 href "#workflow-tooling-ci-yml-23-job-j7" "Open section" _self
     entry -->|declares| j7
-    j8["script-mutation-complete"]
+    j8["script-mutation"]
     click j8 href "#workflow-tooling-ci-yml-23-job-j8" "Open section" _self
     entry -->|declares| j8
+    j9["script-mutation-complete"]
+    click j9 href "#workflow-tooling-ci-yml-23-job-j9" "Open section" _self
+    entry -->|declares| j9
     j0 -. depends on .-> j2
     j0 -. depends on .-> j3
     j0 -. depends on .-> j6
-    j0 -. depends on .-> j4
     j0 -. depends on .-> j7
-    j0 -. depends on .-> j5
+    j0 -. depends on .-> j4
     j0 -. depends on .-> j8
+    j0 -. depends on .-> j5
+    j0 -. depends on .-> j9
     n7["setup-powershell"]
     click n7 href "#action-setup-powershell-7" "Open section" _self
     j1 -. uses .-> n7
@@ -1402,13 +1406,16 @@ flowchart TD
     j6 -. uses .-> n4
     j6 -. uses .-> n5
     j7 -. depends on .-> j1
-    j7 -. uses .-> n0
+    j7 -. uses .-> n7
     j7 -. uses .-> n4
     j8 -. depends on .-> j1
-    j8 -. depends on .-> j7
+    j8 -. uses .-> n0
+    j8 -. uses .-> n4
+    j9 -. depends on .-> j1
+    j9 -. depends on .-> j8
 ~~~
 
-Jobs · [results](#workflow-tooling-ci-yml-23-job-j0) · [script-selection](#workflow-tooling-ci-yml-23-job-j1) · [core-independence](#workflow-tooling-ci-yml-23-job-j2) · [tooling](#workflow-tooling-ci-yml-23-job-j3) · [run-profiles-mutation](#workflow-tooling-ci-yml-23-job-j4) · [mutation-complete](#workflow-tooling-ci-yml-23-job-j5) · [script-tests](#workflow-tooling-ci-yml-23-job-j6) · [script-mutation](#workflow-tooling-ci-yml-23-job-j7) · [script-mutation-complete](#workflow-tooling-ci-yml-23-job-j8)
+Jobs · [results](#workflow-tooling-ci-yml-23-job-j0) · [script-selection](#workflow-tooling-ci-yml-23-job-j1) · [core-independence](#workflow-tooling-ci-yml-23-job-j2) · [tooling](#workflow-tooling-ci-yml-23-job-j3) · [run-profiles-mutation](#workflow-tooling-ci-yml-23-job-j4) · [mutation-complete](#workflow-tooling-ci-yml-23-job-j5) · [script-tests](#workflow-tooling-ci-yml-23-job-j6) · [script-tests-alpine](#workflow-tooling-ci-yml-23-job-j7) · [script-mutation](#workflow-tooling-ci-yml-23-job-j8) · [script-mutation-complete](#workflow-tooling-ci-yml-23-job-j9)
 
 <a name="workflow-tooling-ci-yml-23-job-j0"></a>
 
@@ -1505,24 +1512,40 @@ Condition · <code>&#36;{{ always() &#38;&#38; !cancelled() &#38;&#38; inputs.sc
 
 Condition · <code>needs.script-selection.outputs.run&#95;tests == 'true'</code>
 
-Declared matrix · <code>{"include"&#58;&#91;{"target"&#58;"win-x64","os"&#58;"windows-2025","container"&#58;"false","timeout"&#58;"60"},{"target"&#58;"linux-x64","os"&#58;"ubuntu-26.04","container"&#58;"false","timeout"&#58;"60"},{"target"&#58;"linux-musl-x64","os"&#58;"ubuntu-26.04","container"&#58;"true","timeout"&#58;"90"}&#93;}</code>
+Declared matrix · <code>{"os"&#58;&#91;"windows-2025","ubuntu-26.04"&#93;}</code>
 
 | Order | Step | Action or script | Condition |
 | ---: | --- | --- | --- |
 | 1 |  | actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 |  |
 | 2 |  | actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 |  |
-| 3 |  | [./.github/actions/cache-nuget](#action-cache-nuget-2) | <code>&#36;{{ !matrix.container &#38;&#38; needs.script-selection.outputs.requires&#95;build == 'true' &#38;&#38; inputs.build&#95;artifact == '' }}</code> |
+| 3 |  | [./.github/actions/cache-nuget](#action-cache-nuget-2) | <code>&#36;{{ needs.script-selection.outputs.requires&#95;build == 'true' &#38;&#38; inputs.build&#95;artifact == '' }}</code> |
 | 4 |  | [./.github/actions/bootstrap](#action-bootstrap-0) |  |
 | 5 |  | [./.github/actions/cache-test-tools](#action-cache-test-tools-4) |  |
 | 6 | Initialize the checkout and the pinned test tools | [scripts/Initialize-TestTools.ps1](scripts/Initialize-TestTools.md) |  |
-| 7 | Build Core and Git for the entry points that run quiet git | [scripts/Initialize-Workspace.ps1](scripts/Initialize-Workspace.md) | <code>&#36;{{ !matrix.container &#38;&#38; needs.script-selection.outputs.requires&#95;build == 'true' }}</code> |
-| 8 |  | [./.github/actions/load-ci-build](#action-load-ci-build-5) | <code>&#36;{{ !matrix.container &#38;&#38; needs.script-selection.outputs.requires&#95;build == 'true' &#38;&#38; inputs.build&#95;artifact != '' }}</code> |
-| 9 | Build Core and Git for standalone script tests | [scripts/Build-Workspace.ps1](scripts/Build-Workspace.md) | <code>&#36;{{ !matrix.container &#38;&#38; needs.script-selection.outputs.requires&#95;build == 'true' &#38;&#38; inputs.build&#95;artifact == '' }}</code> |
-| 10 | Run the selected script tests | [scripts/Invoke-ScriptsTests.ps1](scripts/Invoke-ScriptsTests.md) | <code>&#36;{{ !matrix.container }}</code> |
-| 11 | Run the selected script tests in the Alpine container | [scripts/Invoke-ContainerScriptsTests.ps1](scripts/Invoke-ContainerScriptsTests.md) | <code>&#36;{{ matrix.container }}</code> |
-| 12 |  | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 | <code>always() &#38;&#38; ((steps.script&#95;tests.outcome != '' &#38;&#38; steps.script&#95;tests.outcome != 'skipped') &#124;&#124; (steps.script&#95;tests&#95;container.outcome != '' &#38;&#38; steps.script&#95;tests&#95;container.outcome != 'skipped'))</code> |
+| 7 | Build Core and Git for the entry points that run quiet git | [scripts/Initialize-Workspace.ps1](scripts/Initialize-Workspace.md) | <code>needs.script-selection.outputs.requires&#95;build == 'true'</code> |
+| 8 |  | [./.github/actions/load-ci-build](#action-load-ci-build-5) | <code>needs.script-selection.outputs.requires&#95;build == 'true' &#38;&#38; inputs.build&#95;artifact != ''</code> |
+| 9 | Build Core and Git for standalone script tests | [scripts/Build-Workspace.ps1](scripts/Build-Workspace.md) | <code>needs.script-selection.outputs.requires&#95;build == 'true' &#38;&#38; inputs.build&#95;artifact == ''</code> |
+| 10 | Run the selected script tests | [scripts/Invoke-ScriptsTests.ps1](scripts/Invoke-ScriptsTests.md) |  |
+| 11 |  | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 | <code>always() &#38;&#38; steps.script&#95;tests.outcome != '' &#38;&#38; steps.script&#95;tests.outcome != 'skipped'</code> |
 
 <a name="workflow-tooling-ci-yml-23-job-j7"></a>
+
+### script-tests-alpine
+
+Condition · <code>needs.script-selection.outputs.run&#95;tests == 'true'</code>
+
+| Order | Step | Action or script | Condition |
+| ---: | --- | --- | --- |
+| 1 |  | actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 |  |
+| 2 |  | actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 |  |
+| 3 | Initialize deterministic GitHub environment | [scripts/Initialize-CiEnvironment.ps1](scripts/Initialize-CiEnvironment.md) |  |
+| 4 |  | [./.github/actions/setup-powershell](#action-setup-powershell-7) |  |
+| 5 |  | [./.github/actions/cache-test-tools](#action-cache-test-tools-4) |  |
+| 6 | Initialize the checkout and the pinned test tools | [scripts/Initialize-TestTools.ps1](scripts/Initialize-TestTools.md) |  |
+| 7 | Run the selected script tests in the Alpine container | [scripts/Invoke-ContainerScriptsTests.ps1](scripts/Invoke-ContainerScriptsTests.md) |  |
+| 8 |  | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 | <code>always() &#38;&#38; steps.script&#95;tests.outcome != '' &#38;&#38; steps.script&#95;tests.outcome != 'skipped'</code> |
+
+<a name="workflow-tooling-ci-yml-23-job-j8"></a>
 
 ### script-mutation
 
@@ -1544,7 +1567,7 @@ Declared matrix · <code>{"batch"&#58;"&#36;{{ fromJson(needs.script-selection.o
 | 10 | Save the batch's incremental mutation cache | actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 | <code>always() &#38;&#38; steps.script&#95;mutation.outcome != '' &#38;&#38; steps.script&#95;mutation.outcome != 'skipped'</code> |
 | 11 |  | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 | <code>always() &#38;&#38; steps.script&#95;mutation.outcome != '' &#38;&#38; steps.script&#95;mutation.outcome != 'skipped'</code> |
 
-<a name="workflow-tooling-ci-yml-23-job-j8"></a>
+<a name="workflow-tooling-ci-yml-23-job-j9"></a>
 
 ### script-mutation-complete
 

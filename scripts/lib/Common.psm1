@@ -35,7 +35,9 @@ function Resolve-QuietVirtEngine {
     }
     # Podman runs on the configured machine: every podman child of this process inherits its connection.
     if($engine -ceq 'podman'){
-        Import-Module ([IO.Path]::Combine($PSScriptRoot,'ContainerConfiguration.psm1')) -DisableNameChecking -ErrorAction Stop
+        # Imported on first use: ContainerConfiguration imports this module. A copy of this function outside the module
+        # has no $PSScriptRoot and relies on the caller having loaded it.
+        if(!(Get-Module ContainerConfiguration)){Import-Module ([IO.Path]::Combine($PSScriptRoot,'ContainerConfiguration.psm1')) -DisableNameChecking -ErrorAction Stop}
         $null=Use-QuietContainerMachine -WorkspaceRoot $WorkspaceRoot
     }
     $engine
