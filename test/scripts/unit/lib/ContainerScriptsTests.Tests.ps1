@@ -37,22 +37,35 @@ BeforeAll {
         $script:hostLines = [Collections.Generic.List[string]]::new()
         $script:stageConfirm = $null
         $script:fail = @()
+        # The guest status a test step reads while it runs, the status file at each engine call, the monitors opened.
+        $script:guestStatus = '{"Passed":2,"Failed":0,"Expected":9,"ExpectedPartial":false,"Case":"2/9 test(s) run","Counters":{"Passed":2,"Failed":0,"Skipped":0,"Inconclusive":1,"Items":"0/5"}}'
+        # Lines the engine prints before the status, such as its warnings: the status is the last line.
+        $script:guestLines = @('time="2026-12-16T18:00:00Z" level=warning msg="first"', 'time="2026-12-16T18:00:00Z" level=warning msg="second"')
+        $script:statuses = [Collections.Generic.List[object]]::new()
+        $script:monitors = [Collections.Generic.List[object]]::new()
+        $script:statusPath = $null
         $script:report = '{"State":"Success","Passed":3,"Failed":0,"Skipped":1,"Partial":false,"Seed":7,"Coverage":{"Percent":100,"Target":100,"Met":true,"Commands":5}}'
         @{
             'Resolve-QuietVirtEngine' = { param($ContainerRuntime, $WorkspaceRoot) 'podman' }
             'Get-QuietContainerScriptsTestsImageIdentity' = { param($Engine, $Image, $WorkingDirectory, [switch]$Pull)
                 $script:calls.Add('identity ' + $Image + ' ' + [bool]$Pull)
+                & $script:snapshot
                 if ('identity' -in $script:fail) { throw 'ContainerScriptsTestsImageMissing: ' + $Image }
                 [pscustomobject]@{ Reference = $Image; Id = $script:imageId; Os = 'linux'; Architecture = 'amd64' } }
             'New-QuietContainerScriptsTestsStage' = { param($WorkspaceRoot, $Destination, [switch]$Confirm)
                 $script:calls.Add('stage')
+                & $script:snapshot
                 $script:stageConfirm = $PSBoundParameters.ContainsKey('Confirm') -and !$Confirm.ToBool()
                 [void][IO.Directory]::CreateDirectory($Destination)
                 [pscustomobject]@{ Head = 'h'; Snapshot = 's'; Dirty = $true; ToolArchives = 2 } }
-            'Invoke-QuietContainerScriptsTestsProcess' = { param($FilePath, [string[]]$Arguments, $WorkingDirectory, $TimeoutSeconds, [switch]$Stream)
+            'Invoke-QuietContainerScriptsTestsProcess' = { param($FilePath, [string[]]$Arguments, $WorkingDirectory, $TimeoutSeconds, [switch]$Stream, [scriptblock]$OnLine)
                 $verb = $Arguments[0]
                 $label = if ($verb -eq 'exec') { $Arguments[$Arguments.Count - 1] } else { $verb }
                 $script:calls.Add($FilePath + ' ' + ($Arguments -join ' ') + ' timeout=' + $TimeoutSeconds + ' stream=' + [bool]$Stream)
+                & $script:snapshot
+                if ($label -like 'tr -d*') { return [pscustomobject]@{ Command = $label; Outcome = $(if ('status' -in $script:fail) { 'Failed' } else { 'Success' }); ExitCode = 0; ElapsedMs = 1; Lines = @($script:guestLines + $script:guestStatus) } }
+                # A streamed step prints two lines, which reach the callback as they arrive.
+                if ($OnLine) { foreach ($line in '[report] first', 'Progress: Follow active report | elapsed=1s | observed lines=1 | PID=9', '[report] second') { $null = & $OnLine $line }; $script:streamed = if ($script:statusPath) { Get-Content -LiteralPath $script:statusPath -Raw | ConvertFrom-Json -DateKind String } }
                 $fromGuest = $verb -eq 'cp' -and $Arguments[1] -like 'quietcli-scripts-*:*'
                 $export = $verb -eq 'exec' -and $Arguments[$Arguments.Count - 1] -like '*container-scripts-export*'
                 $failed = $verb -in $script:fail -or @($Arguments | Where-Object { $_ -in $script:fail }).Count -or ($fromGuest -and 'report' -in $script:fail) -or ($export -and 'export' -in $script:fail)
@@ -61,8 +74,14 @@ BeforeAll {
                 }
                 [pscustomobject]@{ Command = $label; Outcome = $(if ($failed) { 'Failed' } else { 'Success' }); ExitCode = $(if ($failed) { 1 } else { 0 }); ElapsedMs = 1; Lines = @('line') } }
             'Write-Host' = { param($Object) $script:hostLines.Add([string]$Object) }
+            'Start-QuietScriptsMonitor' = { param($RunDirectory)
+                $script:monitors.Add([pscustomobject]@{ RunDirectory = $RunDirectory; Status = (Get-Content -LiteralPath ([IO.Path]::Combine($RunDirectory, 'status.json')) -Raw | ConvertFrom-Json) })
+                [pscustomobject]@{ Id = 1 } }
         }
     }
+
+    # The status.json of the run a test names ($script:statusPath) as the engine call being recorded finds it.
+    $script:snapshot = { $script:statuses.Add($(if ($script:statusPath -and (Test-Path -LiteralPath $script:statusPath)) { Get-Content -LiteralPath $script:statusPath -Raw | ConvertFrom-Json -DateKind String })) }
 
     function Invoke-Run {
         param([hashtable]$Options = @{})
@@ -70,10 +89,11 @@ BeforeAll {
         $null = New-QuietTestFile -Path ([IO.Path]::Combine($workspace, 'global.json')) -Text '{"sdk":{"version":"11.0.100"}}'
         $run = [IO.Path]::Combine($TestDrive, 'run-' + [guid]::NewGuid().ToString('N'))
         $doubles = New-EngineDouble
+        $script:statusPath = [IO.Path]::Combine($run, 'status.json')
         $result = Use-QuietTestFunctionDouble -Module $script:library -Doubles $doubles -Action {
             Invoke-QuietContainerScriptsTests -WorkspaceRoot $workspace -RunDirectory $run -Confirm:$false @Options
         }
-        [pscustomobject]@{ Result = $result; Run = $run; Calls = @($script:calls) }
+        [pscustomobject]@{ Result = $result; Run = $run; Calls = @($script:calls); Statuses = @($script:statuses); Status = (Get-Content -LiteralPath $script:statusPath -Raw | ConvertFrom-Json -DateKind String) }
     }
 }
 
@@ -177,6 +197,13 @@ Describe 'Invoke-QuietContainerScriptsTestsProcess' {
             $null = Invoke-QuietContainerScriptsTestsProcess -FilePath $script:runner -Arguments @('-NoProfile', '-Command', "'loud'") -WorkingDirectory $TestDrive -Stream
         }
         @($script:written) | Should -Be @('loud')
+    }
+
+    It 'hands each line to a callback as it arrives, and keeps it' {
+        $script:handed = [Collections.Generic.List[string]]::new()
+        $record = Invoke-QuietContainerScriptsTestsProcess -FilePath $script:runner -Arguments @('-NoProfile', '-Command', "'one';'two'") -WorkingDirectory $TestDrive -OnLine { param($Text) $script:handed.Add($Text); 'ignored output' }
+        @($script:handed) | Should -BeExactly @('one', 'two')
+        @($record.Lines) | Should -BeExactly @('one', 'two') -Because 'the callback output is not a line of the command'
     }
 
     It 'reports a failed command' {
@@ -426,10 +453,11 @@ Describe 'Invoke-QuietContainerScriptsTests' {
         $calls[7] | Should -BeExactly ('podman exec --user runner --env HOME=/home/runner -w /workspace ' + $name + ' pwsh -NoProfile -File scripts/Initialize-Workspace.ps1 -Restore timeout=900 stream=False')
         $calls[8] | Should -BeExactly ('podman exec --user runner --env HOME=/home/runner -w /workspace ' + $name + ' pwsh -NoProfile -File scripts/Build-Workspace.ps1 -Suite Git timeout=1800 stream=True')
         $calls[9] | Should -BeExactly ('podman exec --user runner --env HOME=/home/runner -w /workspace ' + $name + ' pwsh -NoProfile -Command & ''/workspace/scripts/Invoke-ScriptsTests.ps1'' -Headless -Offline -Location host -Kind All -RunDirectory ''/workspace/artifacts/container-scripts-tests'' -TimeoutSeconds 3600 -Seed 5 -Coverage timeout=4200 stream=True')
-        $calls[10] | Should -BeExactly ('podman exec ' + $name + ' sh -c set -eu; mkdir -p /workspace/artifacts/container-scripts-export; cd /workspace/artifacts/container-scripts-tests; find . -path ./tmp -prune -o -type f -print | tar -cf - -T - | tar -C /workspace/artifacts/container-scripts-export -xf - timeout=120 stream=False')
-        $calls[11] | Should -BeExactly ('podman cp ' + $name + ':/workspace/artifacts/container-scripts-export ' + [IO.Path]::Combine($outcome.Run, 'guest') + ' timeout=600 stream=False')
-        $calls[12] | Should -BeExactly ('podman rm --force ' + $name + ' timeout=60 stream=False')
-        $calls.Count | Should -Be 13
+        $calls[10] | Should -BeExactly ('podman exec ' + $name + ' sh -c tr -d ''' + '\n' + ''' < /workspace/artifacts/container-scripts-tests/status.json timeout=30 stream=False') -Because 'the first line the tests stream reads the guest status'
+        $calls[11] | Should -BeExactly ('podman exec ' + $name + ' sh -c set -eu; mkdir -p /workspace/artifacts/container-scripts-export; cd /workspace/artifacts/container-scripts-tests; find . -path ./tmp -prune -o -type f -print | tar -cf - -T - | tar -C /workspace/artifacts/container-scripts-export -xf - timeout=120 stream=False')
+        $calls[12] | Should -BeExactly ('podman cp ' + $name + ':/workspace/artifacts/container-scripts-export ' + [IO.Path]::Combine($outcome.Run, 'guest') + ' timeout=600 stream=False')
+        $calls[13] | Should -BeExactly ('podman rm --force ' + $name + ' timeout=60 stream=False')
+        $calls.Count | Should -Be 14 -Because 'the second streamed line comes within two seconds of the first, so the guest status is read once'
         Test-Path -LiteralPath ([IO.Path]::Combine($outcome.Run, 'stage')) | Should -BeFalse
         Test-Path -LiteralPath ([IO.Path]::Combine($outcome.Run, 'guest', 'report.json')) | Should -BeTrue
         $script:stageConfirm | Should -BeTrue
@@ -442,6 +470,60 @@ Describe 'Invoke-QuietContainerScriptsTests' {
         $saved.Report.Coverage.Percent | Should -Be 100
         $saved.FinishedUtc | Should -Not -BeNullOrEmpty
         @($saved.Steps).Count | Should -Be 10
+        # The monitor's status: each step, then the guest's counts while the tests run, then the run's end.
+        $seen = $outcome.Statuses
+        $seen[0].Case | Should -BeExactly 'Container step: Image'
+        $seen[0].State | Should -BeExactly 'Running'
+        $seen[0].Project | Should -BeExactly 'FrenchExDev2.QuietCli.Scripts.Tests'
+        $seen[0].Task | Should -BeExactly 'Tests scripts (All) in a container'
+        $seen[0].Workspace | Should -BeExactly ([IO.Path]::Combine($TestDrive, 'workspace'))
+        $seen[0].ProjectDirectory | Should -BeExactly '/workspace/artifacts/container-scripts-tests'
+        $seen[0].Platform | Should -BeExactly 'linux container (podman)'
+        $seen[0].StartedUtc | Should -BeExactly $result.StartedUtc
+        $seen[0].ProcessId | Should -Be $PID
+        $seen[0].ContainerId | Should -BeExactly $name
+        $seen[0].Passed, $seen[0].Failed, $seen[0].Expected, $seen[0].Error, $seen[0].FinishedUtc | Should -Be @($null, $null, $null, $null, $null)
+        $seen[0].ExpectedPartial | Should -BeTrue
+        $seen[2].Case | Should -BeExactly 'Container step: Create'
+        $seen[9].Case | Should -BeExactly 'Container step: Tests'
+        $seen[10].Case | Should -BeExactly 'Container step: Tests' -Because 'the guest status is read once the first line arrived'
+        $seen[11].Case, $seen[11].Passed, $seen[11].Failed, $seen[11].Expected, $seen[11].ExpectedPartial | Should -Be @('Container step: Export report', 2, 0, 9, $false) -Because 'the next step keeps the guest counts'
+        $script:streamed.Case | Should -BeExactly '2/9 test(s) run' -Because 'while the tests run, the status shows the guest''s own Case'
+        $final = $outcome.Status
+        $final.State, $final.Case, $final.Passed, $final.Failed, $final.Expected | Should -Be @('Success', 'Container: Success', 3, 0, 9) -Because 'the end takes the counts of the guest report'
+        $final.FinishedUtc | Should -BeExactly $result.FinishedUtc
+        $seen[0].Counters | Should -BeNullOrEmpty -Because 'the columns come from the guest'
+        @($script:streamed.Counters.PSObject.Properties.Value) | Should -Be @(2, 0, 0, 1, '0/5')
+        @($final.Counters.PSObject.Properties.Value) | Should -Be @(3, 0, 1, 1, '0/5') -Because 'the guest columns end with its report counts'
+        $final.Error | Should -BeNullOrEmpty
+        [IO.File]::ReadAllText([IO.Path]::Combine($outcome.Run, 'worker.stdout.log')) | Should -BeExactly "first`nsecond`nfirst`nsecond`n" -Because 'the build and the tests append each streamed line, without the relay prefix and the heartbeat'
+        $script:monitors.Count | Should -Be 0 -Because 'only -Monitor opens the monitor'
+    }
+
+    It 'opens the monitor on its run directory once the status exists, with -Monitor' {
+        $outcome = Invoke-Run -Options @{ Monitor = $true }
+        $script:monitors.Count | Should -Be 1
+        $script:monitors[0].RunDirectory | Should -BeExactly $outcome.Run
+        $script:monitors[0].Status.State | Should -BeExactly 'Running'
+        $outcome.Result.State | Should -BeExactly 'Success'
+    }
+
+    It 'keeps the step in the status when the guest status <Name>' -ForEach @(
+        @{ Name = 'cannot be read'; Fail = @('status'); Status = '{"Case":"read"}' }
+        @{ Name = 'is being rewritten'; Fail = @(); Status = '{"Passed":' }
+        @{ Name = 'is still empty'; Fail = @(); Status = '' }
+    ) {
+        $workspace = [IO.Path]::Combine($TestDrive, 'workspace')
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($workspace, 'global.json')) -Text '{"sdk":{"version":"11.0.100"}}'
+        $run = [IO.Path]::Combine($TestDrive, 'run-' + [guid]::NewGuid().ToString('N'))
+        $doubles = New-EngineDouble
+        $script:fail = $Fail; $script:guestStatus = $Status; $script:statusPath = [IO.Path]::Combine($run, 'status.json')
+        $result = Use-QuietTestFunctionDouble -Module $script:library -Doubles $doubles -Action { Invoke-QuietContainerScriptsTests -WorkspaceRoot $workspace -RunDirectory $run -Confirm:$false }
+        $result.State | Should -BeExactly 'Success'
+        $script:streamed.Case | Should -BeExactly 'Container step: Tests' -Because 'a status that cannot be read, or holds nothing, changes no field'
+        $script:streamed.Counters | Should -BeNullOrEmpty
+        $exported = @($script:statuses)[11]
+        $exported.Case, $exported.Passed, $exported.Expected | Should -Be @('Container step: Export report', $null, $null)
     }
 
     It 'forwards an image, a pull, a partial selection and skips the build on request' {
@@ -502,7 +584,7 @@ Describe 'Invoke-QuietContainerScriptsTests' {
     It 'reports failed tests as Failed and a missing guest report as a crash' {
         $workspace = [IO.Path]::Combine($TestDrive, 'workspace')
         $null = New-QuietTestFile -Path ([IO.Path]::Combine($workspace, 'global.json')) -Text '{"sdk":{"version":"11.0.100"}}'
-        foreach ($case in @(@{ Report = '{"State":"Failed","Passed":1,"Failed":2}'; State = 'Failed'; Error = $null }, @{ Report = $null; State = 'Crash'; Error = 'ContainerScriptsTestsReportMissing' })) {
+        foreach ($case in @(@{ Report = '{"State":"Failed","Passed":1,"Failed":2}'; State = 'Failed'; Error = $null; Counts = @(1, 2) }, @{ Report = $null; State = 'Crash'; Error = 'ContainerScriptsTestsReportMissing'; Counts = @(2, 0) })) {
             $run = [IO.Path]::Combine($TestDrive, 'run-' + [guid]::NewGuid().ToString('N'))
             $doubles = New-EngineDouble
             $script:report = $case.Report
@@ -512,6 +594,10 @@ Describe 'Invoke-QuietContainerScriptsTests' {
             $result.State | Should -BeExactly $case.State
             $result.Error | Should -Be $case.Error
             $result.Cleanup | Should -BeExactly 'RemovedOwnedContainer'
+            # The end keeps the guest's last counts when no report gives them.
+            $final = Get-Content -LiteralPath ([IO.Path]::Combine($run, 'status.json')) -Raw | ConvertFrom-Json
+            $final.State, $final.Error, $final.Case | Should -Be @($case.State, $case.Error, ('Container: ' + $case.State))
+            $final.Passed, $final.Failed | Should -Be $case.Counts
         }
     }
 

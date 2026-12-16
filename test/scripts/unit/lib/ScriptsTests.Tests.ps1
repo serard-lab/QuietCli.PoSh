@@ -642,8 +642,12 @@ Describe 'Scripts test status transitions' {
         $status.Case|Should -BeExactly 'Running 2 test file(s)'
         $status.Passed|Should -Be 0
         $status.Failed|Should -Be 0
+        $status.Expected|Should -BeNullOrEmpty
+        $status.ExpectedPartial|Should -BeExactly $false -Because 'no total is announced yet, so none is partial'
         $status.Error|Should -BeNullOrEmpty
         $status.FinishedUtc|Should -BeNullOrEmpty
+        @($status.Counters.Keys)|Should -BeExactly @('Passed','Failed','Skipped','Inconclusive','Items') -Because 'the monitor shows these columns'
+        @($status.Counters.Values)|Should -Be @(0,0,0,0,'-')
     }
     It 'accepts the terminal report state <State> and keeps the other fields' -ForEach @(@{State='Success'},@{State='Failed'},@{State='Crash'},@{State='Timeout'},@{State='Cancelled'}) {
         $status=New-QuietScriptsTestStatus -WorkspaceRoot 'W' -Plan $plan -ProcessId 7
@@ -654,6 +658,16 @@ Describe 'Scripts test status transitions' {
         $terminal.Passed|Should -Be 3
         foreach($field in @('Project','Task','Workspace','ProjectDirectory','Platform','StartedUtc','ProcessId')){$terminal[$field]|Should -Be $status[$field] -Because $field}
         $terminal.Error|Should -BeNullOrEmpty
+        @($terminal.Counters.Values)|Should -Be @(3,0,1,0,'-') -Because 'the columns end with the report counts'
+        $status.Counters.Passed|Should -Be 0 -Because 'the running status keeps its own columns'
+    }
+    It 'adds no columns to a status that has none' {
+        $status=New-QuietScriptsTestStatus -WorkspaceRoot 'W' -Plan $plan -ProcessId 7
+        $status.Remove('Counters')
+        $terminal=Update-QuietScriptsTestStatus -Status $status -Report ([ordered]@{State='Success';Passed=1;Failed=0;Skipped=0;Partial=$false;Incomplete=$false})
+        $terminal.Contains('Counters')|Should -BeFalse
+        $crash=Update-QuietScriptsTestStatus -Status $status -ErrorMessage 'boom'
+        $crash.Contains('Counters')|Should -BeFalse
     }
     It 'summarises partial=<Partial> incomplete=<Incomplete> as <Case>' -ForEach @(
         @{Partial=$false;Incomplete=$false;Case='3 passed, 1 failed, 2 skipped'}
@@ -679,6 +693,7 @@ Describe 'Scripts test status transitions' {
         $crash=Update-QuietScriptsTestStatus -Status (New-QuietScriptsTestStatus -WorkspaceRoot $TestDrive -Plan $plan -ProcessId 1) -ErrorMessage 'boom'
         $crash.State|Should -BeExactly 'Crash'
         $crash.Failed|Should -Be 1
+        $crash.Counters.Failed|Should -Be 1 -Because 'the columns count the crash too'
         $crash.Error|Should -BeExactly 'boom'
         $crash.Case|Should -BeExactly 'Worker failed before a complete report'
         $crash.ProcessId|Should -Be 1

@@ -143,6 +143,47 @@ function Get-QuietScriptMutationFocus {
     $focus
 }
 
+function Select-QuietScriptMutationFocusChecks {
+    <#
+    .SYNOPSIS
+    Decides, for each function of a focus map, whether proving its Focus then Rest split is worth one more full run.
+    .DESCRIPTION
+    Without the split, a mutant killed by its function's own tests first runs every test the baseline ran before them.
+    The offset is the time of those tests: the summed durations of the baseline tests before the first one whose
+    top-level block matches a Focus pattern (with -like, as Pester matches it). The expected gain is the offset times
+    the function's mutants that will run. A check costs about one full run, so it is kept only when the gain exceeds
+    the suite's seconds. A function whose blocks the baseline never ran gets no offset and no check.
+    Returns one {Function, Mutants, OffsetSeconds, GainSeconds, Check} per entry of the map, in its order; the seconds
+    are rounded to 0.1.
+    .PARAMETER Focus
+    Result of Get-QuietScriptMutationFocus.
+    .PARAMETER Tests
+    The baseline's tests in the order they ran, each {Blocks, Milliseconds} with its enclosing block names outermost first.
+    .PARAMETER Mutants
+    Number of mutants that will run, by function name; a missing function has none.
+    .PARAMETER SuiteSeconds
+    Duration of a full run of the target's tests.
+    #>
+    param([Parameter(Mandatory)][Collections.IDictionary]$Focus,[Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Tests,[Parameter(Mandatory)][hashtable]$Mutants,[Parameter(Mandatory)][double]$SuiteSeconds)
+    foreach($function in @($Focus.Keys)){
+        $patterns=[string[]]@($Focus[$function].Focus)
+        $offset=0.0;$found=$false
+        foreach($test in $Tests){
+            $top=[string]@($test.Blocks)[0]
+            if(@($patterns|Where-Object {$top -like $_}).Count){$found=$true;break}
+            $offset+=[double]$test.Milliseconds/1000
+        }
+        $count=[int]$Mutants[$function]
+        $gain=if($found){$offset*$count}else{0.0}
+        [pscustomobject][ordered]@{
+            Function=$function;Mutants=$count
+            OffsetSeconds=$(if($found){[Math]::Round($offset,1)})
+            GainSeconds=[Math]::Round($gain,1)
+            Check=$gain -gt $SuiteSeconds
+        }
+    }
+}
+
 function Measure-QuietScriptMutationScore {
     <#
     .SYNOPSIS
@@ -415,4 +456,4 @@ function Assert-QuietScriptMutationShards {
     [pscustomobject][ordered]@{SchemaVersion=1;Passed=$true;Targets=@($rows)}
 }
 
-Export-ModuleMember -Function Get-QuietScriptMutants,New-QuietScriptMutantSource,Get-QuietScriptMutantStatus,Get-QuietScriptMutantTimeout,Get-QuietScriptMutationFocus,Measure-QuietScriptMutationScore,Read-QuietScriptMutationTargets,Select-QuietScriptMutationEquivalents,New-QuietScriptMutationReport,ConvertTo-QuietScriptMutationMarkdown,Assert-QuietScriptMutationShards
+Export-ModuleMember -Function Get-QuietScriptMutants,New-QuietScriptMutantSource,Get-QuietScriptMutantStatus,Get-QuietScriptMutantTimeout,Get-QuietScriptMutationFocus,Select-QuietScriptMutationFocusChecks,Measure-QuietScriptMutationScore,Read-QuietScriptMutationTargets,Select-QuietScriptMutationEquivalents,New-QuietScriptMutationReport,ConvertTo-QuietScriptMutationMarkdown,Assert-QuietScriptMutationShards

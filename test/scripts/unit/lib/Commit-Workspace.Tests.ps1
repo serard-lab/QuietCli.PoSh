@@ -38,6 +38,17 @@ Describe 'Remove-QuietCommitSnapshot' {
         [IO.File]::Exists($script:held) | Should -BeTrue
     }
 
+    It 'retries an I/O failure only on Windows, where a scanner holds a file briefly (<Platform>)' -ForEach @(
+        @{ Platform = 'Linux'; Waits = 0; Attempts = 1 }
+        @{ Platform = 'Windows'; Waits = 9; Attempts = 10 }
+    ) {
+        Mock Wait-QuietCommitSnapshotRetry -ModuleName 'Commit-Workspace' { $script:waits++ }
+        Mock Remove-Item -ModuleName 'Commit-Workspace' { throw [IO.IOException]::new('held') }
+        { Invoke-QuietTestAsPlatform -Module $commitModule -Platform $Platform -ScriptBlock { & $commitModule { param($p) Remove-QuietCommitSnapshot -Path $p } $script:snapshot } } | Should -Throw 'held'
+        $script:waits | Should -Be $Waits
+        Should -Invoke Remove-Item -ModuleName 'Commit-Workspace' -Times $Attempts -Exactly
+    }
+
     It 'raises a failure that is not an I/O or access failure without waiting' {
         Mock Wait-QuietCommitSnapshotRetry -ModuleName 'Commit-Workspace' { $script:waits++ }
         Mock Remove-Item -ModuleName 'Commit-Workspace' { throw [InvalidOperationException]::new('unexpected') }

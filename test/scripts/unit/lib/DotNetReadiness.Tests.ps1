@@ -498,6 +498,11 @@ Describe 'DotNet readiness HTTP transport' {
         $sent.Timeout|Should -Be 7
     }
 
+    It 'reads evidence with GET by default' {
+        Mock Send-DotNetReadinessRequest -ModuleName DotNetReadiness {$Method}
+        & $script:readiness {Invoke-DotNetReadinessHttp -Uri 'https://mcr.microsoft.com/v2/'}|Should -BeExactly 'GET'
+    }
+
     It 'returns the status, body and registry digest of a GET' {
         $responder=Start-QuietTestHttpResponder -StatusCode 200 -Body ([Text.Encoding]::UTF8.GetBytes('{"schemaVersion":2}')) -Headers @{'Docker-Content-Digest'=('sha256:'+('f'*64))}
         try{$response=& $script:readiness {param($value) Send-DotNetReadinessRequest -Uri $value -Method GET -TimeoutSeconds 20} ($responder.Uri+'manifest')}
@@ -505,6 +510,19 @@ Describe 'DotNet readiness HTTP transport' {
         $response.StatusCode|Should -Be 200
         $response.Body|Should -BeExactly '{"schemaVersion":2}'
         $response.Digest|Should -BeExactly ('sha256:'+('f'*64))
+        $head=$null
+        $null=$responder.Received.TryDequeue([ref]$head)
+        ($head -split "`n")[0]|Should -BeExactly 'GET /manifest HTTP/1.1'
+        ($head -split "`n")|Should -Contain 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/json' -Because 'a registry answers a manifest list only to a client that accepts one'
+    }
+
+    It 'reports the connection failure itself when no answer arrives' {
+        $responder=Start-QuietTestHttpResponder
+        Stop-QuietTestHttpResponder $responder
+        $failure=$null
+        try{$null=& $script:readiness {param($value) Send-DotNetReadinessRequest -Uri $value -Method GET -TimeoutSeconds 20} ($responder.Uri+'manifest')}catch{$failure=$_}
+        $failure|Should -Not -BeNullOrEmpty
+        $failure.Exception.ToString()|Should -Match 'HttpRequestException' -Because 'the cleanup of a request that never got a response must not replace its error'
     }
 
     It 'reads neither body nor digest from a HEAD without one' {

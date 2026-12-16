@@ -805,32 +805,54 @@ Describe 'Add-QuietScriptsTestLiveLine' {
         $state.Expected | Should -Be 1234
     }
 
-    It 'names each result after its blocks, without the durations, and counts it' {
+    It 'names each result after its blocks, with its own duration, and counts it' {
         $lines = @(
             "Running tests from 'C:\t\A.Tests.ps1'", 'Describing Alpha', '  [+] first 190ms', '  Context Inner', '    [-] second 1.65s (1.6s|50ms)', '    [!] third is skipped, because no host 2ms'
-            '    [?] fourth is inconclusive 1ms', '  [+] fifth 1m 3s', '      Expected 1, but got 2.', "Running tests from 'C:\t\B.Tests.ps1'", 'Describing Beta', '  [+] sixth 2s'
+            '    [?] fourth is inconclusive 1ms', '  [+] fifth 1m 3s', '      Expected 1, but got 2.', "Running tests from 'C:\t\B.Tests.ps1'", 'Describing Beta', '  [+] sixth 2s', '  [+] seventh 0,5s', '  [+] eighth'
         )
         $events = @(foreach ($line in $lines) { Add-QuietScriptsTestLiveLine -State $state -Line $line })
-        $events | Should -Be @("[$($symbols.Passed)][G2][Alpha > first]", "[$($symbols.Failed)][G2][Alpha > Inner > second]", "[$($symbols.Skipped)][G2][Alpha > Inner > third]", "[$($symbols.Inconclusive)][G2][Alpha > Inner > fourth]", "[$($symbols.Passed)][G2][Alpha > fifth]", "[$($symbols.Passed)][G2][Beta > sixth]")
-        $state.Passed, $state.Failed, $state.Skipped, $state.Inconclusive | Should -Be @(3, 1, 1, 1)
+        $events | Should -BeExactly @("[$($symbols.Passed)][G2][Alpha > first] 190ms", "[$($symbols.Failed)][G2][Alpha > Inner > second] 2s", "[$($symbols.Skipped)][G2][Alpha > Inner > third] 2ms", "[$($symbols.Inconclusive)][G2][Alpha > Inner > fourth] 1ms", "[$($symbols.Passed)][G2][Alpha > fifth] 1m3s", "[$($symbols.Passed)][G2][Beta > sixth] 2s", "[$($symbols.Passed)][G2][Beta > seventh] 500ms", "[$($symbols.Passed)][G2][Beta > eighth]")
+        $state.Passed, $state.Failed, $state.Skipped, $state.Inconclusive | Should -Be @(5, 1, 1, 1)
     }
 
     It 'replaces a block by the next one at its depth' {
         $null = Add-QuietScriptsTestLiveLine -State $state -Line 'Describing One'
         $null = Add-QuietScriptsTestLiveLine -State $state -Line '  Context Deep'
         $null = Add-QuietScriptsTestLiveLine -State $state -Line 'Describing Two'
-        Add-QuietScriptsTestLiveLine -State $state -Line '  [+] it 3ms' | Should -BeExactly "[$($symbols.Passed)][G2][Two > it]"
+        Add-QuietScriptsTestLiveLine -State $state -Line '  [+] it 3ms' | Should -BeExactly "[$($symbols.Passed)][G2][Two > it] 3ms"
+    }
+
+    It 'follows the indentation of Pester 6, one space a level, into and out of nested contexts' {
+        $lines = @(
+            'Describing Alpha', '  [+] first 1ms', ' Context Inner', '   [+] second 2ms', '  [+] third 3ms'
+            'Describing Beta', ' Context Deep', '  Context Deeper', '    [+] fourth 4ms', ' Context Next', '   [-] fifth 5ms'
+        )
+        $events = @(foreach ($line in $lines) { Add-QuietScriptsTestLiveLine -State $state -Line $line })
+        $events | Should -BeExactly @("[$($symbols.Passed)][G2][Alpha > first] 1ms", "[$($symbols.Passed)][G2][Alpha > Inner > second] 2ms", "[$($symbols.Passed)][G2][Alpha > third] 3ms", "[$($symbols.Passed)][G2][Beta > Deep > Deeper > fourth] 4ms", "[$($symbols.Failed)][G2][Beta > Next > fifth] 5ms")
+        $state.Passed, $state.Failed | Should -Be @(4, 1)
+        @($state.Blocks) | Should -BeExactly @('Beta', 'Next')
+        @($state.Indents) | Should -Be @(0, 1)
+        @($state.Tests | ForEach-Object { $_.Blocks -join '/' }) | Should -BeExactly @('Alpha', 'Alpha/Inner', 'Alpha', 'Beta/Deep/Deeper', 'Beta/Next') -Because 'each test keeps its blocks, outermost first, in the order it ran'
+        @($state.Tests.Milliseconds) | Should -Be @(1, 2, 3, 4, 5)
+    }
+
+    It 'records a test without a duration as zero milliseconds' {
+        $null = Add-QuietScriptsTestLiveLine -State $state -Line 'Describing Alpha'
+        $null = Add-QuietScriptsTestLiveLine -State $state -Line '  [+] first 1.5s'
+        $null = Add-QuietScriptsTestLiveLine -State $state -Line '  [+] second'
+        @($state.Tests.Milliseconds) | Should -Be @(1500, 0)
     }
 
     It 'labels and counts each result a QuietCli launcher relayed, with its blocks kept as they came' {
         $lines = @(
             "[$($symbols.Passed)][Alpha > first]", "[$($symbols.Failed)][Alpha > Inner > second]", "[$($symbols.Skipped)][Alpha > third]"
-            "[$($symbols.Inconclusive)][Alpha > fourth]", "[$($symbols.Passed)][Beta > fifth]"
+            "[$($symbols.Inconclusive)][Alpha > fourth]", "[$($symbols.Passed)][Beta > fifth] 1m3s"
         )
         $events = @(foreach ($line in $lines) { Add-QuietScriptsTestLiveLine -State $state -Line $line })
-        $events | Should -Be @("[$($symbols.Passed)][G2][Alpha > first]", "[$($symbols.Failed)][G2][Alpha > Inner > second]", "[$($symbols.Skipped)][G2][Alpha > third]", "[$($symbols.Inconclusive)][G2][Alpha > fourth]", "[$($symbols.Passed)][G2][Beta > fifth]")
+        $events | Should -Be @("[$($symbols.Passed)][G2][Alpha > first]", "[$($symbols.Failed)][G2][Alpha > Inner > second]", "[$($symbols.Skipped)][G2][Alpha > third]", "[$($symbols.Inconclusive)][G2][Alpha > fourth]", "[$($symbols.Passed)][G2][Beta > fifth] 1m3s")
         $state.Passed, $state.Failed, $state.Skipped, $state.Inconclusive | Should -Be @(2, 1, 1, 1)
         $state.Blocks.Count | Should -Be 0 -Because 'a relayed line carries its own blocks'
+        $state.Tests.Count | Should -Be 0 -Because 'only the worker''s own output gives the blocks and times of its tests'
     }
 
     It 'prints nothing for <Case>' -ForEach @(
@@ -866,7 +888,7 @@ Describe 'New-QuietScriptsTestRelayState' {
     It 'relays each result with its blocks and no label, and counts it' {
         $lines = @('Describing Alpha', '  [+] first 190ms', '  Context Inner', '    [-] second 1.65s (1.6s|50ms)', '    [!] third is skipped, because no host 2ms', '    [?] fourth is inconclusive 1ms')
         $events = @(foreach ($line in $lines) { Add-QuietScriptsTestLiveLine -State $relay -Line $line })
-        $events | Should -Be @("[$($symbols.Passed)][Alpha > first]", "[$($symbols.Failed)][Alpha > Inner > second]", "[$($symbols.Skipped)][Alpha > Inner > third]", "[$($symbols.Inconclusive)][Alpha > Inner > fourth]")
+        $events | Should -BeExactly @("[$($symbols.Passed)][Alpha > first] 190ms", "[$($symbols.Failed)][Alpha > Inner > second] 2s", "[$($symbols.Skipped)][Alpha > Inner > third] 2ms", "[$($symbols.Inconclusive)][Alpha > Inner > fourth] 1ms")
         $relay.Passed, $relay.Failed, $relay.Skipped, $relay.Inconclusive | Should -Be @(1, 1, 1, 1)
     }
 
@@ -897,20 +919,26 @@ Describe 'Read-QuietScriptsTestLiveShard' {
 
     It 'returns the events of complete lines only, once each, and keeps a partial line and a split character' {
         & $append ([Text.Encoding]::UTF8.GetBytes("Describing Café`r`n  [+] one 1ms`n  [+] tw"))
-        @(Read-QuietScriptsTestLiveShard -State $state) | Should -Be @("[$($symbols.Passed)][G1][Café > one]")
+        @(Read-QuietScriptsTestLiveShard -State $state) | Should -BeExactly @("[$($symbols.Passed)][G1][Café > one] 1ms")
         $euro = [Text.Encoding]::UTF8.GetBytes('€')
         & $append ([Text.Encoding]::UTF8.GetBytes('o ') + $euro[0])
         @(Read-QuietScriptsTestLiveShard -State $state).Count | Should -Be 0
         & $append ($euro[1..2] + [Text.Encoding]::UTF8.GetBytes(" 2ms`n"))
-        @(Read-QuietScriptsTestLiveShard -State $state) | Should -Be @("[$($symbols.Passed)][G1][Café > two €]")
+        @(Read-QuietScriptsTestLiveShard -State $state) | Should -BeExactly @("[$($symbols.Passed)][G1][Café > two €] 2ms")
         $state.Passed | Should -Be 2
     }
 
     It 'closes the log after each read, so that the writer could take it exclusively' {
         & $append ([Text.Encoding]::UTF8.GetBytes("Describing Closed`n  [+] one 1ms`n"))
-        @(Read-QuietScriptsTestLiveShard -State $state).Count | Should -Be 1
-        $exclusive = [IO.File]::Open($log, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
-        $exclusive.Dispose()
+        # No garbage collection between the read and the exclusive open: a finalizer could otherwise close a stream
+        # the read left open, and hide it.
+        [GC]::TryStartNoGCRegion(64MB) | Should -BeTrue
+        try {
+            $count = @(Read-QuietScriptsTestLiveShard -State $state).Count
+            $exclusive = [IO.File]::Open($log, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+            $exclusive.Dispose()
+        } finally { if ([Runtime.GCSettings]::LatencyMode -eq [Runtime.GCLatencyMode]::NoGCRegion) { [GC]::EndNoGCRegion() } }
+        $count | Should -Be 1
     }
 
     It 'reads a log longer than one buffer' {
@@ -918,7 +946,7 @@ Describe 'Read-QuietScriptsTestLiveShard' {
         & $append ([Text.Encoding]::UTF8.GetBytes($text))
         $events = @(Read-QuietScriptsTestLiveShard -State $state)
         $events.Count | Should -Be 3000
-        $events[-1] | Should -BeExactly "[$($symbols.Passed)][G1][Many > test number 3000]"
+        $events[-1] | Should -BeExactly "[$($symbols.Passed)][G1][Many > test number 3000] 1ms"
         $state.Position | Should -Be ([IO.FileInfo]::new($log).Length)
     }
 }

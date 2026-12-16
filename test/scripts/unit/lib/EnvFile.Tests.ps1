@@ -22,6 +22,13 @@ Describe 'Read-QuietEnvText' {
         [string]::Equals($text, "A=1`nB=2`nC=3`n", [StringComparison]::Ordinal) | Should -BeTrue
     }
 
+    It 'releases the file once read' {
+        $path = & $script:newFile "A=1`n"
+        $null = & $envModule { param($p) Read-QuietEnvText $p } $path
+        # An exclusive open fails while a reader still holds the file (a share mode on Windows, a file lock elsewhere).
+        [IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None).Dispose()
+    }
+
     It 'keeps the BOM and original line endings with -Raw' {
         $path = & $script:newFile ("`u{FEFF}A=1`r`n")
         $raw = & $envModule { param($p) Read-QuietEnvText $p -Raw } $path
@@ -130,6 +137,14 @@ Describe 'Set-QuietEnvValue' {
             [IO.File]::GetUnixFileMode($path) | Should -Be ([IO.UnixFileMode]::UserRead -bor [IO.UnixFileMode]::UserWrite)
         }
         @([IO.Directory]::GetFiles($TestDrive, ([IO.Path]::GetFileName($path) + '.*.tmp'))).Count | Should -Be 0
+    }
+
+    It 'leaves the file mode to the platform on Windows' -Skip:$IsWindows {
+        $path = [IO.Path]::Combine($TestDrive,'windows-'+[guid]::NewGuid().ToString('N')+'.env')
+        $null = Invoke-QuietTestAsPlatform -Module $envModule -Platform Windows -ScriptBlock {
+            & $envModule { param($p) Set-QuietEnvValue -Path $p -Key 'KEY' -Value 'v' -Confirm:$false } $path
+        }
+        [IO.File]::GetUnixFileMode($path) | Should -Not -Be ([IO.UnixFileMode]::UserRead -bor [IO.UnixFileMode]::UserWrite) -Because 'only a Unix host restricts the file to its owner'
     }
 
     It 'waits 50 ms between publication attempts' {
@@ -354,6 +369,18 @@ Describe 'dotenv edits at their boundaries' {
         [IO.File]::ReadAllText($path) | Should -BeExactly "KEY=`"new`"`nOTHER=1`n"
         $script:waits | Should -Be $(if ($IsWindows) { 2 } else { 0 })
         @([IO.Directory]::GetFiles([IO.Path]::GetDirectoryName($path),[IO.Path]::GetFileName($path)+'.*.tmp')) | Should -HaveCount 0
+    }
+
+    It 'raises a held destination at once off Windows' -Skip:(!$IsWindows) {
+        $path = & $script:newFile "KEY=`"old`"`n"
+        $temporary = [IO.Path]::Combine([IO.Path]::GetDirectoryName($path),'publish-'+[guid]::NewGuid().ToString('N')+'.tmp')
+        [IO.File]::WriteAllText($temporary,"KEY=`"new`"`n")
+        $script:waits = 0
+        Mock Wait-QuietEnvPublishRetry -ModuleName $envModule.Name { $script:waits++ }
+        $hold = [IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+        try { { Invoke-QuietTestAsPlatform -Module $envModule -Platform Linux -ScriptBlock { & $envModule { param($t,$p) Publish-QuietEnvFile -Temporary $t -Path $p } $temporary $path } } | Should -Throw }
+        finally { $hold.Dispose(); [IO.File]::Delete($temporary) }
+        $script:waits | Should -Be 0
     }
 
     It 'gives up after nine waits on a destination that stays held, keeping its content and no temporary file' -Skip:(!$IsWindows) {

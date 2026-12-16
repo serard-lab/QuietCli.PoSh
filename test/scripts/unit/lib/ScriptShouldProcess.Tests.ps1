@@ -136,6 +136,7 @@ Export-ModuleMember -Function Get-Fixture -Alias Ensure-Fixture
         @{ Case = 'the preference after the import'; Body = "{1}`n`$ErrorActionPreference='Stop'`n{2}" }
         @{ Case = 'the preference set twice'; Body = "`$ErrorActionPreference='Stop'`n`$ErrorActionPreference='Stop'`n{0}" }
         @{ Case = 'the preference with a trailing command'; Body = "`$ErrorActionPreference='Stop'; Write-Output x`n{0}" }
+        @{ Case = 'the preference before three statements'; Body = "`$ErrorActionPreference='Stop'`n{0}`nWrite-Output x" }
     ) {
         $scripts=[IO.Path]::Combine($TestDrive,'thin-stop-invalid',[guid]::NewGuid().ToString('N'),'scripts')
         $null=New-Item -ItemType Directory -Path ([IO.Path]::Combine($scripts,'lib')) -Force

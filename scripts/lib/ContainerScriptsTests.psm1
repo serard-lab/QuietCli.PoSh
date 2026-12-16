@@ -1,5 +1,6 @@
 #requires -Version 7.6
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'Common.psm1')) -DisableNameChecking -ErrorAction Stop
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'ScriptsWorker.psm1')) -DisableNameChecking -ErrorAction Stop
 
 function Get-QuietContainerScriptsTestsImage {
     <#
@@ -77,11 +78,14 @@ function Invoke-QuietContainerScriptsTestsProcess {
     Deadline of the command.
     .PARAMETER Stream
     Writes each output line to the host as it arrives, for the guest steps' own progress reports.
+    .PARAMETER OnLine
+    Called with each output line as it arrives, after the host write.
     #>
-    param([Parameter(Mandatory)][string]$FilePath,[Parameter(Mandatory)][string[]]$Arguments,[Parameter(Mandatory)][string]$WorkingDirectory,[ValidateRange(1,7200)][int]$TimeoutSeconds=120,[switch]$Stream)
-    $buffer=@{Lines=[Collections.Generic.Queue[string]]::new();Stream=[bool]$Stream}
+    param([Parameter(Mandatory)][string]$FilePath,[Parameter(Mandatory)][string[]]$Arguments,[Parameter(Mandatory)][string]$WorkingDirectory,[ValidateRange(1,7200)][int]$TimeoutSeconds=120,[switch]$Stream,[scriptblock]$OnLine)
+    $buffer=@{Lines=[Collections.Generic.Queue[string]]::new();Stream=[bool]$Stream;OnLine=$OnLine}
     $result=Invoke-CiProcess -FilePath $FilePath -ArgumentList $Arguments -WorkingDirectory $WorkingDirectory -TimeoutSeconds $TimeoutSeconds -State $buffer -OnOutput {param($processEvent,$data)
         if($data.Stream){Write-Host $processEvent.Text}
+        if($data.OnLine){$null=& $data.OnLine $processEvent.Text}
         if($data.Lines.Count -ge 40){$null=$data.Lines.Dequeue()}
         $data.Lines.Enqueue($processEvent.Text)}
     [pscustomobject]@{Command=(@($FilePath)+$Arguments)-join ' ';Outcome=$result.Outcome;ExitCode=$result.ExitCode;ElapsedMs=$result.ElapsedMs;Lines=$buffer.Lines.ToArray()}
@@ -191,6 +195,10 @@ function Invoke-QuietContainerScriptsTests {
     per step: prepare, Initialize-TestTools -Offline, Build-Workspace -Suite Git, Invoke-ScriptsTests -Headless.
     The guest has network access for the NuGet restore of the build. The guest run directory is copied back and the
     container is removed in every case. Success requires the guest report to say Success.
+    The run directory holds a status.json that Watch-Tests.ps1 reads: Case names the running step, then, while the
+    tests run, the guest status (Passed, Failed, Expected, ExpectedPartial, Case, Counters) read again at most every two seconds
+    as lines arrive; it ends in the run's state before summary.json is saved. Each line the build and test steps
+    stream is appended to worker.stdout.log, without the guest relay's prefix and heartbeat.
     .PARAMETER WorkspaceRoot
     Source checkout.
     .PARAMETER RunDirectory
@@ -213,9 +221,11 @@ function Invoke-QuietContainerScriptsTests {
     Skips the resource restore and Build-Workspace; tests that drive the built engine then fail.
     .PARAMETER TimeoutSeconds
     Deadline of the guest test worker; the test step gets ten more minutes.
+    .PARAMETER Monitor
+    Opens the visible Watch-Tests.ps1 monitor on the run directory once its status exists.
     #>
     [CmdletBinding(SupportsShouldProcess)]
-    param([Parameter(Mandatory)][string]$WorkspaceRoot,[string]$RunDirectory,[string]$Image,[AllowEmptyString()][ValidateSet('','podman','docker')][string]$ContainerRuntime,[switch]$Pull,[ValidateSet('Unit','Integration','All')][string]$Kind='All',[AllowEmptyCollection()][string[]]$Path=@(),[ValidateRange(0,2147483647)][int]$Seed=0,[switch]$Coverage,[switch]$SkipBuild,[ValidateRange(1,6600)][int]$TimeoutSeconds=3600)
+    param([Parameter(Mandatory)][string]$WorkspaceRoot,[string]$RunDirectory,[string]$Image,[AllowEmptyString()][ValidateSet('','podman','docker')][string]$ContainerRuntime,[switch]$Pull,[ValidateSet('Unit','Integration','All')][string]$Kind='All',[AllowEmptyCollection()][string[]]$Path=@(),[ValidateRange(0,2147483647)][int]$Seed=0,[switch]$Coverage,[switch]$SkipBuild,[ValidateRange(1,6600)][int]$TimeoutSeconds=3600,[switch]$Monitor)
     $WorkspaceRoot=[IO.Path]::GetFullPath($WorkspaceRoot,$PWD.Path)
     if(!$Image){$Image=Get-QuietContainerScriptsTestsImage -WorkspaceRoot $WorkspaceRoot}
     $guestRun='/workspace/artifacts/container-scripts-tests'
@@ -230,9 +240,42 @@ function Invoke-QuietContainerScriptsTests {
     $owner=[guid]::NewGuid().ToString('N');$name='quietcli-scripts-'+$owner.Substring(0,12)
     $steps=[Collections.Generic.List[object]]::new()
     $summary=[ordered]@{State=$null;Error=$null;Engine=$engine;Container=$name;Image=$null;Source=$null;Kind=$Kind;Path=$Path;Partial=($Path.Count -gt 0);Coverage=[bool]$Coverage;Report=$null;Steps=$steps;Cleanup='NotCreated';StartedUtc=[DateTimeOffset]::UtcNow.ToString('o');FinishedUtc=$null;RunDirectory=$RunDirectory}
-    $step={param([string]$Name,[string[]]$Arguments,[int]$Timeout,[switch]$Stream)
+    # The monitor's status: the container's steps, then the guest's counts; the streamed lines go to its log.
+    $statusPath=[IO.Path]::Combine($RunDirectory,'status.json');$logPath=[IO.Path]::Combine($RunDirectory,'worker.stdout.log')
+    $status=[ordered]@{
+        Project='FrenchExDev2.QuietCli.Scripts.Tests';Task=('Tests scripts ('+$Kind+') in a container');Workspace=$WorkspaceRoot;ProjectDirectory=$guestRun
+        Platform=('linux container ('+$engine+')');StartedUtc=$summary.StartedUtc;ProcessId=$PID;ContainerId=$name
+        Passed=$null;Failed=$null;Expected=$null;ExpectedPartial=$true;State='Running';Case='Container step: Image';Error=$null;FinishedUtc=$null;Counters=$null
+    }
+    Write-WorkspaceJson $statusPath $status
+    if($Monitor){$null=Start-QuietScriptsMonitor -RunDirectory $RunDirectory}
+    # The guest supervisor relays each worker line as '[report] <line>' and beats 'Progress: Follow active report | …'
+    # while it waits: the monitor gets the worker's lines alone.
+    $append={param([string]$Text)
+        if($Text -cmatch '\AProgress: Follow active report \|'){return}
+        [IO.File]::AppendAllText($logPath,($Text -creplace '\A\[report\] ','')+"`n")
+    }
+    # While the tests run, each line also reads the guest status again, at most every two seconds. The callback runs
+    # under the step, whose $Name parameter hides the container name: it names the container through the summary.
+    $clock=@{Read=$null}
+    $follow={param([string]$Text)
+        & $append $Text
+        if($null -ne $clock.Read -and $clock.Read.Elapsed.TotalSeconds -lt 2){return}
+        $clock.Read=[Diagnostics.Stopwatch]::StartNew()
+        $read=Invoke-QuietContainerScriptsTestsProcess -FilePath $engine -Arguments @('exec',$summary.Container,'sh','-c',("tr -d '\n' < "+$guestRun+'/status.json')) -WorkingDirectory $WorkspaceRoot -TimeoutSeconds 30
+        if($read.Outcome -ne 'Success'){return}
+        # The status is printed on one line, the last one: a warning of the engine may come before it. A status the
+        # guest is rewriting reads as damaged JSON, an empty one as nothing: the next line reads it again.
+        $text=[string]@($read.Lines)[-1]
+        if(!($text|Test-Json -ErrorAction Ignore)){return}
+        $guestStatus=$text|ConvertFrom-Json
+        foreach($field in 'Passed','Failed','Expected','ExpectedPartial','Case','Counters'){$status[$field]=$guestStatus.$field}
+        Write-WorkspaceJson $statusPath $status
+    }
+    $step={param([string]$Name,[string[]]$Arguments,[int]$Timeout,[switch]$Stream,[scriptblock]$OnLine)
         Write-Host ('Container step: '+$Name)
-        $record=Invoke-QuietContainerScriptsTestsProcess -FilePath $engine -Arguments $Arguments -WorkingDirectory $WorkspaceRoot -TimeoutSeconds $Timeout -Stream:$Stream
+        $status.Case='Container step: '+$Name;Write-WorkspaceJson $statusPath $status
+        $record=Invoke-QuietContainerScriptsTestsProcess -FilePath $engine -Arguments $Arguments -WorkingDirectory $WorkspaceRoot -TimeoutSeconds $Timeout -Stream:$Stream -OnLine $OnLine
         $steps.Add([pscustomobject]@{Name=$Name;Outcome=$record.Outcome;ExitCode=$record.ExitCode;ElapsedMs=$record.ElapsedMs;Lines=$record.Lines})
         $record}
     $created=$false
@@ -242,14 +285,14 @@ function Invoke-QuietContainerScriptsTests {
         $summary.Source=New-QuietContainerScriptsTestsStage -WorkspaceRoot $WorkspaceRoot -Destination $stage -Confirm:$false
         if((& $step 'Create' @('create','--pull=never','--name',$name,'--label',('org.frenchexdev.quietcli2.owner='+$owner),'--init','--entrypoint','sleep',$summary.Image.Id,'infinity') 60).Outcome -ne 'Success'){throw 'ContainerScriptsTestsCreateFailed'}
         $created=$true
-        if((& $step 'Copy source' @('cp',($stage.Replace('\','/')+'/.'),($name+':/workspace')) 600).Outcome -ne 'Success'){throw 'ContainerScriptsTestsCopyFailed'}
+        if((& $step 'Copy source' @('cp',($stage.Replace([string][IO.Path]::DirectorySeparatorChar,'/')+'/.'),($name+':/workspace')) 600).Outcome -ne 'Success'){throw 'ContainerScriptsTestsCopyFailed'}
         if((& $step 'Start' @('start',$name) 60).Outcome -ne 'Success'){throw 'ContainerScriptsTestsStartFailed'}
         if((& $step 'Prepare' @('exec',$name,'sh','-c',(Get-QuietContainerScriptsTestsPrepareCommand)) 300).Outcome -ne 'Success'){throw 'ContainerScriptsTestsPrepareFailed'}
         if((& $step 'Test tools' @('exec','--user','runner','--env','HOME=/home/runner','-w','/workspace',$name,'pwsh','-NoProfile','-File','scripts/Initialize-TestTools.ps1','-Offline') 300).Outcome -ne 'Success'){throw 'ContainerScriptsTestsToolsFailed'}
         # As the hosted job, restore Core's pinned resources (native SQLite, tokenizers), which Git does not track, before the build.
         if(!$SkipBuild -and (& $step 'Resources' @('exec','--user','runner','--env','HOME=/home/runner','-w','/workspace',$name,'pwsh','-NoProfile','-File','scripts/Initialize-Workspace.ps1','-Restore') 900).Outcome -ne 'Success'){throw 'ContainerScriptsTestsResourcesFailed'}
-        if(!$SkipBuild -and (& $step 'Build' @('exec','--user','runner','--env','HOME=/home/runner','-w','/workspace',$name,'pwsh','-NoProfile','-File','scripts/Build-Workspace.ps1','-Suite','Git') 1800 -Stream).Outcome -ne 'Success'){throw 'ContainerScriptsTestsBuildFailed'}
-        $null=& $step 'Tests' (@('exec','--user','runner','--env','HOME=/home/runner','-w','/workspace',$name,'pwsh')+$testArguments) ($TimeoutSeconds+600) -Stream
+        if(!$SkipBuild -and (& $step 'Build' @('exec','--user','runner','--env','HOME=/home/runner','-w','/workspace',$name,'pwsh','-NoProfile','-File','scripts/Build-Workspace.ps1','-Suite','Git') 1800 -Stream -OnLine $append).Outcome -ne 'Success'){throw 'ContainerScriptsTestsBuildFailed'}
+        $null=& $step 'Tests' (@('exec','--user','runner','--env','HOME=/home/runner','-w','/workspace',$name,'pwsh')+$testArguments) ($TimeoutSeconds+600) -Stream -OnLine $follow
         # The run directory's tmp holds runtime pipes that an engine copy cannot create on the host: export regular files only.
         if((& $step 'Export report' @('exec',$name,'sh','-c',('set -eu; mkdir -p '+$guestExport+'; cd '+$guestRun+'; find . -path ./tmp -prune -o -type f -print | tar -cf - -T - | tar -C '+$guestExport+' -xf -')) 120).Outcome -ne 'Success'){throw 'ContainerScriptsTestsReportCopyFailed'}
         if((& $step 'Copy report' @('cp',($name+':'+$guestExport),([IO.Path]::Combine($RunDirectory,'guest'))) 600).Outcome -ne 'Success'){throw 'ContainerScriptsTestsReportCopyFailed'}
@@ -267,6 +310,14 @@ function Invoke-QuietContainerScriptsTests {
         $stagePath=[IO.Path]::Combine($RunDirectory,'stage')
         if(Test-Path -LiteralPath $stagePath){Remove-Item -LiteralPath $stagePath -Recurse -Force}
         $summary.FinishedUtc=[DateTimeOffset]::UtcNow.ToString('o')
+        # The terminal status comes before the summary: the monitor stops once both say the run ended.
+        $status.State=$summary.State;$status.Error=$summary.Error;$status.FinishedUtc=$summary.FinishedUtc;$status.Case='Container: '+$summary.State
+        if($null -ne $summary.Report -and $null -ne $summary.Report.Passed){
+            $status.Passed=$summary.Report.Passed;$status.Failed=$summary.Report.Failed
+            # The guest's columns, when it sent some, end with its report's counts.
+            if($null -ne $status.Counters){$status.Counters.Passed=$summary.Report.Passed;$status.Counters.Failed=$summary.Report.Failed;$status.Counters.Skipped=$summary.Report.Skipped}
+        }
+        Write-WorkspaceJson $statusPath $status
         Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'summary.json')) $summary
     }
     [pscustomobject]$summary

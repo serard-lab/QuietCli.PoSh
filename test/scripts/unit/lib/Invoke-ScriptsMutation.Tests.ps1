@@ -852,17 +852,28 @@ Describe 'Invoke-QuietScriptsMutationWorker in process' {
                 $script:submitted.Add($Name) }
             'Receive-QuietScriptsMutationJob' = { param($Slot)
                 # The first poll of every job finds it still running.
-                if (!$Slot.Waited) { $Slot.Waited = $true; return }
+                # It also records the monitor's Case at that first poll.
+                # A live job (a focus check) prints one test while it runs and one more before its result.
+                $log = [IO.Path]::Combine($Slot.Directory, 'worker.stdout.log')
+                if (!$Slot.Waited) {
+                    $Slot.Waited = $true; $script:pollCases.Add((Get-Content -LiteralPath ([IO.Path]::Combine($script:currentRun, 'status.json')) -Raw | ConvertFrom-Json).Case)
+                    if ($Slot.Job.Live) { [IO.File]::AppendAllText($log, "Describing Sign`n  [+] $($Slot.Job.Name) one 3ms (1ms|2ms)`n") }
+                    return
+                }
+                if ($Slot.Job.Live) { [IO.File]::AppendAllText($log, "  [-] $($Slot.Job.Name) two 4ms (1ms|3ms)`n") }
                 $Slot.Waited = $false
                 $job = $Slot.Job; $Slot.Job = $null; $Slot.Jobs++
                 & $script:policy $job }
             'Wait-QuietScriptsMutationJob' = { param($Slot, $PollMilliseconds, $OnPoll)
                 # The slot prints the detailed output of the job to its log, in two writes around a poll.
                 $log = [IO.Path]::Combine($Slot.Directory, 'worker.stdout.log')
-                [IO.File]::AppendAllText($log, "Describing Sign`n  [+] $($Slot.Job.Name) one 3ms (1ms|2ms)`n")
-                if ($OnPoll) { $null = & $OnPoll }
-                [IO.File]::AppendAllText($log, "  [-] $($Slot.Job.Name) two 4ms (1ms|3ms)`n")
-                if ($OnPoll) { $null = & $OnPoll }
+                # An unrelated block of 2 s runs first, then the block of Get-Sign: its mutants gain 2 s each from the split.
+                [IO.File]::AppendAllText($log, "Describing Unrelated`n  [+] $($Slot.Job.Name) one 2s (1s|1s)`n")
+                # The monitor's Case after each poll, as the run's status.json holds it.
+                $readCase = { $script:liveCases.Add((Get-Content -LiteralPath ([IO.Path]::Combine($script:currentRun, 'status.json')) -Raw | ConvertFrom-Json).Case) }
+                if ($OnPoll) { $null = & $OnPoll; & $readCase }
+                [IO.File]::AppendAllText($log, "Describing Get-Sign`n  [-] $($Slot.Job.Name) two 4ms (1ms|3ms)`n" + $script:moreBaseline)
+                if ($OnPoll) { $null = & $OnPoll; & $readCase }
                 $job = $Slot.Job; $Slot.Job = $null; $Slot.Jobs++
                 # A worker can exit right after saving its result: the next job then needs a fresh slot.
                 if ($script:dieAfter -ceq $job.Name) { $Slot.Alive = $false }
@@ -882,7 +893,7 @@ Describe 'Invoke-QuietScriptsMutationWorker in process' {
             [void][IO.Directory]::CreateDirectory($Run)
             $requestPath = [IO.Path]::Combine($Run, 'request.json')
             [IO.File]::WriteAllText($requestPath, ($request | ConvertTo-Json -Depth 8))
-            $script:mutantCalls = 0; $script:submitted = [Collections.Generic.List[string]]::new(); $script:hostLines = [Collections.Generic.List[string]]::new(); $script:liveJobs = [Collections.Generic.List[string]]::new()
+            $script:mutantCalls = 0; $script:submitted = [Collections.Generic.List[string]]::new(); $script:hostLines = [Collections.Generic.List[string]]::new(); $script:liveJobs = [Collections.Generic.List[string]]::new(); $script:liveCases = [Collections.Generic.List[string]]::new(); $script:pollCases = [Collections.Generic.List[string]]::new(); $script:currentRun = $Run
             $doubles = $script:slotDoubles.Clone(); foreach ($key in $Extra.Keys) { $doubles[$key] = $Extra[$key] }
             Use-QuietTestFunctionDouble -Module $script:mutationModule -Doubles $doubles -Action { Invoke-QuietScriptsMutationWorker -RequestPath $requestPath }
             [pscustomobject]@{
@@ -896,6 +907,7 @@ Describe 'Invoke-QuietScriptsMutationWorker in process' {
 
     BeforeEach {
         $script:savedTemporary = @{ TEMP = $env:TEMP; TMP = $env:TMP; TMPDIR = $env:TMPDIR; Rendering = $PSStyle.OutputRendering }
+        $script:moreBaseline = ''
         $script:baselineOutcome = @{}; $script:reuseOutcome = @{}; $script:focusOutcome = @{}; $script:mutantPlan = @{}; $script:mutantDefault = @{ State = 'Failed'; Passed = 0; Failed = 1 }
         $script:startFails = @(); $script:stopFails = $false; $script:holdSlots = $false; $script:held = $null; $script:brokenId = ''; $script:dieAfter = ''
         $script:fixture = New-MutationFixture
@@ -931,16 +943,22 @@ Describe 'Invoke-QuietScriptsMutationWorker in process' {
         $mutated = @($script:hostLines | Where-Object { $_ -cmatch '\A\[[^\]]+\]\[Sign \d' })
         $mutated.Count | Should -BeGreaterThan 0
         $marks = '[' + [char]0x2713 + [char]0x2717 + [char]0x221E + ']'
-        $mutated | ForEach-Object { $_ | Should -Match ('\A\[' + $marks + '\]\[Sign \d+/\d+\]\[\w+ L\d+\]\z') -Because 'a mutant line has the shape of a test result line: mark, label, subject' }
+        $mutated | ForEach-Object { $_ | Should -Match ('\A\[' + $marks + '\]\[Sign \d+/\d+\]\[\w+ L\d+\] (\d+ms|\d+s|\d+m(\d+s)?|\d+h(\d+m)?)\z') -Because 'a mutant line has the shape of a test result line, mark, label and subject, then the time the mutant took' }
+        @($mutated | Where-Object { $_.StartsWith('[' + [char]0x2713 + ']') } | Where-Object { !$_.EndsWith('] 1s') }) | Should -BeNullOrEmpty -Because 'a killed mutant shows the second its job took'
         foreach ($mark in [char]0x2713, [char]0x2717, [char]0x221E) { @($mutated | Where-Object { $_.Contains([string]$mark) }).Count | Should -BeGreaterThan 0 -Because 'the plan kills, lets survive and times out mutants' }
         $statuses = @($first.Mutants | ForEach-Object Status)
         foreach ($expected in 'Equivalent', 'CompileError', 'Survived', 'Timeout', 'Killed') { $statuses | Should -Contain $expected }
         $script:submitted | Should -Contain 'baseline-reuse'
-        @($script:liveJobs) | Should -Be @('baseline', 'baseline-reuse') -Because 'only the baselines print their tests'
+        @($script:liveJobs) | Should -Be @('baseline', 'baseline-reuse', 'Get-Sign') -Because 'the baselines and the focus checks print their tests; the mutants stay silent'
         # Each baseline relays its own lines once, from where the previous job left the slot's log.
-        @($script:hostLines | Where-Object { $_ -match '^\[.\]\[Sign baseline\]' }) | Should -Be @(('[' + [char]0x2713 + '][Sign baseline][Sign > baseline one]'), ('[' + [char]0x2717 + '][Sign baseline][Sign > baseline two]'))
-        @($script:hostLines | Where-Object { $_ -match '^\[.\]\[Sign baseline-reuse\]' }) | Should -Be @(('[' + [char]0x2713 + '][Sign baseline-reuse][Sign > baseline-reuse one]'), ('[' + [char]0x2717 + '][Sign baseline-reuse][Sign > baseline-reuse two]'))
+        @($script:hostLines | Where-Object { $_ -match '^\[.\]\[Sign baseline\]' }) | Should -BeExactly @(('[' + [char]0x2713 + '][Sign baseline][Unrelated > baseline one] 2s'), ('[' + [char]0x2717 + '][Sign baseline][Get-Sign > baseline two] 4ms'))
+        @($script:hostLines | Where-Object { $_ -match '^\[.\]\[Sign baseline-reuse\]' }) | Should -BeExactly @(('[' + [char]0x2713 + '][Sign baseline-reuse][Unrelated > baseline-reuse one] 2s'), ('[' + [char]0x2717 + '][Sign baseline-reuse][Get-Sign > baseline-reuse two] 4ms'))
+        $case = 'Baseline Sign (' + @($first.Mutants).Count + ' mutants, 0 cached) | '
+        @($script:liveCases) | Should -BeExactly @(($case + 'baseline: 1 ' + [char]0x2713 + ', 0 ' + [char]0x2717), ($case + 'baseline: 1 ' + [char]0x2713 + ', 1 ' + [char]0x2717), ($case + 'baseline-reuse: 1 ' + [char]0x2713 + ', 0 ' + [char]0x2717), ($case + 'baseline-reuse: 1 ' + [char]0x2713 + ', 1 ' + [char]0x2717)) -Because 'the monitor counts each baseline''s tests as they end'
         @($script:hostLines | Where-Object { $_ -cmatch '\A\[.\]\[Sign baseline' }).Count | Should -Be 4 -Because 'no other line relays a baseline test'
+        @($script:hostLines | Where-Object { $_ -clike '*focus*' -and $_ -cnotlike 'Progress:*' }) | Should -BeExactly @(('[' + [char]0x2713 + '][Sign focus Get-Sign][Sign > Get-Sign one] 3ms'), ('[' + [char]0x2717 + '][Sign focus Get-Sign][Sign > Get-Sign two] 4ms'), ('[' + [char]0x2713 + '][Sign focus 1/1][Get-Sign] 1s')) -Because 'a focus check prints its tests as they end, then its outcome and the time it took'
+        $counts = { param($Passed, $Failed) ' | {0} {1}, {2} {3}' -f $Passed, [char]0x2713, $Failed, [char]0x2717 }
+        @($script:pollCases)[0..1] | Should -BeExactly @(('Focus Sign | 0/1 checked, 1 running' + (& $counts 0 0)), ('Focus Sign | 1/1 checked, 0 running' + (& $counts 1 1))) -Because 'the monitor follows the checks and their tests, then shows them done until a mutant ends'
         @($script:hostLines | Where-Object { $_ -like 'Cache: pruned * unused documents, kept * keys' }).Count | Should -Be 1
         @($script:hostLines | Where-Object { $_ -like 'Progress: Replay Sign*' }).Count | Should -Be 1
         [IO.Directory]::GetFiles([IO.Path]::Combine($script:fixture.Root, 'run-1', 'logs')).Count | Should -BeGreaterThan 0
@@ -981,16 +999,36 @@ Describe 'Invoke-QuietScriptsMutationWorker in process' {
         $null = New-QuietTestFile -Path ([IO.Path]::Combine($script:fixture.Tests, 'unit', 'Parity.Tests.ps1')) -Text "Describe 'Get-Parity' { It 'is even' { 1 | Should -Be 1 } }`n"
         $script:focusOutcome = @{ State = 'Crash'; Passed = 0; Error = 'worker exited' }
         $script:dieAfter = 'baseline'
+        $script:moreBaseline = "Describing Get-Parity`n  [+] parity 1ms`n"
         $result = Invoke-WorkerFixture $script:fixture ([IO.Path]::Combine($script:fixture.Root, 'run')) -NoInputCache -Functions @('Get-Sign', 'Get-Parity') -Files @('unit/Sign.Tests.ps1', 'unit/Parity.Tests.ps1', 'unit/Other.Tests.ps1') -Throttle 1 -Recycle 2
         $script:hostLines | Should -Contain 'Cache: skipping saved outcomes and baselines; writing fresh results.'
+        @($script:hostLines | Where-Object { $_ -like 'Progress: Focus skipped*' }) | Should -BeNullOrEmpty -Because 'both functions reach their own tests after a 2 s block, more than the 1 s suite'
         @($script:hostLines | Where-Object { $_ -like 'Progress: Focus dropped Sign | Get-Sign*' }).Count | Should -Be 1
+        $failed = '\A\[' + [char]0x2717 + '\]\[Sign focus (?<done>[12])/2\]\[Get-(Sign|Parity)\] 1s\z'
+        @($script:hostLines | Where-Object { $_ -cmatch $failed } | ForEach-Object { ([regex]::Match($_, $failed)).Groups['done'].Value }) | Should -BeExactly @('1', '2') -Because 'a check that does not pass every baseline test is marked failed'
+        $counts = ' | {0} {1}, {2} {3}'
+        @($script:pollCases)[0..1] | Should -BeExactly @(('Focus Sign | 0/2 checked, 1 running' + ($counts -f 0, [char]0x2713, 0, [char]0x2717)), ('Focus Sign | 1/2 checked, 1 running' + ($counts -f 1, [char]0x2713, 1, [char]0x2717))) -Because 'the counts add up the tests of every check so far'
         $result.Status.State | Should -BeExactly 'Success'
+    }
+
+    It 'skips the focus check of a function whose split would gain less than one full run, and runs its mutants unsplit' {
+        # A 100 s suite: Get-Sign's mutants reach their tests after 2 s each, far less than the run a check costs.
+        $script:baselineOutcome = @{ Seconds = 100 }; $script:reuseOutcome = @{ Seconds = 100 }
+        $script:mutantDefault = @{ State = 'Failed'; Passed = 0; Failed = 1 }
+        $run = Invoke-WorkerFixture $script:fixture ([IO.Path]::Combine($script:fixture.Root, 'run-skip')) -NoCache
+        $count = @($run.Mutants | Where-Object { $_.Status -cnotin @('Equivalent', 'CompileError') }).Count
+        $count | Should -BeGreaterThan 0
+        @($script:hostLines | Where-Object { $_ -like 'Progress: Focus skipped*' }) | Should -BeExactly @("Progress: Focus skipped Sign | Get-Sign mutants=$count offset=2s gain=$(2 * $count)s suite=100s")
+        @($script:liveJobs) | Should -Be @('baseline', 'baseline-reuse') -Because 'no focus check runs'
+        @($script:hostLines | Where-Object { $_ -like 'Progress: Baseline Sign passed*' }) | Should -BeLike '* focused=0/1'
+        $run.Status.State | Should -BeExactly 'Success'
     }
 
     It 'stops with a partial report when <Case>' -ForEach @(
         @{ Case = 'the baseline fails a test'; Baseline = @{ State = 'Failed'; Passed = 3; Failed = 1; Failures = @(@{ Name = 'classifies'; File = 'unit/Sign.Tests.ps1'; Message = 'expected positive'; StackTrace = 'at line 1' }) }; Reuse = @{}; Plan = @{}; Expected = 'ScriptMutationBaselineFailed: Sign state=Failed*classifies (unit/Sign.Tests.ps1): expected positive*at line 1*' }
         @{ Case = 'the baseline crashes'; Baseline = @{ State = 'Crash'; Passed = 0; Error = 'worker exited' }; Reuse = @{}; Plan = @{}; Expected = 'ScriptMutationBaselineFailed: Sign state=Crash passed=0 failed=0; worker exited*' }
         @{ Case = 'the second baseline differs'; Baseline = @{}; Reuse = @{ Passed = 3 }; Plan = @{}; Expected = 'ScriptMutationSlotStateLeak: Sign first=4 second=3*' }
+        @{ Case = 'the second baseline fails a test'; Baseline = @{}; Reuse = @{ State = 'Failed'; Passed = 3; Failed = 1; Failures = @(@{ Name = 'remembers'; File = 'unit/Sign.Tests.ps1'; Message = 'state kept'; StackTrace = 'at line 2' }) }; Plan = @{}; Expected = 'ScriptMutationSlotStateLeak: Sign first=4 second=3 state=Failed; remembers (unit/Sign.Tests.ps1): state kept*at line 2*' }
         @{ Case = 'a replayed job is corrupted again'; Baseline = @{}; Reuse = @{}; Plan = @{}; Default = @{ State = 'Corrupted'; Error = 'damaged' }; Expected = 'ScriptMutationSlotCorrupted: Sign *' }
     ) {
         $script:baselineOutcome = $Baseline; $script:reuseOutcome = $Reuse; $script:mutantPlan = $Plan

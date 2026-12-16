@@ -77,6 +77,12 @@ Describe 'Read-QuietContainerConfigurationFile' {
         { Read-Fixture $Text } | Should -Throw -ExpectedMessage $Message
     }
 
+    It 'accepts a file of exactly 64 KiB' {
+        $text = "schema: 1`n# " + ('x' * 65523) + "`n"
+        $text.Length | Should -Be 65536
+        (Read-Fixture $text).Count | Should -Be 0
+    }
+
     It 'rejects a file over 64 KiB' {
         { Read-Fixture ("schema: 1`n# " + ('x' * 65536) + "`n") } | Should -Throw -ExpectedMessage 'ContainerConfigurationFileInvalid: *'
     }
@@ -117,8 +123,12 @@ Describe 'Get-QuietContainerConfiguration' {
         $configuration.Sources | Should -Be @('.container.local.yaml')
     }
 
-    It 'reads the checkout files by default' {
-        $configuration = Get-QuietContainerConfiguration -WorkspaceRoot $workspace
+    It 'reads the checkout files by default, wherever the process runs' {
+        # A relative file name would resolve against the process directory: run from elsewhere.
+        $saved = [Environment]::CurrentDirectory
+        [Environment]::CurrentDirectory = New-ConfigurationDirectory
+        try { $configuration = Get-QuietContainerConfiguration -WorkspaceRoot $workspace }
+        finally { [Environment]::CurrentDirectory = $saved }
         $configuration.Sources | Should -Contain '.container.yaml'
     }
 

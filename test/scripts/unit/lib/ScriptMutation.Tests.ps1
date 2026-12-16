@@ -250,6 +250,54 @@ Describe 'Get-AB' { It x { } }
     }
 }
 
+Describe 'Select-QuietScriptMutationFocusChecks' {
+    BeforeAll {
+        $script:test = { param([string[]]$Blocks, [double]$Milliseconds) [pscustomobject]@{ Blocks = $Blocks; Milliseconds = $Milliseconds } }
+        # Get-A [x] has a name that is a wildcard once unescaped; Get-B's block runs last; Get-C's never ran.
+        $script:focus = [ordered]@{
+            'Get-A' = [pscustomobject]@{ Focus = @([WildcardPattern]::Escape('Get-A [x]')); Rest = @('Other') }
+            'Get-B' = [pscustomobject]@{ Focus = @('Get-B'); Rest = @('Other') }
+            'Get-C' = [pscustomobject]@{ Focus = @('Get-C'); Rest = @('Other') }
+        }
+        $script:tests = @(
+            (& $script:test @('Other', 'nested') 1500)
+            (& $script:test @('get-a [X]') 500)
+            (& $script:test @('Get-A [x]', 'Get-B') 750)
+            (& $script:test @('Other') 1250)
+            (& $script:test @('Get-B') 9000)
+            (& $script:test @() 100)
+        )
+    }
+
+    It 'weighs each function by the time of the tests before its own, times its mutants, in the order of the map' {
+        $rows = @(Select-QuietScriptMutationFocusChecks -Focus $script:focus -Tests $script:tests -Mutants @{ 'Get-A' = 3; 'Get-B' = 2; 'Get-C' = 9 } -SuiteSeconds 6)
+        @($rows.Function) | Should -BeExactly @('Get-A', 'Get-B', 'Get-C')
+        @($rows.Mutants) | Should -Be @(3, 2, 9)
+        $rows[0].OffsetSeconds | Should -Be 1.5 -Because 'the top-level block matches whatever its case, and the nested block is not the top one'
+        $rows[0].GainSeconds | Should -Be 4.5
+        $rows[1].OffsetSeconds | Should -Be 4 -Because 'Get-B counts every test before its first top-level block, and none after'
+        $rows[1].GainSeconds | Should -Be 8
+        @($rows.Check) | Should -Be @($false, $true, $false) -Because 'a check runs only when it gains more than the suite'
+        $rows[2].OffsetSeconds | Should -BeNullOrEmpty -Because 'the baseline never ran a block of Get-C'
+        $rows[2].GainSeconds | Should -Be 0
+    }
+
+    It 'runs no check for a gain equal to the suite, nor for a function without mutants' {
+        $rows = @(Select-QuietScriptMutationFocusChecks -Focus $script:focus -Tests $script:tests -Mutants @{ 'Get-B' = 2 } -SuiteSeconds 8)
+        $rows[1].Check | Should -BeFalse
+        $rows[0].Mutants | Should -Be 0
+        $rows[0].GainSeconds | Should -Be 0
+        $rows[0].Check | Should -BeFalse
+    }
+
+    It 'returns nothing for an empty map, and no offset without tests' {
+        @(Select-QuietScriptMutationFocusChecks -Focus ([ordered]@{}) -Tests $script:tests -Mutants @{} -SuiteSeconds 1) | Should -BeNullOrEmpty
+        $row = Select-QuietScriptMutationFocusChecks -Focus ([ordered]@{ 'Get-B' = $script:focus['Get-B'] }) -Tests @() -Mutants @{ 'Get-B' = 5 } -SuiteSeconds 0
+        $row.OffsetSeconds | Should -BeNullOrEmpty
+        $row.Check | Should -BeFalse
+    }
+}
+
 Describe 'Measure-QuietScriptMutationScore' {
     It 'counts every status, ignores compile errors in the score and passes exactly at the break' {
         $null=Invoke-QuietProperty -Name 'score model' -Seed $seed -Count 300 -Generator {param($random)

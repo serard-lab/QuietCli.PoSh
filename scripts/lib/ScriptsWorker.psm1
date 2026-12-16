@@ -81,6 +81,17 @@ function New-QuietScriptsMonitorStartOptions {
     @{FilePath=(Get-QuietScriptsRunnerPath);WindowStyle='Normal';ArgumentList=@('-NoProfile','-File',(ConvertTo-CiArgument $monitorPath),'-RunDirectory',(ConvertTo-CiArgument $RunDirectory));RedirectStandardError=[IO.Path]::Combine($RunDirectory,'monitor.stderr.log');PassThru=$true}
 }
 
+function Start-QuietScriptsMonitor {
+    <#
+    .SYNOPSIS
+    Opens the visible read-only Watch-Tests.ps1 monitor of a run directory and returns its process.
+    .PARAMETER RunDirectory
+    Run directory the monitor follows: its status.json, summary.json and worker logs.
+    #>
+    param([Parameter(Mandatory)][string]$RunDirectory)
+    Start-QuietScriptsProcess -Options (New-QuietScriptsMonitorStartOptions -RunDirectory $RunDirectory)
+}
+
 function Start-QuietScriptsWorkerProcess {
     <#
     .SYNOPSIS
@@ -125,7 +136,7 @@ function Invoke-QuietScriptsSupervisedWorker {
     #>
     param([Parameter(Mandatory)][string]$ModulePath,[Parameter(Mandatory)][ValidatePattern('^[A-Za-z][A-Za-z0-9-]*$')][string]$WorkerFunction,[Parameter(Mandatory)][string]$RequestPath,[Parameter(Mandatory)][string]$RunDirectory,[Parameter(Mandatory)][string]$WorkspaceRoot,[switch]$Headless,[Parameter(Mandatory)][int]$TimeoutSeconds)
     $worker=Start-QuietScriptsWorkerProcess -ModulePath $ModulePath -WorkerFunction $WorkerFunction -RequestPath $RequestPath -StandardOutput ([IO.Path]::Combine($RunDirectory,'worker.stdout.log')) -StandardError ([IO.Path]::Combine($RunDirectory,'worker.stderr.log'))
-    $monitor=if(!$Headless){Start-QuietScriptsProcess -Options (New-QuietScriptsMonitorStartOptions -RunDirectory $RunDirectory)}
+    $monitor=if(!$Headless){Start-QuietScriptsMonitor -RunDirectory $RunDirectory}
     Wait-WorkspaceWorker -Worker $worker -RunDirectory $RunDirectory -WorkspaceRoot $WorkspaceRoot -Runner (Get-QuietScriptsRunnerPath) -Monitor $monitor -TimeoutSeconds $TimeoutSeconds
 }
 
@@ -144,4 +155,4 @@ function Remove-QuietScriptsTemporaryDirectory {
     [IO.Directory]::Delete($Path,$true)
 }
 
-Export-ModuleMember -Function Get-QuietScriptsWorkerCommand,Start-QuietScriptsWorkerProcess,Invoke-QuietScriptsSupervisedWorker,Remove-QuietScriptsTemporaryDirectory
+Export-ModuleMember -Function Get-QuietScriptsWorkerCommand,Start-QuietScriptsMonitor,Start-QuietScriptsWorkerProcess,Invoke-QuietScriptsSupervisedWorker,Remove-QuietScriptsTemporaryDirectory

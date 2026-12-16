@@ -702,7 +702,7 @@ Describe 'Scripts test workers in process' {
                     $running = @(for ($index = 0; $index -lt $Items.Count; $index++) {
                         $directory = [IO.Path]::Combine($root, [string]$index)
                         # The first item announces its tests and reports them; the second announces later and dies.
-                        $log = if ($index -eq 0) { "Tests expected: 2`nDescribing Live`n  [+] one 5ms`n  [-] two 3ms (2ms|1ms)`n" } else { "Pester v6.3.0`n" }
+                        $log = if ($index -eq 0) { "Tests expected: 2`nDescribing Live`n  [+] one 5ms`n  [-] two 3ms (2ms|1ms)`n  [?] three 1ms`n" } else { "Pester v6.3.0`n" }
                         $null = New-QuietTestFile -Path ([IO.Path]::Combine($directory, 'output.log')) -Text $log
                         [pscustomobject]@{ Item = $Items[$index]; Index = $index; Directory = $directory }
                     })
@@ -757,13 +757,15 @@ Describe 'Scripts test workers in process' {
         It 'prints each test of a running item as it ends and keeps the counts and the expected total current' {
             $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsParallelTestWorker' @{} $parallel
             @($run.Lines | Where-Object { $_ -like '*test(s) expected' }).Count | Should -Be 0 -Because 'an item counts silently; only a discovered run total is printed'
-            $key = @($run.Lines | Where-Object { $_.EndsWith('][Live > one]') })
+            $key = @($run.Lines | Where-Object { $_.EndsWith('][Live > one] 5ms') })
             $key.Count | Should -Be 1
             $label = $key[0].Substring(4, $key[0].IndexOf(']', 4) - 4)
             $label | Should -Not -Match ' \d+/\d+$' -Because 'a whole file is named by its key alone'
-            $run.Lines | Should -Contain "[$($symbols.Passed)][$label][Live > one]"
-            $run.Lines | Should -Contain "[$($symbols.Failed)][$label][Live > two]"
+            $run.Lines | Should -Contain "[$($symbols.Passed)][$label][Live > one] 5ms"
+            $run.Lines | Should -Contain "[$($symbols.Failed)][$label][Live > two] 3ms"
             $liveFirst.Passed, $liveFirst.Failed, $liveFirst.Expected | Should -Be @(1, 1, 2)
+            @($liveFirst.Counters.PSObject.Properties.Name) | Should -BeExactly @('Passed', 'Failed', 'Skipped', 'Inconclusive', 'Items') -Because 'the monitor shows these columns'
+            @($liveFirst.Counters.PSObject.Properties.Value) | Should -Be @(1, 1, 0, 1, '0/2')
             $liveFirst.ExpectedPartial | Should -BeTrue -Because 'the second item has not started'
             $liveFirst.Case | Should -BeExactly '2/2+ test(s) run; 0/2 work item(s) finished'
             $liveStarted.ExpectedPartial | Should -BeTrue -Because 'the second item started without announcing its count'
@@ -772,6 +774,7 @@ Describe 'Scripts test workers in process' {
             $liveAll.Case | Should -BeExactly '2/2 test(s) run; 0/2 work item(s) finished'
             $liveFinished.Passed, $liveFinished.Failed | Should -Be @(2, 0) -Because 'a finished item counts its saved report instead of its live results'
             $liveFinished.Case | Should -BeExactly '2/2 test(s) run; 1/2 work item(s) finished'
+            @($liveFinished.Counters.PSObject.Properties.Value) | Should -Be @(2, 0, 0, 1, '1/2') -Because 'a finished item keeps its live inconclusive count'
             $run.Status.Expected | Should -Be 2
             $script:discoveryStart.WorkerFunction | Should -BeExactly 'Invoke-QuietScriptsTestCountWorker'
             $script:discoveryStart.ModulePath | Should -BeExactly $script:libraryPath
@@ -801,7 +804,7 @@ Describe 'Scripts test workers in process' {
             $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsParallelTestWorker' @{ CoverageTarget = 100 } $parallel
             $run.Lines | Should -Contain 'Parallel: 2 test file(s) as 2 coverage group(s) on 2 worker process(es), longest first'
             @($run.Lines | Where-Object { $_ -match ' and 0 more file\(s\): 2 \u2713, 0 \u2717, 0 \u221e ' }).Count | Should -Be 1
-            $run.Lines | Should -Contain "[$($symbols.Passed)][G1][Live > one]"
+            $run.Lines | Should -Contain "[$($symbols.Passed)][G1][Live > one] 5ms"
             $run.Lines[-1] | Should -BeExactly 'Coverage: fixture'
             $run.Durations | Should -BeNullOrEmpty
             $run.Status.State | Should -BeExactly 'Success'
@@ -813,7 +816,7 @@ Describe 'Scripts test workers in process' {
             $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsParallelTestWorker' @{} $parallel
             @($run.Lines | Where-Object { $_ -match ' part 1/2: 2 \u2713, 0 \u2717, 0 \u221e ' }).Count | Should -Be 1
             @($run.Lines | Where-Object { $_ -match ' part 2/2: worker exited' }).Count | Should -Be 1
-            @($run.Lines | Where-Object { $_ -match '^\[\u2713\]\[[^\]]+ 1/2\]\[Live > one\]$' }).Count | Should -Be 1
+            @($run.Lines | Where-Object { $_ -match '^\[\u2713\]\[[^\]]+ 1/2\]\[Live > one\] 5ms$' }).Count | Should -Be 1
         }
 
         It 'records a crash when the shard runner fails' {
@@ -968,8 +971,8 @@ Describe 'Invoke-QuietScriptsTestQuietLauncher' {
             @{ Stream = 'stdout'; Text = "Tests expected: 2`r`n" }, @{ Stream = 'stdout'; Text = 'Pester v6.0.0' }, @{ Stream = 'stdout'; Text = 'Describing Alpha' }
             @{ Stream = 'stdout'; Text = '  [+] first 3ms' }, @{ Stream = 'stderr'; Text = "child warning`n" }, @{ Stream = 'stdout'; Text = '  [-] second 4ms' }))
         $result = Invoke-Launcher 'relay'
-        $result.Out | Should -Be @('Tests expected: 2', "[$($symbols.Passed)][Alpha > first]", "[$($symbols.Failed)][Alpha > second]")
-        $result.OutText | Should -BeExactly ((@('Tests expected: 2', "[$($symbols.Passed)][Alpha > first]", "[$($symbols.Failed)][Alpha > second]") -join [Environment]::NewLine) + [Environment]::NewLine) -Because 'a child line that parses to nothing writes no blank line'
+        $result.Out | Should -BeExactly @('Tests expected: 2', "[$($symbols.Passed)][Alpha > first] 3ms", "[$($symbols.Failed)][Alpha > second] 4ms")
+        $result.OutText | Should -BeExactly ((@('Tests expected: 2', "[$($symbols.Passed)][Alpha > first] 3ms", "[$($symbols.Failed)][Alpha > second] 4ms") -join [Environment]::NewLine) + [Environment]::NewLine) -Because 'a child line that parses to nothing writes no blank line'
         $result.Error | Should -Be @('child warning')
         [IO.File]::Exists($result.Status) | Should -BeFalse -Because 'a successful launcher leaves the status to the child'
         $call = [AppDomain]::CurrentDomain.GetData('QuietLauncherCall')
@@ -1174,7 +1177,7 @@ Describe 'Invoke-QuietScriptsTestsInContainer' {
     It 'runs the selection in the container, then the tests it skipped on the Windows host' {
         $result = & $invokeContainer @{ Kind = 'Unit'; Path = @('unit\lib\', 'unit/W.Tests.ps1'); Seed = 0; Coverage = $true; Headless = $true; TimeoutSeconds = 7200; ThrottleLimit = 3; QuietCli = 'off'; NoDefenderExclusion = $true; Offline = $true }
         Should -Invoke Invoke-QuietContainerScriptsTests -ModuleName 'Invoke-ScriptsTests' -Times 1 -Exactly -ParameterFilter {
-            $Image -ceq 'sdk:alpine' -and $ContainerRuntime -ceq 'podman' -and !$Pull -and $Kind -ceq 'Unit' -and ($Path -join ',') -ceq 'unit/lib,unit/W.Tests.ps1' -and $Coverage -and $SkipBuild -and $TimeoutSeconds -eq 6600 -and
+            $Image -ceq 'sdk:alpine' -and $ContainerRuntime -ceq 'podman' -and !$Pull -and $Kind -ceq 'Unit' -and ($Path -join ',') -ceq 'unit/lib,unit/W.Tests.ps1' -and $Coverage -and $SkipBuild -and $TimeoutSeconds -eq 6600 -and !$Monitor -and
             $PesterBoundParameters.ContainsKey('Confirm') -and !$PesterBoundParameters['Confirm']
         }
         Should -Invoke Invoke-QuietScriptInvokeScriptsTests -ModuleName 'Invoke-ScriptsTests' -Times 1 -Exactly -ParameterFilter {
@@ -1203,7 +1206,7 @@ Describe 'Invoke-QuietScriptsTestsInContainer' {
     ) {
         if ($Header) { $null = New-QuietTestFile -Path ([IO.Path]::Combine($fixture.Tests, 'integration', 'B.Tests.ps1')) -Text "#ScriptsImpact: RequiresBuild`nDescribe 'b' { }`n" }
         $null = & $invokeContainer @{ Kind = 'All'; QuietCli = $QuietCli }
-        Should -Invoke Invoke-QuietContainerScriptsTests -ModuleName 'Invoke-ScriptsTests' -Times 1 -Exactly -ParameterFilter { !$SkipBuild }
+        Should -Invoke Invoke-QuietContainerScriptsTests -ModuleName 'Invoke-ScriptsTests' -Times 1 -Exactly -ParameterFilter { !$SkipBuild -and $Monitor } -Because 'a run that is not headless watches its container'
         Should -Invoke Write-Host -ModuleName 'Invoke-ScriptsTests' -Times 0 -Exactly -ParameterFilter { "$Object" -like 'Build: *' }
     }
 

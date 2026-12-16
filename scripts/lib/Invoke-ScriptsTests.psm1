@@ -245,7 +245,7 @@ function Invoke-QuietScriptsTestsInContainer {
     .PARAMETER Coverage
     Measures coverage in the container only.
     .PARAMETER Headless
-    No monitor for the host run.
+    No monitor for the container run or the host run.
     .PARAMETER RunDirectory
     New run directory; defaults under the container-scripts-tests report root.
     .PARAMETER TimeoutSeconds
@@ -264,7 +264,7 @@ function Invoke-QuietScriptsTestsInContainer {
     Write-Host ('Location: container ({0}, {1})' -f $Placement.Engine,$Placement.Image)
     $build=$QuietCli -ceq 'on' -or (Test-QuietScriptsTestsRequireBuild -TestsRoot $TestsRoot -Kind $Kind -Path $relative)
     if(!$build){Write-Host 'Build: skipped, no selected test requires the engine'}
-    $guest=Invoke-QuietContainerScriptsTests -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory -Image $Placement.Image -ContainerRuntime $Placement.Engine -Pull:$Placement.Pull -Kind $Kind -Path $relative -Seed $Seed -Coverage:$Coverage -SkipBuild:(!$build) -TimeoutSeconds ([Math]::Min($TimeoutSeconds,6600)) -Confirm:$false
+    $guest=Invoke-QuietContainerScriptsTests -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory -Image $Placement.Image -ContainerRuntime $Placement.Engine -Pull:$Placement.Pull -Kind $Kind -Path $relative -Seed $Seed -Coverage:$Coverage -SkipBuild:(!$build) -TimeoutSeconds ([Math]::Min($TimeoutSeconds,6600)) -Monitor:(!$Headless) -Confirm:$false
     $report=$guest.Report
     $counts=@{Passed=[int]$report.Passed;Failed=[int]$report.Failed}
     $state=[string]$guest.State
@@ -564,12 +564,16 @@ function Invoke-QuietScriptsParallelTestWorker {
                 Write-Host ('[info] Found {0} tests ({1:0.0} s)' -f $discovery.Count,$discovery.Clock.Elapsed.TotalSeconds)
             }
             $passed=$tally.Passed;$failed=$tally.Failed;$skipped=$tally.Skipped;$expected=0;$known=$live.Count -eq $items.Count
+            # A saved report has no inconclusive count: every item's live count stands for it, finished or not.
+            $inconclusive=0
             foreach($state in $live.Values){
+                $inconclusive+=$state.Inconclusive
                 if(!$state.Finished){$passed+=$state.Passed;$failed+=$state.Failed;$skipped+=$state.Skipped}
                 if($null -eq $state.Expected){$known=$false}else{$expected+=$state.Expected}
             }
             if($null -ne $discovery.Count){$expected=$discovery.Count;$known=$true}
             $status.Passed=$passed;$status.Failed=$failed;$status.Expected=$expected;$status.ExpectedPartial=!$known
+            $status.Counters=[ordered]@{Passed=$passed;Failed=$failed;Skipped=$skipped;Inconclusive=$inconclusive;Items=('{0}/{1}' -f $tally.Finished,$items.Count)}
             $status.Case=('{0}/{1}{2} test(s) run; {3}/{4} work item(s) finished' -f ($passed+$failed+$skipped),$expected,$(if(!$known){'+'}),$tally.Finished,$items.Count)
             Write-WorkspaceJson $statusPath $status
         }
@@ -614,7 +618,11 @@ function Invoke-QuietScriptsParallelTestWorker {
         $junit.Save([string]$request.Configuration.TestResult.OutputPath)
         # A file's recorded duration is the worker time of all its parts, so the next run plans from the whole file.
         # A coverage group times its files together: it records none.
-        if(!$measured){Write-WorkspaceJson ([IO.Path]::Combine($runDirectory,'durations.json')) ([ordered]@{Files=@(foreach($file in $files){[ordered]@{Path=(ConvertTo-QuietScriptsTestKey -Path $file -TestsRoot $plan.TestsRoot);Seconds=[Math]::Round(($byFile[$file]|Measure-Object Seconds -Sum).Sum,3)}})})}
+        if(!$measured){
+            $durations=[Collections.Generic.List[object]]::new()
+            foreach($file in $files){$durations.Add([ordered]@{Path=(ConvertTo-QuietScriptsTestKey -Path $file -TestsRoot $plan.TestsRoot);Seconds=[Math]::Round(($byFile[$file]|Measure-Object Seconds -Sum).Sum,3)})}
+            Write-WorkspaceJson ([IO.Path]::Combine($runDirectory,'durations.json')) ([ordered]@{Files=$durations.ToArray()})
+        }
         Write-QuietScriptsTestFailures -Report $report -RunDirectory $runDirectory
         # Last and on one line: the monitor forwards only the latest lines of a burst.
         if($measured){Write-Host (Format-QuietScriptsCoverageSummary -Coverage $report['Coverage'])}

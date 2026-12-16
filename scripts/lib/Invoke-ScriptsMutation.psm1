@@ -10,6 +10,7 @@ Import-Module ([IO.Path]::Combine($PSScriptRoot,'ScriptMutationCache.psm1')) -Di
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'Fix-WindowsDefender.psm1')) -DisableNameChecking -ErrorAction Stop
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'ScriptsTests.psm1')) -DisableNameChecking -ErrorAction Stop
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'ScriptsTestShards.psm1')) -DisableNameChecking -ErrorAction Stop
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'RunFormat.psm1')) -DisableNameChecking -ErrorAction Stop
 
 function Test-QuietScriptsMutationWindowsHost {
     <#
@@ -562,27 +563,59 @@ function Invoke-QuietScriptsMutationWorker {
         $live=New-QuietScriptsTestLiveShard -Path $log -Label ($current+' '+$Name)
         if([IO.File]::Exists($log)){$live.Position=[IO.FileInfo]::new($log).Length}
         Submit-QuietScriptsMutationJob -Slot $slots[$Index] -Name $Name -UnitTestFiles $Files -TimeoutSeconds $Timeout -Live
-        Wait-QuietScriptsMutationJob -Slot $slots[$Index] -OnPoll {foreach($line in @(Read-QuietScriptsTestLiveShard -State $live)){Write-Host $line}}
+        $outcome=Wait-QuietScriptsMutationJob -Slot $slots[$Index] -OnPoll {foreach($line in @(Read-QuietScriptsTestLiveShard -State $live)){
+            Write-Host $line
+            # The monitor's Case counts the baseline's tests as they end: 'Baseline <target> (…) | baseline: 152 ✓, 0 ✗'.
+            $status.Case=('{0} | {1}: {2} {3}, {4} {5}' -f $baselineCase,$Name,$live.Passed,[char]0x2713,$live.Failed,[char]0x2717)
+            Write-WorkspaceJson $statusPath $status
+        }}
+        # The tests in the order they ran, with their times: the focus checks are weighed on them.
+        $lastTests.Value=$live.Tests.ToArray()
+        $outcome
     }
+    $lastTests=@{Value=@()}
     # Runs unmutated jobs {Name, Phases} on every slot at once and returns their outcomes by name.
-    $runAll={param([object[]]$Jobs,[string[]]$Files,[int]$Timeout)
-        $pending=[Collections.Generic.Queue[object]]::new($Jobs);$running=@{};$outcomes=@{}
+    # A focus check passes with every baseline test (Expected) and no failure.
+    $passes={param($Outcome,[int]$Expected) $Outcome.State -ceq 'Success' -and $Outcome.Failed -eq 0 -and $Outcome.Passed -eq $Expected}
+    $runAll={param([object[]]$Jobs,[string[]]$Files,[int]$Timeout,[int]$Expected)
+        $pending=[Collections.Generic.Queue[object]]::new($Jobs);$running=@{};$outcomes=@{};$checked=0
+        # Each check prints its tests as they end, as a baseline does, labelled '<target> focus <function>'.
+        $lives=@{};$states=[Collections.Generic.List[hashtable]]::new()
+        # The monitor's Case follows the checks and the tests they ran:
+        # 'Focus <target> | <checked>/<checks> checked, <running> running | <passed> ✓, <failed> ✗'.
+        $show={
+            $passed=0;$failed=0;foreach($state in $states){$passed+=$state.Passed;$failed+=$state.Failed}
+            $status.Case=('Focus {0} | {1}/{2} checked, {3} running | {4} {5}, {6} {7}' -f $current,$checked,$Jobs.Count,$running.Count,$passed,[char]0x2713,$failed,[char]0x2717)
+            Write-WorkspaceJson $statusPath $status
+        }
+        $follow={param([int]$Index) $printed=$false;foreach($line in @(Read-QuietScriptsTestLiveShard -State $lives[$Index])){Write-Host $line;$printed=$true};$printed}
         while($pending.Count -or $running.Count){
             for($index=0;$index -lt $count -and $pending.Count;$index++){
                 if($running.ContainsKey($index)){continue}
                 if($null -eq $slots[$index] -or !$slots[$index].Alive -or $slots[$index].Jobs -ge [int]$request.RecycleAfter){& $retireSlot $index;& $startSlot $index}
                 $job=$pending.Dequeue()
-                Submit-QuietScriptsMutationJob -Slot $slots[$index] -Name $job.Name -UnitTestFiles $Files -Phases $job.Phases -TimeoutSeconds $Timeout
+                # The check's lines follow the slot's output log from where the previous job left it.
+                $log=[IO.Path]::Combine($slots[$index].Directory,'worker.stdout.log')
+                $lives[$index]=New-QuietScriptsTestLiveShard -Path $log -Label ($current+' focus '+$job.Name)
+                if([IO.File]::Exists($log)){$lives[$index].Position=[IO.FileInfo]::new($log).Length}
+                $states.Add($lives[$index])
+                Submit-QuietScriptsMutationJob -Slot $slots[$index] -Name $job.Name -UnitTestFiles $Files -Phases $job.Phases -TimeoutSeconds $Timeout -Live
                 $running[$index]=$job
+                & $show
             }
             foreach($index in @($running.Keys)){
                 $outcome=Receive-QuietScriptsMutationJob -Slot $slots[$index]
-                if($null -eq $outcome){continue}
+                $printed=& $follow $index
+                if($null -eq $outcome){if($printed){& $show};continue}
                 if($outcome.State -cin @('Crash','Corrupted')){$slots[$index].Alive=$false}
-                $outcomes[$running[$index].Name]=$outcome;$running.Remove($index)
+                $name=$running[$index].Name
+                $outcomes[$name]=$outcome;$running.Remove($index);$checked++
+                # One line per check, as a mutant: '[✓][<target> focus 2/5][<function>] 41s'.
+                Write-Host ('[{0}][{1} focus {2}/{3}][{4}] {5}' -f $(if(& $passes $outcome $Expected){[char]0x2713}else{[char]0x2717}),$current,$checked,$Jobs.Count,$name,(Format-RunDuration ([double]$outcome.Seconds*1000)))
             }
             if($running.Count){[void][Threading.Tasks.Task]::Delay(20).GetAwaiter().GetResult()}
         }
+        & $show
         $outcomes
     }
     try{
@@ -648,30 +681,42 @@ function Invoke-QuietScriptsMutationWorker {
                 $proven=@($known.Focus|Where-Object {$focus.Contains($_)})
                 Write-Host ("Progress: Baseline $($targetEntry.Name) reused | passed=$($known.Passed) seconds=$($known.Seconds) mutant timeout=${timeout}s focused=$($proven.Count)")
             }else{
-                $status.Case=('Baseline {0} ({1} mutants, {2} cached)' -f $targetEntry.Name,$mutants.Count,$reused);Write-WorkspaceJson $statusPath $status
+                $baselineCase=('Baseline {0} ({1} mutants, {2} cached)' -f $targetEntry.Name,$mutants.Count,$reused)
+                $status.Case=$baselineCase;Write-WorkspaceJson $statusPath $status
                 Write-Host ("Progress: Baseline $($targetEntry.Name) | mutants=$($mutants.Count) cached=$reused")
-                $baseline=& $runJob 0 'baseline' $files 1800
-                if($baseline.State -cne 'Success' -or $baseline.Failed -ne 0 -or $baseline.Passed -eq 0){
-                    $diagnostics=@($baseline.Failures|ForEach-Object {
+                # The failed tests of a baseline run, each with its file, message and stack; the run error without any.
+                $describe={param($Run)
+                    $diagnostics=@($Run.Failures|ForEach-Object {
                         $text=('{0} ({1}): {2}' -f $_.Name,$_.File,$_.Message)
                         if($_.StackTrace){$text+="`n"+[string]$_.StackTrace}
                         $text
                     })
-                    $detail=if($diagnostics.Count){$diagnostics -join "`n`n"}else{[string]$baseline.Error}
-                    throw ("ScriptMutationBaselineFailed: {0} state={1} passed={2} failed={3}; {4}" -f $targetEntry.Name,$baseline.State,$baseline.Passed,$baseline.Failed,$detail)
+                    if($diagnostics.Count){$diagnostics -join "`n`n"}else{[string]$Run.Error}
+                }
+                $baseline=& $runJob 0 'baseline' $files 1800
+                $order=$lastTests.Value
+                if($baseline.State -cne 'Success' -or $baseline.Failed -ne 0 -or $baseline.Passed -eq 0){
+                    throw ("ScriptMutationBaselineFailed: {0} state={1} passed={2} failed={3}; {4}" -f $targetEntry.Name,$baseline.State,$baseline.Passed,$baseline.Failed,(& $describe $baseline))
                 }
                 $reuse=& $runJob 0 'baseline-reuse' $files 1800
-                if($reuse.State -cne 'Success' -or $reuse.Failed -ne 0 -or $reuse.Passed -ne $baseline.Passed){throw ("ScriptMutationSlotStateLeak: {0} first={1} second={2} state={3}; {4}" -f $targetEntry.Name,$baseline.Passed,$reuse.Passed,$reuse.State,$reuse.Error)}
+                if($reuse.State -cne 'Success' -or $reuse.Failed -ne 0 -or $reuse.Passed -ne $baseline.Passed){throw ("ScriptMutationSlotStateLeak: {0} first={1} second={2} state={3}; {4}" -f $targetEntry.Name,$baseline.Passed,$reuse.Passed,$reuse.State,(& $describe $reuse))}
                 $seconds=[Math]::Max($baseline.Seconds,$reuse.Seconds)
                 $timeout=Get-QuietScriptMutantTimeout $seconds
                 # A split is used only once it runs every baseline test and passes: a block that needs another to run
                 # first would otherwise fail and falsely kill the mutants of that function.
-                $checks=@($focus.Keys|ForEach-Object {[pscustomobject]@{Name=$_;Phases=@($focus[$_].Focus,$focus[$_].Rest)}})
-                $outcomes=if($checks.Count){& $runAll $checks $files $timeout}else{@{}}
+                # A check costs about one full run: it runs only when the function's mutants would otherwise first run
+                # more than that before reaching their own tests ('Progress: Focus skipped …' otherwise).
+                $counts=@{};foreach($item in $queue){$counts[[string]$item.Mutant.Function]++}
+                $worth=@(Select-QuietScriptMutationFocusChecks -Focus $focus -Tests $order -Mutants $counts -SuiteSeconds $seconds)
+                foreach($skip in $worth|Where-Object {!$_.Check}){
+                    Write-Host ("Progress: Focus skipped $($targetEntry.Name) | $($skip.Function) mutants=$($skip.Mutants) offset=$($skip.OffsetSeconds)s gain=$($skip.GainSeconds)s suite=$($seconds)s")
+                }
+                $checks=@($worth|Where-Object Check|ForEach-Object {[pscustomobject]@{Name=$_.Function;Phases=@($focus[$_.Function].Focus,$focus[$_.Function].Rest)}})
+                $outcomes=if($checks.Count){& $runAll $checks $files $timeout $baseline.Passed}else{@{}}
                 $proven=[Collections.Generic.List[string]]::new()
                 foreach($check in $checks){
                     $outcome=$outcomes[$check.Name]
-                    if($outcome.State -ceq 'Success' -and $outcome.Failed -eq 0 -and $outcome.Passed -eq $baseline.Passed){$proven.Add($check.Name);continue}
+                    if(& $passes $outcome $baseline.Passed){$proven.Add($check.Name);continue}
                     Write-Host ("Progress: Focus dropped $($targetEntry.Name) | $($check.Name) state=$($outcome.State) passed=$($outcome.Passed) failed=$($outcome.Failed) expected=$($baseline.Passed)")
                 }
                 if($baselineKey){$null=Write-QuietScriptMutationBaseline -Directory $cache -Key $baselineKey -Passed $baseline.Passed -Seconds $seconds -Focus $proven.ToArray()}
@@ -714,7 +759,8 @@ function Invoke-QuietScriptsMutationWorker {
                     $status.Case=('{0} {1}/{2}' -f $targetEntry.Name,$done,$total)
                     Write-WorkspaceJson $statusPath $status
                     # The shape of a test result line, '[<mark>][<label>][<subject>]': the mark first, so a survivor shows down the left edge.
-                    Write-Host ('[{0}][{1} {2}/{3}][{4} L{5}]' -f (Get-QuietScriptsMutantMark $result.Status),$targetEntry.Name,$done,$total,$result.Mutator,$result.Line)
+                    # Then the time the mutant took: 850ms, 12s, 1m14s.
+                    Write-Host ('[{0}][{1} {2}/{3}][{4} L{5}] {6}' -f (Get-QuietScriptsMutantMark $result.Status),$targetEntry.Name,$done,$total,$result.Mutator,$result.Line,(Format-RunDuration ([double]$result.Seconds*1000)))
                 }
                 if($active.Count){[void][Threading.Tasks.Task]::Delay(20).GetAwaiter().GetResult()}
             }

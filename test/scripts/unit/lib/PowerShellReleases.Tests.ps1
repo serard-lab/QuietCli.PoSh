@@ -100,6 +100,11 @@ Describe 'PowerShell release HTTP boundary' {
         {& $script:module {param($value) Invoke-QuietPowerShellReleaseHttp $value} $Uri}|Should -Throw -ExpectedMessage 'PowerShellReleaseSourceUntrusted'
     }
 
+    It 'trusts the official host <Source>' -ForEach @(@{Source='api.github.com'},@{Source='github.com'},@{Source='raw.githubusercontent.com'},@{Source='api.nuget.org'},@{Source='dl-cdn.alpinelinux.org'}) {
+        Mock Send-QuietPowerShellReleaseRequest -ModuleName PowerShellReleases {[string]$Uri}
+        & $script:module {param($value) Invoke-QuietPowerShellReleaseHttp $value} ('https://'+$Source+'/resource')|Should -BeExactly ('https://'+$Source+'/resource')
+    }
+
     It 'sends a trusted <Method> request through the transport' -ForEach @(@{Method='GET'},@{Method='HEAD'}) {
         Mock Send-QuietPowerShellReleaseRequest -ModuleName PowerShellReleases {[pscustomobject]@{Uri=[string]$Uri;Method=$Method}}
         $sent=& $script:module {param($value) Invoke-QuietPowerShellReleaseHttp 'https://api.nuget.org/v3/index.json' $value} $Method
@@ -121,6 +126,19 @@ Describe 'Send-QuietPowerShellReleaseRequest' {
         $response.Status|Should -Be 200
         [Text.Encoding]::ASCII.GetString($response.Bytes)|Should -BeExactly 'evidence'
         $response.Length|Should -Be 8
+        $head=$null
+        $null=$responder.Received.TryDequeue([ref]$head)
+        ($head -split "`n")[0]|Should -BeExactly 'GET /index HTTP/1.1'
+        ($head -split "`n")|Should -Contain 'User-Agent: QuietCli-PowerShell-Release-Readiness'
+    }
+
+    It 'reports the connection failure itself when no answer arrives' {
+        $responder=Start-QuietTestHttpResponder
+        Stop-QuietTestHttpResponder $responder
+        $failure=$null
+        try{$null=& $script:module {param($value) Send-QuietPowerShellReleaseRequest -Uri $value -Method GET} ($responder.Uri+'index')}catch{$failure=$_}
+        $failure|Should -Not -BeNullOrEmpty
+        $failure.Exception.ToString()|Should -Match 'HttpRequestException' -Because 'the cleanup of a request that never got a response must not replace its error'
     }
 
     It 'reads no body for a HEAD' {

@@ -17,7 +17,7 @@ The launch options are built by private pure functions: `Get-QuietScriptsRunnerP
 
 `Get-QuietScriptsWorkerCommand -ModulePath -WorkerFunction -RequestPath` returns the worker's command line, `{FilePath, ArgumentList}`, which step 1 starts: the `pwsh` of `$PSHOME` and the encoded command, with single quotes doubled in both paths. `WorkerFunction` must be a plain command name. The QuietCli launcher of [Invoke-ScriptsTests.psm1](Invoke-ScriptsTests.md) runs the same command line through `Invoke-QuietCli`.
 
-Step 1 is exported on its own as `Start-QuietScriptsWorkerProcess -ModulePath -WorkerFunction -RequestPath -StandardOutput -StandardError`, which returns the started process. [ScriptsTestShards.psm1](ScriptsTestShards.md) uses it to start one worker per test file or file part, each with its own logs.
+Step 2 is exported on its own as `Start-QuietScriptsMonitor -RunDirectory`, which returns the monitor process: [ContainerScriptsTests.psm1](ContainerScriptsTests.md) opens it on the host directory of a container run. Step 1 is exported on its own as `Start-QuietScriptsWorkerProcess -ModulePath -WorkerFunction -RequestPath -StandardOutput -StandardError`, which returns the started process. [ScriptsTestShards.psm1](ScriptsTestShards.md) uses it to start one worker per test file or file part, each with its own logs.
 
 ## Dependencies and side effects
 

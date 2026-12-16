@@ -265,7 +265,7 @@
         @{
             Name = 'ScriptMutation'
             Module = 'lib/ScriptMutation.psm1'
-            Functions = @('Get-QuietScriptMutants','New-QuietScriptMutantSource','Get-QuietScriptMutantStatus','Get-QuietScriptMutantTimeout','Get-QuietScriptMutationFocus','Measure-QuietScriptMutationScore','Read-QuietScriptMutationTargets','Select-QuietScriptMutationEquivalents','New-QuietScriptMutationReport','ConvertTo-QuietScriptMutationMarkdown','Assert-QuietScriptMutationShards')
+            Functions = @('Get-QuietScriptMutants','New-QuietScriptMutantSource','Get-QuietScriptMutantStatus','Get-QuietScriptMutantTimeout','Get-QuietScriptMutationFocus','Select-QuietScriptMutationFocusChecks','Measure-QuietScriptMutationScore','Read-QuietScriptMutationTargets','Select-QuietScriptMutationEquivalents','New-QuietScriptMutationReport','ConvertTo-QuietScriptMutationMarkdown','Assert-QuietScriptMutationShards')
             UnitTestFiles = @('unit/lib/ScriptMutation.Tests.ps1','unit/lib/ScriptMutators.Tests.ps1')
             Break = 100
         }
@@ -709,6 +709,13 @@
             Functions = @('Get-DotNetInstallation', 'Get-DotNetReadiness', 'Get-DotNetRuntimeRelease', 'Get-DotNetSdkRelease', 'Invoke-DotNetContainerPull', 'Invoke-DotNetReadinessHttp', 'Send-DotNetReadinessRequest')
             UnitTestFiles = @('unit/lib/DotNetReadiness.Tests.ps1')
             Break = 100
+            Equivalent = @(
+                @{Function = 'Send-DotNetReadinessRequest'; Mutator = 'ConditionalExpression'; Original = '$Method -eq ''GET'''; Replacement = '$true'; Reason = 'A HEAD answer carries no body: reading its content returns the same empty string the HEAD branch assigns.'}
+                @{Function = 'Send-DotNetReadinessRequest'; Mutator = 'BlockStatement'; Original = '{ $null }'; Replacement = '{}'; Reason = 'An if expression whose branch outputs nothing assigns null, exactly like the branch that outputs null.'}
+                @{Function = 'Send-DotNetReadinessRequest'; Mutator = 'BlockStatement'; Original = '{ if ($response) { $response.Dispose() }; $request.Dispose(); $client.Dispose() }'; Replacement = '{}'; Reason = 'The request is sent and its answer read in full before the finally block runs; disposal only releases the pooled connection earlier, which no caller observes.'}
+                @{Function = 'Send-DotNetReadinessRequest'; Mutator = 'ConditionalExpression'; Original = '$response'; Replacement = '$false'; Reason = 'The request is sent and its answer read in full before the finally block runs; disposing the client after it releases the connection the response used.'}
+                @{Function = 'Send-DotNetReadinessRequest'; Mutator = 'BlockStatement'; Original = '{ $response.Dispose() }'; Replacement = '{}'; Reason = 'The request is sent and its answer read in full before the finally block runs; disposing the client after it releases the connection the response used.'}
+            )
         }
         @{
             Name = 'EditorExtensions'
@@ -727,6 +734,13 @@
             UnitTestFiles = @('unit/lib/EnvFile.Tests.ps1')
             Break = 100
             Equivalent = @(
+                @{Function = 'Publish-QuietEnvFile'; Mutator = 'BooleanLiteral'; Original = '!$IsWindows'; Replacement = '($IsWindows)'; Reason = 'Off Windows a mutant that skips the platform test retries only a failure whose errno is 5, 32 or 33 (EIO, EPIPE, EDOM), which no test can make a rename return. The Windows run, seeing Linux through Invoke-QuietTestAsPlatform, kills it.'; Platform = 'Linux'}
+                @{Function = 'Publish-QuietEnvFile'; Mutator = 'ConditionalExpression'; Original = '!$IsWindows -or $attempt -ge 9 -or $code -notin @(5,32,33,1175)'; Replacement = '$true'; Reason = 'Off Windows the decision starts with !$IsWindows, which is true: it throws whatever follows, so this mutant changes nothing there. The Windows run kills it.'; Platform = 'Linux'}
+                @{Function = 'Publish-QuietEnvFile'; Mutator = 'LogicalOperator'; Original = '-or'; Replacement = '-and'; Reason = 'Off Windows !$IsWindows is true, so the decision still throws unless a rename fails with errno 5, 32 or 33, which no test can make it return. The Windows run kills it.'; Platform = 'Linux'}
+                @{Function = 'Publish-QuietEnvFile'; Mutator = 'EqualityOperator'; Original = '-ge'; Replacement = '-gt'; Reason = 'Off Windows the decision starts with !$IsWindows, which is true: it throws whatever follows, so this mutant changes nothing there. The Windows run kills it.'; Platform = 'Linux'}
+                @{Function = 'Publish-QuietEnvFile'; Mutator = 'EqualityOperator'; Original = '-ge'; Replacement = '-lt'; Reason = 'Off Windows the decision starts with !$IsWindows, which is true: it throws whatever follows, so this mutant changes nothing there. The Windows run kills it.'; Platform = 'Linux'}
+                @{Function = 'Publish-QuietEnvFile'; Mutator = 'ArrayDeclaration'; Original = '@(5,32,33,1175)'; Replacement = '@()'; Reason = 'Off Windows the decision starts with !$IsWindows, which is true: it throws whatever follows, so this mutant changes nothing there. The Windows run kills it.'; Platform = 'Linux'}
+                @{Function = 'Publish-QuietEnvFile'; Mutator = 'BlockStatement'; Original = '5,32,33,1175'; Replacement = '{}'; Reason = 'Off Windows the decision starts with !$IsWindows, which is true: it throws whatever follows, so this mutant changes nothing there. The Windows run kills it.'; Platform = 'Linux'}
                 @{Function='ConvertFrom-QuietEnvLiteral';Mutator='EqualityOperator';Original='-lt';Replacement='-le';Reason='Indexing a string one past its end reads $null in PowerShell, which matches neither a quote nor an escape, so the extra pass appends nothing and the unclosed-quote error is unchanged.'}
                 @{Function='Set-QuietEnvValue';Mutator='ConditionalExpression';Original='[IO.File]::Exists($temporary)';Replacement='$true';Reason='The temporary file sits in a directory that was just created; File.Delete of an absent file there returns without error, so deleting unconditionally has the same effect.'}
                 @{Function='Set-QuietEnvValue';Mutator='ConditionalExpression';Original='!$IsWindows';Replacement='$false';Platform='Windows';Reason='On Windows !$IsWindows is already false, so forcing it skips the same Unix file mode call.'}
@@ -740,6 +754,11 @@
             UnitTestFiles = @('unit/lib/PowerShellReleases.Tests.ps1')
             Break = 100
             Equivalent = @(
+                @{Function = 'Send-QuietPowerShellReleaseRequest'; Mutator = 'ConditionalExpression'; Original = '$Method -ceq ''GET'''; Replacement = '$true'; Reason = 'A HEAD answer carries no body: reading its content returns no bytes, the same empty array the HEAD branch keeps.'}
+                @{Function = 'Send-QuietPowerShellReleaseRequest'; Mutator = 'BlockStatement'; Original = '{if($response){$response.Dispose()};$request.Dispose();$client.Dispose()}'; Replacement = '{}'; Reason = 'The request is sent and its answer read in full before the finally block runs; disposal only releases the pooled connection earlier, which no caller observes.'}
+                @{Function = 'Send-QuietPowerShellReleaseRequest'; Mutator = 'ConditionalExpression'; Original = '$response'; Replacement = '$false'; Reason = 'The request is sent and its answer read in full before the finally block runs; disposing the client after it releases the connection the response used.'}
+                @{Function = 'Send-QuietPowerShellReleaseRequest'; Mutator = 'BlockStatement'; Original = '{$response.Dispose()}'; Replacement = '{}'; Reason = 'The request is sent and its answer read in full before the finally block runs; disposing the client after it releases the connection the response used.'}
+                @{Function = 'Update-QuietPowerShellCiLock'; Mutator = 'BlockStatement'; Original = '{[IO.File]::Delete($temporary)}'; Replacement = '{}'; Reason = 'Off Windows no test can make the move fail once the temporary file exists: a Unix rename replaces a read-only lock file. The Windows test that refuses the move kills it.'; Platform = 'Linux'}
                 @{Function = 'Get-QuietAlpinePowerShellPackage'; Mutator = 'BooleanLiteral'; Original = '$false'; Replacement = '$true'; Reason = 'The first UTF8Encoding argument only controls the preamble emitted when encoding; the StreamReader decodes the same text.'}
                 @{Function = 'Get-QuietAlpinePowerShellPackage'; Mutator = 'BlockStatement'; Original = '{$reader.Dispose()}'; Replacement = '{}'; Reason = 'The reader wraps an in-memory tar entry stream and holds no operating-system resource; disposal has no observable effect.'}
                 @{Function = 'Get-QuietAlpinePowerShellPackage'; Mutator = 'BlockStatement'; Original = '{$tar.Dispose();$gzip.Dispose();$inputStream.Dispose()}'; Replacement = '{}'; Reason = 'The archive streams read an in-memory byte array and hold no operating-system resource; disposal has no observable effect.'}
@@ -779,6 +798,9 @@
             Functions = @('Invoke-QuietScriptProbeContainerRuntime', 'Read-QuietRuntimeHostLines', 'Get-QuietRuntimeLibc', 'ConvertFrom-QuietOsRelease', 'New-QuietRuntimeProbeReport', 'Save-QuietRuntimeProbe', 'Get-QuietNativeExportString', 'Invoke-QuietRuntimeNativeProbe')
             UnitTestFiles = @('unit/lib/Probe-ContainerRuntime.Tests.ps1')
             Break = 100
+            Equivalent = @(
+                @{Function = 'Get-QuietNativeExportString'; Mutator = 'BlockStatement'; Original = '{[Runtime.InteropServices.NativeLibrary]::Free($handle)}'; Replacement = '{}'; Reason = 'Off Windows a loaded library does not lock its file, so leaving it loaded changes nothing a test can observe. The Windows run, where the loaded file cannot be removed, kills it.'; Platform = 'Linux'}
+            )
         }
         @{
             Name = 'BinaryHeaders'
@@ -1002,6 +1024,9 @@
             # The image guard reads the workflow pin and the SDK of global.json in every slot.
             Inputs = @('.github/workflows/tooling-ci.yml', 'global.json')
             Break = 100
+            Equivalent = @(
+                @{Function='Invoke-QuietContainerScriptsTests';Mutator='EqualityOperator';Original='-lt';Replacement='-le';Reason='The guest status refresh compares a stopwatch reading with two seconds; a reading of exactly two seconds cannot be observed, so -lt and -le behave alike.'}
+            )
         }
         @{
             Name = 'ContainerConfiguration'
@@ -1011,6 +1036,10 @@
             # The tests read the checkout's own .container.yaml and load the pinned YamlDotNet its lock names.
             Inputs = @('.container.yaml', 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/dependencies.lock.json')
             Break = 100
+            Equivalent = @(
+                @{Function = 'Get-QuietContainerConfiguration'; Mutator = 'ConditionalExpression'; Original = '$settings.Contains(''ScriptsTests'')'; Replacement = '$true'; Reason = 'Without the key, the ordered dictionary returns null for ScriptsTests: its Keys are null and the loop merges nothing, as when the test is false.'}
+                @{Function = 'Use-QuietContainerMachine'; Mutator = 'BlockStatement'; Original = 'return $null'; Replacement = 'return'; Reason = 'Every caller assigns the result: returning nothing and returning null both assign null.'}
+            )
         }
         @{
             Name = 'WslConfiguration'

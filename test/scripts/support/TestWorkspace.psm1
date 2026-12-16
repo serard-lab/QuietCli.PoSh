@@ -139,20 +139,25 @@ function Start-QuietTestHttpResponder {
     Requests answered before the responder stops accepting.
     .PARAMETER Headers
     Additional response headers, one name and value each.
+    .OUTPUTS
+    Uri of the responder, and Received: the head of each request it answered, its lines joined with LF, in arrival order.
     #>
     param([int]$StatusCode = 200, [byte[]]$Body = [byte[]]::new(0), [ValidateRange(1, 100)][int]$Requests = 1, [hashtable]$Headers = @{})
     $extra = -join @(foreach ($name in $Headers.Keys) { $name + ': ' + $Headers[$name] + "`r`n" })
     $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
     $listener.Start()
+    $received = [Collections.Concurrent.ConcurrentQueue[string]]::new()
     $shell = [powershell]::Create()
     $null = $shell.AddScript({
-        param($Listener, [int]$Status, [byte[]]$Payload, [int]$Count, [string]$Extra)
+        param($Listener, [int]$Status, [byte[]]$Payload, [int]$Count, [string]$Extra, $Received)
         for ($index = 0; $index -lt $Count; $index++) {
             $client = $Listener.AcceptTcpClient()
             try {
                 $stream = $client.GetStream()
                 $reader = [IO.StreamReader]::new($stream, [Text.Encoding]::ASCII, $false, 1024, $true)
-                while ($reader.ReadLine()) { }
+                $lines = [Collections.Generic.List[string]]::new()
+                while ($line = $reader.ReadLine()) { $lines.Add($line) }
+                $Received.Enqueue($lines -join "`n")
                 $head = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 $Status Fixture`r`nContent-Length: $($Payload.Length)`r`nConnection: close`r`n$Extra`r`n")
                 $stream.Write($head, 0, $head.Length)
                 if ($Payload.Length) { $stream.Write($Payload, 0, $Payload.Length) }
@@ -160,9 +165,9 @@ function Start-QuietTestHttpResponder {
             }
             finally { $client.Dispose() }
         }
-    }).AddArgument($listener).AddArgument($StatusCode).AddArgument($Body).AddArgument($Requests).AddArgument($extra)
+    }).AddArgument($listener).AddArgument($StatusCode).AddArgument($Body).AddArgument($Requests).AddArgument($extra).AddArgument($received)
     $pending = $shell.BeginInvoke()
-    [pscustomobject]@{ Uri = 'http://127.0.0.1:' + $listener.LocalEndpoint.Port + '/'; Listener = $listener; Shell = $shell; Pending = $pending }
+    [pscustomobject]@{ Uri = 'http://127.0.0.1:' + $listener.LocalEndpoint.Port + '/'; Listener = $listener; Shell = $shell; Pending = $pending; Received = $received }
 }
 
 function Stop-QuietTestHttpResponder {

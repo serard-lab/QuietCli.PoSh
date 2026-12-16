@@ -1,6 +1,7 @@
 #requires -Version 7.6
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'ScriptsTests.psm1')) -DisableNameChecking -ErrorAction Stop
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'ScriptsWorker.psm1')) -DisableNameChecking -ErrorAction Stop
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'RunFormat.psm1')) -DisableNameChecking -ErrorAction Stop
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'WorkspaceJson.psm1')) -DisableNameChecking -ErrorAction Stop
 
 function Get-QuietScriptsTestWorkerCount {
@@ -470,14 +471,15 @@ function Stop-QuietScriptsTestShardWorker {
 function New-QuietScriptsTestLiveShard {
     <#
     .SYNOPSIS
-    Creates the live reading state of one running work item: its output log, its label and its counts so far.
+    Creates the live reading state of one running work item: its output log, its label, its counts so far and, in
+    Tests, each test it read from the worker's own output, {Blocks, Milliseconds}, in order.
     .PARAMETER Path
     The item's output log (output.log).
     .PARAMETER Label
     Name printed in front of each of its tests.
     #>
     param([Parameter(Mandatory)][string]$Path,[Parameter(Mandatory)][string]$Label)
-    @{Path=$Path;Label=$Label;Relay=$false;Position=0L;Decoder=[Text.Encoding]::UTF8.GetDecoder();Pending='';Blocks=[Collections.Generic.List[string]]::new();Passed=0;Failed=0;Skipped=0;Inconclusive=0;Expected=$null;Finished=$false}
+    @{Path=$Path;Label=$Label;Relay=$false;Position=0L;Decoder=[Text.Encoding]::UTF8.GetDecoder();Pending='';Blocks=[Collections.Generic.List[string]]::new();Indents=[Collections.Generic.List[int]]::new();Tests=[Collections.Generic.List[object]]::new();Passed=0;Failed=0;Skipped=0;Inconclusive=0;Expected=$null;Finished=$false}
 }
 
 function New-QuietScriptsTestRelayState {
@@ -488,7 +490,7 @@ function New-QuietScriptsTestRelayState {
     Add-QuietScriptsTestLiveLine then returns '[<mark>][<blocks> > <test>]' for a test and passes 'Tests expected: <n>'
     on; the run's live state of the item adds the item's label to each relayed test and counts it.
     #>
-    @{Relay=$true;Label='';Blocks=[Collections.Generic.List[string]]::new();Passed=0;Failed=0;Skipped=0;Inconclusive=0;Expected=$null}
+    @{Relay=$true;Label='';Blocks=[Collections.Generic.List[string]]::new();Indents=[Collections.Generic.List[int]]::new();Passed=0;Failed=0;Skipped=0;Inconclusive=0;Expected=$null}
 }
 
 function Add-QuietScriptsTestLiveLine {
@@ -496,14 +498,17 @@ function Add-QuietScriptsTestLiveLine {
     .SYNOPSIS
     Applies one line of a worker's detailed Pester output to its live state, and returns the event to print, if any.
     .DESCRIPTION
-    'Tests expected: <n>' sets the item's expected count and prints nothing. 'Describing <name>' and 'Context <name>' open a block at the
-    depth of their indentation (two spaces a level), so a file's first Describe replaces the previous file's blocks. A
-    result line '[+]', '[-]', '[!]' or '[?]' counts a passed, failed, skipped or inconclusive test and returns
-    '[<symbol>][<label>][<blocks> > <test>]', without Pester's durations, where the symbol is a check mark (U+2713)
+    'Tests expected: <n>' sets the item's expected count and prints nothing. 'Describing <name>' and 'Context <name>' open a block at their
+    indentation and close the blocks indented as much or more, so a file's first Describe replaces the previous file's
+    blocks. A result line belongs to the open blocks indented at least two spaces less than itself, which holds for
+    Pester 6 (one space a level, a test one space past its block's children) and for two spaces a level. A result line '[+]', '[-]', '[!]' or '[?]' counts a passed, failed, skipped or inconclusive test and returns
+    '[<symbol>][<label>][<blocks> > <test>] <duration>', where the symbol is a check mark (U+2713)
     for a passed test, a ballot X (U+2717) for a failed one, an infinity sign (U+221E) for a skipped one and '?' for an
-    inconclusive one. A line a launcher relayed, '[<symbol>][<blocks> > <test>]', counts the same way and gets the
-    label. Every other line returns nothing.
-    A relay state (New-QuietScriptsTestRelayState) returns '[<symbol>][<blocks> > <test>]' for a result line instead,
+    inconclusive one, and the duration is the one Pester printed for the test, without its test and setup split, in
+    the Format-RunDuration format (190ms, 2s, 1m3s); a result line without a duration gets none. A line a launcher
+    relayed, '[<symbol>][<blocks> > <test>]' with or without its duration, counts the same way and gets the label.
+    Every other line returns nothing.
+    A relay state (New-QuietScriptsTestRelayState) returns '[<symbol>][<blocks> > <test>] <duration>' for a result line instead,
     returns the 'Tests expected: <n>' line itself, and reads relayed lines as any other line.
     .PARAMETER State
     Result of New-QuietScriptsTestLiveShard or New-QuietScriptsTestRelayState.
@@ -520,29 +525,43 @@ function Add-QuietScriptsTestLiveLine {
     }
     # The mark of each result: U+2713 check mark, U+2717 ballot X, U+221E infinity, '?'.
     $marks=[ordered]@{Passed=[string][char]0x2713;Failed=[string][char]0x2717;Skipped=[string][char]0x221E;Inconclusive='?'}
-    if(!$State.Relay -and $Line -cmatch ('\A\[(?<symbol>['+(-join $marks.Values)+'])\]\[(?<path>.+)\]\z')){
+    if(!$State.Relay -and $Line -cmatch ('\A\[(?<symbol>['+(-join $marks.Values)+'])\]\[(?<path>.+)\](?<time> \S+)?\z')){
         $symbol=$Matches.symbol
         $State[@($marks.Keys|Where-Object {$marks[$_] -ceq $symbol})[0]]++
-        return '[{0}][{1}][{2}]' -f $symbol,$State.Label,$Matches.path
+        return '[{0}][{1}][{2}]{3}' -f $symbol,$State.Label,$Matches.path,$Matches.time
     }
-    if($Line -cmatch '\A(?<indent>(?:  )*)(?:Describing|Context) (?<name>.+)\z'){
-        $level=$Matches.indent.Length/2
-        # The blocks deeper than this one end here; no loop, so a mutated bound cannot spin.
-        $keep=[Math]::Min($level,$State.Blocks.Count)
-        $State.Blocks.RemoveRange($keep,$State.Blocks.Count-$keep)
-        $State.Blocks.Add($Matches.name)
+    # The open blocks are indented less and less down to the Describe of the file: the first one indented past a
+    # bound starts the blocks a line leaves out. No loop, so a mutated bound cannot spin.
+    # The predicate reads the bound through a variable of this block: the analyzer does not follow it into the predicate.
+    $outside={param([int]$Bound) $limit=$Bound;$index=$State.Indents.FindIndex([Predicate[int]]{param($indent) $indent -gt $limit});if($index -lt 0){$State.Indents.Count}else{$index}}
+    if($Line -cmatch '\A(?<indent> *)(?:Describing|Context) (?<name>.+)\z'){
+        # The blocks indented as much as this one or more end here.
+        $keep=& $outside ($Matches.indent.Length-1)
+        $State.Blocks.RemoveRange($keep,$State.Blocks.Count-$keep);$State.Indents.RemoveRange($keep,$State.Indents.Count-$keep)
+        $State.Blocks.Add($Matches.name);$State.Indents.Add($Matches.indent.Length)
         return
     }
-    if($Line -cnotmatch '\A(?<indent>(?:  )+)\[(?<mark>[-+!?])\] (?<name>.+)\z'){return}
-    $depth=$Matches.indent.Length/2;$mark=$Matches.mark;$text=$Matches.name
+    if($Line -cnotmatch '\A(?<indent> +)\[(?<mark>[-+!?])\] (?<name>.+)\z'){return}
+    $depth=& $outside ($Matches.indent.Length-2);$mark=$Matches.mark;$text=$Matches.name
     $result=switch -CaseSensitive ($mark){'+'{'Passed'}'-'{'Failed'}'!'{'Skipped'}default{'Inconclusive'}}
     $State[$result]++
     # Pester appends the duration, and for a failure the split of test and setup time: '12ms (10ms|2ms)'.
     $name=$text -creplace '(?: is (?:skipped|inconclusive)\b.*)?(?:\s+\d[\d.,]*(?:ms|s|m))*(?:\s+\([^()]*\))?\z',''
     $path=(@($State.Blocks|Select-Object -First $depth)+@($name)) -join ' > '
+    # The test's own duration, the units Pester printed before the split, in the run's format: ' 190ms', ' 2s', ' 1m3s'.
+    $time='';$milliseconds=0.0
+    $units=[regex]::Match(($text.Substring($name.Length) -creplace '\s+\([^()]*\)\z',''),'(?:\s+\d[\d.,]*(?:ms|s|m))+\z')
+    if($units.Success){
+        foreach($unit in [regex]::Matches($units.Value,'(?<value>\d[\d.,]*)(?<unit>ms|s|m)')){
+            $milliseconds+=[double]::Parse($unit.Groups['value'].Value.Replace(',','.'),[Globalization.CultureInfo]::InvariantCulture)*@{ms=1;s=1000;m=60000}[$unit.Groups['unit'].Value]
+        }
+        $time=' '+(Format-RunDuration $milliseconds)
+    }
     # The mark first, so the eye finds a failure down the left edge. A relay leaves the label to the run.
-    if($State.Relay){return '[{0}][{1}]' -f $marks[$result],$path}
-    '[{0}][{1}][{2}]' -f $marks[$result],$State.Label,$path
+    if($State.Relay){return '[{0}][{1}]{2}' -f $marks[$result],$path,$time}
+    # The order and the time of each test, for a caller that weighs where a block's tests start.
+    $State.Tests.Add([pscustomobject]@{Blocks=[string[]]@($State.Blocks|Select-Object -First $depth);Milliseconds=$milliseconds})
+    '[{0}][{1}][{2}]{3}' -f $marks[$result],$State.Label,$path,$time
 }
 
 function Read-QuietScriptsTestLiveShard {

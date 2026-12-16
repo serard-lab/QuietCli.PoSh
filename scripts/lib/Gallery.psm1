@@ -293,7 +293,7 @@ function Assert-QuietGalleryBuildOutputs {
     Workspace root against which the source project path is expressed.
     #>
     param([IO.Compression.ZipArchive]$Archive,$Target,[string]$Workspace)
-    $sourceProject=[IO.Path]::GetRelativePath($Workspace,(Resolve-QuietWorkspacePath $Workspace $Target.Project)).Replace('\','/')
+    $sourceProject=[IO.Path]::GetRelativePath($Workspace,(Resolve-QuietWorkspacePath $Workspace $Target.Project)).Replace([string][IO.Path]::DirectorySeparatorChar,'/')
     foreach($buildProject in @($Target.Manifest.PrivateData.QuietCli.BuildProjects)){
         foreach($output in $buildProject.Outputs.Values){
             $prefix=[string]$output+'/'

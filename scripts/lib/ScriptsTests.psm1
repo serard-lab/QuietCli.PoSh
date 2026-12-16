@@ -412,6 +412,8 @@ function New-QuietScriptsTestStatus {
         Workspace=$WorkspaceRoot;ProjectDirectory=[string](Get-QuietScriptsTestValue $Plan 'TestsRoot')
         Platform=[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier;StartedUtc=$StartedUtc.ToString('o');ProcessId=$ProcessId
         Passed=0;Failed=0;Expected=$null;ExpectedPartial=$false;State='Running';Case=('Running '+$files.Count+' test file(s)');Error=$null;FinishedUtc=$null
+        # The monitor's columns, which replace Passed and Failed there: a parallel run sets Items to <finished>/<items>.
+        Counters=[ordered]@{Passed=0;Failed=0;Skipped=0;Inconclusive=0;Items='-'}
     }
 }
 
@@ -433,12 +435,17 @@ function Update-QuietScriptsTestStatus {
     if([string]$Status['State'] -cne 'Running'){throw 'ScriptsTestStatusTransitionInvalid'}
     $next=[ordered]@{};foreach($entry in $Status.GetEnumerator()){$next[$entry.Key]=$entry.Value}
     $next.FinishedUtc=$FinishedUtc.ToString('o')
+    # The monitor's columns end with the counts of the terminal state; a status without them gets none.
+    $counters=$null
+    if($next.Counters -is [Collections.IDictionary]){$counters=[ordered]@{};foreach($entry in $next.Counters.GetEnumerator()){$counters[$entry.Key]=$entry.Value};$next.Counters=$counters}
     if($PSCmdlet.ParameterSetName -ceq 'Crash'){
         $next.State='Crash';$next.Failed=[int]$next.Failed+1;$next.Case='Worker failed before a complete report';$next.Error=$ErrorMessage
+        if($counters){$counters.Failed=$next.Failed}
         return $next
     }
     $state=[string]$Report['State'];if($state -cnotin @('Success','Failed','Crash','Timeout','Cancelled')){throw 'ScriptsTestStatusTransitionInvalid'}
     $next.State=$state;$next.Passed=[int]$Report['Passed'];$next.Failed=[int]$Report['Failed']
+    if($counters){$counters.Passed=$next.Passed;$counters.Failed=$next.Failed;$counters.Skipped=[int]$Report['Skipped']}
     $next.Case=('{0} passed, {1} failed, {2} skipped{3}{4}' -f $Report['Passed'],$Report['Failed'],$Report['Skipped'],$(if($Report['Partial']){' (partial)'}),$(if($Report['Incomplete']){' (incomplete)'}))
     $next.Error=$null
     return $next
