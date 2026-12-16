@@ -16,7 +16,7 @@ BeforeAll {
 Describe 'Tooling results wiring' {
     It 'runs the results job always, after every tooling job' {
         [string]$job['if']|Should -BeExactly '${{ always() }}'
-        (@($job['needs']|Sort-Object) -join ',')|Should -BeExactly 'core-independence,mutation-complete,run-profiles-mutation,script-mutation,script-mutation-complete,script-tests,tooling'
+        (@($job['needs']|Sort-Object) -join ',')|Should -BeExactly 'core-independence,mutation-complete,run-profiles-mutation,script-mutation,script-mutation-complete,script-tests,script-tests-alpine,tooling'
     }
 
     It 'exposes <Name> from the results step through the reusable workflow' -ForEach @(@{Name='functional_result'},@{Name='mutation_result'},@{Name='completion_result'}) {

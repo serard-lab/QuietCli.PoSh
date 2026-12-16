@@ -91,7 +91,27 @@ Describe 'tooling-ci.yml script tests' {
         [string]$load[0]['if']|Should -BeExactly "needs.script-selection.outputs.requires_build == 'true' && inputs.build_artifact != ''"
     }
 
-    It 'restores the pinned test tool archives before initializing them' -ForEach @(@{Job='script-tests'},@{Job='script-mutation'}) {
+    It 'runs the same selection on Alpine musl in the digest-pinned SDK container, with its own bound and artifact' {
+        $job=$jobs['script-tests-alpine']
+        [string]$job['runs-on']|Should -BeExactly 'ubuntu-26.04'
+        [int]$job['timeout-minutes']|Should -Be 90 -Because 'the guest restores the resources and builds Core and Git itself'
+        $job.ContainsKey('strategy')|Should -BeFalse
+        [string]$job['needs']|Should -BeExactly 'script-selection'
+        [string]$job['if']|Should -BeExactly 'needs.script-selection.outputs.run_tests == ''true'''
+        (& $uses $job './.github/actions/cache-nuget').Count|Should -Be 0 -Because 'the guest restores its own packages'
+        (& $uses $job './.github/actions/load-ci-build').Count|Should -Be 0 -Because 'a host build cannot run on musl'
+        $step=@($job['steps']|Where-Object {$_['id'] -ceq 'script_tests'})[0]
+        [string]$step['env']['SCRIPT_TESTS']|Should -BeExactly '${{ needs.script-selection.outputs.tests }}'
+        [string]$step['env']['REQUIRES_BUILD']|Should -BeExactly '${{ needs.script-selection.outputs.requires_build }}'
+        $lines=@(([string]$step['run']).Split("`n",[StringSplitOptions]::RemoveEmptyEntries))
+        $lines[2]|Should -BeExactly './scripts/Invoke-ContainerScriptsTests.ps1 @options'
+        $lines[0]|Should -Match ([regex]::Escape("Image=`$env:SCRIPTS_TESTS_IMAGE;Pull=`$true;RunDirectory='./artifacts/script-tests'"))
+        $upload=@(& $uses $job 'actions/upload-artifact@')
+        $upload.Count|Should -Be 1
+        [string]$upload[0]['with']['name']|Should -BeExactly 'serard-lab-quietcli-script-tests-alpine-${{ github.sha }}-attempt${{ github.run_attempt }}'
+    }
+
+    It 'restores the pinned test tool archives before initializing them' -ForEach @(@{Job='script-tests'},@{Job='script-tests-alpine'},@{Job='script-mutation'}) {
         $restore=@(& $uses $jobs[$Job] './.github/actions/cache-test-tools')
         $restore.Count|Should -Be 1
         $initialize=@($jobs[$Job]['steps']|Where-Object {([string]$_['run']).Contains('./scripts/Initialize-TestTools.ps1')})[0]
@@ -202,7 +222,7 @@ Describe 'tooling-ci.yml script mutation' {
 Describe 'tooling-ci.yml results' {
     It 'reports the script jobs through the existing functional, mutation and completion results' {
         $needs=@($jobs['results']['needs'])
-        foreach($name in 'script-tests','script-mutation','script-mutation-complete'){$needs|Should -Contain $name}
+        foreach($name in 'script-tests','script-tests-alpine','script-mutation','script-mutation-complete'){$needs|Should -Contain $name}
         [string]$jobs['results']['if']|Should -BeExactly '${{ always() }}'
         (& $runs $jobs['results'])|Should -Match ([regex]::Escape('./scripts/Write-ToolingResults.ps1 -NeedsJson $env:TOOLING_NEEDS'))
     }

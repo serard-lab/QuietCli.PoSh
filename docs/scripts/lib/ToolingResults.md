@@ -6,12 +6,12 @@ Source file: [`lib/ToolingResults.psm1`](../../../scripts/lib/ToolingResults.psm
 
 ## Purpose and usage
 
-`Get-QuietToolingResults -NeedsJson $json` reads the seven authoritative GitHub needs
+`Get-QuietToolingResults -NeedsJson $json` reads the eight authoritative GitHub needs
 entries and returns three results without I/O:
 
 | Result | Members |
 | --- | --- |
-| FunctionalResult | core-independence, tooling, script-tests |
+| FunctionalResult | core-independence, tooling, script-tests, script-tests-alpine |
 | MutationResult | run-profiles-mutation, script-mutation |
 | CompletionResult | mutation-complete, script-mutation-complete |
 
@@ -29,7 +29,7 @@ This helper trusts the needs object supplied by GitHub; it does not authenticate
 caller-authored JSON. The qualification gate also requires the overall reusable
 workflow to succeed, preserving setup and artifact failures.
 
-Tests: `test/scripts/unit/lib/ToolingResults.Tests.ps1` checks every combination of each result group (625 + 125
+Tests: `test/scripts/unit/lib/ToolingResults.Tests.ps1` checks every combination of each result group (625 + 625
 cases) against an independent worst-result oracle, and covers malformed and oversized needs documents, including
 the exact 64 KiB limit, which is accepted. The
 `ToolingResults` target in `test/scripts/mutation.targets.psd1` replaces the former hand-written source mutations.

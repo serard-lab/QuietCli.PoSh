@@ -48,7 +48,7 @@ permissions:
 jobs:
   results:
     name: Report separate tooling qualification results
-    needs: [core-independence, tooling, script-tests, run-profiles-mutation, script-mutation, mutation-complete, script-mutation-complete]
+    needs: [core-independence, tooling, script-tests, script-tests-alpine, run-profiles-mutation, script-mutation, mutation-complete, script-mutation-complete]
     if: ${{ always() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -268,21 +268,71 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   script-tests:
-    # Pester 6 unit and integration tests of scripts/ and scripts/lib (test/scripts): Windows x64 and Ubuntu x64 on
-    # the runner itself, Alpine musl x64 in the official .NET SDK image run by the Ubuntu runner's Docker daemon.
-    name: Script tests (${{ matrix.target }})
+    # Pester 6 unit and integration tests of scripts/ and scripts/lib (test/scripts), on both host families.
+    name: Script tests (${{ matrix.os }})
     needs: script-selection
     if: needs.script-selection.outputs.run_tests == 'true'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.timeout }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { target: win-x64, os: windows-2025, container: false, timeout: 60 }
-          - { target: linux-x64, os: ubuntu-26.04, container: false, timeout: 60 }
-          # The guest also restores Core's resources and builds Core and Git itself, hence the longer deadline.
-          - { target: linux-musl-x64, os: ubuntu-26.04, container: true, timeout: 90 }
+        os: [windows-2025, ubuntu-26.04]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - uses: ./.github/actions/cache-nuget
+        if: ${{ needs.script-selection.outputs.requires_build == 'true' && inputs.build_artifact == '' }}
+      - uses: ./.github/actions/bootstrap
+      - uses: ./.github/actions/cache-test-tools
+      - name: Initialize the checkout and the pinned test tools
+        shell: pwsh
+        run: ./scripts/Initialize-TestTools.ps1 -Confirm:$false
+      - name: Build Core and Git for the entry points that run quiet git
+        # Start-QuietWorkBranch.ps1 drives git through quiet, which needs the built engine; its tests declare it.
+        if: needs.script-selection.outputs.requires_build == 'true'
+        shell: pwsh
+        run: ./scripts/Initialize-Workspace.ps1 -Restore
+      - uses: ./.github/actions/load-ci-build
+        if: needs.script-selection.outputs.requires_build == 'true' && inputs.build_artifact != ''
+        with:
+          artifact: ${{ inputs.build_artifact }}
+      - name: Build Core and Git for standalone script tests
+        if: needs.script-selection.outputs.requires_build == 'true' && inputs.build_artifact == ''
+        shell: pwsh
+        run: ./scripts/Build-Workspace.ps1 -Suite Git
+      # Every test runs once with the global coverage threshold; a selection is a partial run, so it skips coverage.
+      - name: Run the selected script tests
+        id: script_tests
+        shell: pwsh
+        env:
+          SCRIPT_TESTS: ${{ needs.script-selection.outputs.tests }}
+        run: |
+          if($env:SCRIPT_TESTS -ceq 'all'){./scripts/Invoke-ScriptsTests.ps1 -Headless -Coverage -RunDirectory ./artifacts/script-tests}
+          else{./scripts/Invoke-ScriptsTests.ps1 -Headless -Path ([string[]](ConvertFrom-Json $env:SCRIPT_TESTS)) -RunDirectory ./artifacts/script-tests}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && steps.script_tests.outcome != '' && steps.script_tests.outcome != 'skipped'
+        with:
+          name: serard-lab-quietcli-script-tests-${{ matrix.os }}-${{ github.sha }}-attempt${{ github.run_attempt }}
+          path: |
+            artifacts/script-tests/*.json
+            artifacts/script-tests/*.xml
+            artifacts/script-tests/*.log
+          if-no-files-found: error
+          retention-days: 14
+  script-tests-alpine:
+    # The same script tests on Alpine musl x64: a disposable container of the official .NET SDK image, run by the
+    # Ubuntu runner's Docker daemon, holds a Git snapshot of the checkout. The guest restores Core's resources and
+    # builds Core and Git itself when the selection needs them, hence a longer deadline than the native rows.
+    name: Script tests (Alpine container)
+    needs: script-selection
+    if: needs.script-selection.outputs.run_tests == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
     env:
       # The SDK tag follows global.json; the index digest pins it (ContainerScriptsTests.Tests.ps1 checks both).
       SCRIPTS_TESTS_IMAGE: mcr.microsoft.com/dotnet/sdk:11.0.100-alpine3.24@sha256:52556c0fb9d0f609ae9aeab9efeeba96f4acc2f7038f7696f2235ccbdbb8e290
@@ -293,42 +343,19 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-      - uses: ./.github/actions/cache-nuget
-        if: ${{ !matrix.container && needs.script-selection.outputs.requires_build == 'true' && inputs.build_artifact == '' }}
-      - uses: ./.github/actions/bootstrap
+      # The bootstrap without its resource cache: the guest restores Core's resources itself.
+      - name: Initialize deterministic GitHub environment
+        shell: pwsh
+        run: ./scripts/Initialize-CiEnvironment.ps1 -Target GitHub -ContainerRuntime docker -Confirm:$false
+      - uses: ./.github/actions/setup-powershell
       - uses: ./.github/actions/cache-test-tools
-      # In the container row, the host keeps the pinned tool archives that the guest installs offline.
+      # The host keeps the pinned tool archives that the guest installs offline.
       - name: Initialize the checkout and the pinned test tools
         shell: pwsh
         run: ./scripts/Initialize-TestTools.ps1 -Confirm:$false
-      - name: Build Core and Git for the entry points that run quiet git
-        # Start-QuietWorkBranch.ps1 drives git through quiet, which needs the built engine; its tests declare it.
-        if: ${{ !matrix.container && needs.script-selection.outputs.requires_build == 'true' }}
-        shell: pwsh
-        run: ./scripts/Initialize-Workspace.ps1 -Restore
-      - uses: ./.github/actions/load-ci-build
-        if: ${{ !matrix.container && needs.script-selection.outputs.requires_build == 'true' && inputs.build_artifact != '' }}
-        with:
-          artifact: ${{ inputs.build_artifact }}
-      - name: Build Core and Git for standalone script tests
-        if: ${{ !matrix.container && needs.script-selection.outputs.requires_build == 'true' && inputs.build_artifact == '' }}
-        shell: pwsh
-        run: ./scripts/Build-Workspace.ps1 -Suite Git
       # Every test runs once with the global coverage threshold; a selection is a partial run, so it skips coverage.
-      - name: Run the selected script tests
-        id: script_tests
-        if: ${{ !matrix.container }}
-        shell: pwsh
-        env:
-          SCRIPT_TESTS: ${{ needs.script-selection.outputs.tests }}
-        run: |
-          if($env:SCRIPT_TESTS -ceq 'all'){./scripts/Invoke-ScriptsTests.ps1 -Headless -Coverage -RunDirectory ./artifacts/script-tests}
-          else{./scripts/Invoke-ScriptsTests.ps1 -Headless -Path ([string[]](ConvertFrom-Json $env:SCRIPT_TESTS)) -RunDirectory ./artifacts/script-tests}
-      # The same selection in a disposable container of a Git snapshot of the checkout; the guest restores the
-      # resources and builds Core and Git itself when the selection needs them.
       - name: Run the selected script tests in the Alpine container
-        id: script_tests_container
-        if: ${{ matrix.container }}
+        id: script_tests
         shell: pwsh
         env:
           SCRIPT_TESTS: ${{ needs.script-selection.outputs.tests }}
@@ -338,10 +365,10 @@ jobs:
           if($env:SCRIPT_TESTS -ceq 'all'){$options.Coverage=$true}else{$options.Path=[string[]](ConvertFrom-Json $env:SCRIPT_TESTS)}
           ./scripts/Invoke-ContainerScriptsTests.ps1 @options
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && ((steps.script_tests.outcome != '' && steps.script_tests.outcome != 'skipped') || (steps.script_tests_container.outcome != '' && steps.script_tests_container.outcome != 'skipped'))
+        if: always() && steps.script_tests.outcome != '' && steps.script_tests.outcome != 'skipped'
         with:
-          name: serard-lab-quietcli-script-tests-${{ matrix.target }}-${{ github.sha }}-attempt${{ github.run_attempt }}
-          # The container row keeps the guest's report under guest/ and its own summary beside it.
+          name: serard-lab-quietcli-script-tests-alpine-${{ github.sha }}-attempt${{ github.run_attempt }}
+          # The guest's report stays under guest/, the host's summary beside it.
           path: |
             artifacts/script-tests/*.json
             artifacts/script-tests/*.xml

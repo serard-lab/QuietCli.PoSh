@@ -241,6 +241,8 @@ Describe 'New-QuietScriptsTestShardRequest' {
     It 'runs the files of a coverage group, measures the run targets and saves its commands, without a threshold of its own' {
         $measured = @{} + $request
         $measured.CoverageTarget = 85
+        $measured.EngineManifest = 'C:/engine/Core.psd1'
+        $measured.TimeoutSeconds = 600
         $measured.Configuration = @{ CodeCoverage = @{ Path = @('s/lib/A.psm1', 's/lib/B.psm1') } }
         $group = [pscustomobject]@{ File = 'x'; Files = @('x', 'y'); Part = 1; Parts = 1; Lines = @(); ExcludedLines = @() }
         $directory = [IO.Path]::Combine($TestDrive, 'group')
@@ -253,8 +255,9 @@ Describe 'New-QuietScriptsTestShardRequest' {
         $child.Configuration.CodeCoverage.Path | Should -Be @('s/lib/A.psm1', 's/lib/B.psm1')
         $child.Configuration.CodeCoverage.CoveragePercentTarget | Should -Be 85
         $child.Configuration.CodeCoverage.OutputPath | Should -BeExactly ([IO.Path]::Combine($directory, 'coverage.xml'))
-        ($child.Keys -join ',') | Should -BeExactly 'WorkspaceRoot,ScriptsRoot,RunDirectory,Seed,PesterModulePath,Plan,CoverageTarget,CoverageCommands,Configuration,Announce'
+        ($child.Keys -join ',') | Should -BeExactly 'WorkspaceRoot,ScriptsRoot,RunDirectory,Seed,PesterModulePath,Plan,CoverageTarget,CoverageCommands,Configuration,Announce,EngineManifest,TimeoutSeconds'
         $child.Announce | Should -BeTrue -Because 'every work item announces its count'
+        $child.EngineManifest, $child.TimeoutSeconds | Should -Be @('C:/engine/Core.psd1', 600) -Because 'a QuietCli launcher reads the engine and the run limit'
     }
 
     It 'selects the tests of a part by excluding the others, so a -Skip condition still applies' {
@@ -832,6 +835,43 @@ Describe 'Add-QuietScriptsTestLiveLine' {
     }
 }
 
+Describe 'New-QuietScriptsTestRelayState' {
+    BeforeEach { $script:relay = New-QuietScriptsTestRelayState }
+
+    It 'starts as a relay with no label, no block, no test and no expected count' {
+        $relay.Relay | Should -BeTrue
+        $relay.Label | Should -BeExactly ''
+        $relay.Blocks.Count | Should -Be 0
+        $relay.Passed, $relay.Failed, $relay.Skipped, $relay.Inconclusive | Should -Be @(0, 0, 0, 0)
+        $relay.Expected | Should -BeNullOrEmpty
+        $relay.ContainsKey('Finished') | Should -BeFalse -Because 'a relay reads a live process, not a log that ends'
+    }
+
+    It 'passes the announced count on and records it' {
+        Add-QuietScriptsTestLiveLine -State $relay -Line 'Tests expected: 12' | Should -BeExactly 'Tests expected: 12'
+        $relay.Expected | Should -Be 12
+    }
+
+    It 'relays each result with its blocks and no label, and counts it' {
+        $lines = @('Describing Alpha', '  [+] first 190ms', '  Context Inner', '    [-] second 1.65s (1.6s|50ms)', '    [!] third is skipped, because no host 2ms', '    [?] fourth is inconclusive 1ms')
+        $events = @(foreach ($line in $lines) { Add-QuietScriptsTestLiveLine -State $relay -Line $line })
+        $events | Should -Be @("[$($symbols.Passed)][Alpha > first]", "[$($symbols.Failed)][Alpha > Inner > second]", "[$($symbols.Skipped)][Alpha > Inner > third]", "[$($symbols.Inconclusive)][Alpha > Inner > fourth]")
+        $relay.Passed, $relay.Failed, $relay.Skipped, $relay.Inconclusive | Should -Be @(1, 1, 1, 1)
+    }
+
+    It 'neither counts nor repeats a line that is already relayed' {
+        Add-QuietScriptsTestLiveLine -State $relay -Line "[$($symbols.Passed)][Alpha > first]" | Should -BeNullOrEmpty
+        $relay.Passed + $relay.Failed + $relay.Skipped + $relay.Inconclusive | Should -Be 0
+    }
+
+    It 'gives every launcher a state of its own' {
+        $other = New-QuietScriptsTestRelayState
+        $null = Add-QuietScriptsTestLiveLine -State $relay -Line 'Describing Alpha'
+        $null = Add-QuietScriptsTestLiveLine -State $relay -Line '  [+] first 1ms'
+        $other.Blocks.Count | Should -Be 0
+        $other.Passed | Should -Be 0
+    }
+}
 Describe 'Read-QuietScriptsTestLiveShard' {
     BeforeEach {
         $script:log = [IO.Path]::Combine($TestDrive, [guid]::NewGuid().ToString('N') + '.log')

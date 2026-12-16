@@ -26,7 +26,7 @@ Publishes UTF-8 JSON atomically, creating missing destination directories for re
         for($attempt=0;$attempt -le 5;$attempt++){ # coverage: windows-only
             try{[IO.File]::Move($temporary,$Path,$true);break}catch{
                 $code=$_.Exception.GetBaseException().HResult -band 65535
-                if(!$IsWindows -or $attempt -eq 5 -or $code -notin @(5,32,33) -or ![IO.File]::Exists($Path)){throw}
+                if(!$IsWindows -or $attempt -eq 5 -or $code -notin @(5,32,33) -or ![IO.File]::Exists($Path)){throw} # coverage: windows-only
                 Wait-QuietWorkspaceJsonRetry # coverage: windows-only
             }
         }

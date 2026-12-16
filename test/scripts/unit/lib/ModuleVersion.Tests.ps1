@@ -206,7 +206,8 @@ Describe 'Invoke-QuietScriptNewVersion' {
     $oldWorkspaceRoot = $env:QUIETCLI_WORKSPACE_ROOT
     try {
       Remove-Item Env:QUIETCLI_WORKSPACE_ROOT -ErrorAction SilentlyContinue
-      $expectedRoot = [IO.Path]::GetFullPath((Get-QuietTestWorkspaceRoot))
+      # Two levels above the imported scripts/lib module: the checkout, or the copy a mutation slot imports from.
+      $expectedRoot = [IO.Path]::GetFullPath([IO.Path]::Combine((Split-Path -Parent (Get-Module -Name ModuleVersion).Path), '..', '..'))
       Mock -ModuleName ModuleVersion -CommandName Get-QuietWorkspaceProjects -MockWith {
         param($WorkspaceRoot)
         throw "ObservedWorkspaceRoot=$WorkspaceRoot"
@@ -244,6 +245,23 @@ Describe 'Invoke-QuietScriptNewVersion' {
     [IO.File]::ReadAllText($git,[Text.Encoding]::UTF8) | Should -BeExactly $gitText
   }
 
+  It 'asks to update the modules by naming every planned change' {
+    # The WhatIf line goes to the host, so a child process prints it on its standard output.
+    $command = "Import-Module '" + $versionLibrary.Path.Replace("'","''") + "' -DisableNameChecking -ErrorAction Stop; `$null = Invoke-QuietScriptNewVersion -WorkspaceRoot '" + $root.Replace("'","''") + "' -Bump patch -WhatIf"
+    $output = @(& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -Command $command)
+    $LASTEXITCODE | Should -Be 0
+    ($output -join "`n") | Should -BeExactly ('What if: Performing the operation "Update module versions (FrenchExDev2.QuietCli.Core.PoSh 1.2.3-preview3 -> 1.2.4, FrenchExDev2.QuietCli.Git.PoSh 4.5.6 -> 4.5.7)" on target "' + $root + '".')
+  }
+
+  It 'stops at the manifest that cannot be parsed, which Import-PowerShellDataFile reports without throwing' {
+    # Without the function's Stop preference the read would go on with no manifest and fail later, for another reason.
+    $null = New-QuietTestFile -Path $git -Text "@{ModuleVersion='4.5.6'"
+    $thrown = $null
+    try { $null = Invoke-QuietScriptNewVersion -WorkspaceRoot $root -Module Git -Bump patch -WhatIf } catch { $thrown = $_ }
+    $thrown | Should -Not -BeNullOrEmpty
+    $thrown.FullyQualifiedErrorId | Should -BeLike 'CouldNotParseAsPowerShellDataFile,*'
+    [IO.File]::ReadAllText($git,[Text.Encoding]::UTF8) | Should -BeExactly "@{ModuleVersion='4.5.6'"
+  }
   It 'propagates a terminating error during workspace filtering' {
     Mock -ModuleName ModuleVersion -CommandName Get-QuietWorkspaceProjects -MockWith {
       [pscustomobject]@{

@@ -7,6 +7,7 @@ Import-Module ([IO.Path]::Combine($PSScriptRoot,'ReportPaths.psm1')) -DisableNam
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'ScriptsWorker.psm1')) -DisableNameChecking -ErrorAction Stop
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'ScriptsTestShards.psm1')) -DisableNameChecking -ErrorAction Stop
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'Fix-WindowsDefender.psm1')) -DisableNameChecking -ErrorAction Stop
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'SourceIdentity.psm1')) -DisableNameChecking -ErrorAction Stop
 
 function Test-QuietScriptsTestsWindowsHost {
     <#
@@ -74,14 +75,17 @@ function Invoke-QuietScriptInvokeScriptsTests {
     # Workers point TEMP here, so Pester's TestDrive and the files tests create stay inside the run.
     $temporary=[IO.Path]::Combine($RunDirectory,'tmp')
     [void][IO.Directory]::CreateDirectory($temporary)
+    # The run dogfoods QuietCli when this checkout's engine is built and current; otherwise it starts its workers itself.
+    $engine=Resolve-QuietScriptsTestEngine -WorkspaceRoot $WorkspaceRoot
     $request=[ordered]@{
         WorkspaceRoot=$WorkspaceRoot;ScriptsRoot=$ScriptsRoot;RunDirectory=$RunDirectory;Seed=$Seed;PesterModulePath=$tools.PesterModulePath
-        Plan=$plan;CoverageTarget=$targets.Threshold;Workers=$workers;TempDirectory=$temporary
+        Plan=$plan;CoverageTarget=$targets.Threshold;Workers=$workers;TempDirectory=$temporary;EngineManifest=$engine.Manifest;TimeoutSeconds=$TimeoutSeconds
         Configuration=(New-QuietScriptsPesterConfiguration -Plan $plan -RunDirectory $RunDirectory -CoverageTargets $targets)
     }
     $requestPath=[IO.Path]::Combine($RunDirectory,'request.json')
     Write-WorkspaceJson $requestPath $request
     Write-Host ("Scripts tests: kind=$Kind files=$($plan.Files.Count) workers=$workers seed=$Seed partial=$($plan.Partial) run=$RunDirectory")
+    Write-Host $(if($engine.Manifest){'Runner: Invoke-QuietCli ({0})' -f $engine.Manifest}else{'Runner: direct processes (QuietCli engine unavailable: {0})' -f $engine.Reason})
     # Several workers: one process per test file, so no file shares state with another and each starts from a clean
     # session; under coverage, one process per group of files, merged by command.
     # Even one worker runs its items through the parallel worker: every run gets the live lines, the counts and the
@@ -220,6 +224,73 @@ function Invoke-QuietScriptsTestCountWorker {
     Import-Module $request.PesterModulePath -Force -Global -DisableNameChecking -ErrorAction Stop
     $count=Measure-QuietScriptsTestCount -Configuration $request.Configuration -Scope (New-Module -Name QuietScriptsTestScope -ScriptBlock {})
     Write-WorkspaceJson ([IO.Path]::Combine($request.RunDirectory,'expected.json')) ([ordered]@{Count=$count})
+}
+
+function Resolve-QuietScriptsTestEngine {
+    <#
+    .SYNOPSIS
+    Finds the QuietCli Core engine of this checkout that a run can dogfood: {Manifest, Reason}.
+    .DESCRIPTION
+    Manifest is the Core module manifest when every output its BuildProjects declare passes Test-QuietBuildManifest,
+    that is, built from the current sources. Otherwise Manifest is null and Reason says why: a missing, stale or modified
+    build never fails the run, it only runs without the engine.
+    .PARAMETER WorkspaceRoot
+    Repository root.
+    #>
+    param([Parameter(Mandatory)][string]$WorkspaceRoot)
+    $relative='src/Core/src/FrenchExDev2.QuietCli.Core.PoSh'
+    $manifest=[IO.Path]::Combine($WorkspaceRoot,$relative,'FrenchExDev2.QuietCli.Core.PoSh.psd1')
+    try{
+        if(![IO.File]::Exists($manifest)){throw 'CoreManifestMissing'}
+        $data=Import-PowerShellDataFile -LiteralPath $manifest
+        foreach($project in @($data.PrivateData.QuietCli.BuildProjects)){
+            foreach($output in @($project.Outputs.Values)){$null=Test-QuietBuildManifest $WorkspaceRoot ($relative+'/'+$output)}
+        }
+        [pscustomobject]@{Manifest=$manifest;Reason=$null}
+    }catch{[pscustomobject]@{Manifest=$null;Reason=$_.Exception.Message}}
+}
+
+function Invoke-QuietScriptsTestQuietLauncher {
+    <#
+    .SYNOPSIS
+    Launcher of one work item: runs its Pester worker with Invoke-QuietCli and relays the tests it parses.
+    .DESCRIPTION
+    Imports the Core engine the request names, then runs Invoke-QuietScriptsTestWorker in a child pwsh through
+    Invoke-QuietCli. The -Output callback receives the child's output line by line: a standard output line goes through
+    Add-QuietScriptsTestLiveLine on a relay state, and only what it returns reaches this process's standard output, one
+    '[<mark>][<blocks> > <test>]' line per test and the 'Tests expected: <n>' announcement; a standard error line goes
+    to this process's standard error. The child saves the item's report and status as it does without a launcher.
+    When the engine cannot run the child, or its outcome is not Success, the reason goes to standard error, and to
+    status.json when the child saved neither a report nor an error of its own.
+    .PARAMETER RequestPath
+    The item's request.json (New-QuietScriptsTestShardRequest), naming EngineManifest and TimeoutSeconds.
+    #>
+    param([Parameter(Mandatory)][string]$RequestPath)
+    $ErrorActionPreference='Stop'
+    $request=Get-Content -LiteralPath $RequestPath -Raw -Encoding utf8|ConvertFrom-Json -AsHashtable
+    $problem=$null
+    try{
+        Import-Module $request.EngineManifest -Global -DisableNameChecking -ErrorAction Stop
+        $command=Get-QuietScriptsWorkerCommand -ModulePath ([IO.Path]::Combine($PSScriptRoot,'Invoke-ScriptsTests.psm1')) -WorkerFunction 'Invoke-QuietScriptsTestWorker' -RequestPath $RequestPath
+        # The run's own limit: the engine never stops an item that the run still waits for.
+        $result=Invoke-QuietCli -Mode Script -AsObject -Context 'scripts-tests' -WorkingDirectory $request.WorkspaceRoot -TimeoutSeconds ([int]$request.TimeoutSeconds) -RecordDelimiter "`n" -MaxRecordBytes 1048576 -Data @{State=(New-QuietScriptsTestRelayState)} -Output {
+            param($record,$runtime)
+            $line=([string]$record.Text).TrimEnd("`r","`n")
+            if([string]$record.Stream -cne 'stdout'){[Console]::Error.WriteLine($line);return}
+            $found=Add-QuietScriptsTestLiveLine -State $runtime.Data.State -Line $line
+            if($null -ne $found){[Console]::Out.WriteLine($found)}
+        } -Complete {
+            param($runtime)
+            $state=$runtime.Data.State
+            [pscustomobject]@{Passed=$state.Passed;Failed=$state.Failed;Skipped=$state.Skipped;Inconclusive=$state.Inconclusive}
+        } -FilePath $command.FilePath -ArgumentList $command.ArgumentList
+        if([string]$result.Outcome -cne 'Success'){$problem='Invoke-QuietCli outcome: '+$result.Outcome}
+    }catch{$problem='QuietCli launcher: '+$_.Exception.Message}
+    if($null -eq $problem){return}
+    [Console]::Error.WriteLine($problem)
+    $statusPath=[IO.Path]::Combine($request.RunDirectory,'status.json')
+    $saved=try{(Get-Content -LiteralPath $statusPath -Raw -Encoding utf8|ConvertFrom-Json -AsHashtable)['Error']}catch{$null}
+    if(![IO.File]::Exists([IO.Path]::Combine($request.RunDirectory,'report.json')) -and [string]::IsNullOrWhiteSpace([string]$saved)){Write-WorkspaceJson $statusPath ([ordered]@{Error=$problem})}
 }
 
 function Set-QuietScriptsTestTemporaryDirectory {
@@ -362,7 +433,9 @@ function Invoke-QuietScriptsParallelTestWorker {
             $tally.Finished=$done
             & $publish
         }
-        $shards=Invoke-QuietScriptsTestShards -Request $request -Items $items -ThrottleLimit $request.Workers -ModulePath ([IO.Path]::Combine($PSScriptRoot,'Invoke-ScriptsTests.psm1')) -OnShard $progress -OnTick $tick
+        # With the engine, each item's process is a launcher that runs the item's worker through Invoke-QuietCli.
+        $function=if([string]::IsNullOrWhiteSpace([string]$request['EngineManifest'])){'Invoke-QuietScriptsTestWorker'}else{'Invoke-QuietScriptsTestQuietLauncher'}
+        $shards=Invoke-QuietScriptsTestShards -Request $request -Items $items -ThrottleLimit $request.Workers -ModulePath ([IO.Path]::Combine($PSScriptRoot,'Invoke-ScriptsTests.psm1')) -WorkerFunction $function -OnShard $progress -OnTick $tick
         $report=if($measured){Merge-QuietScriptsCoverageGroupReports -Plan $plan -Seed ([int]$request.Seed) -Groups $items -Shards $shards -CoverageTarget ([double]$request.CoverageTarget)}
         else{Merge-QuietScriptsTestShardReports -Plan $plan -Seed ([int]$request.Seed) -Shards $shards}
         Write-WorkspaceJson ([IO.Path]::Combine($runDirectory,'report.json')) $report
@@ -388,4 +461,4 @@ function Invoke-QuietScriptsParallelTestWorker {
     Write-WorkspaceJson $summaryPath @{State=$status}
 }
 
-Export-ModuleMember -Function Invoke-QuietScriptInvokeScriptsTests,Invoke-QuietScriptsTestWorker,Measure-QuietScriptsTestCount,Invoke-QuietScriptsTestCountWorker,Invoke-QuietScriptsParallelTestWorker
+Export-ModuleMember -Function Invoke-QuietScriptInvokeScriptsTests,Invoke-QuietScriptsTestWorker,Measure-QuietScriptsTestCount,Invoke-QuietScriptsTestCountWorker,Resolve-QuietScriptsTestEngine,Invoke-QuietScriptsTestQuietLauncher,Invoke-QuietScriptsParallelTestWorker

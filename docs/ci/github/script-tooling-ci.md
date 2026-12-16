@@ -1,6 +1,6 @@
 # tooling-ci.yml
 
-<!-- workflow-source-sha256: 20EF08A5A5150652B2BAD7EB28719920BD0F86131F2F577238EA5108908B09D1 -->
+<!-- workflow-source-sha256: 4804477ACD90D6E7A7C7D402DA2CF88EAE548FD995278052ADE65685235CE82B -->
 
 ## Purpose
 
@@ -42,21 +42,21 @@ An invalid scope, an unknown name, or a `full` scope with a partial selection fa
 
 ## Script tests and script mutation
 
-The `script-tests` job runs [Invoke-ScriptsTests](../../scripts/Invoke-ScriptsTests.md) when `run_tests` is true, in three matrix rows (`fail-fast: false`):
-- `win-x64` on `windows-2025` and `linux-x64` on `ubuntu-26.04` run it on the runner itself, within 60 minutes.
-- `linux-musl-x64` runs on `ubuntu-26.04` through [Invoke-ContainerScriptsTests](../../scripts/Invoke-ContainerScriptsTests.md) `-ContainerRuntime docker -Pull`, within 90 minutes. The guest is the official .NET SDK Alpine image of `SCRIPTS_TESTS_IMAGE`: its tag follows `global.json` and its index digest pins it, and `ContainerScriptsTests.Tests.ps1` fails when the tag and `global.json` part ways. The host only restores and verifies the pinned tool archives; the guest installs them offline, restores the workspace and builds Core and Git itself unless the selection needs no build (`-SkipBuild`). Its report lands under `artifacts/script-tests/guest`.
+Two jobs run the script tests when `run_tests` is true, each with its own bound:
+- `script-tests` runs [Invoke-ScriptsTests](../../scripts/Invoke-ScriptsTests.md) on the runner itself, in two matrix rows (`windows-2025` and `ubuntu-26.04`, `fail-fast: false`), within 60 minutes.
+- `script-tests-alpine` runs the same selection on Alpine musl x64, on `ubuntu-26.04` through [Invoke-ContainerScriptsTests](../../scripts/Invoke-ContainerScriptsTests.md) `-ContainerRuntime docker -Pull`, within 90 minutes. The guest is the official .NET SDK Alpine image of `SCRIPTS_TESTS_IMAGE`: its tag follows `global.json` and its index digest pins it, and `ContainerScriptsTests.Tests.ps1` fails when the tag and `global.json` part ways. The host only restores and verifies the pinned tool archives; the guest installs them offline, restores the workspace and builds Core and Git itself unless the selection needs no build (`-SkipBuild`). Its report lands under `artifacts/script-tests/guest`.
 
-How each row runs depends on the selection:
+How each job runs depends on the selection:
 - With `all`, it runs every test with `-Headless -Coverage`. This is the only qualifying run with coverage.
 - Otherwise it runs `-Headless -Path <selected files>`. That is a partial run, without coverage, because coverage is global.
 
 Its tools come from [Initialize-TestTools](../../scripts/Initialize-TestTools.md), after the `cache-test-tools` action has restored the pinned archives. The archives are keyed by OS and the hash of `scripts/lib/RunToolCache.psm1`, and each SHA-256 is re-verified before extraction.
 
-Some test files drive git through `quiet` and declare `#ScriptsImpact: RequiresBuild`, such as the [Start-QuietWorkBranch](../../scripts/Start-QuietWorkBranch.md) integration tests. When one is selected, a host row restores the workspace and uses the shared PR artifact or builds the Git suite on a standalone run. Full functional tooling uses the same PR artifact. The Core independence job builds and runs in its own copy with Git source absent.
+Some test files drive git through `quiet` and declare `#ScriptsImpact: RequiresBuild`, such as the [Start-QuietWorkBranch](../../scripts/Start-QuietWorkBranch.md) integration tests. When one is selected, a `script-tests` row restores the workspace and uses the shared PR artifact or builds the Git suite on a standalone run. Full functional tooling uses the same PR artifact. The Core independence job builds and runs in its own copy with Git source absent.
 
 The `cache-nuget` action runs for the Core independence build, standalone functional tooling and standalone script tests whose selected cases require a build.
 
-Each row uploads its report, JUnit, coverage and log as `serard-lab-quietcli-script-tests-<target>-<sha>-attempt<n>`.
+Each `script-tests` row uploads its report, JUnit, coverage and log as `serard-lab-quietcli-script-tests-<os>-<sha>-attempt<n>`, and `script-tests-alpine` as `serard-lab-quietcli-script-tests-alpine-<sha>-attempt<n>`, with the guest's files under `guest/`.
 
 The `script-mutation` matrix has one job per batch of selected targets (`fromJson` of the `script-selection` batches), with `fail-fast: false`. It runs when `run_mutation` is true. One job per target spent more time starting runners than mutating: with a warm cache a target takes about ten seconds, and a job about thirty more.
 
@@ -88,11 +88,11 @@ In the `scripts` scope, the result aggregates of the skipped full-only jobs read
 
 ## Validation and limits
 
-An always-running result job observes the seven jobs: core-independence, tooling,
-script-tests, the two mutation matrices and their two completion jobs. It exports
+An always-running result job observes the eight jobs: core-independence, tooling,
+script-tests, script-tests-alpine, the two mutation matrices and their two completion jobs. It exports
 functional_result, mutation_result and completion_result through workflow_call.
 Each result is the worst of its members:
-- functional covers independence, tooling and script tests;
+- functional covers independence, tooling and both script test jobs;
 - mutation covers both mutation matrices;
 - completion covers both completion jobs.
 
@@ -158,12 +158,14 @@ flowchart TD
     job_script_mutation_complete["script-mutation-complete"]
     job_script_selection["script-selection"]
     job_script_tests["script-tests"]
+    job_script_tests_alpine["script-tests-alpine"]
     job_tooling["tooling"]
     event --> job_core_independence
     job_run_profiles_mutation --> job_mutation_complete
     job_core_independence --> job_results
     job_tooling --> job_results
     job_script_tests --> job_results
+    job_script_tests_alpine --> job_results
     job_run_profiles_mutation --> job_results
     job_script_mutation --> job_results
     job_mutation_complete --> job_results
@@ -174,6 +176,7 @@ flowchart TD
     job_script_mutation --> job_script_mutation_complete
     event --> job_script_selection
     job_script_selection --> job_script_tests
+    job_script_selection --> job_script_tests_alpine
     event --> job_tooling
 ~~~
 
@@ -181,12 +184,13 @@ flowchart TD
 | --- | --- | --- | --- | --- |
 | core-independence | runner windows-2025 |  | <code>inputs.scope == 'full'</code> | [`./scripts/Initialize-Workspace.ps1`](../../scripts/Initialize-Workspace.md), [`./scripts/Test-CoreIndependence.ps1`](../../scripts/Test-CoreIndependence.md) |
 | mutation-complete | runner ubuntu-26.04 | run-profiles-mutation | <code>&#36;{{ always() &#38;&#38; !cancelled() &#38;&#38; inputs.scope == 'full' }}</code> | [`./scripts/Assert-RunProfileMutationShards.ps1`](../../scripts/Assert-RunProfileMutationShards.md) |
-| results | runner ubuntu-26.04 | core-independence, tooling, script-tests, run-profiles-mutation, script-mutation, mutation-complete, script-mutation-complete | <code>&#36;{{ always() }}</code> | [`./scripts/Write-ToolingResults.ps1`](../../scripts/Write-ToolingResults.md) |
+| results | runner ubuntu-26.04 | core-independence, tooling, script-tests, script-tests-alpine, run-profiles-mutation, script-mutation, mutation-complete, script-mutation-complete | <code>&#36;{{ always() }}</code> | [`./scripts/Write-ToolingResults.ps1`](../../scripts/Write-ToolingResults.md) |
 | run-profiles-mutation | runner windows-2025 |  | <code>inputs.scope == 'full'</code> | [`./scripts/Initialize-Workspace.ps1`](../../scripts/Initialize-Workspace.md), [`./scripts/Invoke-GitHubCi.ps1`](../../scripts/Invoke-GitHubCi.md), [`./scripts/Export-CampaignReport.ps1`](../../scripts/Export-CampaignReport.md) |
 | script-mutation | runner ubuntu-26.04 | script-selection | <code>needs.script-selection.outputs.run&#95;mutation == 'true'</code> | [`./scripts/Initialize-TestTools.ps1`](../../scripts/Initialize-TestTools.md), [`./scripts/Restore-CoreResources.ps1`](../../scripts/Restore-CoreResources.md), [`./scripts/Invoke-ScriptsMutation.ps1`](../../scripts/Invoke-ScriptsMutation.md), [`./scripts/Export-CampaignReport.ps1`](../../scripts/Export-CampaignReport.md) |
 | script-mutation-complete | runner ubuntu-26.04 | script-selection, script-mutation | <code>&#36;{{ always() &#38;&#38; !cancelled() &#38;&#38; needs.script-selection.outputs.run&#95;mutation != 'false' }}</code> | [`./scripts/Assert-ScriptMutationShards.ps1`](../../scripts/Assert-ScriptMutationShards.md) |
 | script-selection | runner ubuntu-26.04 |  | default success condition | [`./scripts/lib/ScriptsImpact.psm1`](../../scripts/lib/ScriptsImpact.md) |
-| script-tests | <code>runner &#36;{{ matrix.os }}</code> | script-selection | <code>needs.script-selection.outputs.run&#95;tests == 'true'</code> | [`./scripts/Initialize-TestTools.ps1`](../../scripts/Initialize-TestTools.md), [`./scripts/Initialize-Workspace.ps1`](../../scripts/Initialize-Workspace.md), [`./scripts/Build-Workspace.ps1`](../../scripts/Build-Workspace.md), [`./scripts/Invoke-ScriptsTests.ps1`](../../scripts/Invoke-ScriptsTests.md), [`./scripts/Invoke-ContainerScriptsTests.ps1`](../../scripts/Invoke-ContainerScriptsTests.md) |
+| script-tests | <code>runner &#36;{{ matrix.os }}</code> | script-selection | <code>needs.script-selection.outputs.run&#95;tests == 'true'</code> | [`./scripts/Initialize-TestTools.ps1`](../../scripts/Initialize-TestTools.md), [`./scripts/Initialize-Workspace.ps1`](../../scripts/Initialize-Workspace.md), [`./scripts/Build-Workspace.ps1`](../../scripts/Build-Workspace.md), [`./scripts/Invoke-ScriptsTests.ps1`](../../scripts/Invoke-ScriptsTests.md) |
+| script-tests-alpine | runner ubuntu-26.04 | script-selection | <code>needs.script-selection.outputs.run&#95;tests == 'true'</code> | [`./scripts/Initialize-CiEnvironment.ps1`](../../scripts/Initialize-CiEnvironment.md), [`./scripts/Initialize-TestTools.ps1`](../../scripts/Initialize-TestTools.md), [`./scripts/Invoke-ContainerScriptsTests.ps1`](../../scripts/Invoke-ContainerScriptsTests.md) |
 | tooling | runner windows-2025 |  | <code>inputs.scope == 'full'</code> | [`./scripts/Initialize-Workspace.ps1`](../../scripts/Initialize-Workspace.md), [`./scripts/Build-Workspace.ps1`](../../scripts/Build-Workspace.md), [`./scripts/Invoke-GitHubCi.ps1`](../../scripts/Invoke-GitHubCi.md), [`./scripts/Test-CoreIndependence.ps1`](../../scripts/Test-CoreIndependence.md), [`./scripts/Initialize-Profilers.ps1`](../../scripts/Initialize-Profilers.md) |
 
 <!-- workflow-generated:end -->

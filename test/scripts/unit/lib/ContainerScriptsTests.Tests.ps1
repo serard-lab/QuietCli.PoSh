@@ -151,7 +151,7 @@ Describe 'Get-QuietContainerScriptsTestsArguments' {
 Describe 'Get-QuietContainerScriptsTestsPrepareCommand' {
     It 'unpacks the snapshot into a Git checkout that tracks every snapshot file and repairs the PowerShell launcher, stopping at the first error' {
         $command = Get-QuietContainerScriptsTestsPrepareCommand
-        $command | Should -BeLike 'set -eu; apk add --no-cache sqlite-libs >/dev/null; adduser -D -u 1001 runner; cd /workspace; tar -xf source.tar; tar -tf source.tar | grep -v "/$" > /tmp/snapshot-files; rm source.tar; git init -q; git --literal-pathspecs add -f --pathspec-from-file=/tmp/snapshot-files; rm /tmp/snapshot-files; git -c gc.auto=0 -c maintenance.auto=false *commit -qm*'
+        $command | Should -BeLike 'set -eu; apk add --no-cache sqlite-libs >/dev/null; adduser -D -u 1001 runner; cd /workspace; export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0=/workspace; tar -xf source.tar; tar -tf source.tar | grep -v "/$" > /tmp/snapshot-files; rm source.tar; git init -q; git --literal-pathspecs add -f --pathspec-from-file=/tmp/snapshot-files; rm /tmp/snapshot-files; git -c gc.auto=0 -c maintenance.auto=false *commit -qm*'
         $command | Should -BeLike '*"$home/pwsh" -Version >/dev/null 2>&1 || ln -sf "$(readlink -f "$(command -v pwsh)")" "$home/pwsh"; "$home/pwsh" -Version; chown -R runner:runner /workspace'
         $command | Should -BeLike '*user.email=container@quietcli.invalid*'
     }

@@ -143,3 +143,38 @@ Describe 'Remove-QuietScriptsTemporaryDirectory' {
         { Remove-QuietScriptsTemporaryDirectory -Path $root } | Should -Not -Throw
     }
 }
+
+Describe 'Get-QuietScriptsWorkerCommand' {
+    It 'starts the runner without profile or prompts, as plain text, with one encoded command' {
+        $command = Get-QuietScriptsWorkerCommand -ModulePath 'C:/lib/W.psm1' -WorkerFunction 'Invoke-FixtureWorker' -RequestPath 'C:/run/request.json'
+        $command.FilePath | Should -BeExactly (& $script:module { Get-QuietScriptsRunnerPath })
+        $command.ArgumentList.Count | Should -Be 6
+        ($command.ArgumentList[0..4] -join ' ') | Should -BeExactly '-NoProfile -NonInteractive -OutputFormat Text -EncodedCommand'
+        [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($command.ArgumentList[5])) | Should -BeExactly ("[Console]::OutputEncoding=[Text.UTF8Encoding]::new(`$false); `$OutputEncoding=[Console]::OutputEncoding; Import-Module 'C:/lib/W.psm1' -DisableNameChecking -ErrorAction Stop; Invoke-FixtureWorker -RequestPath 'C:/run/request.json'")
+    }
+
+    It 'doubles the quotes of both paths, so the worker receives them unchanged' {
+        $command = Get-QuietScriptsWorkerCommand -ModulePath "C:/it's/W.psm1" -WorkerFunction 'Invoke-FixtureWorker' -RequestPath "C:/run/o'clock.json"
+        [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($command.ArgumentList[5])) | Should -BeLike "*Import-Module 'C:/it''s/W.psm1' -DisableNameChecking*Invoke-FixtureWorker -RequestPath 'C:/run/o''clock.json'"
+    }
+
+    It 'runs the worker function of the module with the request path, writing UTF-8' {
+        $directory = [IO.Path]::Combine($TestDrive, "worker's command")
+        [void][IO.Directory]::CreateDirectory($directory)
+        $module = [IO.Path]::Combine($directory, 'Fixture.psm1')
+        [IO.File]::WriteAllText($module, "function Invoke-FixtureWorker { param([string]`$RequestPath) 'request=' + `$RequestPath + ' encoding=' + [Console]::OutputEncoding.WebName + ' text=' + [char]0x2713 }`n")
+        $request = [IO.Path]::Combine($directory, "o'clock.json")
+        $command = Get-QuietScriptsWorkerCommand -ModulePath $module -WorkerFunction 'Invoke-FixtureWorker' -RequestPath $request
+        $previous = [Console]::OutputEncoding
+        try {
+            [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+            $output = @(& $command.FilePath @($command.ArgumentList))
+        } finally { [Console]::OutputEncoding = $previous }
+        $LASTEXITCODE | Should -Be 0
+        $output | Should -Be @('request=' + $request + ' encoding=utf-8 text=' + [char]0x2713)
+    }
+
+    It 'refuses the worker function name <Name>' -ForEach @(@{Name = 'Invoke-X; Remove-Item'}, @{Name = '1Invoke'}, @{Name = "Invoke-X'"}) {
+        { Get-QuietScriptsWorkerCommand -ModulePath 'm.psm1' -WorkerFunction $Name -RequestPath 'r.json' } | Should -Throw
+    }
+}

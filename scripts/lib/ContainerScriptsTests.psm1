@@ -53,12 +53,14 @@ function Get-QuietContainerScriptsTestsPrepareCommand {
     Returns the root guest step that brings the image near the hosted runner and unpacks the snapshot for user runner.
     .DESCRIPTION
     It installs the system SQLite library that the product needs and the hosted runner provides, and creates the
-    non-root user runner (uid 1001, as on GitHub). It makes the snapshot a Git checkout owned by runner. The SDK image
+    non-root user runner (uid 1001, as on GitHub). It makes the snapshot a Git checkout owned by runner. The copy
+    leaves /workspace owned by the host user, so Git, run as root here, would refuse it as dubious ownership: the
+    shell's environment trusts /workspace for these root commands only, without writing any Git configuration. The SDK image
     ships PowerShell as a .NET tool whose $PSHOME/pwsh launcher is built for glibc; on Alpine it cannot start, while the
     repository starts workers through $PSHOME/pwsh, so the step links it to the image's musl launcher. Every file of the
     snapshot is added by name with force, so a file the checkout tracks despite an ignore rule stays tracked.
     #>
-    'set -eu; apk add --no-cache sqlite-libs >/dev/null; adduser -D -u 1001 runner; cd /workspace; tar -xf source.tar; tar -tf source.tar | grep -v "/$" > /tmp/snapshot-files; rm source.tar; git init -q; git --literal-pathspecs add -f --pathspec-from-file=/tmp/snapshot-files; rm /tmp/snapshot-files; git -c gc.auto=0 -c maintenance.auto=false -c user.name=QuietCli -c user.email=container@quietcli.invalid commit -qm "Container source snapshot"; home=$(pwsh -NoProfile -Command ''$PSHOME''); "$home/pwsh" -Version >/dev/null 2>&1 || ln -sf "$(readlink -f "$(command -v pwsh)")" "$home/pwsh"; "$home/pwsh" -Version; chown -R runner:runner /workspace'
+    'set -eu; apk add --no-cache sqlite-libs >/dev/null; adduser -D -u 1001 runner; cd /workspace; export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0=/workspace; tar -xf source.tar; tar -tf source.tar | grep -v "/$" > /tmp/snapshot-files; rm source.tar; git init -q; git --literal-pathspecs add -f --pathspec-from-file=/tmp/snapshot-files; rm /tmp/snapshot-files; git -c gc.auto=0 -c maintenance.auto=false -c user.name=QuietCli -c user.email=container@quietcli.invalid commit -qm "Container source snapshot"; home=$(pwsh -NoProfile -Command ''$PSHOME''); "$home/pwsh" -Version >/dev/null 2>&1 || ln -sf "$(readlink -f "$(command -v pwsh)")" "$home/pwsh"; "$home/pwsh" -Version; chown -R runner:runner /workspace'
 }
 
 function Invoke-QuietContainerScriptsTestsProcess {

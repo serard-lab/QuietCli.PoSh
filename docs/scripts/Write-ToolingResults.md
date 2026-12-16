@@ -8,7 +8,7 @@ Source file: [`Write-ToolingResults.ps1`](../../scripts/Write-ToolingResults.ps1
 
 `./scripts/Write-ToolingResults.ps1 -NeedsJson $env:TOOLING_NEEDS -OutputPath $env:GITHUB_OUTPUT`
 exports independent functional, mutation-shard and catalogue-completeness results.
-The tooling workflow runs its result job with `always()` after all seven prerequisites:
+The tooling workflow runs its result job with `always()` after all eight prerequisites:
 the run-profile jobs, plus script-tests, script-mutation and script-mutation-complete.
 This step reports decisions; it never converts a failed prerequisite to success.
 

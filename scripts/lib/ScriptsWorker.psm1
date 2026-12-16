@@ -29,10 +29,28 @@ function Get-QuietScriptsRunnerPath {
     [IO.Path]::Combine($PSHOME, $(if (Test-QuietScriptsWindowsHost) { 'pwsh.exe' } else { 'pwsh' }))
 }
 
+function Get-QuietScriptsWorkerCommand {
+    <#
+    .SYNOPSIS
+    Returns the command line of a worker, {FilePath, ArgumentList}: pwsh without profile or prompts, writing UTF-8, that imports a module and calls its worker function.
+    .PARAMETER ModulePath
+    Library that exports the worker function.
+    .PARAMETER WorkerFunction
+    Worker function name; it receives -RequestPath only.
+    .PARAMETER RequestPath
+    Request document read by the worker.
+    #>
+    param([Parameter(Mandatory)][string]$ModulePath,[Parameter(Mandatory)][ValidatePattern('^[A-Za-z][A-Za-z0-9-]*$')][string]$WorkerFunction,[Parameter(Mandatory)][string]$RequestPath)
+    # The supervisor decodes worker logs as strict UTF-8, so the worker must not write in the OEM console code page.
+    $command='[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); $OutputEncoding=[Console]::OutputEncoding; '+"Import-Module '"+$ModulePath.Replace("'","''")+"' -DisableNameChecking -ErrorAction Stop; $WorkerFunction -RequestPath '"+$RequestPath.Replace("'","''")+"'"
+    $encoded=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
+    [pscustomobject]@{FilePath=(Get-QuietScriptsRunnerPath);ArgumentList=[string[]]@('-NoProfile','-NonInteractive','-OutputFormat','Text','-EncodedCommand',$encoded)}
+}
+
 function New-QuietScriptsWorkerStartOptions {
     <#
     .SYNOPSIS
-    Builds the Start-Process options of a worker: pwsh without profile or prompts, writing UTF-8 to two log files, hidden on Windows.
+    Builds the Start-Process options of a worker: its command line (Get-QuietScriptsWorkerCommand), writing to two log files, hidden on Windows.
     .PARAMETER ModulePath
     Library that exports the worker function.
     .PARAMETER WorkerFunction
@@ -45,10 +63,8 @@ function New-QuietScriptsWorkerStartOptions {
     Log file receiving the worker's standard error.
     #>
     param([Parameter(Mandatory)][string]$ModulePath,[Parameter(Mandatory)][ValidatePattern('^[A-Za-z][A-Za-z0-9-]*$')][string]$WorkerFunction,[Parameter(Mandatory)][string]$RequestPath,[Parameter(Mandatory)][string]$StandardOutput,[Parameter(Mandatory)][string]$StandardError)
-    # The supervisor decodes worker logs as strict UTF-8, so the worker must not write in the OEM console code page.
-    $command='[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); $OutputEncoding=[Console]::OutputEncoding; '+"Import-Module '"+$ModulePath.Replace("'","''")+"' -DisableNameChecking -ErrorAction Stop; $WorkerFunction -RequestPath '"+$RequestPath.Replace("'","''")+"'"
-    $encoded=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
-    $options=@{FilePath=(Get-QuietScriptsRunnerPath);ArgumentList=@('-NoProfile','-NonInteractive','-OutputFormat','Text','-EncodedCommand',$encoded);PassThru=$true;RedirectStandardOutput=$StandardOutput;RedirectStandardError=$StandardError}
+    $command=Get-QuietScriptsWorkerCommand -ModulePath $ModulePath -WorkerFunction $WorkerFunction -RequestPath $RequestPath
+    $options=@{FilePath=$command.FilePath;ArgumentList=$command.ArgumentList;PassThru=$true;RedirectStandardOutput=$StandardOutput;RedirectStandardError=$StandardError}
     if(Test-QuietScriptsWindowsHost){$options.WindowStyle='Hidden'}
     $options
 }
@@ -128,4 +144,4 @@ function Remove-QuietScriptsTemporaryDirectory {
     [IO.Directory]::Delete($Path,$true)
 }
 
-Export-ModuleMember -Function Start-QuietScriptsWorkerProcess,Invoke-QuietScriptsSupervisedWorker,Remove-QuietScriptsTemporaryDirectory
+Export-ModuleMember -Function Get-QuietScriptsWorkerCommand,Start-QuietScriptsWorkerProcess,Invoke-QuietScriptsSupervisedWorker,Remove-QuietScriptsTemporaryDirectory

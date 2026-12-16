@@ -947,10 +947,6 @@
             Functions = @('ConvertTo-QuietChartText','ConvertTo-QuietChartXml','Format-QuietChartNumber','Get-QuietPerformanceChartSeries','Get-QuietPerformanceChartTitle','ConvertTo-QuietPerformanceMermaidChart','Get-QuietPerformanceChartCaption','ConvertTo-QuietPerformanceSvgChart','Get-QuietPerformanceWorkloadCoverage','Get-QuietCoverageText','ConvertTo-QuietPerformanceMermaidOverview','ConvertTo-QuietPerformanceSvgOverview')
             UnitTestFiles = @('unit/lib/PerformanceCharts.Tests.ps1')
             Break = 100
-            Equivalent = @(
-                @{Function='ConvertTo-QuietPerformanceMermaidChart';Mutator='StringLiteral';Original='"`n"';Replacement="''";Platform='Linux';Reason='AppendLine emits LF on Linux and sanitized chart values contain no CRLF, so this replacement is never used.'}
-                @{Function='ConvertTo-QuietPerformanceMermaidOverview';Mutator='StringLiteral';Original='"`n"';Replacement="''";Platform='Linux';Reason='AppendLine emits LF on Linux and sanitized chart values contain no CRLF, so this replacement is never used.'}
-            )
         }
         @{
             Name = 'CampaignReports'

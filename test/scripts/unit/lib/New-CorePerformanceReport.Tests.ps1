@@ -97,6 +97,22 @@ Describe 'Report record writers' {
         $records[0].Workload,$records[0].Count,$records[0].Median,$records[0].P95IsMax|Should -Be @('W',2,1.5,$true)
     }
 
+    # Off Windows a name may hold a backslash; the manifest paths read it as a separator, as Windows would.
+    It 'reads a backslash in a Linux name as a separator, in the manifest search and the recorded source paths' -Skip:$IsWindows {
+        $output=[IO.Path]::Combine($TestDrive,'backslash-manifest')
+        $root=[IO.Path]::Combine($output,'in')
+        $nested=[IO.Path]::Combine($root,'job\x')
+        [void][IO.Directory]::CreateDirectory($nested)
+        $source=[IO.Path]::Combine($nested,'evidence-manifest.json')
+        [IO.File]::WriteAllText($source,'{}')
+        [IO.File]::WriteAllText([IO.Path]::Combine($root,'evidence-manifest.json'),'{}')
+        @(& $script:call 'Get-QuietPerformanceManifestFiles' @{EvidenceRoot=$root}|ForEach-Object Name).Count|Should -Be 1 -Because 'job\x/evidence-manifest.json lies two levels down'
+        $paths=[pscustomobject]@{Markdown=[IO.Path]::Combine($output,'PERFORMANCES_RESULTS.md');Json=[IO.Path]::Combine($output,'PERFORMANCES_RESULTS.json');Html=[IO.Path]::Combine($output,'PERFORMANCES_RESULTS.html')}
+        foreach($path in $paths.Markdown,$paths.Json,$paths.Html){[IO.File]::WriteAllText($path,'x')}
+        & $script:call 'Write-QuietPerformanceReportManifest' @{OutputDirectory=$output;Paths=$paths;Revision='r';EvidenceRoot=$root;Manifests=@([IO.FileInfo]::new($source))}
+        @($script:written['evidence-manifest.json'].SourceManifests|ForEach-Object {$_.Path})|Should -Be @('job/x/evidence-manifest.json')
+    }
+
     It 'records the three reports and the source manifests as data' {
         $output=[IO.Path]::Combine($TestDrive,'record-manifest')
         $sources=[IO.Path]::Combine($output,'in','job')
