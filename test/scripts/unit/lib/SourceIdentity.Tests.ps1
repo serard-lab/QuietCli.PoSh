@@ -81,6 +81,24 @@ Describe 'Get-QuietSourceFiles' {
     It 'rejects a reparse point such as a directory junction or a symbolic link' {
         New-Item -ItemType $(if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }) -Path ([IO.Path]::Combine($script:tree,'link')) -Target ([IO.Path]::Combine($script:tree,'sub')) | Out-Null
         { & $identityModule { param($r) Get-QuietSourceFiles $r } $script:tree } | Should -Throw '*SourceLinkNotAllowed*'
+        { & $identityModule { param($r) Get-QuietSourceFiles $r -Directory @('link') } $script:tree } | Should -Throw '*SourceLinkNotAllowed*' -Because 'a named directory that is a link is refused too'
+    }
+
+    It 'enumerates only the named directories, with paths relative to the root and the same pruning' {
+        [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($script:tree,'sub','bin'))
+        [IO.File]::WriteAllText([IO.Path]::Combine($script:tree,'sub','bin','g.dll'),'content')
+        $files = @(& $identityModule { param($r) Get-QuietSourceFiles $r -Directory @('sub','scripts','missing') } $script:tree)
+        @($files.Path) | Should -Be @('scripts/lib/r.psm1','sub/b.json') -Because 'a missing directory adds nothing and scripts/lib stays a source'
+    }
+
+    It 'rejects a directory outside the root: <Case>' -ForEach @(
+        @{ Case = 'a parent'; Relative = '..' }
+        @{ Case = 'a sibling whose name starts like the root'; Relative = 'SIBLING' }
+        @{ Case = 'the root itself'; Relative = '.' }
+    ) {
+        $relative = if ($Relative -ceq 'SIBLING') { '../' + [IO.Path]::GetFileName($script:tree) + '-other' } else { $Relative }
+        [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($script:tree, $relative))
+        { & $identityModule { param($r, $d) Get-QuietSourceFiles $r -Directory @($d) } $script:tree $relative } | Should -Throw "SourceDirectoryOutsideRoot: $relative"
     }
 }
 

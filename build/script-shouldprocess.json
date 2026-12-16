@@ -19,7 +19,7 @@
     {
       "Path": "scripts/Test-Resources.ps1",
       "Reason": "Read-only resource documentation comparison; never restores payloads, downloads, builds, applies documentation or changes repository metadata.",
-      "SHA256": "FF93F47E78D5083387F833213D2551583FB5EB2D7903D686C02A4B9FF4CEAB63"
+      "SHA256": "D1116C1CF2C4CE9E8681406446841D9082AEA7D17AB13D40CD83821B255F0CF2"
     },
     {
       "Path": "scripts/Test-ScriptContracts.ps1",

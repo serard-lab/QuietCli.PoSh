@@ -90,11 +90,23 @@ Describe 'Resource inventory links' {
         $null = New-QuietTestFile ([IO.Path]::Combine($root, 'scripts/Use.ps1')) "Ensure-QuietResource -RelativePath resources/a.dll | Out-Null`n$long`n"
         $null = New-QuietTestFile ([IO.Path]::Combine($root, 'scripts/Plain.ps1')) "Write-Output 1`n"
         $null = New-QuietTestFile ([IO.Path]::Combine($root, 'notes.md')) "resources/a.dll`n"
+        # A scratch copy outside the source directories is never read.
+        $null = New-QuietTestFile ([IO.Path]::Combine($root, '.claude_tmp/slots/0/scripts/Use.ps1')) "Ensure-QuietResource -RelativePath resources/a.dll`n"
         $body = Get-QuietResourceDocumentation -WorkspaceRoot $root
+        @($body.Split("`n") | Where-Object { $_ -like '| .claude_tmp/*' }) | Should -BeNullOrEmpty
         $rows = @($body.Split("`n") | Where-Object { $_ -like '| resources/*' })
         $rows | Should -BeExactly @('| resources/a.dll | Pinned | 1.0.0 | 3 | AA | https://api.nuget.org/v3-flatcontainer/pinned |', '| resources/b.dll | Receipt.Only | 2.0.0 | 4 | BB | source receipt |')
         $sources = @($body.Split("`n") | Where-Object { $_ -like '| scripts/*' -or $_ -like '| notes.md*' })
         $sources.Count | Should -Be 1
         $sources[0] | Should -BeLike ('| scripts/Use.ps1 | # ' + ('x' * 178) + '…<br>Ensure-QuietResource -RelativePath resources/a.dll &#124; Out-Null | *')
+    }
+
+    It 'reads the sources of the directories it is given only' {
+        $root = [IO.Path]::Combine($TestDrive, 'inventory-' + [guid]::NewGuid().ToString('N'))
+        $null = New-QuietTestFile ([IO.Path]::Combine($root, 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/dependencies.lock.json')) '{"Files":[],"Packages":[]}'
+        foreach ($relative in 'tools/Use.ps1', 'scripts/Use.ps1', 'test/Use.ps1') { $null = New-QuietTestFile ([IO.Path]::Combine($root, $relative)) "Ensure-QuietResource -RelativePath resources/a.dll`n" }
+        $listed = { param($Body) @($Body.Split("`n") | Where-Object { $_ -like '| *Use.ps1 |*' } | ForEach-Object { $_.Split(' | ')[0].TrimStart('| ') }) }
+        & $listed (Get-QuietResourceDocumentation -WorkspaceRoot $root) | Should -BeExactly @('scripts/Use.ps1', 'test/Use.ps1') -Because 'scripts, src and test are read by default'
+        & $listed (Get-QuietResourceDocumentation -WorkspaceRoot $root -SourceDirectory @('tools')) | Should -BeExactly @('tools/Use.ps1')
     }
 }

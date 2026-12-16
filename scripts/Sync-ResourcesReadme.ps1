@@ -6,14 +6,17 @@ Checks or regenerates docs/resources/README.md from resource locks and source re
 Repository to inspect.
 .PARAMETER Apply
 Writes generated documentation through ShouldProcess.
+.PARAMETER SourceDirectory
+Directories, relative to WorkspaceRoot, searched for sources that reference resources. Defaults to scripts, src and
+test, so scratch trees such as .claude_tmp are never read.
 #>
 [CmdletBinding(SupportsShouldProcess)]
-param([string]$WorkspaceRoot=(Split-Path $PSScriptRoot -Parent),[switch]$Apply)
+param([string]$WorkspaceRoot=(Split-Path $PSScriptRoot -Parent),[switch]$Apply,[string[]]$SourceDirectory=@('scripts','src','test'))
 $ErrorActionPreference='Stop'
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/ResourceDocumentation.psm1')) -DisableNameChecking -ErrorAction Stop
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/TextLines.psm1')) -DisableNameChecking -ErrorAction Stop
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/Sync-DocsCredits.psm1')) -DisableNameChecking -ErrorAction Stop
-$expected=Get-QuietResourceDocumentation $WorkspaceRoot
+$expected=Get-QuietResourceDocumentation $WorkspaceRoot -SourceDirectory $SourceDirectory
 $credits=Format-QuietDocsCreditsBlock -Link '../../CREDITS.md'
 $expected+="`n"+$credits+"`n"
 $path=[IO.Path]::Combine($WorkspaceRoot,'docs/resources/README.md')

@@ -13,10 +13,22 @@ function Get-QuietSourceFiles {
     Repository or project directory.
     .PARAMETER ExcludeChildren
     Top-level child repositories excluded from orchestration sources.
+    .PARAMETER Directory
+    Directories relative to Root to enumerate instead of the whole Root; paths stay relative to Root and the same
+    pruning applies. A missing directory contributes nothing; Root itself or a directory outside it fails with
+    SourceDirectoryOutsideRoot, and one that is a link with SourceLinkNotAllowed.
     #>
-    param([string]$Root,[string[]]$ExcludeChildren=@())
+    param([string]$Root,[string[]]$ExcludeChildren=@(),[string[]]$Directory=@())
     $rootPath=[IO.Path]::GetFullPath($Root)
-    $pending=[Collections.Generic.Stack[string]]::new();$pending.Push($rootPath)
+    $pending=[Collections.Generic.Stack[string]]::new()
+    if($Directory.Count -eq 0){$pending.Push($rootPath)}
+    foreach($relative in $Directory){
+        $full=[IO.Path]::GetFullPath([IO.Path]::Combine($rootPath,$relative))
+        if(!$full.StartsWith($rootPath.TrimEnd([IO.Path]::DirectorySeparatorChar)+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw ('SourceDirectoryOutsideRoot: '+$relative)}
+        if(![IO.Directory]::Exists($full)){continue}
+        if([IO.File]::GetAttributes($full) -band [IO.FileAttributes]::ReparsePoint){throw ('SourceLinkNotAllowed: '+$full)}
+        $pending.Push($full)
+    }
     $files=[Collections.Generic.List[string]]::new()
     while($pending.Count){
         $directory=$pending.Pop()

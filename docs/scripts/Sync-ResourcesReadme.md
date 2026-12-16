@@ -6,7 +6,7 @@ Source file: [`Sync-ResourcesReadme.ps1`](../../scripts/Sync-ResourcesReadme.ps1
 
 ## Usage
 
-`./scripts/Sync-ResourcesReadme.ps1` checks; `-Apply -WhatIf` previews; `-Apply -Confirm` regenerates.
+`./scripts/Sync-ResourcesReadme.ps1` checks; `-Apply -WhatIf` previews; `-Apply -Confirm` regenerates. `-SourceDirectory <dir>,…` names the directories, relative to the workspace root, whose PowerShell and C# sources are searched for resource references; it defaults to `scripts`, `src` and `test`, so scratch trees such as `.claude_tmp` (copies left by mutation slots, for instance) never reach the inventory.
 
 ## Dependencies and effects
 

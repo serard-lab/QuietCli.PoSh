@@ -30,7 +30,7 @@ Portable distributions are supplied by `Get-QuietWorkspaceBuildProjects`, includ
 
 ## Dependencies and side effects
 
-Depends on WorkspaceProjects.ps1, RuntimeTargets.ps1 and Write-WorkspaceJson from Common.ps1. Reads source/compiled files; read-only Git metadata calls use Ci.Process.ps1. Only Write-QuietBuildManifest writes its output manifest. Source enumeration prunes generated output and rejects links. No publication, repository mutation or build is implicit.
+Depends on WorkspaceProjects.ps1, RuntimeTargets.ps1 and Write-WorkspaceJson from Common.ps1. Reads source/compiled files; read-only Git metadata calls use Ci.Process.ps1. Only Write-QuietBuildManifest writes its output manifest. Source enumeration prunes generated output and rejects links. `Get-QuietSourceFiles -Directory <dir>,…` enumerates only those directories of the root, with paths still relative to the root and the same pruning; a missing one adds nothing, the root itself or a directory outside it fails with `SourceDirectoryOutsideRoot`, and a link fails with `SourceLinkNotAllowed`. No publication, repository mutation or build is implicit.
 The `.profilers` tool cache is generated input, excluded from source enumeration and repository LF
 checks. Pinned third-party profiler files retain their original bytes and are not normalized as source.
 
