@@ -96,7 +96,7 @@ function Get-DotNetGlobalJsonPlan {
         if($RollForward){$sdk['rollForward']=$RollForward}
         elseif(!$sdk.Contains('rollForward')){$sdk['rollForward']='latestFeature'}
         if($SdkDirectory) {
-            $relative=[IO.Path]::GetRelativePath($parent,$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($SdkDirectory)).Replace('\','/')
+            $relative=[IO.Path]::GetRelativePath($parent,$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($SdkDirectory)).Replace([string][IO.Path]::DirectorySeparatorChar,'/')
             if($sdk.Contains('paths') -and $sdk['paths'] -isnot [array]){throw 'sdk.paths must be a JSON array.'}
             $oldPaths=@(if($sdk.Contains('paths')){$sdk['paths']})
             if(@($oldPaths|Where-Object {$_ -isnot [string]}).Count){throw 'sdk.paths must contain strings.'}

@@ -180,7 +180,7 @@ Describe 'Invoke-QuietScriptWatchTests in process' {
     }
 
     It 'renders the same <Name> frame as the monitor process' -ForEach @(
-        @{ Name = 'single' }, @{ Name = 'runs' }, @{ Name = 'container' }, @{ Name = 'wide' }, @{ Name = 'missing' }, @{ Name = 'malformed' }
+        @{ Name = 'single' }, @{ Name = 'runs' }, @{ Name = 'container' }, @{ Name = 'mutation' }, @{ Name = 'wide' }, @{ Name = 'missing' }, @{ Name = 'malformed' }
     ) {
         $frame = Invoke-WatchInProcess ([IO.Path]::Combine($TestDrive, $Name))
         $frame | Should -BeExactly (Get-Frame $Name)

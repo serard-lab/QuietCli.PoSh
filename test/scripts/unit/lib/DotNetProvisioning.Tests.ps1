@@ -519,6 +519,16 @@ Describe 'Receive-DotNetSdkArchive' {
         try{{& $receive ($responder.Uri+'sdk.zip') {$true}}|Should -Throw}finally{Stop-QuietTestHttpResponder $responder}
         Test-Path -LiteralPath $destination|Should -BeFalse
     }
+
+    It 'reports the connection failure itself when no answer arrives' {
+        $responder=Start-QuietTestHttpResponder -Body ([Text.Encoding]::ASCII.GetBytes('archive bytes'))
+        Stop-QuietTestHttpResponder $responder
+        $failure=$null
+        try{& $receive ($responder.Uri+'sdk.zip') {$true}}catch{$failure=$_}
+        $failure|Should -Not -BeNullOrEmpty
+        $failure.Exception.ToString()|Should -Match 'HttpRequestException' -Because 'the cleanup of a download that never got a response must not replace its error'
+        Test-Path -LiteralPath $destination|Should -BeFalse
+    }
 }
 
 Describe 'Resolve-DotNetContainerRuntime' {

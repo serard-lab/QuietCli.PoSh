@@ -79,7 +79,7 @@ function Move-QuietWorkspaceProjects {
                 $url=$match.Groups['url'].Value;$parts=$url.Split('#',2)
                 $target=[IO.Path]::GetFullPath($parts[0],$oldBase)
                 foreach($move in $moves){if($target.StartsWith($move.Project.Directory+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){$target=$move.Destination+$target.Substring($move.Project.Directory.Length);break}}
-                $relative=[IO.Path]::GetRelativePath($newBase,$target).Replace('\','/')
+                $relative=[IO.Path]::GetRelativePath($newBase,$target).Replace([string][IO.Path]::DirectorySeparatorChar,'/')
                 if($parts.Count -gt 1){$relative+='#'+$parts[1]}
                 ']('+$relative+')'
             })
@@ -87,7 +87,7 @@ function Move-QuietWorkspaceProjects {
         foreach($move in $moves){
             $name=$move.Project.Name
             if($move.Project.Path -cne $name){$updated=[regex]::Replace($updated,'(?<![A-Za-z0-9./])'+[regex]::Escape($move.Project.Path)+'/',($move.Target+'/'))}
-            $updated=[regex]::Replace($updated,'(?:\.\./)+'+[regex]::Escape($name)+'/',([IO.Path]::GetRelativePath($newBase,$move.Destination).Replace('\','/')+'/'))
+            $updated=[regex]::Replace($updated,'(?:\.\./)+'+[regex]::Escape($name)+'/',([IO.Path]::GetRelativePath($newBase,$move.Destination).Replace([string][IO.Path]::DirectorySeparatorChar,'/')+'/'))
             $updated=$updated.Replace('./'+$name+'/',('./'+$move.Target+'/'))
             $updated=[regex]::Replace($updated,'(?<![A-Za-z0-9./])'+[regex]::Escape($name)+'/',($move.Target+'/'))
             # Release tags identify public packages, independently of their source directory.
@@ -126,7 +126,7 @@ function Repair-QuietWorkspaceReferences {
         $text=[IO.File]::ReadAllText($file.FullName,[Text.Encoding]::UTF8);$updated=$text
         $member=@($projects|Where-Object {$file.FullName.StartsWith($_.Directory+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)}|Select-Object -First 1)
         if($member.Count){
-            $subdirectory=[IO.Path]::GetRelativePath($member[0].Directory,$file.Directory.FullName).Replace('\','/')
+            $subdirectory=[IO.Path]::GetRelativePath($member[0].Directory,$file.Directory.FullName).Replace([string][IO.Path]::DirectorySeparatorChar,'/')
             $oldDepth=if($subdirectory -ceq '.'){1}else{1+$subdirectory.Split('/').Count}
             $updated=[regex]::Replace($updated,'(?<prefix>\$PSScriptRoot[\s,]+[''"])(?<parents>(?:\.\./)+)scripts/',{
                 param($m)
@@ -152,7 +152,7 @@ function Repair-QuietWorkspaceReferences {
         $updated=$updated.Replace('$expected=[IO.Path]::ChangeExtension($manifest,''.psm1'')','$expected=[IO.Path]::GetFullPath([IO.Path]::ChangeExtension($manifest,''.psm1''))')
         if($updated -cne $text){
             if($updated.Contains('Resolve-QuietWorkspacePath') -and !$updated.Contains("'WorkspaceLayout.psm1'" ) -and !$updated.Contains("'lib/WorkspaceLayout.psm1'")){
-                $relative=[IO.Path]::GetRelativePath($file.Directory.FullName,[IO.Path]::Combine($root,'scripts/lib/WorkspaceLayout.psm1')).Replace('\','/')
+                $relative=[IO.Path]::GetRelativePath($file.Directory.FullName,[IO.Path]::Combine($root,'scripts/lib/WorkspaceLayout.psm1')).Replace([string][IO.Path]::DirectorySeparatorChar,'/')
                 $import="Import-Module ([IO.Path]::Combine(`$PSScriptRoot,'$relative')) -DisableNameChecking -ErrorAction Stop`n"
                 # Imports must follow the parameter block; insert before the first executable error-preference/import statement.
                 $tokens=$null;$errors=$null;$ast=[Management.Automation.Language.Parser]::ParseInput($updated,[ref]$tokens,[ref]$errors)

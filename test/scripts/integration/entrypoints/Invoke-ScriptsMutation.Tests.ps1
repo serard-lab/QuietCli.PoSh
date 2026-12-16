@@ -235,7 +235,7 @@ Describe 'Invoke-ScriptsMutation.ps1' {
         @{Case='pruning a disabled cache';Targets=@("@{Name='Strong';Module='lib/Sign.psm1';Functions=@('Get-Sign');UnitTestFiles=@('unit/Strong.Tests.ps1');Break=100}");Arguments=@('-NoCache','-PruneCache');Expected='ScriptMutationCacheOptionsConflict'}
         @{Case='refreshing a disabled cache';Targets=@("@{Name='Strong';Module='lib/Sign.psm1';Functions=@('Get-Sign');UnitTestFiles=@('unit/Strong.Tests.ps1');Break=100}");Arguments=@('-NoCache','-NoInputCache');Expected='ScriptMutationCacheOptionsConflict'}
         @{Case='resuming without the cache';Targets=@("@{Name='Strong';Module='lib/Sign.psm1';Functions=@('Get-Sign');UnitTestFiles=@('unit/Strong.Tests.ps1');Break=100}");Arguments=@('-NoCache','-Resume','previous');Expected='ScriptMutationResumeConflict'}
-        @{Case='resuming a run without a journal';Targets=@("@{Name='Strong';Module='lib/Sign.psm1';Functions=@('Get-Sign');UnitTestFiles=@('unit/Strong.Tests.ps1');Break=100}");Arguments=@('-Resume','previous');Expected='ScriptMutationResumeInvalid: '}
+        @{Case='resuming a run without a journal';Targets=@("@{Name='Strong';Module='lib/Sign.psm1';Functions=@('Get-Sign');UnitTestFiles=@('unit/Strong.Tests.ps1');Break=100}");Arguments=@('-Resume','previous');Expected='ScriptMutationResumeInvalid:'}
     ) {
         $workspace=& $newWorkspace $Targets
         $outcome=& $run $workspace $Arguments

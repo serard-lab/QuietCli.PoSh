@@ -696,8 +696,8 @@ Describe 'Scripts test workers in process' {
                 'Start-QuietScriptsWorkerProcess' = { param($ModulePath, $WorkerFunction, $RequestPath, $StandardOutput, $StandardError)
                     $script:discoveryStart = [pscustomobject]@{ ModulePath = $ModulePath; WorkerFunction = $WorkerFunction; RequestPath = $RequestPath; StandardOutput = $StandardOutput; StandardError = $StandardError }
                     & $script:newDiscovery $true }
-                'Invoke-QuietScriptsTestShards' = { param($Request, $Items, $ThrottleLimit, $ModulePath, $OnShard, $OnTick)
-                    $script:shardRequests += @([pscustomobject]@{ Items = @($Items); ModulePath = $ModulePath })
+                'Invoke-QuietScriptsTestShards' = { param($Request, $Items, $ThrottleLimit, $ModulePath, $WorkerFunction, $OnShard, $OnTick)
+                    $script:shardRequests += @([pscustomobject]@{ Items = @($Items); ModulePath = $ModulePath; WorkerFunction = $WorkerFunction })
                     $root = [IO.Path]::Combine($TestDrive, 'shards-' + [guid]::NewGuid().ToString('N'))
                     $running = @(for ($index = 0; $index -lt $Items.Count; $index++) {
                         $directory = [IO.Path]::Combine($root, [string]$index)
@@ -738,6 +738,7 @@ Describe 'Scripts test workers in process' {
         It 'reports each finished work item and a crashed one, then saves the merged results and durations' {
             $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsParallelTestWorker' @{} $parallel
             $script:shardRequests[0].ModulePath | Should -BeExactly $script:libraryPath
+            $script:shardRequests[0].WorkerFunction | Should -BeExactly 'Invoke-QuietScriptsTestWorker' -Because 'a run without the engine starts each worker itself'
             $run.Lines | Should -Contain 'Parallel: 2 test file(s) as 2 work item(s) on 2 worker process(es), longest first'
             @($run.Lines | Where-Object { $_ -match '^\[1/2\] Success .*: 2 \u2713, 0 \u2717, 0 \u221e \(1[.,]3 s\)$' }).Count | Should -Be 1
             @($run.Lines | Where-Object { $_ -match '^\[2/2\] Crash .*: worker exited with 3' }).Count | Should -Be 1
@@ -745,6 +746,12 @@ Describe 'Scripts test workers in process' {
             $run.Status.State | Should -BeExactly 'Failed'
             @($run.Durations.Files).Count | Should -Be 2
             [IO.File]::Exists([IO.Path]::Combine($run.Run, 'results.junit.xml')) | Should -BeTrue
+        }
+
+        It 'runs each work item through the QuietCli launcher when the request names an engine' {
+            $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsParallelTestWorker' @{ EngineManifest = 'C:/core/Core.psd1' } $parallel
+            $script:shardRequests[0].WorkerFunction | Should -BeExactly 'Invoke-QuietScriptsTestQuietLauncher'
+            $run.Report | Should -Not -BeNullOrEmpty
         }
 
         It 'prints each test of a running item as it ends and keeps the counts and the expected total current' {
@@ -810,7 +817,7 @@ Describe 'Scripts test workers in process' {
         }
 
         It 'records a crash when the shard runner fails' {
-            $parallel['Invoke-QuietScriptsTestShards'] = { param($Request, $Items, $ThrottleLimit, $ModulePath, $OnShard, $OnTick) throw 'FixtureShardsFailed' }
+            $parallel['Invoke-QuietScriptsTestShards'] = { param($Request, $Items, $ThrottleLimit, $ModulePath, $WorkerFunction, $OnShard, $OnTick) throw 'FixtureShardsFailed' }
             $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsParallelTestWorker' @{} $parallel
             $run.Status.State | Should -BeExactly 'Crash'
             $run.Lines | Should -Contain 'Worker error: FixtureShardsFailed'
