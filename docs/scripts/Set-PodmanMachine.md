@@ -25,8 +25,10 @@ pwsh -NoProfile -File scripts/Set-PodmanMachine.ps1                             
 | `-Podman` | Podman executable; defaults to `podman` on `PATH` |
 
 The distribution of machine `<name>` is `<name>` when the name starts with `podman`, otherwise `podman-<name>`:
-`serard-lab` lives in `podman-serard-lab` and takes `.wsl/podman-serard-lab.wsl.conf`. The template must exist
-(`WslTemplateMissing`); there is no fallback to another template.
+`dev` lives in `podman-dev` and takes `.wsl/podman-dev.wsl.conf`, or `.wsl/local/podman-dev.wsl.conf`, which replaces
+it. The template must exist (`WslTemplateMissing`); there is no fallback to another template. A machine of one
+workstation gets its own template in `.wsl/local/`, which Git ignores, from
+[New-WslTemplate.ps1](New-WslTemplate.md): `-Distribution podman-dev`.
 
 The output has the rows of `Set-WslConfiguration.ps1`: `Kind`, `Name`, `Target`, `Outcome` and `Restart`. For a
 running machine, `Restart` is `podman machine stop <name>; podman machine start <name>`. A stopped machine applies the

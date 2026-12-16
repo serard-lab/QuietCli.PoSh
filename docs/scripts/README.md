@@ -100,6 +100,7 @@ file by hand, run:
 - [`New-RunProfile.ps1`](../../scripts/New-RunProfile.ps1) -> [documentation](New-RunProfile.md)
 - [`New-Version.ps1`](../../scripts/New-Version.ps1) -> [documentation](New-Version.md)
 - [`New-WorkspacePackage.ps1`](../../scripts/New-WorkspacePackage.ps1) -> [documentation](New-WorkspacePackage.md)
+- [`New-WslTemplate.ps1`](../../scripts/New-WslTemplate.ps1) -> [documentation](New-WslTemplate.md)
 - [`Probe-ContainerRuntime.ps1`](../../scripts/Probe-ContainerRuntime.ps1) -> [documentation](Probe-ContainerRuntime.md)
 - [`Publish-QuietGallery.ps1`](../../scripts/Publish-QuietGallery.ps1) -> [documentation](Publish-QuietGallery.md)
 - [`Publish-QuietGitHubRelease.ps1`](../../scripts/Publish-QuietGitHubRelease.ps1) -> [documentation](Publish-QuietGitHubRelease.md)

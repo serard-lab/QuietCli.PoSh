@@ -26,7 +26,7 @@ pwsh -NoProfile -File scripts/Switch-Podman.ps1 -Name dev -Start                
 | `-Name` | machine name; defaults to `podman-machine-default`. Tab completes the existing machines; a new name creates a machine |
 | `-Cpus`, `-MemoryMB`, `-DiskSizeGB`, `-Rootful` | `podman machine init` options of a new machine; on an existing machine they fail with `PodmanMachineExists` |
 | `-Default` | `podman system connection default <name>`, or `<name>-root` for a rootful machine |
-| `-WslTemplate` | template `.wsl/<WslTemplate>.wsl.conf`; by default the one of the machine's distribution when it exists, otherwise `podman-machine-default` |
+| `-WslTemplate` | template `.wsl/<WslTemplate>.wsl.conf`, or `.wsl/local/<WslTemplate>.wsl.conf`, which replaces it; by default the one of the machine's distribution when it exists, otherwise `podman-machine-default` |
 | `-WorkspaceRoot` | checkout that holds `.wsl/`; defaults to this checkout |
 | `-Podman` | Podman executable; defaults to `podman` on `PATH` |
 

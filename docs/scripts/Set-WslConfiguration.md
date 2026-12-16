@@ -11,6 +11,10 @@ Applies the WSL templates of the checkout's `.wsl/` directory:
 | `.wsl/wsl.conf.tpl` | `%UserProfile%\.wslconfig`, the Windows WSL 2 configuration shared by every distribution |
 | `.wsl/<distribution>.wsl.conf` | `/etc/wsl.conf` inside the distribution named `<distribution>`, written as root |
 
+`.wsl/local/`, ignored by Git, holds the templates of one workstation in the same layout, such as the distribution of
+a personal Podman machine. A local template replaces the shared template of the same name.
+[New-WslTemplate.ps1](New-WslTemplate.md) creates one from a shared template.
+
 A template is copied whole, comments included, with LF line endings: it replaces every line of the target. Nothing is
 merged, because WSL applies its own default to every key a template does not set. A setting that another tool wrote,
 such as the `[user] default=user` that Podman sets in its machine, must therefore be in the template, or it is lost.
@@ -38,7 +42,9 @@ The output has one row per template: `Kind`, `Name`, `Target`, `Outcome` and `Re
 - `Restart` is the command that applies the change: `wsl.exe --shutdown` for `.wslconfig`, `wsl.exe --terminate <distribution>` for a distribution.
 - The script never restarts WSL itself.
 
-To configure another distribution, add `.wsl/<name>.wsl.conf`, where `<name>` is exactly what `wsl.exe --list` prints.
+To configure another distribution, add `.wsl/<name>.wsl.conf`, or `.wsl/local/<name>.wsl.conf` for this workstation
+only, where `<name>` is exactly what `wsl.exe --list` prints: a Podman machine `dev` lives in `podman-dev`, so
+`-Distribution dev` fails with `WslDistributionMissing`.
 For a Podman machine, [Set-PodmanMachine.ps1](Set-PodmanMachine.md) takes the machine name instead and applies the same rules.
 
 ## Dependencies

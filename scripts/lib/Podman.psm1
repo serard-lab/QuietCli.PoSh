@@ -125,8 +125,8 @@ function Invoke-QuietScriptNewPodmanMachine {
     .DESCRIPTION
     An existing machine is kept, never resized: a sizing parameter then fails with PodmanMachineExists. A new machine
     is created by 'podman machine init' without starting it, and its WSL distribution must then be registered.
-    The template is .wsl/<WslTemplate>.wsl.conf: by default the one of the machine's distribution when it exists,
-    otherwise podman-machine-default. It is copied whole, as Set-WslConfiguration.ps1 does, after a backup of a
+    The template is .wsl/<WslTemplate>.wsl.conf, or .wsl/local/<WslTemplate>.wsl.conf which replaces it: by default
+    the one of the machine's distribution when it exists, otherwise podman-machine-default. It is copied whole, as Set-WslConfiguration.ps1 does, after a backup of a
     different file. Reading the distribution starts it: when the machine was not running, the distribution is then
     terminated, so that Podman starts it with its own services. A running machine is left running; a change then
     reports the restart that applies it, which Restart-PodmanMachine.ps1 performs. The machine is never started or
@@ -166,12 +166,13 @@ function Invoke-QuietScriptNewPodmanMachine {
         [string]$Podman='podman'
     )
     $distribution=Get-QuietPodmanWslDistributionName -Name $Name
+    $templates=@(if([IO.Directory]::Exists([IO.Path]::Combine($WorkspaceRoot,'.wsl'))){Get-QuietWslTemplate -WorkspaceRoot $WorkspaceRoot | Where-Object {$_.Kind -ceq 'Distribution'}})
     if(!$WslTemplate){
-        $own=[IO.Path]::Combine($WorkspaceRoot,'.wsl',$distribution+'.wsl.conf')
-        $WslTemplate=if([IO.File]::Exists($own)){$distribution}else{'podman-machine-default'}
+        $WslTemplate=if(@($templates | Where-Object {$_.Name -ceq $distribution}).Count){$distribution}else{'podman-machine-default'}
     }
-    $template=[IO.Path]::Combine($WorkspaceRoot,'.wsl',$WslTemplate+'.wsl.conf')
-    if(![IO.File]::Exists($template)){throw ('WslTemplateMissing: '+$WslTemplate+'.wsl.conf')}
+    $found=@($templates | Where-Object {$_.Name -ceq $WslTemplate})
+    if(!$found.Count){throw ('WslTemplateMissing: '+$WslTemplate+'.wsl.conf')}
+    $template=$found[0].Path
     # Validated before any machine is created.
     $text=Get-QuietWslTemplateText -Path $template
     $report=[pscustomobject]@{Name=$Name;Distribution=$distribution;Machine='Existing';Template=$template;WslConfiguration=$null;Connection=$null;Default=$false;Restart=$null}

@@ -343,6 +343,27 @@ Describe 'Invoke-QuietScriptNewPodmanMachine' {
             { Invoke-QuietScriptNewPodmanMachine -Name dev -WorkspaceRoot (New-PodmanWorkspace @{}) -Podman p } | Should -Throw -ExpectedMessage 'WslTemplateMissing: podman-machine-default.wsl.conf'
         }
 
+        It 'fails with WslTemplateMissing without a .wsl directory' {
+            $bare = [IO.Path]::Combine($TestDrive, [guid]::NewGuid().ToString('N'))
+            [void][IO.Directory]::CreateDirectory($bare)
+            { Invoke-QuietScriptNewPodmanMachine -Name dev -WorkspaceRoot $bare -Podman p } | Should -Throw -ExpectedMessage 'WslTemplateMissing: podman-machine-default.wsl.conf'
+            Should -Invoke Get-QuietPodmanMachine -ModuleName Podman -Times 0 -Exactly
+        }
+
+        It 'prefers the local template of the distribution' {
+            $script:machine = [pscustomobject]@{ Name = 'dev'; Running = $true; Rootful = $false }
+            $local = New-PodmanWorkspace @{ 'podman-machine-default.wsl.conf' = "[boot]`nsystemd=true`n"; 'local/podman-dev.wsl.conf' = "[boot]`nsystemd=true`n" }
+            $report = Invoke-QuietScriptNewPodmanMachine -Name dev -WorkspaceRoot $local -Podman p
+            $report.Template | Should -BeExactly ([IO.Path]::Combine($local, '.wsl', 'local', 'podman-dev.wsl.conf'))
+        }
+
+        It 'takes the local template that replaces a named shared one' {
+            $script:machine = [pscustomobject]@{ Name = 'dev'; Running = $true; Rootful = $false }
+            $local = New-PodmanWorkspace @{ 'podman-machine-default.wsl.conf' = "[boot]`nsystemd=true`n"; 'local/podman-machine-default.wsl.conf' = "[boot]`nsystemd=true`n" }
+            $report = Invoke-QuietScriptNewPodmanMachine -Name dev -WslTemplate podman-machine-default -WorkspaceRoot $local -Podman p
+            $report.Template | Should -BeExactly ([IO.Path]::Combine($local, '.wsl', 'local', 'podman-machine-default.wsl.conf'))
+        }
+
         It 'reads the templates of this checkout and podman on PATH by default' {
             $script:machine = [pscustomobject]@{ Name = 'podman-machine-default'; Running = $true; Rootful = $false }
             $report = Invoke-QuietScriptNewPodmanMachine

@@ -1,6 +1,6 @@
 ---
 kind: scope
-scopes: .editorconfig, .gitattributes, .vscode/**, .wsl/**, scripts/Initialize-Workspace.ps1, scripts/Install-DevelopmentWorkstation.ps1, scripts/Set-WslConfiguration.ps1, scripts/*-PodmanMachine.ps1, scripts/Switch-Podman.ps1
+scopes: .editorconfig, .gitattributes, .vscode/**, .wsl/**, scripts/Initialize-Workspace.ps1, scripts/Install-DevelopmentWorkstation.ps1, scripts/Set-WslConfiguration.ps1, scripts/New-WslTemplate.ps1, scripts/*-PodmanMachine.ps1, scripts/Switch-Podman.ps1
 facets: dependencies, platforms
 ---
 # Workstation, editor and daily loop
@@ -30,6 +30,7 @@ pwsh -NoProfile -File scripts/Invoke-WorkspaceChecks.ps1            # the gates 
 | `Install-DotNet.ps1` | installs the pinned SDK in its own version directory | repairs or deletes an existing version implicitly |
 | `Sync-DevelopmentEditorExtensions.ps1` | exports or installs the editor extension inventory | runs as a side effect of another script |
 | `Set-WslConfiguration.ps1` | copies `.wsl/wsl.conf.tpl` to `.wslconfig` and `.wsl/<distribution>.wsl.conf` to that distribution's `/etc/wsl.conf`, whole, after a backup | merges a template into the existing file, or restarts WSL |
+| `New-WslTemplate.ps1` | creates `.wsl/local/<distribution>.wsl.conf`, ignored by Git, from a shared template; a local template replaces the shared one of the same name | applies it to WSL, or commits a personal machine name |
 | `Set-PodmanMachine.ps1` | applies `.wsl/<distribution>.wsl.conf` to an existing Podman machine through `Set-WslConfiguration`; on request makes it the default connection (`-Default`) | creates, starts or restarts the machine |
 | `New-PodmanMachine.ps1` | creates a Podman machine with its `.wsl/` template; on request makes it the default connection (`-Default`) | resizes, starts or restarts a machine |
 | `Start-`, `Stop-`, `Restart-PodmanMachine.ps1` | start, stop or restart an existing machine, by default the configured one | create or reconfigure a machine |

@@ -55,11 +55,14 @@ function Get-QuietWslTemplateText {
 function Get-QuietWslTemplate {
     <#
     .SYNOPSIS
-    Lists the WSL templates of a checkout: {Kind, Name, Path}, Windows first, then distributions in ordinal order.
+    Lists the WSL templates of a checkout: {Kind, Name, Path, Local}, Windows first, then distributions in ordinal
+    order.
     .DESCRIPTION
     .wsl/wsl.conf.tpl is the template of the Windows .wslconfig (Kind Windows). Each .wsl/<distribution>.wsl.conf is
     the template of /etc/wsl.conf in that distribution (Kind Distribution); a distribution name is a letter or digit
-    followed by letters, digits, '.', '_' or '-'. Other files are ignored.
+    followed by letters, digits, '.', '_' or '-'. Other files are ignored. .wsl/local/, ignored by Git, holds the
+    templates of one workstation in the same layout: a local template replaces the shared one of the same name, and
+    Local tells which one is listed.
     .PARAMETER WorkspaceRoot
     Checkout holding the .wsl directory.
     #>
@@ -67,16 +70,100 @@ function Get-QuietWslTemplate {
     param([Parameter(Mandatory)][string]$WorkspaceRoot)
     $directory=[IO.Path]::Combine($WorkspaceRoot,'.wsl')
     if(![IO.Directory]::Exists($directory)){throw ('WslTemplateDirectoryMissing: '+$directory)}
-    $windows=[IO.Path]::Combine($directory,'wsl.conf.tpl')
-    if([IO.File]::Exists($windows)){[pscustomobject]@{Kind='Windows';Name='Windows';Path=$windows}}
+    $windows=$null
+    $distributions=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     $suffix='.wsl.conf'
-    $files=[string[]]@([IO.Directory]::GetFiles($directory) | ForEach-Object {[IO.Path]::GetFileName($_)} | Where-Object {$_.EndsWith($suffix,[StringComparison]::Ordinal)})
-    [Array]::Sort($files,[StringComparer]::Ordinal)
-    foreach($file in $files){
-        $name=$file.Substring(0,$file.Length-$suffix.Length)
-        if($name -cnotmatch '\A[A-Za-z0-9][A-Za-z0-9._-]*\z'){throw ('WslTemplateNameInvalid: '+$file)}
-        [pscustomobject]@{Kind='Distribution';Name=$name;Path=[IO.Path]::Combine($directory,$file)}
+    foreach($folder in @($directory,[IO.Path]::Combine($directory,'local'))){
+        if(![IO.Directory]::Exists($folder)){continue}
+        $local=$folder -cne $directory
+        $path=[IO.Path]::Combine($folder,'wsl.conf.tpl')
+        if([IO.File]::Exists($path)){$windows=[pscustomobject]@{Kind='Windows';Name='Windows';Path=$path;Local=$local}}
+        foreach($file in @([IO.Directory]::GetFiles($folder) | ForEach-Object {[IO.Path]::GetFileName($_)} | Where-Object {$_.EndsWith($suffix,[StringComparison]::Ordinal)})){
+            $name=$file.Substring(0,$file.Length-$suffix.Length)
+            if($name -cnotmatch '\A[A-Za-z0-9][A-Za-z0-9._-]*\z'){throw ('WslTemplateNameInvalid: '+$file)}
+            $distributions[$name]=[pscustomobject]@{Kind='Distribution';Name=$name;Path=[IO.Path]::Combine($folder,$file);Local=$local}
+        }
     }
+    if($null -ne $windows){$windows}
+    $names=[string[]]@($distributions.Keys)
+    [Array]::Sort($names,[StringComparer]::Ordinal)
+    foreach($name in $names){$distributions[$name]}
+}
+
+function ConvertTo-QuietWslLocalTemplateText {
+    <#
+    .SYNOPSIS
+    Returns the text of a local template created from another template: its own header, then the source without the
+    comment lines that start it.
+    .DESCRIPTION
+    The header names the distribution, .wsl/local/<Name>.wsl.conf and the source, so that the copy in the
+    distribution tells where it comes from. The text is in LF and ends with LF; a blank line separates the header from
+    the settings. The header holds only comments, so a valid source gives a valid template.
+    .PARAMETER Text
+    Source template text, already validated.
+    .PARAMETER Name
+    Distribution of the new template.
+    .PARAMETER Source
+    Path of the source template, relative to the checkout, for the header.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$Text,[Parameter(Mandatory)][string]$Name,[Parameter(Mandatory)][string]$Source)
+    # The leading comment lines, then the blank lines after them, give way to the new header.
+    $body=($Text.Replace("`r`n","`n").TrimEnd("`n")+"`n") -creplace '\A(?:#[^\n]*\n)*(?:[ \t]*\n)*',''
+    $header=@(
+        '# /etc/wsl.conf of the '+$Name+' distribution.'
+        '# Source: .wsl/local/'+$Name+'.wsl.conf in the QuietCli.PoSh checkout, not tracked by Git, created from'
+        '# '+$Source+' by scripts/New-WslTemplate.ps1 and copied whole by scripts/Set-WslConfiguration.ps1.'
+        '# Edit the source, not this file: the next run replaces it.'
+        '# A key not set here takes the WSL default. Changes take effect after: wsl --terminate '+$Name
+        '# Reference: https://learn.microsoft.com/windows/wsl/wsl-config#wslconf'
+    )
+    ($header -join "`n")+"`n"+$(if($body.Length){"`n"+$body})
+}
+
+function Invoke-QuietScriptNewWslTemplate {
+    <#
+    .SYNOPSIS
+    Creates .wsl/local/<Distribution>.wsl.conf, a template of one workstation that Git ignores, from another template.
+    .DESCRIPTION
+    The source is the template named -From, local or shared, as Get-QuietWslTemplate resolves it; it is validated
+    first (WslTemplateMissing, WslTemplateInvalid). Its settings and comments are kept; its leading comment lines are
+    replaced by a header for the new distribution (ConvertTo-QuietWslLocalTemplateText). An existing local template
+    fails with WslTemplateExists unless -Force, which keeps a copy as <file>.<UTC stamp>.bak first. The distribution
+    need not be registered yet. Nothing is applied to WSL: Set-WslConfiguration.ps1 or Set-PodmanMachine.ps1 does.
+    Returns {Name, Path, Source, Outcome}, Outcome Created or Replaced; a change declined by -WhatIf or -Confirm
+    returns nothing.
+    .PARAMETER Distribution
+    WSL distribution the template configures, exactly as wsl.exe --list prints it.
+    .PARAMETER From
+    Name of the source template; defaults to podman-machine-default.
+    .PARAMETER Force
+    Replaces an existing local template after a backup.
+    .PARAMETER WorkspaceRoot
+    Checkout holding the .wsl directory; defaults to this checkout.
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param(
+        [Parameter(Mandatory)][ValidatePattern('\A[A-Za-z0-9][A-Za-z0-9._-]*\z')][string]$Distribution,
+        [ValidatePattern('\A[A-Za-z0-9][A-Za-z0-9._-]*\z')][string]$From='podman-machine-default',
+        [switch]$Force,
+        [string]$WorkspaceRoot=[IO.Path]::GetDirectoryName([IO.Path]::GetDirectoryName($PSScriptRoot))
+    )
+    $source=@(Get-QuietWslTemplate -WorkspaceRoot $WorkspaceRoot | Where-Object {$_.Kind -ceq 'Distribution' -and $_.Name -ceq $From})
+    if(!$source.Count){throw ('WslTemplateMissing: '+$From+'.wsl.conf')}
+    $relative=$(if($source[0].Local){'.wsl/local/'}else{'.wsl/'})+$From+'.wsl.conf'
+    $text=ConvertTo-QuietWslLocalTemplateText -Text (Get-QuietWslTemplateText -Path $source[0].Path) -Name $Distribution -Source $relative
+    $directory=[IO.Path]::Combine($WorkspaceRoot,'.wsl','local')
+    $path=[IO.Path]::Combine($directory,$Distribution+'.wsl.conf')
+    $exists=[IO.File]::Exists($path)
+    if($exists -and !$Force){throw ('WslTemplateExists: '+$path)}
+    $stamp=[DateTime]::UtcNow.ToString('yyyyMMdd\THHmmss\Z',[Globalization.CultureInfo]::InvariantCulture)
+    $backup=$path+'.'+$stamp+'.bak'
+    $action=if($exists){'Replace from '+$relative+' after a backup to '+$backup}else{'Create from '+$relative}
+    if(!$PSCmdlet.ShouldProcess($path,$action)){return}
+    [void][IO.Directory]::CreateDirectory($directory)
+    Write-QuietWslWindowsFile -Path $path -Text $text -Backup $backup
+    [pscustomobject]@{Name=$Distribution;Path=$path;Source=$source[0].Path;Outcome=$(if($exists){'Replaced'}else{'Created'})}
 }
 
 function Get-QuietWslDistributionCompletion {
@@ -134,6 +221,21 @@ function Get-QuietWslDistribution {
     $result=Invoke-QuietWslCommand -ArgumentList @('--list','--quiet')
     if($result.Outcome -cne 'Success'){throw ('WslListFailed: exit '+$result.ExitCode+': '+$result.Error)}
     [string[]]@($result.Output | ForEach-Object {$_.Trim()} | Where-Object {$_.Length})
+}
+
+function Get-QuietWslRegisteredCompletion {
+    <#
+    .SYNOPSIS
+    Returns the registered WSL distributions that start with a typed word, ignoring case, in ordinal order, for the
+    Tab completion of New-WslTemplate.ps1 -Distribution. Returns nothing when wsl.exe cannot list them.
+    .PARAMETER WordToComplete
+    Text typed so far; empty completes every distribution.
+    #>
+    [CmdletBinding()]
+    param([AllowEmptyString()][string]$WordToComplete='')
+    try{$names=[string[]]@(Get-QuietWslDistribution)}catch{return}
+    [Array]::Sort($names,[StringComparer]::Ordinal)
+    $names | Where-Object {$_.StartsWith($WordToComplete,[StringComparison]::OrdinalIgnoreCase)}
 }
 
 function Stop-QuietWslDistribution {
@@ -299,4 +401,4 @@ function Invoke-QuietScriptSetWslConfiguration {
     }
 }
 
-Export-ModuleMember -Function ConvertFrom-QuietWslIni,Get-QuietWslDistributionCompletion,Get-QuietWslTemplateText,Get-QuietWslTemplate,Get-QuietWslDistribution,Stop-QuietWslDistribution,Read-QuietWslDistributionFile,Write-QuietWslDistributionFile,Invoke-QuietScriptSetWslConfiguration
+Export-ModuleMember -Function ConvertFrom-QuietWslIni,ConvertTo-QuietWslLocalTemplateText,Invoke-QuietScriptNewWslTemplate,Get-QuietWslRegisteredCompletion,Get-QuietWslDistributionCompletion,Get-QuietWslTemplateText,Get-QuietWslTemplate,Get-QuietWslDistribution,Stop-QuietWslDistribution,Read-QuietWslDistributionFile,Write-QuietWslDistributionFile,Invoke-QuietScriptSetWslConfiguration

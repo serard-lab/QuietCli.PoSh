@@ -174,6 +174,194 @@ Describe 'Get-QuietWslTemplate' {
         $root = [IO.Path]::Combine($TestDrive, 'no-wsl')
         { Get-QuietWslTemplate -WorkspaceRoot $root } | Should -Throw -ExpectedMessage ('WslTemplateDirectoryMissing: ' + [IO.Path]::Combine($root, '.wsl'))
     }
+
+    It 'marks shared templates as not local' {
+        @(Get-QuietWslTemplate -WorkspaceRoot (New-WslWorkspace @{ 'wsl.conf.tpl' = ''; 'x.wsl.conf' = '' })).Local | Should -Be @($false, $false)
+    }
+
+    It 'replaces a shared template with the local one of the same name and adds local-only ones in ordinal order' {
+        $root = New-WslWorkspace @{ 'wsl.conf.tpl' = ''; 'b.wsl.conf' = ''; 'd.wsl.conf' = ''; 'local/wsl.conf.tpl' = ''; 'local/b.wsl.conf' = ''; 'local/C.wsl.conf' = ''; 'local/a.wsl.conf' = ''; 'local/notes.md' = '' }
+        $templates = @(Get-QuietWslTemplate -WorkspaceRoot $root)
+        $templates.Name | Should -Be @('Windows', 'C', 'a', 'b', 'd')
+        $templates.Local | Should -Be @($true, $true, $true, $true, $false)
+        $templates[0].Path | Should -BeExactly ([IO.Path]::Combine($root, '.wsl', 'local', 'wsl.conf.tpl'))
+        $templates[3].Path | Should -BeExactly ([IO.Path]::Combine($root, '.wsl', 'local', 'b.wsl.conf'))
+        $templates[4].Path | Should -BeExactly ([IO.Path]::Combine($root, '.wsl', 'd.wsl.conf'))
+    }
+
+    It 'keeps the shared Windows template when .wsl/local has none' {
+        $root = New-WslWorkspace @{ 'wsl.conf.tpl' = ''; 'local/x.wsl.conf' = '' }
+        $templates = @(Get-QuietWslTemplate -WorkspaceRoot $root)
+        $templates.Name | Should -Be @('Windows', 'x')
+        $templates.Local | Should -Be @($false, $true)
+    }
+
+    It 'rejects an invalid local template name' {
+        { Get-QuietWslTemplate -WorkspaceRoot (New-WslWorkspace @{ 'local/a b.wsl.conf' = '' }) } | Should -Throw -ExpectedMessage 'WslTemplateNameInvalid: a b.wsl.conf'
+    }
+}
+
+Describe 'ConvertTo-QuietWslLocalTemplateText' {
+    BeforeAll {
+        function Get-Header([string]$Name, [string]$Source) {
+            @(
+                "# /etc/wsl.conf of the $Name distribution."
+                "# Source: .wsl/local/$Name.wsl.conf in the QuietCli.PoSh checkout, not tracked by Git, created from"
+                "# $Source by scripts/New-WslTemplate.ps1 and copied whole by scripts/Set-WslConfiguration.ps1."
+                '# Edit the source, not this file: the next run replaces it.'
+                "# A key not set here takes the WSL default. Changes take effect after: wsl --terminate $Name"
+                '# Reference: https://learn.microsoft.com/windows/wsl/wsl-config#wslconf'
+            ) -join "`n"
+        }
+    }
+
+    It 'replaces <Case>' -ForEach @(
+        @{ Case = 'the leading comments and the blank lines after them'; Text = "# old`n# old 2`n`n`n# kept`n[a]`nk=v`n"; Body = "# kept`n[a]`nk=v`n" }
+        @{ Case = 'nothing in a template without leading comments'; Text = "[a]`nk=v`n# kept`n"; Body = "[a]`nk=v`n# kept`n" }
+        @{ Case = 'CRLF with LF'; Text = "# old`r`n[a]`r`nk=v`r`n"; Body = "[a]`nk=v`n" }
+        @{ Case = 'trailing blank lines with one final LF'; Text = "[a]`nk=v`n`n`n"; Body = "[a]`nk=v`n" }
+        @{ Case = 'a missing final LF'; Text = "[a]`nk=v"; Body = "[a]`nk=v`n" }
+        @{ Case = 'the blank lines of spaces and tabs after the leading comments'; Text = "# old`n  `n`t`n[a]`nk=v`n"; Body = "[a]`nk=v`n" }
+        @{ Case = 'nothing in a comment that is not at the start of its line'; Text = " # kept`n[a]`nk=v`n"; Body = " # kept`n[a]`nk=v`n" }
+        @{ Case = 'nothing in the trailing spaces of the last line'; Text = "[a]`nk=v  `n"; Body = "[a]`nk=v  `n" }
+        @{ Case = 'a leading blank line before a section'; Text = "`n[a]`nk=v`n"; Body = "[a]`nk=v`n" }
+    ) {
+        ConvertTo-QuietWslLocalTemplateText -Text $Text -Name podman-x -Source .wsl/s.wsl.conf | Should -BeExactly ((Get-Header podman-x .wsl/s.wsl.conf) + "`n`n" + $Body)
+    }
+
+    It 'returns the header alone for <Case>' -ForEach @(@{ Case = 'an empty template'; Text = '' }, @{ Case = 'a template of comments'; Text = "# a`n# b`n" }) {
+        ConvertTo-QuietWslLocalTemplateText -Text $Text -Name d -Source .wsl/s.wsl.conf | Should -BeExactly ((Get-Header d .wsl/s.wsl.conf) + "`n")
+    }
+
+    It 'keeps every setting of the source' {
+        $null = Invoke-QuietProperty -Name 'wsl-local-template-text' -Seed (Get-QuietTestSeed) -Count 100 -Generator { param($random)
+            ("# header`n" * $random.Next(0, 3)) + (ConvertTo-RandomIni $random (New-RandomSettings $random))
+        } -Property { param($text)
+            $copy = ConvertTo-QuietWslLocalTemplateText -Text $text -Name d -Source s
+            if ($copy.Contains("`r") -or !$copy.EndsWith("`n") -or !$copy.StartsWith((Get-Header d s) + "`n")) { return $false }
+            $before = @(ConvertFrom-QuietWslIni -Name t -Text $text) | ForEach-Object { $_.Section + '/' + $_.Key + '=' + $_.Value }
+            $after = @(ConvertFrom-QuietWslIni -Name t -Text $copy) | ForEach-Object { $_.Section + '/' + $_.Key + '=' + $_.Value }
+            ($before -join "`n") -ceq ($after -join "`n")
+        }
+    }
+}
+
+Describe 'Invoke-QuietScriptNewWslTemplate' {
+    BeforeEach {
+        Mock Invoke-CiProcess -ModuleName WslConfiguration { throw 'UnexpectedWslCall' }
+    }
+
+    It 'creates .wsl/local/<distribution>.wsl.conf from podman-machine-default by default' {
+        $root = New-WslWorkspace @{ 'podman-machine-default.wsl.conf' = "# shared`n[boot]`nsystemd=true`n" }
+        $report = @(Invoke-QuietScriptNewWslTemplate -Distribution podman-dev -WorkspaceRoot $root)
+        $path = [IO.Path]::Combine($root, '.wsl', 'local', 'podman-dev.wsl.conf')
+        $report.Count | Should -Be 1
+        $report[0].Name, $report[0].Path, $report[0].Source, $report[0].Outcome | Should -Be @('podman-dev', $path, [IO.Path]::Combine($root, '.wsl', 'podman-machine-default.wsl.conf'), 'Created')
+        $text = [IO.File]::ReadAllText($path)
+        $text | Should -BeExactly (ConvertTo-QuietWslLocalTemplateText -Text "[boot]`nsystemd=true`n" -Name podman-dev -Source '.wsl/podman-machine-default.wsl.conf')
+        [IO.File]::ReadAllBytes($path)[0] | Should -Be ([byte][char]'#') -Because 'the file has no byte order mark'
+        Get-FileNames ([IO.Path]::Combine($root, '.wsl', 'local')) | Should -Be @('podman-dev.wsl.conf')
+        @(Get-QuietWslTemplate -WorkspaceRoot $root | Where-Object { $_.Name -ceq 'podman-dev' }).Local | Should -Be @($true)
+    }
+
+    It 'copies a local -From and names it in the header' {
+        $root = New-WslWorkspace @{ 'base.wsl.conf' = "[a]`nk=shared`n"; 'local/base.wsl.conf' = "[a]`nk=local`n" }
+        $report = Invoke-QuietScriptNewWslTemplate -Distribution d -From base -WorkspaceRoot $root
+        $report.Source | Should -BeExactly ([IO.Path]::Combine($root, '.wsl', 'local', 'base.wsl.conf'))
+        [IO.File]::ReadAllText($report.Path) | Should -BeExactly (ConvertTo-QuietWslLocalTemplateText -Text "[a]`nk=local`n" -Name d -Source '.wsl/local/base.wsl.conf')
+    }
+
+    It 'fails with WslTemplateMissing for an unknown -From and writes nothing' {
+        $root = New-WslWorkspace @{ 'wsl.conf.tpl' = '' }
+        { Invoke-QuietScriptNewWslTemplate -Distribution d -WorkspaceRoot $root } | Should -Throw -ExpectedMessage 'WslTemplateMissing: podman-machine-default.wsl.conf'
+        { Invoke-QuietScriptNewWslTemplate -Distribution d -From Windows -WorkspaceRoot $root } | Should -Throw -ExpectedMessage 'WslTemplateMissing: Windows.wsl.conf'
+        [IO.Directory]::Exists([IO.Path]::Combine($root, '.wsl', 'local')) | Should -BeFalse
+    }
+
+    It 'fails with WslTemplateInvalid for an invalid source and writes nothing' {
+        $root = New-WslWorkspace @{ 'bad.wsl.conf' = "k=1`n" }
+        { Invoke-QuietScriptNewWslTemplate -Distribution d -From bad -WorkspaceRoot $root } | Should -Throw -ExpectedMessage 'WslTemplateInvalid: bad.wsl.conf: line 1'
+        [IO.Directory]::Exists([IO.Path]::Combine($root, '.wsl', 'local')) | Should -BeFalse
+    }
+
+    It 'rejects the distribution name <Name>' -ForEach @(@{ Name = '-x' }, @{ Name = 'a b' }, @{ Name = '' }) {
+        { Invoke-QuietScriptNewWslTemplate -Distribution $Name -WorkspaceRoot (New-WslWorkspace @{ 'podman-machine-default.wsl.conf' = '' }) } | Should -Throw
+    }
+
+    It 'keeps an existing local template without -Force' {
+        $root = New-WslWorkspace @{ 'podman-machine-default.wsl.conf' = "[a]`nk=new`n"; 'local/d.wsl.conf' = "[a]`nk=mine`n" }
+        $path = [IO.Path]::Combine($root, '.wsl', 'local', 'd.wsl.conf')
+        { Invoke-QuietScriptNewWslTemplate -Distribution d -WorkspaceRoot $root } | Should -Throw -ExpectedMessage ('WslTemplateExists: ' + $path)
+        [IO.File]::ReadAllText($path) | Should -BeExactly "[a]`nk=mine`n"
+        Get-FileNames ([IO.Path]::Combine($root, '.wsl', 'local')) | Should -Be @('d.wsl.conf')
+    }
+
+    It 'replaces an existing local template with -Force after a backup' {
+        $root = New-WslWorkspace @{ 'podman-machine-default.wsl.conf' = "[a]`nk=new`n"; 'local/d.wsl.conf' = "[a]`nk=mine`n" }
+        $directory = [IO.Path]::Combine($root, '.wsl', 'local')
+        $report = Invoke-QuietScriptNewWslTemplate -Distribution d -Force -WorkspaceRoot $root
+        $report.Outcome | Should -BeExactly 'Replaced'
+        [IO.File]::ReadAllText($report.Path) | Should -BeExactly (ConvertTo-QuietWslLocalTemplateText -Text "[a]`nk=new`n" -Name d -Source '.wsl/podman-machine-default.wsl.conf')
+        $names = Get-FileNames $directory
+        $names.Count | Should -Be 2
+        $names[0] | Should -BeExactly 'd.wsl.conf'
+        $names[1] | Should -Match '\Ad\.wsl\.conf\.\d{8}T\d{6}Z\.bak\z'
+        [IO.File]::ReadAllText([IO.Path]::Combine($directory, $names[1])) | Should -BeExactly "[a]`nk=mine`n"
+    }
+
+    It 'creates with -Force when nothing exists' {
+        $root = New-WslWorkspace @{ 'podman-machine-default.wsl.conf' = "[a]`nk=v`n" }
+        (Invoke-QuietScriptNewWslTemplate -Distribution d -Force -WorkspaceRoot $root).Outcome | Should -BeExactly 'Created'
+        Get-FileNames ([IO.Path]::Combine($root, '.wsl', 'local')) | Should -Be @('d.wsl.conf')
+    }
+
+    It 'previews <Case> with -WhatIf and writes nothing' -ForEach @(
+        @{ Case = 'a creation'; Existing = $false; Action = 'Create from .wsl/podman-machine-default.wsl.conf' }
+        @{ Case = 'a replacement'; Existing = $true; Action = 'Replace from .wsl/podman-machine-default.wsl.conf after a backup to *d.wsl.conf.*.bak' }
+    ) {
+        $templates = @{ 'podman-machine-default.wsl.conf' = "[a]`nk=v`n" }
+        if ($Existing) { $templates['local/d.wsl.conf'] = "[a]`nk=mine`n" }
+        $root = New-WslWorkspace $templates
+        $path = [IO.Path]::Combine($root, '.wsl', 'local', 'd.wsl.conf')
+        $transcript = Get-Transcript { Invoke-QuietScriptNewWslTemplate -Distribution d -Force -WorkspaceRoot $root -WhatIf }
+        $transcript | Should -BeLike ('*What if: Performing the operation "' + $Action + '" on target "' + $path + '"*')
+        if ($Existing) {
+            Get-FileNames ([IO.Path]::Combine($root, '.wsl', 'local')) | Should -Be @('d.wsl.conf')
+            [IO.File]::ReadAllText($path) | Should -BeExactly "[a]`nk=mine`n"
+        } else { [IO.Directory]::Exists([IO.Path]::Combine($root, '.wsl', 'local')) | Should -BeFalse }
+    }
+
+    It 'returns nothing when -WhatIf declines' {
+        $root = New-WslWorkspace @{ 'podman-machine-default.wsl.conf' = '' }
+        @(Invoke-QuietScriptNewWslTemplate -Distribution d -WorkspaceRoot $root -WhatIf).Count | Should -Be 0
+    }
+}
+
+Describe 'Get-QuietWslRegisteredCompletion' {
+    It 'completes <Word> with <Expected>' -ForEach @(
+        @{ Word = ''; Expected = @('Ubuntu', 'podman-a', 'podman-machine-default') }
+        @{ Word = 'POD'; Expected = @('podman-a', 'podman-machine-default') }
+        @{ Word = 'podman-m'; Expected = @('podman-machine-default') }
+        @{ Word = 'zz'; Expected = @() }
+    ) {
+        Mock Get-QuietWslDistribution -ModuleName WslConfiguration { 'podman-machine-default', 'Ubuntu', 'podman-a' }
+        @(Get-QuietWslRegisteredCompletion -WordToComplete $Word) | Should -Be $Expected
+    }
+
+    It 'completes every distribution by default' {
+        Mock Get-QuietWslDistribution -ModuleName WslConfiguration { 'b', 'a' }
+        Get-QuietWslRegisteredCompletion | Should -Be @('a', 'b')
+    }
+
+    It 'returns nothing when wsl.exe cannot list' {
+        Mock Get-QuietWslDistribution -ModuleName WslConfiguration { throw 'WslUnavailable: wsl.exe was not found.' }
+        @(Get-QuietWslRegisteredCompletion -WordToComplete '').Count | Should -Be 0
+    }
+
+    It 'returns nothing without distributions' {
+        Mock Get-QuietWslDistribution -ModuleName WslConfiguration { }
+        @(Get-QuietWslRegisteredCompletion).Count | Should -Be 0
+    }
 }
 
 Describe 'Get-QuietWslDistributionCompletion' {

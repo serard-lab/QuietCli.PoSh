@@ -1010,7 +1010,7 @@
         @{
             Name = 'WslConfiguration'
             Module = 'lib/WslConfiguration.psm1'
-            Functions = @('ConvertFrom-QuietWslIni', 'Get-QuietWslTemplateText', 'Get-QuietWslTemplate', 'Invoke-QuietWslCommand', 'Get-QuietWslDistribution', 'Stop-QuietWslDistribution', 'Read-QuietWslDistributionFile', 'Write-QuietWslDistributionFile', 'Read-QuietWslWindowsFile', 'Write-QuietWslWindowsFile', 'Get-QuietWslDistributionCompletion', 'Invoke-QuietScriptSetWslConfiguration')
+            Functions = @('ConvertFrom-QuietWslIni', 'Get-QuietWslTemplateText', 'Get-QuietWslTemplate', 'Invoke-QuietWslCommand', 'Get-QuietWslDistribution', 'Stop-QuietWslDistribution', 'Read-QuietWslDistributionFile', 'Write-QuietWslDistributionFile', 'Read-QuietWslWindowsFile', 'Write-QuietWslWindowsFile', 'Get-QuietWslDistributionCompletion', 'Invoke-QuietScriptSetWslConfiguration', 'ConvertTo-QuietWslLocalTemplateText', 'Invoke-QuietScriptNewWslTemplate', 'Get-QuietWslRegisteredCompletion')
             UnitTestFiles = @('unit/lib/WslConfiguration.Tests.ps1')
             Break = 100
         }
