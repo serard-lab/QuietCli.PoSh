@@ -598,12 +598,20 @@ Describe 'CI images in process' {
       @{Name='oversized metadata';Case='large';Expected='CiImageMetadataTooLarge'}
       @{Name='two images';Case='two';Expected='CiImageIdentityMismatch'}
       @{Name='another architecture';Case='arch';Expected='CiImageIdentityMismatch'}
+      @{Name='another operating system';Case='os';Expected='CiImageIdentityMismatch'}
+      @{Name='a mutable identifier';Case='id';Expected='CiImageIdentityMismatch'}
+      @{Name='another input fingerprint';Case='fingerprint';Expected='CiImageIdentityMismatch'}
+      @{Name='another source';Case='source';Expected='CiImageIdentityMismatch'}
     ) {
       switch($Case){
         'failed'{$script:inspection=@{Outcome='Failed'}}
         'large'{$script:inspected='x'*65537}
         'two'{$script:inspected='[{"Id":"a"},{"Id":"b"}]'}
         'arch'{$script:inspected.Architecture='arm64'}
+        'os'{$script:inspected.Os='windows'}
+        'id'{$script:inspected.Id='mutable:tag'}
+        'fingerprint'{$script:inspected.Labels['org.frenchexdev.quietcli2.inputs']='e'*64}
+        'source'{$script:inspected.Labels['org.opencontainers.image.source']='https://example.invalid/other'}
       }
       Use-QuietTestFunctionDouble -Module $script:images -Doubles $script:inspectDoubles -Action {
         {Get-QuietCiVerifiedImage -Plan (& $script:imagePlan) -Reference 'image' -ContainerRuntime docker}|Should -Throw $Expected
@@ -623,8 +631,12 @@ using System.Threading.Tasks;
 public sealed class QuietTestRegistryHandler : HttpMessageHandler {
     public readonly Dictionary<string, HttpResponseMessage> Responses = new Dictionary<string, HttpResponseMessage>();
     public readonly List<string> Authorizations = new List<string>();
+    public readonly List<string> Requests = new List<string>();
+    public readonly List<string> Accepts = new List<string>();
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
         Authorizations.Add(request.Headers.Authorization == null ? "" : request.Headers.Authorization.Scheme);
+        Requests.Add(request.RequestUri.OriginalString);
+        Accepts.Add(request.Headers.Accept.ToString());
         HttpResponseMessage response;
         return Task.FromResult(Responses.TryGetValue(request.RequestUri.OriginalString, out response) ? response : new HttpResponseMessage(HttpStatusCode.NotFound));
     }
@@ -649,7 +661,18 @@ public sealed class QuietTestRegistryHandler : HttpMessageHandler {
         $manifest=$manifestDocument|ConvertTo-Json -Depth 5 -Compress
         $manifestDigest=& $script:digestOf $manifest
         $entry=@{mediaType='application/vnd.oci.image.manifest.v1+json';digest=$(if($Case -ceq 'child-digest'){'sha256:short'}else{$manifestDigest});platform=@{os='linux';architecture=$(if($Case -ceq 'platform'){'s390x'}else{$Arch})}}
-        $index=@{schemaVersion=2;mediaType='application/vnd.oci.image.index.v1+json';manifests=@($entry)}|ConvertTo-Json -Depth 6 -Compress
+        # Attestations and other operating systems share the index of a published image; only the Linux entry counts.
+        $entries=switch($Case){
+          'extras'{@(
+            @{mediaType='application/vnd.oci.image.manifest.v1+json';digest=('sha256:'+('b'*64));platform=@{os='unknown';architecture='unknown'};annotations=@{'vnd.docker.reference.type'='attestation-manifest'}}
+            $entry
+            @{mediaType='application/vnd.oci.image.manifest.v1+json';digest=('sha256:'+('c'*64));platform=@{os='windows';architecture=$Arch}})}
+          'ambiguous'{@($entry,$entry)}
+          'empty'{@()}
+          default{@($entry)}
+        }
+        $indexType=switch($Case){'list'{'application/vnd.docker.distribution.manifest.list.v2+json'};'index-type'{'application/unknown'};default{'application/vnd.oci.image.index.v1+json'}}
+        $index=[ordered]@{schemaVersion=$(if($Case -ceq 'schema'){1}else{2});mediaType=$indexType;manifests=@($entries)}|ConvertTo-Json -Depth 6 -Compress
         $top=if($Case -ceq 'no-config'){$manifest}else{$index}
         if($Case -ceq 'depth'){
           $top=$manifest
@@ -659,10 +682,12 @@ public sealed class QuietTestRegistryHandler : HttpMessageHandler {
         }
         $tokenStatus=switch($Case){'token-denied'{401};'token-error'{500};default{200}}
         Add-RegistryResponse $handler 'https://ghcr.io/token?service=ghcr.io&scope=repository:fixture/image:pull' $tokenStatus '{"token":"registry-access"}'
-        $manifestStatus=switch($Case){'manifest-missing'{404};'manifest-error'{502};default{200}}
-        Add-RegistryResponse $handler ($script:registryRoot+'manifests/'+('f'*64)) $manifestStatus $top $(if($Case -ceq 'header'){'sha256:bad'}else{& $script:digestOf $top})
+        $manifestStatus=switch($Case){'manifest-missing'{404};'manifest-denied'{401};'manifest-forbidden'{403};'manifest-error'{502};default{200}}
+        if($Case -ceq 'json'){$top='{'}
+        # root-bytes serves a body other than the one the digest header names.
+        Add-RegistryResponse $handler ($script:registryRoot+'manifests/'+('f'*64)) $manifestStatus $(if($Case -ceq 'root-bytes'){$top+' '}else{$top}) $(if($Case -ceq 'header'){'sha256:bad'}else{& $script:digestOf $top})
         if($Case -cne 'depth'){Add-RegistryResponse $handler ($script:registryRoot+'manifests/'+$manifestDigest) $(if($Case -ceq 'child-missing'){500}else{200}) $manifest}
-        Add-RegistryResponse $handler ($script:registryRoot+'blobs/'+$configDigest) $(if($Case -ceq 'config-missing'){500}else{200}) $config
+        Add-RegistryResponse $handler ($script:registryRoot+'blobs/'+$configDigest) $(if($Case -ceq 'config-missing'){500}else{200}) $(if($Case -ceq 'config-bytes'){$config+' '}else{$config})
         $handler
       }
     }
@@ -696,7 +721,27 @@ public sealed class QuietTestRegistryHandler : HttpMessageHandler {
       $plain|Should -Match '^sha256:[a-f0-9]{64}$'
     }
 
-    It 'treats <Case> as an unavailable cache' -ForEach @(@{Case='token-denied'},@{Case='manifest-missing'}) {
+    It 'follows <Case> to the one Linux manifest of the plan architecture and fetches nothing else' -ForEach @(@{Case='list'},@{Case='extras'}) {
+      $handler=New-RegistryHandler $Case
+      $client=[Net.Http.HttpClient]::new($handler)
+      try{$result=Get-QuietCiRegistryDigest -Plan (& $script:imagePlan) -IncludeConfiguration -HttpClient $client}finally{$client.Dispose()}
+      $result.Architecture|Should -BeExactly 'amd64'
+      $result.OS|Should -BeExactly 'linux'
+      $handler.Requests.Count|Should -Be 4 -Because 'token, index, platform manifest and configuration only'
+      @($handler.Requests|Where-Object {$_ -match '/manifests/sha256:(b{64}|c{64})'}).Count|Should -Be 0
+    }
+
+    It 'asks for image indexes and manifests of both OCI and Docker types' {
+      $handler=New-RegistryHandler ''
+      $client=[Net.Http.HttpClient]::new($handler)
+      try{$null=Get-QuietCiRegistryDigest -Plan (& $script:imagePlan) -IncludeConfiguration -HttpClient $client}finally{$client.Dispose()}
+      $accept=$handler.Accepts[1]
+      foreach($type in 'application/vnd.oci.image.index.v1+json','application/vnd.docker.distribution.manifest.list.v2+json','application/vnd.oci.image.manifest.v1+json','application/vnd.docker.distribution.manifest.v2+json'){
+        $accept|Should -Match ([regex]::Escape($type))
+      }
+    }
+
+    It 'treats <Case> as an unavailable cache' -ForEach @(@{Case='token-denied'},@{Case='manifest-missing'},@{Case='manifest-denied'},@{Case='manifest-forbidden'}) {
       Get-QuietCiRegistryDigest -Plan (& $script:imagePlan) -IncludeConfiguration -HttpClient ([Net.Http.HttpClient]::new((New-RegistryHandler $Case)))|Should -BeNullOrEmpty
     }
 
@@ -713,6 +758,13 @@ public sealed class QuietTestRegistryHandler : HttpMessageHandler {
       @{Case='config-missing';Expected='CiRegistryConfigurationUnavailable'}
       @{Case='labels';Expected='CiRegistryImageIdentityMismatch'}
       @{Case='depth';Expected='CiRegistryIndexDepthExceeded'}
+      @{Case='ambiguous';Expected='CiRegistryPlatformManifestAmbiguousOrMissing'}
+      @{Case='empty';Expected='CiRegistryPlatformManifestAmbiguousOrMissing'}
+      @{Case='schema';Expected='CiRegistryDocumentInvalid'}
+      @{Case='index-type';Expected='CiRegistryImageManifestInvalid'}
+      @{Case='root-bytes';Expected='CiRegistryDocumentIdentityInvalid'}
+      @{Case='config-bytes';Expected='CiRegistryDocumentIdentityInvalid'}
+      @{Case='json';Expected='*'}
     ) {
       {Get-QuietCiRegistryDigest -Plan (& $script:imagePlan) -IncludeConfiguration -HttpClient ([Net.Http.HttpClient]::new((New-RegistryHandler $Case)))}|Should -Throw $Expected
     }
@@ -763,6 +815,7 @@ public sealed class QuietTestRegistryHandler : HttpMessageHandler {
       $script:buildCache=$null;$script:contextLines=@('desktop-linux');$script:createIndex=$true
       $script:pushDigest='sha256:'+('e'*64)
       $script:native=[Collections.Generic.List[string]]::new()
+      $script:nativeConfigs=[Collections.Generic.List[string]]::new()
       $script:buildDoubles=@{
         'Resolve-QuietVirtEngine'={param($ContainerRuntime,$WorkspaceRoot) $ContainerRuntime}
         'Invoke-CiProcess'={param($FilePath,$ArgumentList,$TimeoutSeconds,$State,$OnOutput,$InputText,$WorkingDirectory)
@@ -783,6 +836,7 @@ public sealed class QuietTestRegistryHandler : HttpMessageHandler {
         'Receive-QuietCiRegistryImage'={param($Reference,$ContainerRuntime,$AuthArguments,$WorkspaceRoot,$LogPath,[switch]$PublishCache) $script:received}
         'Invoke-WorkspaceNative'={param($FilePath,$Arguments,$Root,$TimeoutSeconds,$LogPath)
           $script:native.Add($FilePath+' '+($Arguments -join ' '))
+          $script:nativeConfigs.Add([string]$env:DOCKER_CONFIG)
           if($Arguments -contains '--digestfile'){[IO.File]::WriteAllText($Arguments[[array]::IndexOf($Arguments,'--digestfile')+1],$script:pushDigest)}
           if($script:buildCache -and $script:createIndex -and ($Arguments -contains 'build' -or $Arguments -contains 'buildx')){$null=New-QuietTestFile ([IO.Path]::Combine($script:buildCache.Destination,'index.json')) '{}'}}
         'Get-QuietCiLocalImageArchitecture'={param($Reference,$ContainerRuntime) $script:archs.Dequeue()}
@@ -804,6 +858,9 @@ public sealed class QuietTestRegistryHandler : HttpMessageHandler {
       $receipt.RegistryDigest|Should -BeExactly $script:pushDigest
       @($script:native|Where-Object {$_ -like 'podman rmi --force *'}).Count|Should -Be 1
       @($script:native|Where-Object {$_ -like 'podman pull *'}).Count|Should -Be 2
+      $built=@($script:native|Where-Object {$_ -like 'podman build *'})
+      $built.Count|Should -Be 1
+      $built[0]|Should -Match ' --pull=never --jobs 1 ' -Because 'Podman builds from the bases it just pulled, one stage at a time'
       $login=Get-Content -LiteralPath (Get-ChildItem -LiteralPath ([IO.Path]::Combine($script:root,'artifacts','ci-images')) -Recurse -Filter 'registry-login.json').FullName -Raw
       $login|Should -Not -Match 'fixture-credential'
       ($login|ConvertFrom-Json).Diagnostics.Count|Should -Be 12
@@ -821,6 +878,18 @@ public sealed class QuietTestRegistryHandler : HttpMessageHandler {
       [IO.File]::ReadAllText([IO.Path]::Combine($script:buildCache.Source,'index.json'))|Should -BeExactly '{}'
       @(Get-ChildItem -LiteralPath $cacheRoot -Directory).Count|Should -Be 1
       $script:native|Should -Contain "docker push ghcr.io/fixture/image:$('f'*64)"
+      $built=@($script:native|Where-Object {$_ -like 'docker buildx *'})
+      $built.Count|Should -Be 1
+      $built[0]|Should -BeLike 'docker buildx build --builder desktop-linux --load *' -Because 'a cached build stays on the active Docker context'
+      $built[0]|Should -Match ' --pull=false '
+      $built[0]|Should -Not -Match '--jobs'
+      # Docker logs in under a private configuration, builds under the caller's one (its context names the daemon),
+      # pushes with the private credential, then deletes it.
+      $private=[IO.Path]::GetDirectoryName($script:storedCredential)
+      $private|Should -Not -BeExactly 'previous-docker-config'
+      $script:nativeConfigs[$script:native.IndexOf($built[0])]|Should -BeExactly 'previous-docker-config'
+      $script:nativeConfigs[$script:native.IndexOf("docker push ghcr.io/fixture/image:$('f'*64)")]|Should -BeExactly $private
+      [IO.Directory]::Exists($private)|Should -BeFalse
       $env:DOCKER_CONFIG|Should -BeExactly 'previous-docker-config'
     }
 

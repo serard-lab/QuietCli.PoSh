@@ -112,7 +112,6 @@
     "src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Telemetry.Tests.ps1",
     "src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/tools/Invoke-TelemetryQualification.ps1",
     "src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/tools/Telemetry.MutationWorker.ps1",
-    "src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/WorkspaceProjects.Tests.ps1",
     "src/Git/src/FrenchExDev2.QuietCli.Git.PoSh/ci/Get-CiImageArguments.ps1",
     "src/Git/src/FrenchExDev2.QuietCli.Git.PoSh/FrenchExDev2.QuietCli.Git.PoSh.psm1",
     "src/Git/src/FrenchExDev2.QuietCli.Git.PoSh/scripts/Install-Workstation.ps1",

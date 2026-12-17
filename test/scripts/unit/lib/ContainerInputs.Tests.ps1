@@ -140,8 +140,21 @@ Describe 'Copy-QuietContainerInputs' {
         @($staged | Where-Object { $_ -like 'artifacts/nuget-cache/*' }).Count | Should -Be 2
     }
 
+    It 'keeps a hidden extraction marker byte for byte' {
+        $cache = [IO.Path]::Combine($TestDrive, 'hidden-' + [guid]::NewGuid().ToString('N'))
+        $marker = New-QuietTestFile ([IO.Path]::Combine($cache, 'system.fixture/1.0.0/.nupkg.metadata')) '{"version":2,"source":"https://api.nuget.org/v3/index.json"}'
+        $null = New-QuietTestFile ([IO.Path]::Combine($cache, 'system.fixture/1.0.0/content.txt')) 'restored-package'
+        if ($IsWindows) { [IO.File]::SetAttributes($marker, [IO.FileAttributes]::Hidden) }
+        & $script:addAssets $root @{ 'System.Fixture/1.0.0' = @{ type = 'package'; path = 'system.fixture/1.0.0' } } $cache
+        Copy-QuietContainerInputs -WorkspaceRoot $root -Destination $destination -Confirm:$false
+        $staged = [IO.Path]::Combine($destination, 'artifacts/nuget-cache/system.fixture/1.0.0/.nupkg.metadata')
+        (Get-FileHash -LiteralPath $staged).Hash | Should -BeExactly (Get-FileHash -LiteralPath $marker).Hash
+        & $script:files $destination | Should -Not -Contain 'src/Core/src/Module/engine/obj/project.assets.json'
+    }
+
     It 'rejects a package path that could leave the cache' -ForEach @(
-        @{ Path = '../escape' }, @{ Path = 'Upper/1.0.0' }, @{ Path = 'one' }, @{ Path = 'a/b/c' }, @{ Path = './1.0.0' }
+        @{ Path = '../escape' }, @{ Path = 'Upper/1.0.0' }, @{ Path = 'one' }, @{ Path = 'a/b/c' }, @{ Path = './1.0.0' },
+        @{ Path = 'x/../outside' }, @{ Path = '/root/private' }, @{ Path = 'C:\private' }, @{ Path = "x/1.0`n" }
     ) {
         & $script:addAssets $root @{ 'Bad/1.0.0' = @{ type = 'package'; path = $Path } } ([IO.Path]::Combine($TestDrive, 'cache'))
         { Copy-QuietContainerInputs -WorkspaceRoot $root -Destination $destination -Confirm:$false } | Should -Throw '*ContainerNuGetPackagePathInvalid*'

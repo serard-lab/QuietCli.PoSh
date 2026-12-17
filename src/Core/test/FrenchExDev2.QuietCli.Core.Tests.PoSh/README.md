@@ -31,9 +31,9 @@ and requires rejection of the damaged packaged binary.
 
 In a source checkout, the companion loads `scripts/lib/Common.psm1` into its own private module scope, including the CI process,
 JSON, source-identity and project-discovery helpers. Test functions do not depend on a caller script
-or workstation profile having loaded those functions. The focused case `GitHub CI companion helpers
-load privately without caller profile dependencies` verifies exact helper source paths and no export
-leaks in a bounded child PowerShell process; `-NoProfile` is intentional isolation for that regression.
+or workstation profile having loaded those functions.
+`test/scripts/integration/lib/CompanionTestModuleHelpers.Tests.ps1` imports each companion test module
+in a fresh `-NoProfile` process and checks the helper sources, the absence of warnings and of leaks.
 Architecture assertions distinguish portable integrated hosting from a selected ReadyToRun RID slot,
 using the actual host CLR and its build manifest. Isolated hosting still requires the native RID.
 Source-free test packages retain their offline Recall tools and do not require workspace orchestration
@@ -43,22 +43,10 @@ Performance bundles keep a checksummed partial manifest when collection rejects 
 read a report, so downstream rendering preserves the original gap. Linked agent-test fixtures remove
 only their link after assertions; their target stays untouched. Unicode child fixtures initialize their
 own UTF-8 output. The resource cleanup test holds its live lease in a separate process, matching Unix
-cross-process file-sharing semantics. Container-input tests cover docs, restored packages and traversal.
+cross-process file-sharing semantics.
 
-The focused case `GitHub CI JSON receipts create missing parents and preserve preview boundaries`
-reproduces receipt publication on a clean checkout. It covers seeded Unicode writes and overwrites,
-relative paths, blocked parent paths, temporary-file cleanup and a directory-creation mutant. The real
-matrix selector runs offline for Core/Git/All with image adapters, checking output append and WhatIf
-without a preceding directory-preparation step. This case is filesystem integration, not live GHCR
-or hosted-runner qualification.
-
-The Core case `GitHub CI separates native containers, Docker fallback and workstation launchers`
-checks cache-availability combinations, shuffled targets, malformed references, native runner
-identities, terminal-state gates and targeted policy mutants. Its direct-entry fixture requires the
-worker to run in the caller's process and rejects a non-GitHub context before side effects. Adapter
-fixtures check Docker/Podman vectors for all four RIDs and the Core-to-consumer credential handoff.
-Workflow assertions also require explicit cancellation and successful-selection conditions on both
-Linux execution paths, so PR-only skipped publication ancestors do not suppress selected matrices.
+The GitHub CI entry, its matrix, its image adapters and its JSON receipts are scripts: their tests live
+under `test/scripts` (see [docs/scripts/Invoke-GitHubCi.md](../../../../docs/scripts/Invoke-GitHubCi.md)).
 
 ```powershell
 ./Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Invoke-GitHubCiSmoke.ps1 -Image '<existing-linux-x64-toolchain-image-ID>'

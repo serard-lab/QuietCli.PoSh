@@ -10,6 +10,7 @@ foreach($library in @('TestCaseMetadata','TestCaseScheduling')){
 . ([IO.Path]::Combine($PSScriptRoot,'RepositoryCommands.Tests.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot,'Status.Tests.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot,'Parser.Mutation.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'GitMutationScheduling.Tests.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot,'Migration.Tests.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot,'CiImages.Tests.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot, 'GitCommandReference.Tests.ps1'))
@@ -113,6 +114,7 @@ Tests independently prepared repositories, hook counts and local bare push targe
         Assert-QuietEqual $r.Outcome Success ('Git handler: '+($r.Error|ConvertTo-Json -Depth 6 -Compress))
         Assert-QuietEqual $r.Context project-context
     }
+    $cases['parser mutation catalogues build in isolation, two at a time, after every other case']={Test-QuietGitMutationScheduling -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory}
     $cases['official inventory is not certified by enumeration']={
         $coverage=@(Get-QuietGitCoverage)
         Assert-QuietEqual $coverage.Count 183
@@ -216,6 +218,7 @@ Tests independently prepared repositories, hook counts and local bare push targe
         'push observes porcelain references against a local bare target'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess','GitProcess','EngineState')}
         'probe cache avoids repeated version subprocesses'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess','GitProcess','EngineState')}
         'generic context flag and native Git -C remain distinct'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess','GitProcess','EngineState')}
+        'parser mutation catalogues build in isolation, two at a time, after every other case'=@{TestKind='Integration';Dependencies=@('FileSystem')}
         'official inventory is not certified by enumeration'=@{TestKind='Integration';Dependencies=@('FileSystem','EngineState')}
         'Git reference generator checks coverage freshness and preview'=@{TestKind='Integration';Dependencies=@('FileSystem','EngineState')}
         'Git reference renderer is deterministic and rejects mutated guidance'=@{TestKind='Integration';Dependencies=@('FileSystem')}

@@ -45,7 +45,7 @@ transitively via `Common.ps1`, by nearly every script in this folder that needs 
 confirmed direct imported sites include `Sync-Credits.ps1:40`, `Test-WorkspacePackage.ps1:96`,
 `SourceIdentity.ps1:2` (making it transitively available through `Common.ps1` to everything that loads
 that), and it is the subject of a dedicated, substantial Pester test file,
-`FrenchExDev2.QuietCli.Core.Tests.PoSh\WorkspaceProjects.Tests.ps1`.
+`test/scripts/unit/lib/WorkspaceProjects.Tests.ps1`.
 
 ## Usage
 
@@ -122,14 +122,10 @@ $projects = Get-QuietWorkspaceProjects -WorkspaceRoot 'C:\code\...\FrenchExDev2.
 - CONVENTION: this file does use the async-read pattern for manifest-encoding validation
   (`ReadAllTextAsync(...).GetAwaiter().GetResult()`, line 22), consistent with AGENTS.md — one of the
   few scripts in this batch that is fully compliant with that specific rule throughout its body.
-- Testability: this is the best-tested script in the entire batch. `WorkspaceProjects.Tests.ps1`
-  defines `New-QuietWorkspaceFixtureProject` (synthetic manifests whose `.psm1` deliberately
-  `throw`s if ever imported — directly proving discovery never executes module code) and
-  `Test-QuietWorkspaceProjects`, which the function/parameter names (`Properties`, `FuzzInputs`,
-  explicit `Seed=44183`) strongly indicate is a genuine property-based/fuzz test with a fixed,
-  reproducible seed, plus "targeted mutants" per its own doc comment — i.e. this script already has
-  exactly the property+fuzz+mutation coverage AGENTS.md's testing strategy calls for, unlike every
-  other script in this review batch. No further coverage gap was identified here.
+- Testability: `test/scripts/unit/lib/WorkspaceProjects.Tests.ps1` writes synthetic manifests whose
+  module would throw if imported, proving discovery never executes module code. It covers directories
+  outside a group, empty, truncated and executable manifests, invalid UTF-8, and each refused build
+  declaration. The former hand-written mutants were dropped; the library is not yet a PSMutant target.
 - No security concern: all inputs are local, trusted repository manifests; the explicit
   reparse-point/symlink rejection (lines 16, 20) is itself a thoughtful defensive measure against a
   manifest directory being swapped out via a symlink between discovery passes.

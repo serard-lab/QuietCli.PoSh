@@ -78,6 +78,7 @@ Describe 'Get-GitHubCiExecutionMatrix' {
         @{Label='a mutable image tag';Change={param($i) $i[1].Reference='ghcr.io/frenchexdev2/quietcli2-ci-linux-x64:latest';$i};Error='GitHubCiMutableImageRejected'}
         @{Label='a foreign registry';Change={param($i) $i[1].Reference='docker.io/frenchexdev2/quietcli2-ci-x@sha256:'+('a'*64);$i};Error='GitHubCiMutableImageRejected'}
         @{Label='an uppercase digest';Change={param($i) $i[1].Reference='ghcr.io/frenchexdev2/quietcli2-ci-x@sha256:'+('A'*64);$i};Error='GitHubCiMutableImageRejected'}
+        @{Label='a reference with a line break';Change={param($i) $i[1].Reference="ghcr.io/frenchexdev2/quietcli2-ci-x@sha256:$('a'*64)`nx";$i};Error='GitHubCiMutableImageRejected'}
     ) {
         $images=& $Change @(& $newImages)
         {Get-GitHubCiExecutionMatrix -Images $images}|Should -Throw -ExpectedMessage $Error

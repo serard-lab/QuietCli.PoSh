@@ -25,10 +25,6 @@ if($sourceWorkspace){Import-Module ([IO.Path]::Combine($sourceWorkspace,'scripts
 . ([IO.Path]::Combine($PSScriptRoot,'Recall.Rtk.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot,'Recall.Tools.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot,'Recall.Tests.ps1'))
-. ([IO.Path]::Combine($PSScriptRoot,'GitHubCi.Tests.ps1'))
-. ([IO.Path]::Combine($PSScriptRoot,'CiCompanions.Tests.ps1'))
-. ([IO.Path]::Combine($PSScriptRoot,'TestCaseMetadata.Tests.ps1'))
-. ([IO.Path]::Combine($PSScriptRoot,'TestCaseScheduling.Tests.ps1'))
 if($sourceWorkspace){
     Import-Module ([IO.Path]::Combine($sourceWorkspace,'scripts/lib/TestCaseMetadata.psm1')) -DisableNameChecking -ErrorAction Stop
     Import-Module ([IO.Path]::Combine($sourceWorkspace,'scripts/lib/TestCaseScheduling.psm1')) -DisableNameChecking -ErrorAction Stop
@@ -37,7 +33,6 @@ if($sourceWorkspace){
 . ([IO.Path]::Combine($PSScriptRoot,'AutomationContracts.Tests.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot,'DevelopmentWorkstation.Tests.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot,'Emit.Tests.ps1'))
-. ([IO.Path]::Combine($PSScriptRoot,'WorkspaceProjects.Tests.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot,'CommitWorkspace.Tests.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot,'CiImageRecipe.Tests.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot,'Performance.Tests.ps1'))

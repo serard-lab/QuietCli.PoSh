@@ -72,6 +72,22 @@ Describe 'Write-WorkspaceJson' {
         & $script:leftovers $directory | Should -HaveCount 0
     }
 
+    It 'refuses a parent path that is a file, and leaves that file intact' {
+        [void][IO.Directory]::CreateDirectory($directory)
+        $blocked = [IO.Path]::Combine($directory, 'blocked')
+        [IO.File]::WriteAllText($blocked, 'preserve', [Text.UTF8Encoding]::new($false))
+        { Write-WorkspaceJson -Path ([IO.Path]::Combine($blocked, 'nested', 'state.json')) -Value 1 } | Should -Throw
+        [IO.File]::ReadAllText($blocked) | Should -BeExactly 'preserve'
+        & $script:leftovers $directory | Should -HaveCount 0
+    }
+
+    It 'returns nothing to the pipeline, on creation and on replacement' {
+        $path = [IO.Path]::Combine($directory, 'é漢', 'state.json')
+        @(Write-WorkspaceJson -Path $path -Value @{ Message = "é漢`nsecond line" }) | Should -HaveCount 0
+        @(Write-WorkspaceJson -Path $path -Value @{ Message = 'é漢' }) | Should -HaveCount 0
+        ([IO.File]::ReadAllText($path) | ConvertFrom-Json).Message | Should -BeExactly 'é漢'
+    }
+
     It 'removes its temporary file when the destination cannot be replaced' {
         $path = [IO.Path]::Combine($directory, 'state.json')
         [void][IO.Directory]::CreateDirectory($path)

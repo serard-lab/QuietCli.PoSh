@@ -99,3 +99,18 @@ $result=foreach($rid in 'linux-x64','linux-arm64','linux-musl-x64','linux-musl-a
         }
     }
 }
+
+Describe 'Layered module image plans of this checkout' {
+    BeforeAll {
+        $script:fragment=[pscustomobject]@{Platform='debian';Objective='Synthetic independent layer';Stages=@([pscustomobject]@{Name='ci';Run=@('true')})}
+        $script:base=Get-QuietCiImagePlan $script:root linux-x64
+        $script:first=Get-QuietCiModuleImagePlan $script:root linux-x64 First $script:fragment @{} @('build/companions.yaml') -ParentPlan $script:base
+    }
+
+    It 'gives an overlay a new identity when its parent layer changes' {
+        $second=Get-QuietCiModuleImagePlan $script:root linux-x64 Second $script:fragment @{} @('build/companions.yaml') -ParentPlan $script:first
+        $changed=$script:first.PSObject.Copy();$changed.Fingerprint='f'*64
+        $next=Get-QuietCiModuleImagePlan $script:root linux-x64 Second $script:fragment @{} @('build/companions.yaml') -ParentPlan $changed
+        $next.Fingerprint|Should -Not -BeExactly $second.Fingerprint
+    }
+}

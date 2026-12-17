@@ -20,9 +20,7 @@
     <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/AgentInstructions.Probe.ps1" />
     <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/AgentInstructions.Tests.ps1" />
     <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/AutomationContracts.Tests.ps1" />
-    <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/CiCompanions.Tests.ps1" />
     <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/CiImageRecipe.Tests.ps1" />
-    <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/CiRegistry.Tests.ps1" />
     <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/CommitWorkspace.MutationWorker.ps1" />
     <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/CommitWorkspace.Tests.ps1" />
     <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/CompanionSmoke.Tests.psm1" />
@@ -41,9 +39,6 @@
     <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Gain.Output.Tests.ps1" />
     <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/GalleryIdentity.Tests.ps1" />
     <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/GalleryPreview.Tests.ps1" />
-    <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/GitHubCi.Tests.ps1" />
-    <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/GitHubImageAdapters.Tests.ps1" />
-    <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/GitMutationScheduling.Tests.ps1" />
     <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Import.DiagnosticProbe.ps1" />
     <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Import.Probe.ps1" />
     <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Import.Tests.ps1" />
@@ -80,10 +75,7 @@
     <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Status.Real.Tests.ps1" />
     <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Status.RealProbe.ps1" />
     <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Telemetry.Tests.ps1" />
-    <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/TestCaseMetadata.Tests.ps1" />
-    <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/TestCaseScheduling.Tests.ps1" />
     <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Watch.Tests.ps1" />
-    <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/WorkspaceProjects.Tests.ps1" />
     <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/WorkspacePublication.Tests.ps1" />
     <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/audit/Invoke-Audit.ps1" />
     <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/audit/Invoke-AuditWorker.ps1" />

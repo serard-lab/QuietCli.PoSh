@@ -317,6 +317,33 @@ Describe 'Get-QuietWorkspaceProjects refusals' {
         { & $projectsModule { param($r) Get-QuietWorkspaceProjects $r } $script:root } | Should -Throw '*WorkspaceProjectCategoryMismatch: src/Core/src/FrenchExDev2.QuietCli.Core.PoSh*'
     }
 
+    It 'reads manifests without importing their modules and skips directories outside a group' {
+        New-TestWorkspaceProjects $script:root
+        foreach($module in @(Get-ChildItem -LiteralPath $script:root -Recurse -Filter '*.psm1' -File)){[IO.File]::WriteAllText($module.FullName,"throw 'DiscoveryMustNotImportModules'",[Text.UTF8Encoding]::new($false))}
+        $hidden=[IO.Path]::Combine($script:root,'artifacts','FrenchExDev2.QuietCli.Hidden.PoSh')
+        [void][IO.Directory]::CreateDirectory($hidden)
+        [IO.File]::WriteAllText([IO.Path]::Combine($hidden,'FrenchExDev2.QuietCli.Hidden.PoSh.psd1'),"@{ ModuleVersion = '1.0.0' }",[Text.UTF8Encoding]::new($false))
+        $names=@(& $projectsModule { param($r) Get-QuietWorkspaceProjects $r } $script:root).Name
+        $names | Should -Be @('FrenchExDev2.QuietCli.Core.PoSh','FrenchExDev2.QuietCli.Core.Tests.PoSh','FrenchExDev2.QuietCli.Git.PoSh','FrenchExDev2.QuietCli.Git.Tests.PoSh')
+    }
+
+    It 'rejects a manifest that <Label>' -ForEach @(
+        @{ Label='is empty'; Text='' }
+        @{ Label='is truncated'; Text='@{' }
+        @{ Label='would run a subexpression'; Text="@{ RequiredModules = `$(throw 'must not execute') }" }
+        @{ Label='would call a method'; Text="@{ PrivateData = [IO.File]::ReadAllText('absent') }" }
+    ) {
+        New-TestWorkspaceProjects $script:root
+        [IO.File]::WriteAllText([IO.Path]::Combine($script:root,'src','Git','src','FrenchExDev2.QuietCli.Git.PoSh','FrenchExDev2.QuietCli.Git.PoSh.psd1'),$Text,[Text.UTF8Encoding]::new($false))
+        { & $projectsModule { param($r) Get-QuietWorkspaceProjects $r } $script:root } | Should -Throw
+    }
+
+    It 'rejects a manifest that is not valid UTF-8' {
+        New-TestWorkspaceProjects $script:root
+        [IO.File]::WriteAllBytes([IO.Path]::Combine($script:root,'src','Git','src','FrenchExDev2.QuietCli.Git.PoSh','FrenchExDev2.QuietCli.Git.PoSh.psd1'),[byte[]]@(255))
+        { & $projectsModule { param($r) Get-QuietWorkspaceProjects $r } $script:root } | Should -Throw
+    }
+
     It 'rejects a dependency cycle' {
         New-TestProjectManifest $script:root 'Core' 'FrenchExDev2.QuietCli.Core.PoSh' -Required @('FrenchExDev2.QuietCli.Git.PoSh')
         New-TestProjectManifest $script:root 'Git' 'FrenchExDev2.QuietCli.Git.PoSh' -Required @('FrenchExDev2.QuietCli.Core.PoSh')
@@ -367,6 +394,24 @@ Describe 'Get-QuietWorkspaceBuildProjects' {
         $text = if ($Text) { $Text } else { $script:csproj }
         $root = New-TestBuildWorkspace $Declarations @{ 'A.csproj' = $text; 'B.csproj' = $script:csproj }
         { & $projectsModule { param($r) Get-QuietWorkspaceBuildProjects $r } $root } | Should -Throw ('*'+$Expected)
+    }
+
+    It 'refuses <Name>' -ForEach @(
+        @{ Name='a framework in another case'; Outputs="@{ 'NET10.0' = 'lib/x' }" }
+        @{ Name='an output that climbs out of lib'; Outputs="@{ 'net10.0' = 'lib/../escape' }" }
+        @{ Name='an absolute output'; Outputs="@{ 'net10.0' = 'C:/escape' }" }
+        @{ Name='an empty output table'; Outputs='@{}' }
+        @{ Name='an unexpected key'; Outputs="@{ 'net10.0' = 'lib/x' }; Unexpected = 1" }
+        @{ Name='one output for two frameworks'; Outputs="@{ 'net10.0' = 'lib/same'; 'net8.0' = 'lib/same' }" }
+        @{ Name='nested outputs of one project'; Outputs="@{ 'net10.0' = 'lib/parent'; 'net8.0' = 'lib/parent/child' }" }
+    ) {
+        $root = New-TestBuildWorkspace "@{ Project = 'A.csproj'; Outputs = $Outputs }" @{ 'A.csproj' = $script:csproj }
+        { & $projectsModule { param($r) Get-QuietWorkspaceBuildProjects $r } $root } | Should -Throw '*WorkspaceBuild*'
+    }
+
+    It 'refuses a declaration that is not a table' {
+        $root = New-TestBuildWorkspace "'garbage'" @{ 'A.csproj' = $script:csproj }
+        { & $projectsModule { param($r) Get-QuietWorkspaceBuildProjects $r } $root } | Should -Throw '*WorkspaceBuild*'
     }
 
     It 'refuses a linked project file and a path that leaves the package' {
