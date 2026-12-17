@@ -30,6 +30,18 @@ Describe 'Write-WorkspaceJson' {
         & $script:leftovers ([IO.Path]::GetDirectoryName($path)) | Should -HaveCount 0
     }
 
+    It 'escapes carriage returns inside values, so the file keeps LF and the values read back unchanged' {
+        $path = [IO.Path]::Combine($directory, 'state.json')
+        $value = "é漢 1`r`nvalue`rnext"
+        & $script:writeCounted $path @{ Value = $value; Empty = ''; Items = @(1, 2) }
+        $bytes = & $script:read $path
+        $bytes | Should -Not -Contain ([byte]13)
+        $read = [Text.UTF8Encoding]::new($false, $true).GetString($bytes) | ConvertFrom-Json
+        $read.Value | Should -BeExactly $value
+        $read.Empty | Should -BeExactly ''
+        @($read.Items) | Should -Be @(1, 2)
+    }
+
     It 'writes through one temporary sibling named <file>.<32 hex>.tmp' {
         [void][IO.Directory]::CreateDirectory($directory)
         $path = [IO.Path]::Combine($directory, 'state.json')

@@ -24,16 +24,26 @@ Describe 'Test-QuietScriptLayout' {
         @{File='scripts/Invoke-Thing-Twice.ps1';Text='1';Violation='scripts/Invoke-Thing-Twice.ps1: expected Verb-Noun'}
         @{File='scripts/Get-Helper.ps1';Text='function Get-Helper {}';Violation='scripts/Get-Helper.ps1: functions belong in scripts/lib/*.psm1'}
         @{File='scripts/Get-Nested.ps1';Text='& { function Get-Inner {} }';Violation='scripts/Get-Nested.ps1: functions belong in scripts/lib/*.psm1'}
+        @{File='scripts/Get-Filter.ps1';Text='filter Get-Inner {$_}';Violation='scripts/Get-Filter.ps1: functions belong in scripts/lib/*.psm1'}
+        @{File='scripts/Get-Bad.Name.ps1';Text='1';Violation='scripts/Get-Bad.Name.ps1: expected Verb-Noun'}
         @{File='scripts/Tools.psm1';Text='function Get-Tool {}';Violation='scripts/Tools.psm1: modules belong in scripts/lib/'}
         @{File='scripts/Get-Path.ps1';Text="Join-Path a b";Violation='scripts/Get-Path.ps1: use System.IO.Path instead of Join-Path'}
         @{File='scripts/Get-Path2.ps1';Text="Microsoft.PowerShell.Management\Join-Path a b";Violation='scripts/Get-Path2.ps1: use System.IO.Path instead of Join-Path'}
         @{File='scripts/Get-Dot.ps1';Text=". ./lib/Thing.psm1";Violation='scripts/Get-Dot.ps1: import libraries with Import-Module'}
         @{File='scripts/Get-Import.ps1';Text="Import-Module ./lib/Thing.psm1";Violation='scripts/Get-Import.ps1: Import-Module requires -DisableNameChecking'}
         @{File='scripts/Get-False.ps1';Text="Import-Module ./lib/Thing.psm1 -DisableNameChecking:`$false";Violation='scripts/Get-False.ps1: Import-Module requires -DisableNameChecking'}
+        @{File='scripts/Get-Qualified.ps1';Text="Microsoft.PowerShell.Core\Import-Module ./lib/Thing.psm1";Violation='scripts/Get-Qualified.ps1: Import-Module requires -DisableNameChecking'}
         @{File='scripts/Get-Broken.ps1';Text='if (';Violation='scripts/Get-Broken.ps1: invalid PowerShell syntax'}
     ) {
         $null=New-QuietTestFile ([IO.Path]::Combine($root,$File)) $Text
         {Test-QuietScriptLayout -WorkspaceRoot $root}|Should -Throw -ExpectedMessage "ScriptLayoutInvalid: *$Violation*"
+    }
+
+    It 'ignores function text in comments and strings, whatever the characters around it' {
+        $null=New-QuietTestFile ([IO.Path]::Combine($root,'scripts','Get-Inert.ps1')) "# accents é漢 and function Fake-Comment {} are inert`n'function Fake-Literal {}'`n"
+        $result=Test-QuietScriptLayout -WorkspaceRoot $root
+        $result.State|Should -BeExactly 'Success'
+        $result.Files|Should -Be 3
     }
 
     It 'reports every violation in one error' {

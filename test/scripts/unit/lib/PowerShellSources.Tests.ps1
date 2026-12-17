@@ -38,6 +38,19 @@ Describe 'Test-QuietPowerShellSources' {
         @($errors|Where-Object {$_ -like 'PowerShell syntax: Broken.ps1: *'})|Should -HaveCount 1
     }
 
+    It 'counts a nested function, and requires its help under its scoped name, as for a filter' {
+        $nested="function Get-Outer {`n$help`nparam()`nfunction script:Invoke-Inner {`n$help`nparam()`n}`n}`n"
+        $path=New-QuietTestFile ([IO.Path]::Combine($root,'src','Mod','Nested.ps1')) $nested
+        (Test-QuietPowerShellSources -WorkspaceRoot $root).Functions|Should -Be 4
+        $null=New-QuietTestFile $path ($nested.Replace("function script:Invoke-Inner {`n$help","function script:Invoke-Inner {"))
+        $null=New-QuietTestFile ([IO.Path]::Combine($root,'src','Mod','Filter.ps1')) 'filter Get-Undocumented { $_ }'
+        $failure=try{$null=Test-QuietPowerShellSources -WorkspaceRoot $root;$null}catch{$_}
+        $errors=@($failure.Exception.Message -split "`n")
+        $errors|Should -Contain 'Unreadable function help: Nested.ps1 / script:Invoke-Inner'
+        $errors|Should -Contain 'Unreadable function help: Filter.ps1 / Get-Undocumented'
+        $errors|Should -HaveCount 2
+    }
+
     It 'walks nested source directories' {
         $null=New-QuietTestFile ([IO.Path]::Combine($root,'src','Mod','Private','Get-Private.ps1')) "function Get-Private {`n$help`n}`n"
         $result=Test-QuietPowerShellSources -WorkspaceRoot $root

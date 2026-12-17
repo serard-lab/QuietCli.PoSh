@@ -638,7 +638,7 @@ Describe 'Get-QuietCiImpact over the .NET project graph' {
     }
 
     It 'does not schedule dependent smokes for a Core test-only change' {
-        $path='src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/AutomationContracts.Tests.ps1'
+        $path='src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/ReadyToRun.Tests.ps1'
         $result=& $run @($path)
         (@($result.FullSuites) -join ',')|Should -BeExactly 'Core'
         @($result.SmokeSuites).Count|Should -Be 0

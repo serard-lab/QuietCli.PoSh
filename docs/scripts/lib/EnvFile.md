@@ -43,8 +43,8 @@ rejection without the privilege a file symbolic link requires. PSMutant mutates
 `EnvFile.psm1` against those tests and requires 100 % (`test/scripts/psmutant.config.json`).
 [`integration/entrypoints/EnvFileEntryPoints.Tests.ps1`](../../../test/scripts/integration/entrypoints/EnvFileEntryPoints.Tests.ps1)
 runs `Initialize-CiEnvironment.ps1` (both presets: preview, write, idempotence) and `Update-EnvFile.ps1` in a
-child process. These moved from the Tooling companion's dotenv campaign. Availability/precedence properties
-live in AutomationContracts.
+child process. These moved from the Tooling companion's dotenv campaign. Container runtime availability and
+precedence live in `test/scripts/unit/lib/Common.Tests.ps1`.
 
 ## Line endings
 

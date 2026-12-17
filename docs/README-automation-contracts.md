@@ -124,7 +124,7 @@ flowchart LR
 
 ## Acceptance evidence
 
-AutomationContracts.Tests.ps1 checks Docker/Podman availability combinations, generated ShouldProcess scripts, malformed contracts, actual WhatIf no-write execution, source/graph/index drift and explicit skip reporting. CommitWorkspace.Tests.ps1 checks disposable repositories, prepared-index isolation, WhatIf, commit-once behavior, documentation failures and targeted mutants. Local launchers retain visible monitoring and saved reports. Neither documentation generation nor a targeted campaign substitutes for the release qualification matrix.
+The Pester tests under [test/scripts](../test/scripts) check these contracts: `unit/lib/Common.Tests.ps1` the Docker/Podman availability and selection, `unit/lib/ScriptShouldProcess.Tests.ps1` guarded scripts, malformed contracts and stale exceptions, `integration/entrypoints/Sync-GitHubWorkflowsReadme.Tests.ps1` source, graph, section and index drift, `integration/entrypoints/Invoke-WorkspaceChecks.Tests.ps1` explicit skip reporting, and `integration/entrypoints/Commit-Workspace.Tests.ps1` disposable repositories, prepared-index isolation, WhatIf, commit-once behavior and staged documentation failures. PSMutant judges the unit tests of each library listed in `test/scripts/psmutant.config.json`. Local launchers retain visible monitoring and saved reports. Neither documentation generation nor a targeted campaign substitutes for the release qualification matrix.
 
 [Workflow index](ci/github/README.md) · [Execution model](ci/execution-model.md) · [Script index](scripts/README.md).
 

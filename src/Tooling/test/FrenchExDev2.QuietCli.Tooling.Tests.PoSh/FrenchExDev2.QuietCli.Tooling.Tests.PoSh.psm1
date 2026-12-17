@@ -23,22 +23,12 @@ function Invoke-QuietToolingTests {
         $integration=[Collections.Generic.List[object]]::new()
         $testScope=@{TtyExcluded=0}
         $cases=[ordered]@{}
-        $cases['commit workspace documentation gates, script/doc drift and the -WhatIf/commit-once/no-remote contract']={Test-QuietCommitWorkspace -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory}
         $cases['development workstation host properties and installer policy mutations']={Test-QuietDevelopmentWorkstation -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory}
         $cases['Gallery previews preserve source identities, Core-only packages and offline publication boundaries']={
         . ([IO.Path]::Combine($coreTestsRoot,'GalleryPreview.Tests.ps1'))
         $previewSummary=Invoke-QuietGalleryPreviewTests -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory
         if($previewSummary.Failed){throw ($previewSummary.Cases|Where-Object State -EQ Failed|ConvertTo-Json -Depth 5 -Compress)}
     }
-        $cases['script layout enforces entry points libraries imports and IO paths']={
-            . ([IO.Path]::Combine($toolingRoot,'ScriptLayout.Tests.ps1'))
-            $null=Test-QuietScriptLayoutContract -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory
-        }
-        $cases['automation contracts require available runtimes accurate workflow graphs and safe previews']={Test-QuietAutomationContracts -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory}
-        $cases['automation report streaming preserves Unicode fragments and bounded diagnostic tails']={Test-QuietReportStreaming -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory}
-        $cases['automation objective comments are inert and library loading stays silent']={Test-QuietObjectiveOutput -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory}
-        $cases['automation resource and script review gates inspect the prepared index']={Test-QuietResourceCommitChecks -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory}
-        $cases['automation commit pipeline checks staged workflow and preview contracts']={Test-QuietAutomationCommitChecks -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory}
         $cases['native mutation refuses a mismatched guest before invoking a compiler']={
         $directory=[IO.Path]::Combine($WorkspaceRoot,'artifacts/mutation-platform-tests/'+[guid]::NewGuid().ToString('N'))
         [void][IO.Directory]::CreateDirectory($directory)
@@ -52,29 +42,6 @@ function Invoke-QuietToolingTests {
         if($summary.State.Error -notlike '*NativeMutationRuntimeMismatch*'){throw 'Wrong guest was not rejected before compiler discovery'}
         Assert-QuietEqual $summary.Mutation.Selected 0
         Assert-QuietEqual (Test-Path ([IO.Path]::Combine($directory,'inputs.json'))) $false
-    }
-        $cases['PowerShell functions have readable help and sources parse without errors']={
-        . ([IO.Path]::Combine($toolingRoot,'PowerShellSources.Tests.ps1'))
-        $policy=Test-QuietPowerShellSourcePolicy -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory
-        Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'powershell-sources-campaign.json')) $policy
-        Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/Common.psm1')) -DisableNameChecking -ErrorAction Stop
-        $paths=@(Get-QuietSourceFiles $WorkspaceRoot|ForEach-Object {[IO.Path]::Combine($WorkspaceRoot,$_.Path)})
-        foreach($path in $paths){
-            $bytes=[IO.File]::ReadAllBytesAsync($path).GetAwaiter().GetResult()
-            if([Array]::IndexOf($bytes,[byte]0) -ge 0){continue}
-            try{$text=[Text.UTF8Encoding]::new($false,$true).GetString($bytes)}catch{continue}
-            if($text.Contains("`r")){throw ('RepositoryTextMustUseLF: '+[IO.Path]::GetRelativePath($WorkspaceRoot,$path))}
-        }
-        $jsonPath=[IO.Path]::Combine($WorkspaceRoot,'artifacts/lf-writer/'+[guid]::NewGuid().ToString('N')+'.json')
-        [void][IO.Directory]::CreateDirectory((Split-Path $jsonPath -Parent))
-        $random=[Random]::new(72055)
-        foreach($iteration in 1..64){
-            $value="é漢 $($random.Next())`r`nvalue`rnext"
-            Write-WorkspaceJson $jsonPath @{Value=$value;Empty='';Items=@(1,2)}
-            $written=[IO.File]::ReadAllTextAsync($jsonPath,[Text.Encoding]::UTF8).GetAwaiter().GetResult()
-            if($written.Contains("`r") -or ($written|ConvertFrom-Json).Value -cne $value){throw 'JsonWriterLineEndingsOrValueChanged: seed 72055'}
-        }
-        $null=& ([IO.Path]::Combine($WorkspaceRoot,'scripts/Test-PowerShellSources.ps1')) -WorkspaceRoot $WorkspaceRoot
     }
         $cases['packaged modules verify and import outside source checkouts']={
         $packageRoot=[IO.Path]::Combine($WorkspaceRoot,'artifacts/package-tests/'+[guid]::NewGuid().ToString('N'))
@@ -121,18 +88,10 @@ if (!$invalidCompanionRejected) { throw 'LauncherInvalidCompanionAccepted' }
         Assert-QuietEqual $r.Outcome Success 'Local companion launcher qualification failed'
     }
     $caseMetadata=@{
-        'script layout enforces entry points libraries imports and IO paths'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess','GitProcess')}
         'local launcher imports exact business companions and restores their lifecycle'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess')}
-        'commit workspace documentation gates, script/doc drift and the -WhatIf/commit-once/no-remote contract'=@{TestKind='Integration';Dependencies=@('FileSystem','GitProcess')}
         'development workstation host properties and installer policy mutations'=@{TestKind='Integration';Dependencies=@('FileSystem')}
         'Gallery previews preserve source identities, Core-only packages and offline publication boundaries'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess')}
-        'automation contracts require available runtimes accurate workflow graphs and safe previews'=@{TestKind='Integration';Dependencies=@('FileSystem')}
-        'automation report streaming preserves Unicode fragments and bounded diagnostic tails'=@{TestKind='Integration';Dependencies=@('FileSystem')}
-        'automation objective comments are inert and library loading stays silent'=@{TestKind='Integration';Dependencies=@('FileSystem')}
-        'automation resource and script review gates inspect the prepared index'=@{TestKind='Integration';Dependencies=@('FileSystem','GitProcess')}
-        'automation commit pipeline checks staged workflow and preview contracts'=@{TestKind='Integration';Dependencies=@('FileSystem','GitProcess')}
         'native mutation refuses a mismatched guest before invoking a compiler'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess')}
-        'PowerShell functions have readable help and sources parse without errors'=@{TestKind='Integration';Dependencies=@('FileSystem')}
         'packaged modules verify and import outside source checkouts'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess')}
     }
 

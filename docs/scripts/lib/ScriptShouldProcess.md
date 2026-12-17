@@ -42,7 +42,7 @@ Uses the host PowerShell parser and UTF-8 JSON policy. Scans .ps1/.psm1 sources 
 - A thin entry point is exactly a literal `Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/<Module>.psm1')) -DisableNameChecking -ErrorAction Stop` followed by `Invoke-QuietScript<Name> @PSBoundParameters`, whose target in that module declares SupportsShouldProcess and invokes `$PSCmdlet.ShouldProcess`. It may first set `$ErrorActionPreference='Stop'`, and nothing else, so that a parameter the target rejects fails the process instead of returning exit code 0. A `dynamicparam` block is not a statement and does not count.
 - scripts/ScriptShouldProcess.psm1:32 applies the frozen pre-rule inventory separately: legacy files are reported as unqualified, never implicitly claimed safe. Function-only libraries delegate effects to public entry points.
 - A new read-only entry point needs a meaningful policy justification and exact SHA-256. Changing its code invalidates that exception until reviewed. The gate cannot infer all external effects or prove that a guard dominates every mutation; runtime WhatIf regressions remain required.
-- AutomationContracts.Tests.ps1 covers generated guarded scripts, actual no-write previews, malformed contracts, stale exceptions and a guard-removal mutant.
+- `test/scripts/unit/lib/ScriptShouldProcess.Tests.ps1` covers guarded scripts, thin wrappers, malformed contracts, stale exceptions and unguarded library modules; PSMutant judges it. `Commit-Workspace.Tests.ps1` refuses an unguarded script staged for commit.
 
 ## Verdict
 

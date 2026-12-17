@@ -46,7 +46,7 @@ export of staged sources and documents; unstaged files are outside that snapshot
   `$PSCommandPath`. Running it against another directory, such as a prepared-index snapshot,
   included the copied generator unexpectedly. Enumeration now includes every script consistently,
   so both locations require this doc and produce the same index entries.
-- **Regression fixture:** `FrenchExDev2.QuietCli.Core.Tests.PoSh/CommitWorkspace.Tests.ps1:43` copies
+- **Regression fixture:** `test/scripts/support/CommitWorkspaceFixture.psm1` copies
   the real generator and this document into disposable repositories. Prepared-index properties
   therefore exercise a source tree containing the gate itself, rather than just a placeholder.
 - **Coverage boundary:** the existing commit properties, malformed staged locks and targeted

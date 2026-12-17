@@ -92,12 +92,14 @@ Ci.Process library. This command does not infer authorization for a push or publ
 
 ## Validation and limits
 
-The Tooling companion uses disposable Git repositories for commit-once behavior, absence of
-generated internal source locks, Git/dirty-content identity, manifest checks, prepared-index
-isolation, WhatIf, explicit omissions and warnings. Generated filename
-and size cases and targeted mutations verify meaningful failures. Layout policy assertions
-also include malformed PowerShell, nested functions, filters and import variants. Local,
-filtered development runs remain partial evidence; they do not qualify the hosted matrix.
+`test/scripts/unit/lib/Commit-Workspace.Tests.ps1` covers the decisions with doubles; PSMutant judges it.
+`test/scripts/integration/entrypoints/Commit-Workspace.Tests.ps1` runs the entry point in a fresh pwsh on
+disposable Git repositories: commit-once behavior, absence of generated internal source locks, Git/dirty-content
+identity, staged manifest, documentation, workflow, preview and resource defects, prepared-index isolation, WhatIf,
+explicit omissions and drift warnings, with Unicode and space-separated file names.
+`CommitFileSniffer.Tests.ps1` needs the built product: it covers the binary, oversized, exempted and hidden file
+warnings, and the silent bootstrap of Core and Git in a fresh process. Local, filtered development runs remain
+partial evidence; they do not qualify the hosted matrix.
 
 <!-- script-contract:begin -->
 ## Execution contract

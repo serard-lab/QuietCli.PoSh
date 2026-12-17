@@ -19,7 +19,7 @@ supervision process. Existing test/native fixtures may still create their own re
 
 Standard WhatIf/Confirm support guards the build/test orchestration before any artifact directory,
 build, profiling preparation or container starts. WhatIf still requires the GitHub context and a valid
-suite; AutomationContracts.Tests.ps1 verifies no-write preview with a synthetic GitHub context.
+suite; `test/scripts/integration/entrypoints/Invoke-GitHubCi.Tests.ps1` verifies the preview starts no worker.
 
 ```powershell
 ./scripts/Invoke-GitHubCi.ps1 -Suite Core -SkipBuild -SkipTty -ExpectedRuntimeIdentifier linux-x64

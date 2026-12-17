@@ -125,6 +125,45 @@ function Invoke-QuietTestScript {
     }finally{$process.Dispose()}
 }
 
+function Invoke-QuietTestEntryPoint {
+    <#
+    .SYNOPSIS
+    Runs one entry point in a fresh pwsh with named arguments and returns {Results, Warnings, Error, Text}.
+    .DESCRIPTION
+    The child splats the arguments read from JSON (a switch is a $true value), collects its pipeline output as JSON
+    objects, the messages of its warnings and the message of a terminating error. Text holds the standard output and
+    error of the child. A child that writes no result file throws QuietTestEntryPointWroteNothing.
+    .PARAMETER ScriptPath
+    Entry point.
+    .PARAMETER Arguments
+    Named parameters of the entry point.
+    .PARAMETER Directory
+    Owned directory for the driver and the result files.
+    .PARAMETER TimeoutSeconds
+    Wall-clock limit of the child.
+    #>
+    param([Parameter(Mandatory)][string]$ScriptPath,[hashtable]$Arguments=@{},[Parameter(Mandatory)][string]$Directory,[int]$TimeoutSeconds=600)
+    $driver=[IO.Path]::Combine($Directory,'entry-point-driver.ps1')
+    if(![IO.File]::Exists($driver)){
+        $null=New-QuietTestFile $driver @'
+param([string]$Entry,[string]$Arguments,[string]$OutputPath)
+$utf8=[Text.UTF8Encoding]::new($false)
+[Console]::OutputEncoding=$utf8;$OutputEncoding=$utf8
+$splat=$Arguments|ConvertFrom-Json -AsHashtable
+$results=[Collections.Generic.List[object]]::new();$warnings=[Collections.Generic.List[string]]::new();$failure=$null
+try{& $Entry @splat 3>&1|ForEach-Object {if($_ -is [Management.Automation.WarningRecord]){$warnings.Add($_.Message)}else{$results.Add($_)}}}catch{$failure=$_.Exception.Message}
+[IO.File]::WriteAllText($OutputPath,(ConvertTo-Json -InputObject @{Results=$results.ToArray();Warnings=$warnings.ToArray();Error=$failure} -Depth 5),$utf8)
+
+'@
+    }
+    $output=[IO.Path]::Combine($Directory,'entry-point-'+[guid]::NewGuid().ToString('N')+'.json')
+    $child=Invoke-QuietTestScript -ScriptPath $driver -ArgumentList @('-Entry',$ScriptPath,'-Arguments',(ConvertTo-Json -InputObject $Arguments -Compress -Depth 5),'-OutputPath',$output) -TimeoutSeconds $TimeoutSeconds
+    if($child.TimedOut){throw ('QuietTestEntryPointTimedOut: '+$ScriptPath)}
+    if(![IO.File]::Exists($output)){throw ('QuietTestEntryPointWroteNothing: '+$child.Error)}
+    $result=[IO.File]::ReadAllText($output)|ConvertFrom-Json
+    [pscustomobject]@{Results=@($result.Results);Warnings=[string[]]@($result.Warnings);Error=$result.Error;Text=$child.Output+$child.Error}
+}
+
 function Get-QuietTestCompletion {
     <#
     .SYNOPSIS
@@ -263,4 +302,4 @@ function Use-QuietTestFunctionDouble {
     }
 }
 
-Export-ModuleMember -Function Get-QuietTestScriptsRoot,Get-QuietTestWorkspaceRoot,Import-QuietTestLibrary,New-QuietTestFile,Copy-QuietTestDirectory,Invoke-QuietTestScript,Get-QuietTestCompletion,Invoke-QuietTestAsPlatform,Start-QuietTestHttpResponder,Stop-QuietTestHttpResponder,Use-QuietTestFunctionDouble
+Export-ModuleMember -Function Get-QuietTestScriptsRoot,Get-QuietTestWorkspaceRoot,Import-QuietTestLibrary,New-QuietTestFile,Copy-QuietTestDirectory,Invoke-QuietTestScript,Invoke-QuietTestEntryPoint,Get-QuietTestCompletion,Invoke-QuietTestAsPlatform,Start-QuietTestHttpResponder,Stop-QuietTestHttpResponder,Use-QuietTestFunctionDouble

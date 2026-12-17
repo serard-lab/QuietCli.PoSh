@@ -384,7 +384,7 @@ Describe 'Invoke-QuietScriptNewQuietPreviewTag' {
             $flowResult.Value | Should -BeExactly ''
             $flowResult.HasOutput | Should -BeExactly $false
             $flowResult.Bytes | Should -Be 0
-            $world.Diff = @("  padded 	")
+            $world.Diff = @("  padded `t`r")
             $null = Invoke-PreviewTag @{ PushTag = @('a/v1') }
             $flowResult.Value | Should -BeExactly "  padded `t"
         }

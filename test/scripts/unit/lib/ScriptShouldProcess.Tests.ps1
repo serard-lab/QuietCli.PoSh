@@ -376,6 +376,13 @@ Describe 'Test-QuietScriptShouldProcessPolicy test containers' {
         {Test-QuietScriptShouldProcessPolicy -WorkspaceRoot $root}|Should -Throw -ExpectedMessage 'ScriptSafetyLinkRejected'
     }
 
+    It 'rejects a scripts/lib module whose top level has an effect' {
+        $root=[IO.Path]::Combine($TestDrive,'policy-library-'+[guid]::NewGuid().ToString('N'))
+        $null=New-QuietTestFile ([IO.Path]::Combine($root,'build','script-shouldprocess.json')) '{"SchemaVersion":1,"ReadOnlyExceptions":[],"LegacyPaths":[]}'
+        $null=New-QuietTestFile ([IO.Path]::Combine($root,'scripts','lib','Unsafe.psm1')) 'Set-Content forbidden unsafe'
+        {Test-QuietScriptShouldProcessPolicy -WorkspaceRoot $root}|Should -Throw -ExpectedMessage 'ScriptShouldProcessRequired: scripts/lib/Unsafe.psm1*'
+    }
+
     It 'rejects unguarded sources inside the scan and accepts a test container only below test/scripts' {
         $root=[IO.Path]::Combine($TestDrive,'policy-boundaries')
         $null=New-QuietTestFile ([IO.Path]::Combine($root,'build','script-shouldprocess.json')) '{"SchemaVersion":1,"ReadOnlyExceptions":[],"LegacyPaths":[]}'

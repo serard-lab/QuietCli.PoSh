@@ -94,7 +94,7 @@ Examples (from the doc comment):
   `GetRelativePath` handles by returning the absolute path unchanged) would silently embed an absolute
   local filesystem path into a committed Markdown file instead of throwing. Low likelihood given the
   current fixed directory layout, but worth a guard given this script's whole job is link correctness.
-- Coverage: `CommitWorkspace.Tests.ps1` exercises this script's real fixture generation and gate
+- Coverage: `test/scripts/integration/entrypoints/Commit-Workspace.Tests.ps1` exercises this script's real fixture generation and gate
   wiring, including staged documentation. `AgentInstructions.Tests.ps1` independently checks the
   self-contained distributed result and rejects relative-link document mutants.
   `Sync-DocsCredits.Tests.ps1` covers footer placement, preservation of Markdown and preview behavior.

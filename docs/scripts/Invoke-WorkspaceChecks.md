@@ -26,7 +26,7 @@ Registry order: WorkspaceSolutions, CompanionWorkflows, ScriptLayout, PowerShell
 
 - scripts/Invoke-WorkspaceChecks.ps1:17 is the shared extension point. Compatibility No* switches in Commit-Workspace map to SkipCheck names; new generic checks run by default.
 - Fails at the first failed gate, retaining its error. Skips are explicit and cannot be used as release qualification evidence.
-- AutomationContracts.Tests.ps1 covers a real selected workflow gate, unknown names and skip reporting; CommitWorkspace.Tests.ps1 preserves index/WhatIf/commit-once boundaries and mutation assertions.
+- `test/scripts/integration/entrypoints/Invoke-WorkspaceChecks.Tests.ps1` covers skip reporting and unknown names; `Sync-GitHubWorkflowsReadme.Tests.ps1` runs the real GitHubWorkflowDocs gate on a fixture; `Commit-Workspace.Tests.ps1` runs the registry on staged indexes and preserves index, WhatIf and commit-once boundaries.
 
 ## Verdict
 

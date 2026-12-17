@@ -32,8 +32,8 @@ operation and makes no health claim. When the result is Podman, it loads
 `machine` named in `.container.yaml` or `.container.local.yaml` must exist and run (never started
 here), and its connection goes to `CONTAINER_CONNECTION` for every `podman` child of the process.
 Container launchers resolve once and forward the engine;
-image PlanOnly remains offline and does not require discovery. AutomationContracts.Tests.ps1
-covers every availability/explicit-selection combination, the platform-independent preference, configuration precedence and a preference-order mutant. See the
+image PlanOnly remains offline and does not require discovery. `test/scripts/unit/lib/Common.Tests.ps1`
+covers availability and explicit selection, the preference, configuration precedence and invalid configuration. See the
 [environment contract](../../ci/environment.md) for deterministic Local/GitHub initialization.
 
 The shared orchestration facade re-exports its explicit dependencies and owns runtime selection, byte-count parsing, worker supervision and bounded failure reporting. WorkspaceJson owns the atomic JSON writer; SourceIdentity owns source/build identity and re-exports BinaryHeaders. ReportPaths, Ci.Process, RuntimeTargets and EnvFile are imported explicitly. Business operations run only through invoked functions, and callers retain their preview and ownership obligations.

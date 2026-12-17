@@ -2,14 +2,12 @@
 
 This private test companion owns repository automation qualification, independently of the Core product matrix.
 
-The existing release-gate case verifies separate functional, script-mutation,
-mutation-completeness and overall-workflow results: 250 status combinations,
-malformed needs objects, no-write preview, 24 gate cases and three targeted mutants.
-The existing PowerShell help/syntax case shares its inert source assertion with
-the local registry and early required CI job. It also checks generated Unicode
-sources, nested/filter help, malformed syntax/encoding, three mutants and an
-unstaged repair that must not conceal a staged defect. Original LF and JSON-writer
-properties remain in that owning case. Filtered runs remain partial evidence.
+The release gate, the script layout, the PowerShell help and syntax, the commit pipeline and the automation
+contracts moved to Pester tests under `test/scripts`: `integration/entrypoints/QualificationGate.Tests.ps1`,
+`unit/lib/ScriptLayout.Tests.ps1`, `unit/lib/PowerShellSources.Tests.ps1`, `unit/quality/LineEndings.Tests.ps1`,
+`unit/lib/WorkspaceJson.Tests.ps1`, and the `integration/entrypoints` tests of Commit-Workspace, Initialize-Workspace,
+Invoke-WorkspaceChecks, Restore-CoreResources, Sync-GitHubWorkflowsReadme and the release bootstraps.
+Filtered runs remain partial evidence.
 It is never published to PowerShell Gallery. Its own manifest declares its runner, complete test metadata and execution policy.
 
 Distribution.Tests separately owns the three complete Core distribution cases. The same tooling job runs them once in an owned Git-absent checkout with verified reused binaries; product matrix rows keep their native RID.
