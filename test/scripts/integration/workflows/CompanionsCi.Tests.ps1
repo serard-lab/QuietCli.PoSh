@@ -722,3 +722,23 @@ Describe 'Cache keys and artifact names' {
         foreach($job in 'ci.yml/windows','companions-ci.yml/build','publish-psgallery.yml/package','quietcli2-readytorun.yml/readytorun','quietcli2-readytorun.yml/readytorun-linux','tooling-ci.yml/core-independence','tooling-ci.yml/tooling','tooling-ci.yml/script-tests','workspace-component-ci.yml/component'){$users|Should -Contain $job}
     }
 }
+
+Describe 'ReadyToRun builds in the workflows' {
+    It 'precompiles the tested RID in ci.yml and every RID in publish-psgallery.yml' {
+        foreach($name in 'ci.yml','publish-psgallery.yml'){
+            $text=[IO.File]::ReadAllText([IO.Path]::Combine($root,'.github','workflows',$name),[Text.Encoding]::UTF8)
+            $text|Should -Match 'Build-Workspace\.ps1[^\r\n]*-Configuration Release[^\r\n]*-ReadyToRunRuntimeIdentifier' -Because $name
+        }
+        $publish=[IO.File]::ReadAllText([IO.Path]::Combine($root,'.github','workflows','publish-psgallery.yml'),[Text.Encoding]::UTF8)
+        $publish|Should -Match 'Build-Workspace\.ps1[^\r\n]*-ReadyToRunRuntimeIdentifier @\(\(Get-QuietRuntimeTargets \$PWD\.Path\)\.Rid\)'
+        $publish|Should -Match 'New-QuietGalleryPackage\.ps1[^\r\n]+-RequireReadyToRun'
+    }
+
+    It 'runs the ReadyToRun comparison only on request, with Docker and without publication' {
+        @($ready['on'].Keys|Sort-Object)|Should -Be @('workflow_call','workflow_dispatch')
+        [string]$ready['on']['workflow_call']['inputs']['require_complete']['default']|Should -BeExactly 'false'
+        $text=[IO.File]::ReadAllText([IO.Path]::Combine($root,'.github','workflows','quietcli2-readytorun.yml'),[Text.Encoding]::UTF8)
+        $text|Should -Not -Match 'Invoke-ContainerColdStart\.ps1|--runtime podman|-PublishCache'
+        $text|Should -Match 'Invoke-ContainerColdStartWorker\.ps1[^\r\n]+-ContainerRuntime docker'
+    }
+}

@@ -154,6 +154,7 @@ Executes independent native byte and object invariants in a companion module.
             Assert-QuietEqual $identity.Engine.ProcessId $PID
         }
     }
+    $cases['ReadyToRun routes each RID and CLR to its precompiled slot or the portable fallback']={Test-QuietReadyToRunRouting -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory}
     $cases['compiled framing and direct engine measure local overhead independently']={
         foreach($sample in Measure-QuietLocalOverhead -Fixture $fixture -Dotnet $dotnet){$performance.Add($sample)}
     }
@@ -572,6 +573,7 @@ Register-QuietHandler -Id 'Sample.QuietStatus.PoSh' -Definition @{
         'typed controls measure local JSON avoidance with identical stdin'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess','EngineState')}
         'compiled text framing and gain reports preserve their contracts'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess','EngineState')}
         'managed target follows the actual CLR including preview and future hosts'=@{TestKind='Integration';Dependencies=@('FileSystem','EngineState')}
+        'ReadyToRun routes each RID and CLR to its precompiled slot or the portable fallback'=@{TestKind='Integration';Dependencies=@('FileSystem')}
         'compiled framing and direct engine measure local overhead independently'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess','EngineState')}
         'business events measure Emit with listeners and explicit collection'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess','EngineState')}
         'explicit event collection compiled properties and targeted mutations'=@{TestKind='Integration';Dependencies=@('FileSystem','DotNetBuild','NativeProcess')}

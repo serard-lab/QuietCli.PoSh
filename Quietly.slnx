@@ -76,7 +76,6 @@
     <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Status.RealProbe.ps1" />
     <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Telemetry.Tests.ps1" />
     <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Watch.Tests.ps1" />
-    <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/WorkspacePublication.Tests.ps1" />
     <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/audit/Invoke-Audit.ps1" />
     <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/audit/Invoke-AuditWorker.ps1" />
     <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/audit/Package.Tests.ps1" />

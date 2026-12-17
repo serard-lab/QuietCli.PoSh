@@ -41,6 +41,18 @@ Describe 'Invoke-WorkspacePublication' {
         $call.Arguments[0..4]|Should -Be @('publish','src/Engine.csproj','-c','Release','-o')
     }
 
+    It 'replaces a file another process maps, which keeps reading the previous bytes' {
+        # Windows lets a loaded image be renamed or deleted but never overwritten: model it with Read and Delete sharing.
+        $path=[IO.Path]::Combine($output,'Engine.dll')
+        $handle=[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,([IO.FileShare]::Read -bor [IO.FileShare]::Delete))
+        try{
+            $null=Invoke-WorkspacePublication -Arguments (& $script:arguments) -WorkspaceRoot $root -Confirm:$false -WarningAction SilentlyContinue
+            & $script:read 'Engine.dll'|Should -BeExactly 'new engine'
+            $reader=[IO.StreamReader]::new($handle,[Text.Encoding]::UTF8,$false,1024,$true)
+            try{$reader.ReadToEnd()|Should -BeExactly 'old engine'}finally{$reader.Dispose()}
+        }finally{$handle.Dispose()}
+    }
+
     It 'restores every previous file when a replacement fails' {
         # A directory where a published file must go makes its move fail after earlier files were installed.
         [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($output,'runtimes','linux-x64','native.so'))
