@@ -29,20 +29,6 @@ function Invoke-QuietToolingTests {
         $previewSummary=Invoke-QuietGalleryPreviewTests -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory
         if($previewSummary.Failed){throw ($previewSummary.Cases|Where-Object State -EQ Failed|ConvertTo-Json -Depth 5 -Compress)}
     }
-        $cases['native mutation refuses a mismatched guest before invoking a compiler']={
-        $directory=[IO.Path]::Combine($WorkspaceRoot,'artifacts/mutation-platform-tests/'+[guid]::NewGuid().ToString('N'))
-        [void][IO.Directory]::CreateDirectory($directory)
-        $actual=[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier
-        $wrong=if($actual -ceq 'linux-arm64'){'linux-x64'}else{'linux-arm64'}
-        $script=[IO.Path]::Combine($WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/native-tests/Invoke-PtyMutation.ps1')
-        Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/Ci.Process.psm1')) -DisableNameChecking -ErrorAction Stop
-        $r=Invoke-CiProcess -FilePath pwsh -ArgumentList @('-NoProfile','-File',$script,'-WorkspaceRoot',$WorkspaceRoot,'-RunDirectory',$directory,'-CompilerPath','missing-compiler-must-not-run','-ExpectedRuntimeIdentifier',$wrong,'-Worker') -TimeoutSeconds 60 -OnOutput {param($e,$s)}
-        Assert-QuietEqual $r.Outcome Failed
-        $summary=Get-Content ([IO.Path]::Combine($directory,'summary.json')) -Raw -Encoding utf8|ConvertFrom-Json
-        if($summary.State.Error -notlike '*NativeMutationRuntimeMismatch*'){throw 'Wrong guest was not rejected before compiler discovery'}
-        Assert-QuietEqual $summary.Mutation.Selected 0
-        Assert-QuietEqual (Test-Path ([IO.Path]::Combine($directory,'inputs.json'))) $false
-    }
         $cases['packaged modules verify and import outside source checkouts']={
         $packageRoot=[IO.Path]::Combine($WorkspaceRoot,'artifacts/package-tests/'+[guid]::NewGuid().ToString('N'))
         $source=Get-QuietWorkspaceIdentity $WorkspaceRoot
@@ -91,7 +77,6 @@ if (!$invalidCompanionRejected) { throw 'LauncherInvalidCompanionAccepted' }
         'local launcher imports exact business companions and restores their lifecycle'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess')}
         'development workstation host properties and installer policy mutations'=@{TestKind='Integration';Dependencies=@('FileSystem')}
         'Gallery previews preserve source identities, Core-only packages and offline publication boundaries'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess')}
-        'native mutation refuses a mismatched guest before invoking a compiler'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess')}
         'packaged modules verify and import outside source checkouts'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess')}
     }
 

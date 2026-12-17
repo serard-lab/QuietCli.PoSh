@@ -152,6 +152,20 @@ Executes independent native byte and object invariants in a companion module.
         }
     }
     $cases['ReadyToRun routes each RID and CLR to its precompiled slot or the portable fallback']={Test-QuietReadyToRunRouting -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory}
+    $cases['native mutation refuses a mismatched guest before invoking a compiler']={
+        $directory=[IO.Path]::Combine($RunDirectory,'native-mutation-guest-'+[guid]::NewGuid().ToString('N'))
+        [void][IO.Directory]::CreateDirectory($directory)
+        $actual=[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier
+        $wrong=if($actual -ceq 'linux-arm64'){'linux-x64'}else{'linux-arm64'}
+        $script=[IO.Path]::Combine($WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/native-tests/Invoke-PtyMutation.ps1')
+        Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/Ci.Process.psm1')) -DisableNameChecking -ErrorAction Stop
+        $r=Invoke-CiProcess -FilePath pwsh -ArgumentList @('-NoProfile','-File',$script,'-WorkspaceRoot',$WorkspaceRoot,'-RunDirectory',$directory,'-CompilerPath','missing-compiler-must-not-run','-ExpectedRuntimeIdentifier',$wrong,'-Worker') -TimeoutSeconds 60 -OnOutput {param($e,$s)}
+        Assert-QuietEqual $r.Outcome Failed
+        $summary=Get-Content ([IO.Path]::Combine($directory,'summary.json')) -Raw -Encoding utf8|ConvertFrom-Json
+        if($summary.State.Error -notlike '*NativeMutationRuntimeMismatch*'){throw 'Wrong guest was not rejected before compiler discovery'}
+        Assert-QuietEqual $summary.Mutation.Selected 0
+        Assert-QuietEqual (Test-Path ([IO.Path]::Combine($directory,'inputs.json'))) $false
+    }
     $cases['compiled framing and direct engine measure local overhead independently']={
         foreach($sample in Measure-QuietLocalOverhead -Fixture $fixture -Dotnet $dotnet){$performance.Add($sample)}
     }
@@ -570,6 +584,7 @@ Register-QuietHandler -Id 'Sample.QuietStatus.PoSh' -Definition @{
         'typed controls measure local JSON avoidance with identical stdin'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess','EngineState')}
         'compiled text framing and gain reports preserve their contracts'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess','EngineState')}
         'managed target follows the actual CLR including preview and future hosts'=@{TestKind='Integration';Dependencies=@('FileSystem','EngineState')}
+        'native mutation refuses a mismatched guest before invoking a compiler'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess')}
         'ReadyToRun routes each RID and CLR to its precompiled slot or the portable fallback'=@{TestKind='Integration';Dependencies=@('FileSystem')}
         'compiled framing and direct engine measure local overhead independently'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess','EngineState')}
         'business events measure Emit with listeners and explicit collection'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess','EngineState')}
