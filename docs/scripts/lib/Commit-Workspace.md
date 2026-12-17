@@ -113,7 +113,7 @@ See [the complete review](../preview-support.md) for orchestration guards, deleg
 
 Commit `ccb22d1` truncated this module to a single stray `}`, which made every script-layout, parser and mutation check fail. The restored file is byte-identical to its last good version in `b35c5a0`, so this review covers the restored behavior rather than a new implementation.
 
-- Findings: none new in the restored body. The parse check of `scripts/lib/Commit-Workspace.psm1:1` passes, and `Invoke-WorkspaceChecksForCommit` (`scripts/lib/Commit-Workspace.psm1:162`) is now a named mutation target in `test/scripts/mutation.targets.psd1`.
+- Findings: none new in the restored body. The parse check of `scripts/lib/Commit-Workspace.psm1:1` passes, and `Invoke-WorkspaceChecksForCommit` (`scripts/lib/Commit-Workspace.psm1:162`) is mutated with the rest of the module by PSMutant (`test/scripts/psmutant.config.json`).
 - Known gap: the script/doc drift heuristic (`scripts/lib/Commit-Workspace.psm1:254`) only compares change paths. Any restoration of a `.psm1` therefore warns until its mirrored doc changes, as it did here. This doc change records the review instead of suppressing the warning.
 - Verdict: accepted. The restored module passes the shared check registry, and its mutation target lists the commit-check boundary.
 

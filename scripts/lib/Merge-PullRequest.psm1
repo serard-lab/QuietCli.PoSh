@@ -295,7 +295,7 @@ function Invoke-QuietPublishPullRequest {
         $selected.UnionWith((Read-QuietPullRequestChecklist $Body).Selected)
         $available=(Read-QuietPullRequestChecklist $template).Available
         if('script-mutation' -cin $available -and $selected.Remove('mutation')){
-            $selected.UnionWith([string[]]@('script-mutation','run-profile-mutation-core'))
+            $selected.UnionWith([string[]]@('script-mutation'))
         }
         foreach($option in $Options.Keys){
             if($option -cnotin $available){throw 'PullRequestCiChecklistUnknownOption'}

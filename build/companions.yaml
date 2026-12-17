@@ -5,8 +5,6 @@ companions:
     test: src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh
     requires: []
     image: base
-    mutation:
-      suite: RunProfilesMutation
   Git:
     src: src/Git/src/FrenchExDev2.QuietCli.Git.PoSh
     test: src/Git/test/FrenchExDev2.QuietCli.Git.Tests.PoSh

@@ -36,10 +36,9 @@ The static metadata check validates `TestKind` and `Dependencies` before case fi
 | `Vagrant` | Deterministic parser/handler fixtures and 200 seeded fragmented-stream cases; no Vagrant installation or real provider. Set `QUIETCLI_VAGRANT_PARSER_MUTATION=1` for the targeted parser catalogue. |
 | `AgentInstructions`, `Script` | Distributed agent instructions and examples; reusable scripts, factories, generated inputs and targeted mutations. |
 | `Tooling` | Repository automation, packaging and source checks, independently of product All. |
-| `RunProfiles`, `RunProfilesMutation` | Complete profiling-tooling suite or its entire targeted mutation catalogue. |
 | `GalleryPreview` | Preview-version properties, malformed inputs, staged manifests, offline package installation and targeted mutations. |
 
-For example, `./scripts/Invoke-WorkspaceCi.ps1 -Suite RecallMutation -SkipBuild` selects one campaign. Use `-TimeoutSeconds 1800` for `RecallLarge`, `600` for `RunProfiles`, and `3300` for `RunProfilesMutation`. `-Case <wildcard>` and `-StopOnFirstFailure` are development controls. Treat their results as scoped to the selected and completed cases.
+For example, `./scripts/Invoke-WorkspaceCi.ps1 -Suite RecallMutation -SkipBuild` selects one campaign. Use `-TimeoutSeconds 1800` for `RecallLarge`. The profiling tools are `scripts/` modules: run their tests with [Invoke-ScriptsTests.ps1](scripts/Invoke-ScriptsTests.md) and their mutation with [Invoke-ScriptsMutation.ps1](scripts/Invoke-ScriptsMutation.md). `-Case <wildcard>` and `-StopOnFirstFailure` are development controls. Treat their results as scoped to the selected and completed cases.
 
 Recall also provides `Compare-QuietRecallAnalysis` (independent analysis states and projected differences), `Export-QuietRecallFixture` (capture plus a skeleton requiring independent expectations), and `Reduce-QuietRecall` (bounded failure-preserving reduction, without a global-minimality claim). See the [Recall contract](../docs/README-recall.md).
 

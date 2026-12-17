@@ -74,7 +74,7 @@ function Invoke-QuietToolingTests {
         Assert-QuietEqual (Test-Path ([IO.Path]::Combine($directory,'inputs.json'))) $false
     }
         $cases['GitHub CI excludes native TTY campaigns and has no dangling job dependencies']={
-        $productWorkflow=$null;$toolingWorkflow=$null
+        $productWorkflow=$null
         $null=[Reflection.Assembly]::LoadFrom([IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/yaml/YamlDotNet.dll'))
         $parser=[YamlDotNet.Serialization.DeserializerBuilder]::new().Build()
         foreach($file in Get-ChildItem -LiteralPath ([IO.Path]::Combine($WorkspaceRoot,'.github/workflows')) -Filter '*.yml'){
@@ -82,7 +82,6 @@ function Invoke-QuietToolingTests {
             try{$workflow=$parser.Deserialize($reader,[object])}finally{$reader.Dispose()}
             $jobs=$workflow['jobs']
             if($file.Name -ceq 'ci.yml'){$productWorkflow=$workflow}
-            if($file.Name -ceq 'tooling-ci.yml'){$toolingWorkflow=$workflow}
             foreach($name in $jobs.Keys){
                 if($name -match '(?i)pty|tty'){throw 'NativeTtyJobStillScheduled'}
                 foreach($dependency in @($jobs[$name]['needs'])){
@@ -135,8 +134,8 @@ function Invoke-QuietToolingTests {
                 }
             }
         }
-        if(!$productWorkflow -or !$toolingWorkflow){throw 'ProfilerQualificationWorkflowsRequired'}
-        $null=Assert-QuietCiProfilerPreparation $productWorkflow $toolingWorkflow
+        if(!$productWorkflow){throw 'ProfilerQualificationWorkflowsRequired'}
+        $null=Assert-QuietCiProfilerPreparation $productWorkflow
     }
         $cases['PowerShell functions have readable help and sources parse without errors']={
         . ([IO.Path]::Combine($toolingRoot,'PowerShellSources.Tests.ps1'))

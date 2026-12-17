@@ -158,7 +158,7 @@ function Get-QuietWorkspaceBuildSelection {
         [Parameter(Mandatory,ParameterSetName='Module',Position=1)][ValidateNotNullOrEmpty()][string[]]$Module)
     $projects=@(Get-QuietWorkspaceProjects $WorkspaceRoot)
     if($PSCmdlet.ParameterSetName -ceq 'Suite' -and $Suite -in @('All','Tooling','GalleryPreview','DotNet')){return $projects.Name}
-    $roots=if($PSCmdlet.ParameterSetName -ceq 'Module'){@($Module)}elseif($Suite -in @('Import','Integration','RealStatus','Recall','RecallMutation','RecallLarge','ConfigurationDelivery','AgentInstructions','Script','Mutation','RunProfiles','RunProfilesMutation')){@('FrenchExDev2.QuietCli.Core.Tests.PoSh')}else{@('FrenchExDev2.QuietCli.'+$Suite+'.Tests.PoSh')}
+    $roots=if($PSCmdlet.ParameterSetName -ceq 'Module'){@($Module)}elseif($Suite -in @('Import','Integration','RealStatus','Recall','RecallMutation','RecallLarge','ConfigurationDelivery','AgentInstructions','Script','Mutation')){@('FrenchExDev2.QuietCli.Core.Tests.PoSh')}else{@('FrenchExDev2.QuietCli.'+$Suite+'.Tests.PoSh')}
     if($PSCmdlet.ParameterSetName -ceq 'Suite' -and (Get-QuietCiCompanionCataloguePath $WorkspaceRoot)){
         $configuration=Read-QuietCiCompanions $WorkspaceRoot
         if($configuration.Companions.Contains($Suite) -or $configuration.Suites.Contains($Suite)){
@@ -246,7 +246,7 @@ function Get-QuietWorkspaceSuiteNames {
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$WorkspaceRoot,[ValidateSet('Host','Container')][string]$Scope='Host')
-    $special=if($Scope -eq 'Container'){@('All','Import','Integration','Mutation','Tooling')}else{@('All','Import','Integration','RealStatus','Recall','RecallMutation','RecallLarge','ConfigurationDelivery','AgentInstructions','Script','RunProfiles','RunProfilesMutation','GalleryPreview','DotNet','Tooling','Distribution','WorkspaceLayout','CompanionSmoke')}
+    $special=if($Scope -eq 'Container'){@('All','Import','Integration','Mutation','Tooling')}else{@('All','Import','Integration','RealStatus','Recall','RecallMutation','RecallLarge','ConfigurationDelivery','AgentInstructions','Script','GalleryPreview','DotNet','Tooling','Distribution','WorkspaceLayout','CompanionSmoke')}
     $configuration=$null
     $suites=@(if(Get-QuietCiCompanionCataloguePath $WorkspaceRoot){
         $configuration=Read-QuietCiCompanions $WorkspaceRoot

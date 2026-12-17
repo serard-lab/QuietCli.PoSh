@@ -90,7 +90,7 @@ if($dispatch){
         $paths=@($paths | Select-Object -Unique)
     }
     $previous=@{}
-    foreach($path in $paths|Where-Object {$_ -match '\.(props|targets|csproj)$' -or $_ -ceq 'test/scripts/mutation.targets.psd1'}){
+    foreach($path in $paths|Where-Object {$_ -match '\.(props|targets|csproj)$' -or $_ -ceq 'test/scripts/psmutant.config.json'}){
         $content=@{Text=[Text.StringBuilder]::new()}
         $observed=Invoke-CiProcess -FilePath git -ArgumentList @('show',($Base+':'+$path)) -WorkingDirectory $WorkspaceRoot -State $content -OnOutput {param($e,$s)if($e.Stream -eq 'stdout'){[void]$s.Text.AppendLine($e.Text)}}
         if($observed.Outcome -eq 'Success'){$previous[$path]=$content.Text.ToString()}
@@ -101,7 +101,7 @@ $selection=Read-QuietPullRequestChecklist $PullRequestBody
 Add-QuietCiPullRequestSelection -Plan $plan -WorkspaceRoot $sourceTree -Options $selection.Selected
 # Script changes alone run only the script tests and mutation targets they reach; the full tooling runs them all.
 $scriptsImpact=if(!$plan.RunTooling -and @($plan.ScriptPaths).Count){
-    Get-QuietScriptsImpact -WorkspaceRoot $sourceTree -ChangedPaths @($plan.ScriptPaths) -PreviousMutationCatalogue $previous['test/scripts/mutation.targets.psd1']
+    Get-QuietScriptsImpact -WorkspaceRoot $sourceTree -ChangedPaths @($plan.ScriptPaths) -PreviousMutationConfig $previous['test/scripts/psmutant.config.json']
 }
 $scope=if($plan.RunTooling){'full'}elseif($plan.RunAllScriptMutations -or $plan.ScriptTestWorkers.Count -or ($scriptsImpact -and ($scriptsImpact.TestFiles.Count -or $scriptsImpact.MutationTargets.Count))){'scripts'}else{'none'}
 $plan|Add-Member -NotePropertyName ToolingScope -NotePropertyValue $scope

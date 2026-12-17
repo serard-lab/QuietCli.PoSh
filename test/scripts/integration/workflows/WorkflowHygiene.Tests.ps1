@@ -251,7 +251,7 @@ Describe 'Job bootstrap' {
 
     It 'is used by exactly the jobs that need its three steps' {
         $users=@($jobs|Where-Object {(& $parts $_.Job).Bootstrap}|ForEach-Object Owner|Sort-Object -CaseSensitive)
-        $users -join ','|Should -BeExactly 'ci.yml/linux-result,ci.yml/validate,quietcli2-readytorun.yml/readytorun,quietcli2-readytorun.yml/readytorun-linux,tooling-ci.yml/core-independence,tooling-ci.yml/run-profiles-mutation,tooling-ci.yml/script-mutation,tooling-ci.yml/script-tests,tooling-ci.yml/tooling,workspace-component-ci.yml/component,workspace-component-ci.yml/validate'
+        $users -join ','|Should -BeExactly 'ci.yml/linux-result,ci.yml/validate,quietcli2-readytorun.yml/readytorun,quietcli2-readytorun.yml/readytorun-linux,tooling-ci.yml/core-independence,tooling-ci.yml/script-mutation,tooling-ci.yml/script-tests,tooling-ci.yml/tooling,workspace-component-ci.yml/component,workspace-component-ci.yml/validate'
     }
 
     It 'replaces its three steps in a job, once, before the first script of that job' {

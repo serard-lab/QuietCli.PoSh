@@ -102,7 +102,20 @@ Describe 'Invoke-RunProfiled' {
         $report.TopLinesBySelfDuration[1].Text|Should -BeExactly 'short'
         $report.TopFunctionsBySelfDuration[0].Function|Should -BeExactly 'g'
         $logger.Counters|Should -Be @('profiler.runs','profiler.exported')
+        $logger.Messages[0]|Should -BeExactly "profiling 'Box.1' with Profiler 4.3.0"
         $logger.Messages[1]|Should -BeExactly "profile written to $path"
+        [IO.File]::ReadAllText($path)|Should -MatchExactly '\}\n\z'
+        # The logger is optional.
+        Invoke-RunProfiled -ScriptBlock {'traced'} -OutputDirectory $output -Label 'Box.2' -ProfilerModulePath $manifest|Should -BeExactly ([IO.Path]::Combine($output,'Box.2.profile.json'))
+    }
+
+    It 'keeps a 200-character line text and shortens a longer one to 199 characters and an ellipsis' {
+        $rows=& $script:profiler {
+            $zero=@{SelfDuration=[TimeSpan]::Zero;Duration=[TimeSpan]::Zero}
+            Convert-RunTraceRows @([pscustomobject](@{Text='y'*200}+$zero),[pscustomobject](@{Text='z'*201}+$zero))
+        }
+        $rows[0].Text|Should -BeExactly ('y'*200)
+        $rows[1].Text|Should -BeExactly (('z'*199)+'…')
     }
 
     It 'fails without a trace and counts the failure' {
@@ -170,6 +183,9 @@ Describe 'Resolve-RunProfilerModule' {
         [void][IO.Directory]::CreateDirectory($temp)
         try{
             foreach($name in $names){[Environment]::SetEnvironmentVariable($name,$temp)}
+            {Resolve-RunProfilerModule}|Should -Throw -ExpectedMessage 'RunProfilerNotFound*'
+            # A pinned layout outside QuietCli2 is not the cache.
+            $null=& $newManifest '4.3.0' $temp ([IO.Path]::Combine('profilers','pinned','Profiler'))
             {Resolve-RunProfilerModule}|Should -Throw -ExpectedMessage 'RunProfilerNotFound*'
             $cache=[IO.Path]::Combine($temp,'QuietCli2')
             $null=& $newManifest '4.2.0' $cache 'Profiler'

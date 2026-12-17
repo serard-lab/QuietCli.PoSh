@@ -50,6 +50,7 @@ Describe 'Invoke-QuietScriptMeasureColdStart' {
             Fail = { param($index, $variant) $false }
             Launch = { param($index) $false }
             Markers = 1
+            Outcome = 'Success'
             FailureLine = 'COLDSTART-FAILURE first-call code=QuietBroken'
             Profile = 'PROFILE C:\profiles\import report.json'
         }
@@ -74,7 +75,7 @@ Describe 'Invoke-QuietScriptMeasureColdStart' {
                 }
             }
             & $OnOutput ([pscustomobject]@{ Stream = 'stderr'; Text = 'RESULT 9 9 9' }) $State
-            [pscustomobject]@{ Outcome = 'Success'; ExitCode = 0 }
+            [pscustomobject]@{ Outcome = $world.Outcome; ExitCode = $(if ($world.Outcome -ceq 'Success') { 0 } else { 1 }) }
         }
         Mock Import-Module -ModuleName 'Measure-ColdStart' {}
         Mock Get-RunModuleFootprintBytes -ModuleName 'Measure-ColdStart' { if ($ManifestPath -ceq $candidate) { 3MB } else { 1MB } }
@@ -306,6 +307,7 @@ Describe 'Invoke-QuietScriptMeasureColdStart' {
             @{ Case = 'a launch failure'; Setup = { $world.Launch = { param($index) $true } }; Expected = 'ChildRunFailed: launch=launch refused' }
             @{ Case = 'a missing result'; Setup = { $world.Markers = 0 }; Expected = 'ChildRunFailed: outcome=Success exit=0 marker=RESULT count=0 stage= code=' }
             @{ Case = 'two results'; Setup = { $world.Markers = 2 }; Expected = 'ChildRunFailed: outcome=Success exit=0 marker=RESULT count=2 stage= code=' }
+            @{ Case = 'a failed child that printed one result'; Setup = { $world.Outcome = 'TimedOut' }; Expected = 'ChildRunFailed: outcome=TimedOut exit=1 marker=RESULT count=1 stage= code=' }
             @{ Case = 'an unrecognised failure line'; Setup = { $world.Fail = { param($index, $variant) $true }; $world.FailureLine = 'COLDSTART-FAILURE install code=X' }; Expected = 'ChildRunFailed: outcome=Failed exit=1 marker=RESULT count=0 stage= code=' }
             @{ Case = 'an invalid failure code'; Setup = { $world.Fail = { param($index, $variant) $true }; $world.FailureLine = 'COLDSTART-FAILURE import code=1bad' }; Expected = 'ChildRunFailed: outcome=Failed exit=1 marker=RESULT count=0 stage= code=' }
             @{ Case = 'an invalid sample'; Setup = { $world.Samples.Base = @(-1.0, 2.0, 3.0); $world.Samples.Cand = @(-1.0, 2.0, 3.0) }; Expected = 'ColdSampleInvalid' }

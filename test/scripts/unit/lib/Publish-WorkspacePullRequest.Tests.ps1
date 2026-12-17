@@ -178,10 +178,9 @@ Describe 'Invoke-QuietPublishPullRequest' {
         }
     }
 
-    It 'migrates legacy mutation selections using the actual companion declarations <Case>' -ForEach @(
-        @{Case='with both migrated checks';Disabled='';Scripts='x';Core='x'}
-        @{Case='with an explicit script opt-out';Disabled='script-mutation';Scripts=' ';Core='x'}
-        @{Case='with an explicit Core opt-out';Disabled='run-profile-mutation-core';Scripts='x';Core=' '}
+    It 'migrates a legacy mutation selection to script mutation alone <Case>' -ForEach @(
+        @{Case='with the migrated check';Disabled='';Scripts='x'}
+        @{Case='with an explicit script opt-out';Disabled='script-mutation';Scripts=' '}
     ) {
         $path=[IO.Path]::Combine($workspace,'.github','pull_request_template.md')
         $run.Body=([IO.File]::ReadAllText($path,[Text.Encoding]::UTF8)).Replace('- [ ] Mutation','- [x] Mutation').Replace('- [ ] Preview','- [x] Preview')
@@ -200,7 +199,7 @@ Describe 'Invoke-QuietPublishPullRequest' {
         $result=Invoke-QuietPublishPullRequest @run
         $result.State|Should -BeExactly 'Success'
         $script:body|Should -Match "(?m)^- \[$Scripts\] \*\*Scripts\*\* .*#repository-script-mutation\) <!-- ci:script-mutation -->$"
-        $script:body|Should -Match "(?m)^- \[$Core\] \*\*Core\*\* .*#companion-mutation\) <!-- ci:run-profile-mutation-core -->$"
+        $script:body|Should -Match '(?m)^- \[ \] \*\*Core\*\* .*#companion-mutation\) <!-- ci:run-profile-mutation-core -->$' -Because 'the legacy option never selects a companion mutation'
         $script:body|Should -Match '(?m)^- \[ \] \*\*Box\*\* .*#companion-mutation\) <!-- ci:run-profile-mutation-box -->$'
         $script:body|Should -Match '(?m)^- \[x\] \*\*Core\*\* .*#powershell-preview\) <!-- ci:preview -->$'
         Should -Invoke Read-QuietCiCompanions -ModuleName Merge-PullRequest -Exactly -Times 1

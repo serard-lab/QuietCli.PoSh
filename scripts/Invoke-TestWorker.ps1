@@ -15,7 +15,7 @@ Explicit pinned dotnet-trace DLL.
 .PARAMETER SkipTty
 Excludes native TTY/PTY execution from this run; local runs include it by default.
 .PARAMETER Suite
-Core, Git, Vagrant, All, Import, mandatory Integration, explicit-repository RealStatus, or complete RunProfiles/RunProfilesMutation tooling qualification.
+Core, Git, Vagrant, All, Import, mandatory Integration, or explicit-repository RealStatus.
 .PARAMETER RepositoryConfig
 UTF-8 JSON array of existing repository roots; required by RealStatus.
 .PARAMETER ExpectedRuntimeIdentifier
@@ -70,9 +70,9 @@ try{
     if($env:QUIETCLI_EXPECT_RUNTIME_MAJOR -and [Environment]::Version.Major -ne [int]$env:QUIETCLI_EXPECT_RUNTIME_MAJOR){throw 'PowerShellRuntimeMajorMismatch'}
     if($env:QUIETCLI_EXPECT_HOST_VERSION -and $PSVersionTable.PSVersion.ToString() -cne $env:QUIETCLI_EXPECT_HOST_VERSION){throw 'PowerShellVersionMismatch'}
     if($ExpectedRuntimeIdentifier -and $state.Platform -cne $ExpectedRuntimeIdentifier){throw "HostRuntimeMismatch: expected $ExpectedRuntimeIdentifier, observed $($state.Platform)"}
-    $sourceIdentity=Get-QuietWorkspaceIdentity $WorkspaceRoot -Suite $Suite -IncludeBinaries:($Suite -notin @('AgentInstructions','DotNet','RunProfilesMutation','WorkspaceLayout','CompanionSmoke'))
+    $sourceIdentity=Get-QuietWorkspaceIdentity $WorkspaceRoot -Suite $Suite -IncludeBinaries:($Suite -notin @('AgentInstructions','DotNet','WorkspaceLayout','CompanionSmoke'))
     Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'source-identity.json')) $sourceIdentity
-    if($Suite -notin @('DotNet','RunProfilesMutation','WorkspaceLayout','CompanionSmoke')){
+    if($Suite -notin @('DotNet','WorkspaceLayout','CompanionSmoke')){
     Import-Module ([IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psd1')) -Force -DisableNameChecking -ErrorAction Stop
     $expectedCorePath=[IO.Path]::GetFullPath(([IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psm1')))
     $actualCorePath=(Get-Command FrenchExDev2.QuietCli.Core.PoSh\Invoke-QuietCli -ErrorAction Stop).Module.Path
@@ -118,22 +118,6 @@ try{
             $toolingState.Case=$name;$toolingState.Passed=$passed;$toolingState.Failed=$failed;Write-WorkspaceJson $statusPath $toolingState
             if($env:GITHUB_ACTIONS -ceq 'true'){Write-Host ("CI case [$caseState] $name | passed=$passed failed=$failed")}
         }
-        $state.Passed=$summary.Passed;$state.Failed=$summary.Failed;$summaries.Add($summary)
-    }elseif($Suite -in @('RunProfiles','RunProfilesMutation')){
-        . ([IO.Path]::Combine($WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Invoke-RunProfileQualification.ps1'))
-        $state.Project='FrenchExDev2.QuietCli.Core.Tests.PoSh';$state.ProjectDirectory=(Resolve-QuietWorkspacePath -WorkspaceRoot $WorkspaceRoot -RelativePath $state.Project);$state.Task=$Suite
-        $runProfileState=$state
-        $parameters=@{
-            WorkspaceRoot=$WorkspaceRoot;RunDirectory=$RunDirectory;Mutation=($Suite -eq 'RunProfilesMutation')
-            MaxConcurrency=[Math]::Min(2,$MaxConcurrency)
-            OnProgress={param($name,$passed,$failed)$runProfileState.Case=$name;$runProfileState.Passed=$passed;$runProfileState.Failed=$failed;Write-WorkspaceJson $statusPath $runProfileState}
-        }
-        if($env:QUIETCLI_PROFILE_COMPANION -ceq $Suite){
-            $command=Get-Command Invoke-RunProfileQualification -CommandType Function -ErrorAction Stop
-            $profiled=Invoke-QuietProfiledTestCommand -TestCommand ({& $command @parameters}.GetNewClosure()) -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory -Suite $Suite
-            $summary=$profiled.Output[0]
-            $profiling=$profiled.Profiling
-        }else{$summary=Invoke-RunProfileQualification @parameters}
         $state.Passed=$summary.Passed;$state.Failed=$summary.Failed;$summaries.Add($summary)
     }elseif($Suite -eq 'GalleryPreview'){
         . ([IO.Path]::Combine($WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/GalleryPreview.Tests.ps1'))
@@ -273,15 +257,15 @@ try{
 finally{
     if($sourceIdentity){
         try{
-            $after=Get-QuietWorkspaceIdentity $WorkspaceRoot -Suite $Suite -IncludeBinaries:($Suite -notin @('AgentInstructions','DotNet','RunProfilesMutation','WorkspaceLayout','CompanionSmoke'))
+            $after=Get-QuietWorkspaceIdentity $WorkspaceRoot -Suite $Suite -IncludeBinaries:($Suite -notin @('AgentInstructions','DotNet','WorkspaceLayout','CompanionSmoke'))
             $drift=@(foreach($before in $sourceIdentity.Projects){$current=@($after.Projects|Where-Object Name -CEQ $before.Name)[0];if($current.SourceSHA256 -cne $before.SourceSHA256){$before.Name}};if($sourceIdentity.Repository.SourceSHA256 -cne $after.Repository.SourceSHA256){'Monorepo'})
             if($drift.Count){$state.State='Failed';$state.Failed++;$state.Case='Sources changed during the run';$state.Error=$drift -join ', '}
             Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'source-identity-final.json')) $after
-            if($Suite -notin @('Import','DotNet','RunProfilesMutation','WorkspaceLayout')){$engineIdentity=Get-QuietEngine}
-            if($Suite -notin @('Import','DotNet','RunProfilesMutation','WorkspaceLayout') -and $ExpectedRuntimeIdentifier -and $engineIdentity.Engine.RuntimeIdentifier -cne $ExpectedRuntimeIdentifier){throw 'FinalEngineRuntimeMismatch'}
+            if($Suite -notin @('Import','DotNet','WorkspaceLayout')){$engineIdentity=Get-QuietEngine}
+            if($Suite -notin @('Import','DotNet','WorkspaceLayout') -and $ExpectedRuntimeIdentifier -and $engineIdentity.Engine.RuntimeIdentifier -cne $ExpectedRuntimeIdentifier){throw 'FinalEngineRuntimeMismatch'}
         }catch{$state.State='Failed';$state.Failed++;$state.Error='Build/source identity verification failed: '+$_.Exception.Message}
     }
-    if($Suite -notin @('DotNet','RunProfilesMutation','WorkspaceLayout')){try{Stop-QuietEngine}catch{$null = $_.Exception.Message; Write-Verbose ('Ignored cleanup or optional metadata error: ' + $_.Exception.Message)}}
+    if($Suite -notin @('DotNet','WorkspaceLayout')){try{Stop-QuietEngine}catch{$null = $_.Exception.Message; Write-Verbose ('Ignored cleanup or optional metadata error: ' + $_.Exception.Message)}}
     $state.FinishedUtc=[DateTimeOffset]::UtcNow.ToString('o')
     Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'summary.json')) @{State=$state;Suites=$summaries.ToArray();Profiling=$profiling;EngineIdentity=$engineIdentity;HostRuntime=[Runtime.InteropServices.RuntimeInformation]::FrameworkDescription;PowerShellVersion=$PSVersionTable.PSVersion.ToString();OSArchitecture=[Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString();ProcessArchitecture=[Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString();OSDescription=[Runtime.InteropServices.RuntimeInformation]::OSDescription;MachineName=[Environment]::MachineName;ExpectedRuntimeIdentifier=$ExpectedRuntimeIdentifier;RunnerImage=$env:ImageOS;RunnerImageVersion=$env:ImageVersion}
     Write-WorkspaceJson $statusPath $state

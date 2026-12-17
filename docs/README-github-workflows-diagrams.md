@@ -1356,32 +1356,24 @@ flowchart TD
     j3["tooling"]
     click j3 href "#workflow-tooling-ci-yml-23-job-j3" "Open section" _self
     entry -->|declares| j3
-    j4["run-profiles-mutation"]
+    j4["script-tests"]
     click j4 href "#workflow-tooling-ci-yml-23-job-j4" "Open section" _self
     entry -->|declares| j4
-    j5["mutation-complete"]
+    j5["script-tests-alpine"]
     click j5 href "#workflow-tooling-ci-yml-23-job-j5" "Open section" _self
     entry -->|declares| j5
-    j6["script-tests"]
+    j6["script-mutation"]
     click j6 href "#workflow-tooling-ci-yml-23-job-j6" "Open section" _self
     entry -->|declares| j6
-    j7["script-tests-alpine"]
+    j7["script-mutation-complete"]
     click j7 href "#workflow-tooling-ci-yml-23-job-j7" "Open section" _self
     entry -->|declares| j7
-    j8["script-mutation"]
-    click j8 href "#workflow-tooling-ci-yml-23-job-j8" "Open section" _self
-    entry -->|declares| j8
-    j9["script-mutation-complete"]
-    click j9 href "#workflow-tooling-ci-yml-23-job-j9" "Open section" _self
-    entry -->|declares| j9
     j0 -. depends on .-> j2
     j0 -. depends on .-> j3
+    j0 -. depends on .-> j4
+    j0 -. depends on .-> j5
     j0 -. depends on .-> j6
     j0 -. depends on .-> j7
-    j0 -. depends on .-> j4
-    j0 -. depends on .-> j8
-    j0 -. depends on .-> j5
-    j0 -. depends on .-> j9
     n7["setup-powershell"]
     click n7 href "#action-setup-powershell-7" "Open section" _self
     j1 -. uses .-> n7
@@ -1396,28 +1388,26 @@ flowchart TD
     n5["load-ci-build"]
     click n5 href "#action-load-ci-build-5" "Open section" _self
     j3 -. uses .-> n5
+    j4 -. depends on .-> j1
+    j4 -. uses .-> n2
     j4 -. uses .-> n0
-    j5 -. depends on .-> j4
-    j6 -. depends on .-> j1
-    j6 -. uses .-> n2
-    j6 -. uses .-> n0
     n4["cache-test-tools"]
     click n4 href "#action-cache-test-tools-4" "Open section" _self
+    j4 -. uses .-> n4
+    j4 -. uses .-> n5
+    j5 -. depends on .-> j1
+    j5 -. uses .-> n7
+    j5 -. uses .-> n4
+    j6 -. depends on .-> j1
+    j6 -. depends on .-> j4
+    j6 -. depends on .-> j5
+    j6 -. uses .-> n0
     j6 -. uses .-> n4
-    j6 -. uses .-> n5
     j7 -. depends on .-> j1
-    j7 -. uses .-> n7
-    j7 -. uses .-> n4
-    j8 -. depends on .-> j1
-    j8 -. depends on .-> j6
-    j8 -. depends on .-> j7
-    j8 -. uses .-> n0
-    j8 -. uses .-> n4
-    j9 -. depends on .-> j1
-    j9 -. depends on .-> j8
+    j7 -. depends on .-> j6
 ~~~
 
-Jobs · [results](#workflow-tooling-ci-yml-23-job-j0) · [script-selection](#workflow-tooling-ci-yml-23-job-j1) · [core-independence](#workflow-tooling-ci-yml-23-job-j2) · [tooling](#workflow-tooling-ci-yml-23-job-j3) · [run-profiles-mutation](#workflow-tooling-ci-yml-23-job-j4) · [mutation-complete](#workflow-tooling-ci-yml-23-job-j5) · [script-tests](#workflow-tooling-ci-yml-23-job-j6) · [script-tests-alpine](#workflow-tooling-ci-yml-23-job-j7) · [script-mutation](#workflow-tooling-ci-yml-23-job-j8) · [script-mutation-complete](#workflow-tooling-ci-yml-23-job-j9)
+Jobs · [results](#workflow-tooling-ci-yml-23-job-j0) · [script-selection](#workflow-tooling-ci-yml-23-job-j1) · [core-independence](#workflow-tooling-ci-yml-23-job-j2) · [tooling](#workflow-tooling-ci-yml-23-job-j3) · [script-tests](#workflow-tooling-ci-yml-23-job-j4) · [script-tests-alpine](#workflow-tooling-ci-yml-23-job-j5) · [script-mutation](#workflow-tooling-ci-yml-23-job-j6) · [script-mutation-complete](#workflow-tooling-ci-yml-23-job-j7)
 
 <a name="workflow-tooling-ci-yml-23-job-j0"></a>
 
@@ -1473,42 +1463,10 @@ Condition · <code>inputs.scope == 'full'</code>
 | 7 | Build the tooling distributions for standalone qualification | [scripts/Build-Workspace.ps1](scripts/Build-Workspace.md) | <code>inputs.build&#95;artifact == ''</code> |
 | 8 | Qualify repository automation once | [scripts/Invoke-GitHubCi.ps1](scripts/Invoke-GitHubCi.md) |  |
 | 9 | Qualify distribution independence without Git or another build | [scripts/Test-CoreIndependence.ps1](scripts/Test-CoreIndependence.md) |  |
-| 10 | Prepare exact profiler prerequisites for functional tooling tests | [scripts/Initialize-Profilers.ps1](scripts/Initialize-Profilers.md) |  |
-| 11 | Require the complete run-profile tooling suite | [scripts/Invoke-GitHubCi.ps1](scripts/Invoke-GitHubCi.md) |  |
-| 12 |  | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 | <code>always() &#38;&#38; ((steps.tooling&#95;tests.outcome != '' &#38;&#38; steps.tooling&#95;tests.outcome != 'skipped') &#124;&#124; (steps.run&#95;profiles.outcome != '' &#38;&#38; steps.run&#95;profiles.outcome != 'skipped'))</code> |
-| 13 | Preserve tooling fixtures only after a failed campaign | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 | <code>failure() &#38;&#38; (steps.tooling&#95;tests.outcome == 'failure' &#124;&#124; steps.run&#95;profiles.outcome == 'failure')</code> |
+| 10 |  | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 | <code>always() &#38;&#38; steps.tooling&#95;tests.outcome != '' &#38;&#38; steps.tooling&#95;tests.outcome != 'skipped'</code> |
+| 11 | Preserve tooling fixtures only after a failed campaign | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 | <code>failure() &#38;&#38; steps.tooling&#95;tests.outcome == 'failure'</code> |
 
 <a name="workflow-tooling-ci-yml-23-job-j4"></a>
-
-### run-profiles-mutation
-
-Condition · <code>inputs.scope == 'full'</code>
-
-Declared matrix · <code>{"shard"&#58;&#91;"0","1"&#93;}</code>
-
-| Order | Step | Action or script | Condition |
-| ---: | --- | --- | --- |
-| 1 |  | actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 |  |
-| 2 |  | [./.github/actions/bootstrap](#action-bootstrap-0) |  |
-| 3 | Verify source inputs without a product build | [scripts/Initialize-Workspace.ps1](scripts/Initialize-Workspace.md) |  |
-| 4 | Require every run-profile tooling mutant to be detected | [scripts/Invoke-GitHubCi.ps1](scripts/Invoke-GitHubCi.md) |  |
-| 5 | Render run-profile mutation results | [scripts/Export-CampaignReport.ps1](scripts/Export-CampaignReport.md) | <code>always() &#38;&#38; steps.run&#95;profiles&#95;mutation.outcome != '' &#38;&#38; steps.run&#95;profiles&#95;mutation.outcome != 'skipped'</code> |
-| 6 |  | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 | <code>always() &#38;&#38; steps.run&#95;profiles&#95;mutation.outcome != '' &#38;&#38; steps.run&#95;profiles&#95;mutation.outcome != 'skipped'</code> |
-
-<a name="workflow-tooling-ci-yml-23-job-j5"></a>
-
-### mutation-complete
-
-Condition · <code>&#36;{{ always() &#38;&#38; !cancelled() &#38;&#38; inputs.scope == 'full' }}</code>
-
-| Order | Step | Action or script | Condition |
-| ---: | --- | --- | --- |
-| 1 |  | actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 |  |
-| 2 |  | actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 |  |
-| 3 | Verify all shards from this revision and attempt | [scripts/Assert-RunProfileMutationShards.ps1](scripts/Assert-RunProfileMutationShards.md) |  |
-| 4 |  | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 |  |
-
-<a name="workflow-tooling-ci-yml-23-job-j6"></a>
 
 ### script-tests
 
@@ -1530,7 +1488,7 @@ Declared matrix · <code>{"os"&#58;&#91;"windows-2025","ubuntu-26.04"&#93;,"work
 | 10 | Run the selected script tests | [scripts/Invoke-ScriptsTests.ps1](scripts/Invoke-ScriptsTests.md) |  |
 | 11 |  | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 | <code>always() &#38;&#38; steps.script&#95;tests.outcome != '' &#38;&#38; steps.script&#95;tests.outcome != 'skipped'</code> |
 
-<a name="workflow-tooling-ci-yml-23-job-j7"></a>
+<a name="workflow-tooling-ci-yml-23-job-j5"></a>
 
 ### script-tests-alpine
 
@@ -1549,7 +1507,7 @@ Declared matrix · <code>{"workers"&#58;"&#36;{{ fromJson(needs.script-selection
 | 7 | Run the selected script tests in the Alpine container | [scripts/Invoke-ContainerScriptsTests.ps1](scripts/Invoke-ContainerScriptsTests.md) |  |
 | 8 |  | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 | <code>always() &#38;&#38; steps.script&#95;tests.outcome != '' &#38;&#38; steps.script&#95;tests.outcome != 'skipped'</code> |
 
-<a name="workflow-tooling-ci-yml-23-job-j8"></a>
+<a name="workflow-tooling-ci-yml-23-job-j6"></a>
 
 ### script-mutation
 
@@ -1565,13 +1523,13 @@ Declared matrix · <code>{"batch"&#58;"&#36;{{ fromJson(needs.script-selection.o
 | 4 |  | [./.github/actions/cache-test-tools](#action-cache-test-tools-4) |  |
 | 5 | Initialize the checkout and the pinned test tools | [scripts/Initialize-TestTools.ps1](scripts/Initialize-TestTools.md) |  |
 | 6 | Restore the pinned YAML parser that the workflow-map tests load | [scripts/Restore-CoreResources.ps1](scripts/Restore-CoreResources.md) |  |
-| 7 | Restore the batch's incremental mutation cache | actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 | <code>&#36;{{ !inputs.script&#95;mutation&#95;no&#95;input&#95;cache }}</code> |
-| 8 | Require the mutation score of every target of the batch | [scripts/Invoke-ScriptsMutation.ps1](scripts/Invoke-ScriptsMutation.md) |  |
+| 7 | Restore the batch's previous PSMutant report | actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 | <code>&#36;{{ !inputs.script&#95;mutation&#95;no&#95;input&#95;cache }}</code> |
+| 8 | Require 100 % on every module of the batch | [scripts/Invoke-ScriptsMutation.ps1](scripts/Invoke-ScriptsMutation.md) |  |
 | 9 | Render script mutation results | [scripts/Export-CampaignReport.ps1](scripts/Export-CampaignReport.md) | <code>always() &#38;&#38; steps.script&#95;mutation.outcome != '' &#38;&#38; steps.script&#95;mutation.outcome != 'skipped'</code> |
-| 10 | Save the batch's incremental mutation cache | actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 | <code>always() &#38;&#38; steps.script&#95;mutation.outcome != '' &#38;&#38; steps.script&#95;mutation.outcome != 'skipped'</code> |
+| 10 | Save the batch's PSMutant report | actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 | <code>always() &#38;&#38; steps.script&#95;mutation.outcome != '' &#38;&#38; steps.script&#95;mutation.outcome != 'skipped'</code> |
 | 11 |  | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 | <code>always() &#38;&#38; steps.script&#95;mutation.outcome != '' &#38;&#38; steps.script&#95;mutation.outcome != 'skipped'</code> |
 
-<a name="workflow-tooling-ci-yml-23-job-j9"></a>
+<a name="workflow-tooling-ci-yml-23-job-j7"></a>
 
 ### script-mutation-complete
 
@@ -1581,7 +1539,7 @@ Condition · <code>&#36;{{ always() &#38;&#38; !cancelled() &#38;&#38; needs.scr
 | ---: | --- | --- | --- |
 | 1 |  | actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 |  |
 | 2 |  | actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 |  |
-| 3 | Verify every selected target from this revision and attempt | [scripts/Assert-ScriptMutationShards.ps1](scripts/Assert-ScriptMutationShards.md) |  |
+| 3 | Verify every selected module from this revision and attempt | [scripts/Assert-ScriptMutationShards.ps1](scripts/Assert-ScriptMutationShards.md) |  |
 | 4 |  | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 |  |
 
 <a name="workflow-tooling-component-ci-yml-24"></a>

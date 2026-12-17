@@ -83,9 +83,7 @@ function Read-QuietCiCompanions {
             if($mutation -isnot [Collections.IDictionary] -or $mutation.Count -ne 1){
                 throw ('CiCompanionMutationInvalid: '+$name)
             }
-            if('suite' -cin $mutation.Keys){
-                if($mutation['suite'] -cne 'RunProfilesMutation'){throw ('CiCompanionMutationInvalid: '+$name)}
-            }elseif($mutation['environment'] -is [Collections.IDictionary] -and $mutation['environment'].Count){
+            if($mutation['environment'] -is [Collections.IDictionary] -and $mutation['environment'].Count){
                 foreach($key in $mutation['environment'].Keys){
                     if($key -cnotmatch '\AQUIETCLI_[A-Z0-9_]+_MUTATION\z' -or [string]$mutation['environment'][$key] -cne '1'){
                         throw 'CiCompanionEnvironmentInvalid'

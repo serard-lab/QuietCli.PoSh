@@ -59,7 +59,7 @@ Loads TextLines, Common, PerformanceStatistics, PerformanceWorkloads and Perform
 - The same file pins the exact output of three reviewed renders (complete, Git-only, incomplete) by SHA-256 of the Markdown and JSON, with the `Generated` line normalized. A deliberate change of the report updates these digests in the same change, after the new output has been reviewed; an unexplained digest change is a regression.
 - `Report formatting helpers` and `Performance evidence reading` test the private functions directly (cells, numbers, median, p95, ranges, manifest reading, foreign/altered/missing evidence, guest preference, host-mode fallbacks, duplicates and failures, Core requirements, line-evidence gaps, the 50-hotspot limit, manifest update or creation, and the returned object).
 - `Evidence.Tests.ps1` `Test-QuietMatrixHtmlEvidence` covers the ten-environment matrix and the legacy single-speedscope layout.
-- Mutation target `CorePerformanceReport` in `test/scripts/mutation.targets.psd1` covers the wrapper and every private function with `Break = 100`.
+- PSMutant mutates the whole module, the wrapper and every private function, against its unit tests and requires 100 % (`test/scripts/psmutant.config.json`).
 - The first `Describe` of the unit tests checks the written records directly, with `Write-WorkspaceJson` replaced by a double. A mutant that puts a script block in a record would otherwise reach `ConvertTo-Json -Depth 32`, whose expansion of a script block does not finish within the mutant deadline. The expensive synthetic render runs in the next `Describe`, which the mutation runner's bail mode skips once a test has failed.
 
 ## Structure

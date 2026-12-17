@@ -47,7 +47,7 @@ Supports `-WhatIf`/`-Confirm` (`SupportsShouldProcess`).
 - The `try/catch/finally` (lines 53-76) correctly increments both success and failure counters and always emits a `Format-RunCounters` trailer, which is a good observability pattern consistent with the repo's logging philosophy.
 - DESIGN: this script has a fairly deep but reasonable separation of concerns — validation (`RunProfileStore.psm1`), formatting (`RunFormat.psm1`), and logging (`RunLog.psm1`) all live in separate modules rather than being inlined here, which is a good example of the SOLID/modular convention the repo requires; no violation found.
 - Minor observation, not a defect: `$Parameters.get_Count()` (line 57) uses the explicit .NET accessor method rather than the more idiomatic PowerShell `$Parameters.Count`; functionally identical, purely a style quirk.
-- Testability: good — both an example/acceptance test (`RunProfiles.Tests.ps1`) and a dedicated mutation-testing harness (`RunProfiles.Mutation.ps1`) exist for this area, which satisfies the repo's mandatory mutation-testing expectation for this script's business logic better than most other scripts reviewed in this batch.
+- Testability: `test/scripts/integration/entrypoints/RunProfileEntryPoints.Tests.ps1` runs the entry point in a child process: the written profile, `-WhatIf` and every rejection with its code. Its logic lives in `RunProfileStore.psm1`, which PSMutant mutates against its unit tests.
 - No hardcoded paths/values that should be parameters were found — `Directory`, `ScriptDirectory`, and `LogPath` are all already exposed as optional parameters with sensible defaults delegated to the store module.
 
 ## Verdict

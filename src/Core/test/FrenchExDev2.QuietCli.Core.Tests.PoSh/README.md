@@ -6,7 +6,7 @@
 
 Host-matrix assertions require Windows, Linux selection/results and performance prerequisites as a set, allowing reordered/additional dependencies while rejecting each removed prerequisite. Evidence properties include bracketed Unicode paths and owned hidden manifests. CI uploads only the prepared evidence tree with hidden files included. Mutation workers write a start receipt and a terminal receipt in finally; parents retain bounded output tails/process metadata and reject absent or unfinished receipts even after exit code zero. An abrupt-exit fixture verifies that boundary; this does not claim a native ARM64 rerun.
 
-Private profiler-contract helpers parse literal PowerShell tool selections and check a restricted boolean condition against Core/profiling scope properties. They distinguish optional product profiling from mandatory Tooling preparation before RunProfiles, including both tool paths. The Tooling companion owns the actual cases. Generated variants and damaged workflow fixtures exercise the guard without preparing tools, starting collectors or executing arbitrary workflow code.
+Private profiler-contract helpers parse literal PowerShell tool selections and check a restricted boolean condition against Core/profiling scope properties. They accept product profiling only for the Core scope with explicit profiling, and reject any profiler preparation in the Tooling job, which runs no profiled suite. The Tooling companion owns the actual cases. Generated variants and damaged workflow fixtures exercise the guard without preparing tools, starting collectors or executing arbitrary workflow code.
 
 Release tests exercise a unique batch leader, remote sibling-tag revision rejection, dependency-ordered Core/Git validation and mock publication, and no-write previews. The leader qualifies/packages once, while PR validation remains independent. Legacy tags without annotations retain standalone releases.
 
@@ -297,8 +297,6 @@ ordinary workspace builds retain vulnerability auditing. Each mutant saves bound
 diagnostics and process metadata. A failed restore, compilation or deadline is recorded as
 `InfrastructureFailure` and stops the campaign; it never counts as a killed mutant.
 
-Run-profile development can select an existing functional case through the shared monitor:
-`./scripts/Invoke-WorkspaceCi.ps1 -Suite RunProfiles -SkipBuild -Case 'coldstart-live*'`.
-The result is partial, excluded cases stay skipped, and a selection matching nothing fails.
-Unfiltered CI still requires every functional case with zero skips; mutation selection uses its
-own catalogue controls. Cold-start and console probes resolve Core from the grouped source path.
+The run-profile tooling is tested under `test/scripts` like every other script, and mutated by PSMutant:
+see [Run profiles](../../../../docs/README-run-profiles.md#tests-and-mutation-testing). Cold-start and console
+probes resolve Core from the grouped source path.

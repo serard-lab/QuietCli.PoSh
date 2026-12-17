@@ -6,14 +6,14 @@ Source file: [`lib/ToolingResults.psm1`](../../../scripts/lib/ToolingResults.psm
 
 ## Purpose and usage
 
-`Get-QuietToolingResults -NeedsJson $json` reads the eight authoritative GitHub needs
+`Get-QuietToolingResults -NeedsJson $json` reads the six authoritative GitHub needs
 entries and returns three results without I/O:
 
 | Result | Members |
 | --- | --- |
 | FunctionalResult | core-independence, tooling, script-tests, script-tests-alpine |
-| MutationResult | run-profiles-mutation, script-mutation |
-| CompletionResult | mutation-complete, script-mutation-complete |
+| MutationResult | script-mutation |
+| CompletionResult | script-mutation-complete |
 
 ## Contract and dependencies
 
@@ -29,10 +29,10 @@ This helper trusts the needs object supplied by GitHub; it does not authenticate
 caller-authored JSON. The qualification gate also requires the overall reusable
 workflow to succeed, preserving setup and artifact failures.
 
-Tests: `test/scripts/unit/lib/ToolingResults.Tests.ps1` checks every combination of each result group (625 + 625
+Tests: `test/scripts/unit/lib/ToolingResults.Tests.ps1` checks every combination of each of two groups of three jobs (125 + 125
 cases) against an independent worst-result oracle, and covers malformed and oversized needs documents, including
-the exact 64 KiB limit, which is accepted. The
-`ToolingResults` target in `test/scripts/mutation.targets.psd1` replaces the former hand-written source mutations.
+the exact 64 KiB limit, which is accepted. PSMutant
+mutates the module against those tests (`test/scripts/psmutant.config.json`).
 `test/scripts/integration/entrypoints/QualificationGate.Tests.ps1` runs `Assert-QualificationGate.ps1` over every
 required-job result for All, Core and Git, with and without TTY, and over each required tooling result.
 `Write-ToolingResults.ps1` is checked for its WhatIf preview and closed step output.

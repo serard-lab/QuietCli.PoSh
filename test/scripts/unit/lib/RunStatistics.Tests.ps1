@@ -81,6 +81,21 @@ Describe 'Get-PairedBootstrapInterval' {
         $first.Resamples|Should -Be 500
     }
 
+    It 'resamples with its seed' {
+        $differences=[double[]]@(1,-2,3,5,8,-1,2,4,13,-6,7,0)
+        # Seeded System.Random sequences are stable: these two seeds give different 80 % intervals for this sample.
+        $first=Get-PairedBootstrapInterval -Differences $differences -Resamples 200 -Seed 1 -Confidence 0.8
+        $second=Get-PairedBootstrapInterval -Differences $differences -Resamples 200 -Seed 2 -Confidence 0.8
+        @($first.Low,$first.High)|Should -Not -Be @($second.Low,$second.High)
+    }
+
+    It 'draws with replacement, so two values spread over both of them' {
+        # Resample medians of (0, 10): 0 a quarter of the time, 5 half, 10 a quarter. Without resampling, only 5.
+        $interval=Get-PairedBootstrapInterval -Differences @(0,10) -Resamples 2000 -Seed 3 -Confidence 0.9
+        $interval.Low|Should -Be 0
+        $interval.High|Should -Be 10
+    }
+
     It 'collapses to the constant difference' {
         $interval=Get-PairedBootstrapInterval -Differences @(4,4,4) -Resamples 100
         $interval.Low|Should -Be 4

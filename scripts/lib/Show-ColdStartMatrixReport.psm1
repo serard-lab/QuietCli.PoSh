@@ -1,4 +1,4 @@
-using module ./RunLog.psm1
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'RunLog.psm1')) -DisableNameChecking -ErrorAction Stop
 function Invoke-QuietScriptShowColdStartMatrixReport {
 #requires -Version 7.6
 <#

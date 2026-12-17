@@ -14,7 +14,7 @@ Shared steps of the workflows. Workflow rules: [workflows](workflows.md).
 | `bootstrap` | selects the GitHub container runtime, then runs `cache-resources` and `setup-powershell` | takes an input: a job that prepares its own host channel spells its steps out |
 | `setup-powershell` | restores the stable host archive on every OS, then prepares the exact native host | changes a profile or the machine installation |
 | `cache-resources` | reuses downloaded archives; the host archive only for a job that passes `host-channel` | replaces the hash check of each consumer |
-| `cache-test-tools` | reuses the pinned Pester and PSScriptAnalyzer archives | skips the SHA-256 check before extraction |
+| `cache-test-tools` | reuses the pinned Pester, PSScriptAnalyzer and PSMutant archives | skips the SHA-256 check before extraction |
 | `cache-nuget` | reuses the NuGet packages folder per runner OS and architecture | replaces a restore; `setup-dotnet` never caches |
 | `cache-ci-layers` | restores or saves BuildKit caches | depends on product test success |
 | `load-ci-build` | downloads the exact build artifact of the producer | accepts one that differs from the checkout revision |

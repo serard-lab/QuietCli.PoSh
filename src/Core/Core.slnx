@@ -61,9 +61,7 @@
     <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Invoke-DotNetQualification.ps1" />
     <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Invoke-GitHubCiSmoke.ps1" />
     <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Invoke-PersistentShellBenchmark.ps1" />
-    <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Invoke-RunProfileQualification.ps1" />
     <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Invoke-UiConsoleSmoke.ps1" />
-    <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/MutationShards.Tests.ps1" />
     <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Performance.Tests.ps1" />
     <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/PersistentShell.Support.ps1" />
     <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/PersistentShell.Tests.ps1" />
@@ -81,12 +79,6 @@
     <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Recall.Tools.ps1" />
     <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/ReleaseFlow.Tests.ps1" />
     <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/ReleaseTags.Tests.ps1" />
-    <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/RunProfiles.Benchmark.Tests.ps1" />
-    <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/RunProfiles.Mutation.Catalogue.psd1" />
-    <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/RunProfiles.Mutation.ps1" />
-    <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/RunProfiles.MutationWorker.ps1" />
-    <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/RunProfiles.Profiler.Tests.ps1" />
-    <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/RunProfiles.Tests.ps1" />
     <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Script.Tests.ps1" />
     <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/SecondPass.Tests.ps1" />
     <File Path="test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Startup.Probe.ps1" />

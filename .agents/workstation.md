@@ -25,7 +25,7 @@ pwsh -NoProfile -File scripts/Invoke-WorkspaceChecks.ps1            # the gates 
 | --- | --- | --- |
 | `Install-DevelopmentWorkstation.ps1` | installs and checks a complete workstation for the detected host | runs without an explicit request |
 | `Initialize-PowerShellHost.ps1` | extracts a checksum-pinned PowerShell archive | installs it or changes a profile |
-| `Initialize-TestTools.ps1` | prepares the pinned Pester and PSScriptAnalyzer in an isolated cache | installs a global module |
+| `Initialize-TestTools.ps1` | prepares the pinned Pester, PSScriptAnalyzer and PSMutant in an isolated cache | installs a global module |
 | `Initialize-Profilers.ps1` | downloads checksum-pinned diagnostic tools to an isolated cache | installs them globally |
 | `Install-DotNet.ps1` | installs the pinned SDK in its own version directory | repairs or deletes an existing version implicitly |
 | `Sync-DevelopmentEditorExtensions.ps1` | exports or installs the editor extension inventory | runs as a side effect of another script |

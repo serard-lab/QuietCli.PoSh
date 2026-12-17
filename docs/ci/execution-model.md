@@ -61,7 +61,7 @@ flowchart TD
     R --> SHA[qualified_sha only on acceptance]
 ```
 
-Core evidence requires successful combined performance reporting. Git/Vagrant-only scopes expect profiling to be skipped. Required tooling includes functional, distribution, Core-independence and completed run-profile mutation work. The gate records TTY exclusion; it does not silently qualify native PTY campaigns.
+Core evidence requires successful combined performance reporting. Git/Vagrant-only scopes expect profiling to be skipped. Required tooling includes functional, distribution, Core-independence and complete PSMutant script mutation work. The gate records TTY exclusion; it does not silently qualify native PTY campaigns.
 
 Product jobs retain functional reports and integrity-checked performance bundles. Failure-only `Export-CiFailureDiagnostics` writes an independently bounded/redacted bundle. Tooling artifacts select reports/logs instead of nested fixture trees; failed functional fixtures have a separate seven-day diagnostic artifact. A cache-only dispatch runs producers but emits no qualification receipt.
 

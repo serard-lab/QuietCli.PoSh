@@ -27,11 +27,10 @@ function Resolve-RunProfilerModule {
     if ($Path) { $candidates += $Path }
     elseif ($env:QUIETCLI_PROFILER_MODULE) { $candidates += $env:QUIETCLI_PROFILER_MODULE }
     else {
+        # A missing cache lists nothing: SilentlyContinue drops the not-found error.
         $cache = [IO.Path]::Combine(([IO.Path]::GetTempPath()),'QuietCli2')
-        if (Test-Path -LiteralPath $cache) {
-            $candidates += @(Get-ChildItem -LiteralPath $cache -Recurse -Filter Profiler.psd1 -File -ErrorAction SilentlyContinue |
-                    Where-Object { $_.FullName -match '[\\/]profilers[\\/]pinned[\\/]Profiler[\\/]' } | Sort-Object LastWriteTimeUtc -Descending | ForEach-Object {$_.FullName})
-        }
+        $candidates += @(Get-ChildItem -LiteralPath $cache -Recurse -Filter Profiler.psd1 -File -ErrorAction SilentlyContinue |
+                Where-Object { $_.FullName -match '[\\/]profilers[\\/]pinned[\\/]Profiler[\\/]' } | Sort-Object LastWriteTimeUtc -Descending | ForEach-Object {$_.FullName})
     }
     foreach ($candidate in $candidates) {
         if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) { continue }

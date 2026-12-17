@@ -99,14 +99,14 @@ Describe 'Add-QuietCiPullRequestSelection companion campaigns' {
         $plan.MutationParallel|Should -BeTrue
     }
 
-    It 'covers Core mutation once when Tooling already runs it, but keeps profiled mutation and other companions' {
+    It 'runs the mutation of a companion even when the tooling runs, and the legacy option only turns the tooling on' {
         Mock Read-QuietCiCompanions -ModuleName CiImpact {
             @{Companions=[ordered]@{
-                Core=[pscustomobject]@{Name='Core';Mutation=@{suite='RunProfilesMutation'}}
+                Core=[pscustomobject]@{Name='Core';Mutation=$null}
                 Git=[pscustomobject]@{Name='Git';Mutation=@{environment=@{QUIETCLI_GIT_MUTATION='1'}}}
             }}
         }
-        $options=@('mutation','run-profile-mutation-core','run-profile-mutation-git','readytorun')
+        $options=@('mutation','run-profile-mutation-git','readytorun')
         $plan=[pscustomobject]@{RunTooling=$false;FullSuites=@();Reasons=@([pscustomobject]@{Input='original'})}
         Add-QuietCiPullRequestSelection -Plan $plan -WorkspaceRoot $TestDrive -Options $options
         $plan.RunTooling|Should -BeTrue
@@ -115,15 +115,16 @@ Describe 'Add-QuietCiPullRequestSelection companion campaigns' {
         $plan.CompanionChecks.campaign|Should -BeExactly 'mutation'
         $plan.Reasons[0].Input|Should -BeExactly 'original'
         $optionsReasons=@($plan.Reasons|Select-Object -Skip 1)
-        $optionsReasons.Companion|Should -BeExactly @('Tooling','Core','Git','ReadyToRun')
+        $optionsReasons.Companion|Should -BeExactly @('Tooling','Git','ReadyToRun')
         $optionsReasons.Action|Should -BeExactly $options
         foreach($reason in $optionsReasons){
             $reason.Input|Should -BeExactly 'pull_request.body'
             $reason.Reason|Should -BeExactly 'RequestedByPullRequestChecklist'
         }
         $profiled=[pscustomobject]@{RunTooling=$true;FullSuites=@();Reasons=@()}
-        Add-QuietCiPullRequestSelection -Plan $profiled -WorkspaceRoot $TestDrive -Options @('run-profile-mutation-core','profiling-core')
+        Add-QuietCiPullRequestSelection -Plan $profiled -WorkspaceRoot $TestDrive -Options @('run-profile-mutation-git','profiling-git')
         $profiled.CompanionChecks.campaign|Should -BeExactly 'profiled-mutation'
+        {Add-QuietCiPullRequestSelection -Plan $profiled -WorkspaceRoot $TestDrive -Options @('run-profile-mutation-core')}|Should -Throw '*CiCompanionNotAvailable: core (Mutation)*'
     }
 
     It 'requires Preview qualification exactly once and recomputes the dependent smokes <Case>' -ForEach @(
@@ -133,7 +134,7 @@ Describe 'Add-QuietCiPullRequestSelection companion campaigns' {
     ) {
         Mock Read-QuietCiCompanions -ModuleName CiImpact {
             @{Base='Core';Companions=[ordered]@{
-                Core=[pscustomobject]@{Name='Core';Image='base';requires=@();Mutation=@{suite='RunProfilesMutation'}}
+                Core=[pscustomobject]@{Name='Core';Image='base';requires=@();Mutation=$null}
                 Git=[pscustomobject]@{Name='Git';Image='overlay';requires=@('Core');Mutation=$null}
                 Demo=[pscustomobject]@{Name='Demo';Image='none';requires=@('Git');Mutation=$null}
             };Suites=[ordered]@{

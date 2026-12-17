@@ -24,25 +24,22 @@ flowchart TD
 
 ## Bound mutation concurrency
 
-Tooling functional checks and mutation run on different runners from product measurements. The run-profile catalogue contains 92 mutants. Two matrix shards select entries by ordinal modulo two, with a green baseline and at most two isolated worker/sandbox pairs **per shard**. Thus this campaign can have four mutation workers across its two runners. Local defaults retain one full-catalogue campaign.
+Script mutation runs on tooling runners, apart from product measurements. [tooling-ci.yml](github/script-tooling-ci.md) deals the selected modules of `test/scripts/psmutant.config.json` into twelve batches balanced by their `_minutes`. Each batch is one PSMutant run with its own green baseline and incremental report cache. Inside a run, PSMutant dispatches every mutant from one scheduler, which stops scaling at about four workers: measured on 572 mutants, 1 worker took 186 s, 4 took 123 s, 8 took 160 s and 11 took 181 s. So parallelism comes from the batches, and each run keeps a small worker count.
 
 ```mermaid
 flowchart TD
-    CAT[Inert source-controlled catalogue] --> A[Shard 0: 46 mutants]
-    CAT --> B[Shard 1: 46 mutants]
-    A --> BA[Green baseline then at most two workers]
-    B --> BB[Green baseline then at most two workers]
-    BA --> RA[Partial shard report]
-    BB --> RB[Partial shard report]
-    RA --> JOIN[Same SHA and attempt artifact download]
-    RB --> JOIN
-    JOIN --> V[Verify source hashes, settings and exact disjoint union]
-    V --> OK[Complete: all 92 Killed]
+    CFG[psmutant.config.json] --> SEL[Modules the diff reaches]
+    SEL --> B1[Batch 1: one PSMutant run]
+    SEL --> BN[Batch 12: one PSMutant run]
+    B1 --> R1[result.json]
+    BN --> RN[result.json]
+    R1 --> JOIN[Same SHA and attempt artifact download]
+    RN --> JOIN
+    JOIN --> V[Every selected module once, each batch passing]
+    V --> OK[Complete: 100 %, no survivor]
 ```
 
-[Assert-RunProfileMutationShards](../scripts/Assert-RunProfileMutationShards.md) rejects missing/duplicate names, stale revisions, different inputs/settings, failed baselines and every outcome other than Killed. Shard success alone does not satisfy the tooling workflow. Fixed qualification settings remain seed 61207 and 120 iterations.
-
-The [GitHub entry boundary](../scripts/Invoke-GitHubCi.md#shard-execution-and-completion) validates each partition and retains Partial=true. It rejects incomplete/filtered product runs and cannot replace the completion job. Source-bound local entry regressions use synthetic worker reports; actual hosted scheduling remains separate evidence.
+[Assert-ScriptMutationShards](../scripts/Assert-ScriptMutationShards.md) rejects missing, duplicate, unknown or stale modules and every batch that did not pass. Batch success alone does not satisfy the tooling workflow.
 
 Git's nine opt-in compiled mutation catalogues use independent processes, capped at two concurrent catalogues. Each owns a build tree, restores dependencies once, resets pristine sources for every mutant and forces compilation with `--no-incremental --no-restore` after its baseline restore. Each mutant executes the full assertion runner. Shared-repository cases and timing samples retain their ordered/exclusive barriers. See [classification and concurrency](../README-test-classification-and-concurrency.md).
 

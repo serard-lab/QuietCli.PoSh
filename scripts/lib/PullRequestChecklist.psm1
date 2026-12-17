@@ -103,7 +103,7 @@ function New-QuietPullRequestBody {
     if ((Read-QuietPullRequestChecklist $Footer).StartLine -ge 0) {throw 'PullRequestCiChecklistFooterDuplicate'}
     $selection = if ($PSBoundParameters.ContainsKey('CiOption')) {$CiOption} else {$source.Selected}
     if ('mutation' -cin $selection -and 'script-mutation' -cin $standard.Available) {
-        $selection = @($selection | Where-Object {$_ -cne 'mutation'}) + @('script-mutation','run-profile-mutation-core')
+        $selection = @($selection | Where-Object {$_ -cne 'mutation'}) + @('script-mutation')
     }
     foreach ($id in $selection) {
         if ($id -cnotin $standard.Available) {throw 'PullRequestCiChecklistUnknownOption'}

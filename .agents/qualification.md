@@ -52,20 +52,14 @@ Missing or incomplete version or platform qualification stays explicit.
 
 Focused suites give development evidence for one component. They keep the shared visible monitor and external report directories.
 
-```powershell
-pwsh -File scripts/Invoke-WorkspaceCi.ps1 -SkipBuild -Suite RunProfiles -TimeoutSeconds 600     # complete tooling suite
-pwsh -File scripts/Invoke-WorkspaceCi.ps1 -Suite RunProfilesMutation -TimeoutSeconds 3300       # whole targeted catalogue
-```
-
 | Suite | Scope |
 | --- | --- |
 | `Recall`, `RecallMutation`, `ConfigurationDelivery` | see [engine](engine.md) |
-| `RunProfiles`, `RunProfilesMutation` | run-profile tooling |
 | `GalleryPreview` | see [publication](publication.md) |
 | `DotNet` | see [dotnet](dotnet.md) |
 | `Integration -Profiler` | see [performance](performance.md) |
 
-- CI runs `RunProfiles` and `RunProfilesMutation` on Windows x64 stable integrated hosting for Core and All. A skipped required functional case, or any surviving, crashed, invalid or timed-out mutant, blocks that Windows job and qualification. Git-only development does not run tooling campaigns.
+- The run-profile tooling is a set of `scripts/` modules: the script tests and the PSMutant campaign qualify it, see [script-tests](script-tests.md).
 - Benchmark properties and malformed samples, native-boundary fixtures, profiler and cache unit cases and actual-process smoke tests are distinct evidence.
 
 ## Wording a claim

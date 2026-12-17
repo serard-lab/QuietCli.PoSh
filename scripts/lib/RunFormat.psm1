@@ -15,15 +15,15 @@ function Format-RunDuration {
     param($Milliseconds)
     if ($null -eq $Milliseconds -or [double]::IsNaN([double]$Milliseconds)) { return '-' }
     $value = [double]$Milliseconds
-    $sign = if ($value -lt 0) { '-' } else { '' }
+    $sign = if ($value -lt 0) { '-' }
     $magnitude = [Math]::Abs($value)
     if ($magnitude -lt 999.5) { return "$sign$([long][Math]::Round($magnitude))ms" }
     $seconds = [long][Math]::Round($magnitude / 1000)
     $hours = [Math]::Floor($seconds / 3600)
     $minutes = [Math]::Floor(($seconds % 3600) / 60)
     $rest = $seconds % 60
-    $text = if ($hours -gt 0) { "${hours}h" + $(if ($minutes -gt 0) { "${minutes}m" } else { '' }) }
-    elseif ($minutes -gt 0) { "${minutes}m" + $(if ($rest -gt 0) { "${rest}s" } else { '' }) }
+    $text = if ($hours -gt 0) { "${hours}h" + $(if ($minutes -gt 0) { "${minutes}m" }) }
+    elseif ($minutes -gt 0) { "${minutes}m" + $(if ($rest -gt 0) { "${rest}s" }) }
     else { "${rest}s" }
     return $sign + $text
 }
@@ -40,7 +40,7 @@ function Format-RunDataSize {
     param($Bytes, [switch]$Signed)
     if ($null -eq $Bytes -or [double]::IsNaN([double]$Bytes)) { return '-' }
     $mib = [double]$Bytes / 1MB
-    $sign = if ($Signed -and $mib -ge 0) { '+' } else { '' }
+    $sign = if ($Signed -and $mib -ge 0) { '+' }
     return "$sign$($mib.ToString('F2', [Globalization.CultureInfo]::InvariantCulture)) MiB"
 }
 
@@ -65,15 +65,18 @@ function Get-RunConsoleWidth {
     <#
     .SYNOPSIS
     Returns the console width in columns, or 0 when output or errors are redirected or the console reports none.
-    .PARAMETER Redirected
-    Whether output or errors are redirected; defaults to the state of this process.
+    .PARAMETER OutputRedirected
+    Whether standard output is redirected; defaults to the state of this process.
+    .PARAMETER ErrorRedirected
+    Whether standard error is redirected; defaults to the state of this process.
+    .PARAMETER ReadWidth
+    Reads the window width; called only when neither stream is redirected. The default query fails with an
+    IOException in a process without a console window.
     #>
     [OutputType([int])]
-    param([bool]$Redirected)
-    # Computed here rather than as a parameter default, so that coverage measures it.
-    if (!$PSBoundParameters.ContainsKey('Redirected')) { $Redirected = [Console]::IsOutputRedirected -or [Console]::IsErrorRedirected }
-    if ($Redirected) { return 0 }
-    [Math]::Max(0, [Console]::WindowWidth)
+    param([bool]$OutputRedirected = [Console]::IsOutputRedirected, [bool]$ErrorRedirected = [Console]::IsErrorRedirected, [scriptblock]$ReadWidth = { [Console]::WindowWidth })
+    if ($OutputRedirected -or $ErrorRedirected) { return 0 }
+    [Math]::Max(0, [int](& $ReadWidth))
 }
 
 function Format-RunTable {
@@ -93,11 +96,8 @@ function Format-RunTable {
     param([string[]]$Headers, [object[]]$Rows = @(), [int[]]$RightAligned = @(), [int]$Width = 0)
     $null = $RightAligned
     if ($Width -le 0) {
-        $Width = 110
-        try {
-            $console = Get-RunConsoleWidth
-            if ($console -gt 0) { $Width = $console }
-        } catch { $Width = 110 }
+        # A console that reports no width, or cannot be queried, gets 110 columns.
+        $Width = try { $console = Get-RunConsoleWidth; if ($console -gt 0) { $console } else { 110 } } catch { 110 }
     }
     $count = $Headers.Count
     $widths = [int[]]::new($count)
@@ -106,11 +106,12 @@ function Format-RunTable {
         foreach ($row in $Rows) { $widths[$c] = [Math]::Max($widths[$c], ([string]$row[$c]).Length) }
     }
     $overflow = ($widths | Measure-Object -Sum).Sum + 3 * $count + 1 - $Width
-    while ($overflow -gt 0) {
-        $widest = 0
-        for ($c = 1; $c -lt $count; $c++) { if ($widths[$c] -gt $widths[$widest]) { $widest = $c } }
+    # Each pass narrows the first of the widest columns by one character, and no column below four. The loop is bounded
+    # by the initial overflow, so it ends even if its body does nothing.
+    for (; $overflow -gt 0; $overflow--) {
+        $widest = [Array]::IndexOf($widths, [Linq.Enumerable]::Max($widths))
         if ($widths[$widest] -le 4) { break }
-        $widths[$widest]--; $overflow--
+        $widths[$widest]--
     }
     $rule = { param($left, $middle, $right) $left + (($widths | ForEach-Object { '─' * ($_ + 2) }) -join $middle) + $right }
     $line = { param($cells) '│' + ((0..($count - 1) | ForEach-Object { ' ' + (Format-RunCell -Text ([string]$cells[$_]) -Width $widths[$_] -Right:($_ -in $RightAligned)) + ' ' }) -join '│') + '│' }

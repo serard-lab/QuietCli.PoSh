@@ -47,9 +47,9 @@ pwsh -File scripts/New-RunProfile.ps1 -Name coldstart-500 -Script Measure-ColdSt
 ## Tests
 
 ```powershell
-pwsh -File scripts/Invoke-WorkspaceCi.ps1 -Suite RunProfiles -SkipBuild -TimeoutSeconds 600
-pwsh -File scripts/Invoke-WorkspaceCi.ps1 -Suite RunProfilesMutation -SkipBuild -TimeoutSeconds 3300
+pwsh -File scripts/Invoke-ScriptsTests.ps1 -Kind All -Path unit/lib/RunProfileStore.Tests.ps1,integration/entrypoints/RunProfileEntryPoints.Tests.ps1
+pwsh -File scripts/Invoke-ScriptsMutation.ps1 -Target RunProfileStore,RunProfiler,RunToolCache
 ```
 
-- The configured deadline is a bound, not a measured duration.
-- A `-Case` filter gives partial evidence: see [qualification](qualification.md).
+- The run-profile tooling is tested like every other script: see [script-tests](script-tests.md).
+- A `-Path` filter gives partial evidence: see [qualification](qualification.md).

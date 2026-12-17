@@ -9,7 +9,7 @@ Source file: [`Invoke-ContainerScriptsTests.ps1`](../../scripts/Invoke-Container
 Runs the script tests (`test/scripts`) on Linux, locally. It uses a disposable container of the official .NET SDK Alpine image whose SDK is the one pinned by `global.json`. The container receives a Git snapshot of the working tree: every file Git does not ignore, new and changed files included, without touching the checkout's index.
 
 ```powershell
-pwsh -NoProfile -File scripts/Initialize-TestTools.ps1                          # once: pinned Pester and PSScriptAnalyzer archives
+pwsh -NoProfile -File scripts/Initialize-TestTools.ps1                          # once: pinned Pester, PSScriptAnalyzer and PSMutant archives
 pwsh -NoProfile -File scripts/Invoke-ContainerScriptsTests.ps1 -Pull -Coverage  # first run: pull the image, full campaign with coverage
 pwsh -NoProfile -File scripts/Invoke-ContainerScriptsTests.ps1 -Path unit/lib/CiImages.Tests.ps1 -Seed 61207
 ```

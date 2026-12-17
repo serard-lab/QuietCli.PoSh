@@ -12,8 +12,6 @@ function Test-QuietCiScalability {
     Test-QuietNuGetCacheLifecycle -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory
     . ([IO.Path]::Combine($PSScriptRoot,'GitHubRelease.Tests.ps1'))
     Test-QuietGitHubReleaseLifecycle -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory
-    . ([IO.Path]::Combine($PSScriptRoot,'MutationShards.Tests.ps1'))
-    Test-QuietMutationShardContracts -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory
     Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/CiImpact.psm1'))
     Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/CiImages.psm1')) -DisableNameChecking -ErrorAction Stop
     Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/GitHubCi.psm1')) -DisableNameChecking -ErrorAction Stop
@@ -149,9 +147,6 @@ function Test-QuietCiScalability {
     Assert-QuietEqual (Get-QuietWorkspaceDotNetHost $sdkFixture).SdkVersion '99.0.100'
     $install.Rid='wrong-architecture';Write-WorkspaceJson ([IO.Path]::Combine($sdkDirectory,'frenchexdev-install.json')) $install
     Assert-QuietEqual (Get-QuietWorkspaceDotNetHost $sdkFixture) $null
-    $previewSandbox=[IO.Path]::Combine($RunDirectory,'mutation-preview-must-not-exist')
-    $null=& ([IO.Path]::Combine($WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/RunProfiles.MutationWorker.ps1')) -WorkspaceRoot $WorkspaceRoot -Sandbox $previewSandbox -WhatIf
-    Assert-QuietEqual (Test-Path -LiteralPath $previewSandbox) $false
     $previousCache=$env:QUIETCLI_BUILDKIT_CACHE_DIR;$previousActions=$env:GITHUB_ACTIONS
     $seed=20261112;$random=[Random]::new($seed)
     foreach($context in @('default','setup-docker-action','desktop-linux')+@(1..24|ForEach-Object {'fixture-'+$random.Next()})){

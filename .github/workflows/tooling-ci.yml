@@ -24,17 +24,17 @@ on:
         required: false
         default: '[]'
       script_mutation_targets:
-        description: all, or a JSON array of mutation target names from test/scripts/mutation.targets.psd1
+        description: all, or a JSON array of module names from test/scripts/psmutant.config.json
         type: string
         required: false
         default: all
       script_mutation_no_input_cache:
-        description: Rerun selected script mutants and save fresh cache entries
+        description: Run every selected script mutant again, without the previous PSMutant report, and save the new one
         type: boolean
         required: false
         default: false
       mutation_parallel:
-        description: Run mutation shards and their workers in parallel
+        description: Run the script mutation batches, and the PSMutant workers of each, in parallel
         type: boolean
         required: false
         default: true
@@ -43,17 +43,17 @@ on:
         description: Aggregate Core independence and functional tooling job result
         value: ${{ jobs.results.outputs.functional_result }}
       mutation_result:
-        description: Mutation shard execution result
+        description: Script mutation batch result
         value: ${{ jobs.results.outputs.mutation_result }}
       completion_result:
-        description: Exact mutation catalogue completeness result
+        description: Script mutation completeness result
         value: ${{ jobs.results.outputs.completion_result }}
 permissions:
   contents: read
 jobs:
   results:
     name: Report separate tooling qualification results
-    needs: [core-independence, tooling, script-tests, script-tests-alpine, run-profiles-mutation, script-mutation, mutation-complete, script-mutation-complete]
+    needs: [core-independence, tooling, script-tests, script-tests-alpine, script-mutation, script-mutation-complete]
     if: ${{ always() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -99,7 +99,7 @@ jobs:
           SCRIPT_MUTATION_TARGETS: ${{ inputs.script_mutation_targets }}
         run: |
           Import-Module ./scripts/lib/ScriptsImpact.psm1 -DisableNameChecking -ErrorAction Stop
-          # The batches are balanced by the Minutes that the long targets declare in mutation.targets.psd1.
+          # The batches are balanced by the _minutes that the long modules declare in psmutant.config.json.
           $selection=Resolve-QuietScriptsCiSelection -WorkspaceRoot . -Scope $env:TOOLING_SCOPE -Tests $env:SCRIPT_TESTS -Targets $env:SCRIPT_MUTATION_TARGETS -MutationBatchCount 12 -Workers $env:SCRIPT_TEST_WORKERS
           $tests=if($selection.AllTests){'all'}else{ConvertTo-Json -InputObject @($selection.TestFiles) -Compress}
           $batches=ConvertTo-Json -InputObject @($selection.MutationBatches|ForEach-Object {[ordered]@{name=$_.Name;targets=$_.Targets}}) -Compress -Depth 3
@@ -139,7 +139,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   tooling:
-    name: Repository automation, distribution independence and run-profile behavior
+    name: Repository automation and distribution independence
     if: inputs.scope == 'full'
     runs-on: windows-2025
     timeout-minutes: 40
@@ -172,17 +172,8 @@ jobs:
         id: distribution_independence
         shell: pwsh
         run: ./scripts/Test-CoreIndependence.ps1 -Suite Distribution -SkipBuild
-      - name: Prepare exact profiler prerequisites for functional tooling tests
-        shell: pwsh
-        run: |
-          $tools=./scripts/Initialize-Profilers.ps1 -Module profiler,dottrace -OutputDirectory (Join-Path $env:RUNNER_TEMP 'quietcli-profilers')
-          [IO.File]::AppendAllText($env:GITHUB_ENV,"QUIETCLI_PROFILER_MODULE=$($tools.ProfilerModulePath)`nQUIETCLI_CLR_PROFILER=$($tools.ClrProfilerPath)`n",[Text.UTF8Encoding]::new($false))
-      - name: Require the complete run-profile tooling suite
-        id: run_profiles
-        shell: pwsh
-        run: ./scripts/Invoke-GitHubCi.ps1 -Suite RunProfiles -SkipBuild -MaxConcurrency 2 -RunDirectory ./artifacts/run-profiles/tests
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && ((steps.tooling_tests.outcome != '' && steps.tooling_tests.outcome != 'skipped') || (steps.run_profiles.outcome != '' && steps.run_profiles.outcome != 'skipped'))
+        if: always() && steps.tooling_tests.outcome != '' && steps.tooling_tests.outcome != 'skipped'
         with:
           name: serard-lab-quietcli-tooling-${{ github.sha }}
           path: |
@@ -190,90 +181,20 @@ jobs:
             artifacts/tooling/tests/*.log
             artifacts/tooling/tests/core-cases/*/*.json
             artifacts/tooling/tests/core-cases/*/*.log
-            artifacts/run-profiles/tests/*.json
-            artifacts/run-profiles/tests/*.log
             artifacts/core-independence/*/independence.json
             artifacts/core-independence/*/tests/*.json
             artifacts/core-independence/*/tests/*.log
           if-no-files-found: error
           retention-days: 14
       - name: Preserve tooling fixtures only after a failed campaign
-        if: failure() && (steps.tooling_tests.outcome == 'failure' || steps.run_profiles.outcome == 'failure')
+        if: failure() && steps.tooling_tests.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: serard-lab-quietcli-failed-tooling-fixtures-${{ github.sha }}
-          path: |
-            artifacts/tooling
-            artifacts/run-profiles/tests
+          path: artifacts/tooling
           if-no-files-found: warn
           retention-days: 7
           compression-level: 1
-  run-profiles-mutation:
-    name: Run-profile mutation (shard ${{ matrix.shard }}, two isolated workers)
-    if: inputs.scope == 'full'
-    runs-on: windows-2025
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      max-parallel: ${{ inputs.mutation_parallel && 2 || 1 }}
-      matrix:
-        shard: [0, 1]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/bootstrap
-      - name: Verify source inputs without a product build
-        shell: pwsh
-        run: ./scripts/Initialize-Workspace.ps1 -Restore
-      - name: Require every run-profile tooling mutant to be detected
-        id: run_profiles_mutation
-        shell: pwsh
-        env:
-          QUIETCLI_MUTATION_SHARD_INDEX: ${{ matrix.shard }}
-          QUIETCLI_MUTATION_SHARD_COUNT: 2
-          MUTATION_WORKERS: ${{ inputs.mutation_parallel && 2 || 1 }}
-        run: ./scripts/Invoke-GitHubCi.ps1 -Suite RunProfilesMutation -SkipBuild -MaxConcurrency ([int]$env:MUTATION_WORKERS) -RunDirectory ./artifacts/run-profiles/mutation
-      - name: Render run-profile mutation results
-        if: always() && steps.run_profiles_mutation.outcome != '' && steps.run_profiles_mutation.outcome != 'skipped'
-        shell: pwsh
-        env:
-          CAMPAIGN_OUTCOME: ${{ steps.run_profiles_mutation.outcome }}
-        run: ./scripts/Export-CampaignReport.ps1 -Kind RunProfilesMutation -Title 'Run-profile mutation' -Outcome $env:CAMPAIGN_OUTCOME -Directory ./artifacts/run-profiles/mutation -SummaryPath $env:GITHUB_STEP_SUMMARY
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && steps.run_profiles_mutation.outcome != '' && steps.run_profiles_mutation.outcome != 'skipped'
-        with:
-          name: serard-lab-quietcli-run-profiles-mutation-${{ github.sha }}-shard${{ matrix.shard }}-attempt${{ github.run_attempt }}
-          path: artifacts/run-profiles
-          if-no-files-found: error
-          retention-days: 14
-  mutation-complete:
-    name: Require the exact complete mutation catalogue
-    needs: run-profiles-mutation
-    if: ${{ always() && !cancelled() && inputs.scope == 'full' }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: serard-lab-quietcli-run-profiles-mutation-${{ github.sha }}-shard*-attempt${{ github.run_attempt }}
-          path: artifacts/mutation-shards
-      - name: Verify all shards from this revision and attempt
-        shell: pwsh
-        env:
-          SHARD_RESULT: ${{ needs.run-profiles-mutation.result }}
-        run: |
-          if($env:SHARD_RESULT -cne 'success'){throw 'MutationShardJobsRequired'}
-          ./scripts/Assert-RunProfileMutationShards.ps1 -ReportRoot ./artifacts/mutation-shards -Revision $env:GITHUB_SHA -OutputPath ./artifacts/mutation-complete/receipt.json
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: serard-lab-quietcli-mutation-complete-${{ github.sha }}-attempt${{ github.run_attempt }}
-          path: artifacts/mutation-complete
-          if-no-files-found: error
-          retention-days: 14
   script-tests:
     # Pester 6 unit and integration tests of scripts/ and scripts/lib (test/scripts), on both host families. With
     # coverage each worker runs one group of files in one process, so every worker count groups the files differently.
@@ -401,8 +322,9 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   script-mutation:
-    # One job per batch of selected targets of test/scripts/mutation.targets.psd1. A target keeps its batch from one run
-    # to the next, so the cache of the batch holds its outcomes; script-mutation-complete rejects a missing target.
+    # One job per batch of selected modules of test/scripts/psmutant.config.json, each one PSMutant run. A module keeps
+    # its batch from one run to the next, so the cache of the batch holds its previous report; script-mutation-complete
+    # rejects a missing module.
     name: Script mutation (${{ matrix.batch.name }})
     # Mutants judge the tests, so they wait until every script test job has passed. Both jobs are skipped when the
     # selection holds no test. After a failed test the batches are skipped and script-mutation-complete fails.
@@ -426,14 +348,15 @@ jobs:
       - uses: ./.github/actions/cache-test-tools
       - name: Initialize the checkout and the pinned test tools
         shell: pwsh
-        run: ./scripts/Initialize-TestTools.ps1 -Tool pester -Confirm:$false
-      # The workflow-map tests load the pinned YAML parser; each slot receives it as an Inputs file of its target.
+        run: ./scripts/Initialize-TestTools.ps1 -Tool pester,psmutant -Confirm:$false
+      # The workflow-map tests load the pinned YAML parser; _inputs names it for their modules.
       - name: Restore the pinned YAML parser that the workflow-map tests load
         shell: pwsh
         run: ./scripts/Restore-CoreResources.ps1 -IncludePackage yamldotnet -Confirm:$false
-      # Outcomes are keyed by everything the target's tests can observe, so the newest cache of the batch is
-      # always safe to reuse; a pull request restores develop's cache but can only save into its own scope.
-      - name: Restore the batch's incremental mutation cache
+      # PSMutant reuses a verdict only for a file whose key (the file, its tests and the scripts they run) did not
+      # change, so the newest cache of the batch is always safe to reuse; a pull request restores develop's cache but
+      # can only save into its own scope.
+      - name: Restore the batch's previous PSMutant report
         if: ${{ !inputs.script_mutation_no_input_cache }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -441,49 +364,34 @@ jobs:
           key: serard-lab-quietcli-script-mutation-${{ runner.os }}-${{ matrix.batch.name }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             serard-lab-quietcli-script-mutation-${{ runner.os }}-${{ matrix.batch.name }}-
-      # One campaign per target, each in a fresh process with its own run directory and its own cache directory: a
-      # failed target never hides the next one, and pruning a target never drops the outcomes of another.
-      - name: Require the mutation score of every target of the batch
+      # One PSMutant run covers the whole batch: its workers stop scaling at about four, so the batches give the
+      # parallelism, and -Workers 0 takes the processors of the runner less one, at most four.
+      - name: Require 100 % on every module of the batch
         id: script_mutation
         shell: pwsh
         env:
           BATCH_NAME: ${{ matrix.batch.name }}
           MUTATION_TARGETS: ${{ toJson(matrix.batch.targets) }}
           SCRIPT_MUTATION_NO_INPUT_CACHE: ${{ inputs.script_mutation_no_input_cache }}
-          MUTATION_WORKERS: ${{ inputs.mutation_parallel && 4 || 1 }}
+          MUTATION_WORKERS: ${{ inputs.mutation_parallel && 0 || 1 }}
         run: |
-          $failed=[Collections.Generic.List[string]]::new()
           $targets=[string[]](ConvertFrom-Json $env:MUTATION_TARGETS)
-          foreach($target in $targets){
-            $options=@('-Headless','-Offline','-PruneCache','-Target',$target,'-ThrottleLimit',$env:MUTATION_WORKERS,'-TimeoutSeconds','8400','-RunDirectory',"./artifacts/script-mutation/$target",'-CacheDirectory',"./.cache/script-mutation/$target")
-            if($env:SCRIPT_MUTATION_NO_INPUT_CACHE -ceq 'true'){$options+='-NoInputCache'}
-            pwsh -NoProfile -File ./scripts/Invoke-ScriptsMutation.ps1 @options
-            $outcome=if($LASTEXITCODE -eq 0){'success'}else{'failure'}
-            if($outcome -cne 'success'){$failed.Add($target)}
-            # The outcome of each finished target is a step output named after it, written even when the step fails.
-            [IO.File]::AppendAllText($env:GITHUB_OUTPUT,$target+'='+$outcome+"`n",[Text.UTF8Encoding]::new($false))
-          }
-          # The log above ends with the summary of the last target alone: these lines give the result of the whole batch.
-          foreach($target in $targets){Write-Host ('Batch {0}: {1} {2}' -f $env:BATCH_NAME,$target,$(if($failed.Contains($target)){'FAILED'}else{'passed'}))}
-          Write-Host ('Summary: '+([ordered]@{Task="Mutation scripts ($env:BATCH_NAME)";State=$(if($failed.Count){'Failed'}else{'Success'});PassedTargets=$targets.Count-$failed.Count;FailedTargets=$failed.ToArray()}|ConvertTo-Json -Compress))
-          if($failed.Count){throw ('ScriptMutationTargetsFailed: '+($failed -join ', '))}
+          $options=@('-Headless','-Offline','-Target',($targets -join ','),'-Workers',$env:MUTATION_WORKERS,'-TimeoutSeconds','8400','-RunDirectory',"./artifacts/script-mutation/$env:BATCH_NAME",'-CacheDirectory','./.cache/script-mutation')
+          if($env:SCRIPT_MUTATION_NO_INPUT_CACHE -ceq 'true'){$options+='-RefreshCache'}
+          pwsh -NoProfile -File ./scripts/Invoke-ScriptsMutation.ps1 @options
+          if($LASTEXITCODE -ne 0){throw "ScriptMutationBatchFailed: $env:BATCH_NAME"}
       - name: Render script mutation results
         if: always() && steps.script_mutation.outcome != '' && steps.script_mutation.outcome != 'skipped'
         shell: pwsh
         env:
-          MUTATION_TARGETS: ${{ toJson(matrix.batch.targets) }}
+          BATCH_NAME: ${{ matrix.batch.name }}
           CAMPAIGN_OUTCOME: ${{ steps.script_mutation.outcome }}
-          TARGET_OUTCOMES: ${{ toJson(steps.script_mutation.outputs) }}
         run: |
-          # A target without an outcome was interrupted: it takes the outcome of the step. One never started has no directory.
-          $outcomes=ConvertFrom-Json $env:TARGET_OUTCOMES -AsHashtable
-          foreach($target in [string[]](ConvertFrom-Json $env:MUTATION_TARGETS)){
-            if(![IO.Directory]::Exists([IO.Path]::Combine($PWD.Path,'artifacts','script-mutation',$target))){continue}
-            $outcome=if($outcomes.ContainsKey($target)){[string]$outcomes[$target]}else{$env:CAMPAIGN_OUTCOME}
-            ./scripts/Export-CampaignReport.ps1 -Kind ScriptMutation -Title "Script mutation $target" -Outcome $outcome -Directory ./artifacts/script-mutation/$target -SummaryPath $env:GITHUB_STEP_SUMMARY
-          }
-      # Saved even after a failed or timed-out campaign: every outcome already written stays valid for its key.
-      - name: Save the batch's incremental mutation cache
+          # A batch that stopped before its run directory existed has nothing to render.
+          if(![IO.Directory]::Exists([IO.Path]::Combine($PWD.Path,'artifacts','script-mutation',$env:BATCH_NAME))){return}
+          ./scripts/Export-CampaignReport.ps1 -Kind ScriptMutation -Title "Script mutation $env:BATCH_NAME" -Outcome $env:CAMPAIGN_OUTCOME -Directory ./artifacts/script-mutation/$env:BATCH_NAME -SummaryPath $env:GITHUB_STEP_SUMMARY
+      # The driver saves only a complete report into the cache, so saving after a failed gate is safe.
+      - name: Save the batch's PSMutant report
         if: always() && steps.script_mutation.outcome != '' && steps.script_mutation.outcome != 'skipped'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -494,14 +402,17 @@ jobs:
         with:
           name: serard-lab-quietcli-script-mutation-${{ github.sha }}-${{ matrix.batch.name }}-attempt${{ github.run_attempt }}
           path: |
+            artifacts/script-mutation/*/result.json
             artifacts/script-mutation/*/report.json
             artifacts/script-mutation/*/report.md
             artifacts/script-mutation/*/report.html
-            artifacts/script-mutation/*/mutants.json
+            artifacts/script-mutation/*/psmutant.config.json
+            artifacts/script-mutation/*/worker.stdout.log
+            artifacts/script-mutation/*/worker.stderr.log
           if-no-files-found: error
           retention-days: 14
   script-mutation-complete:
-    name: Require every script mutation target
+    name: Require every selected script mutation module
     needs: [script-selection, script-mutation]
     # Runs unless the selection succeeded with no target, so a failed selection still fails the campaign here.
     if: ${{ always() && !cancelled() && needs.script-selection.outputs.run_mutation != 'false' }}
@@ -515,7 +426,7 @@ jobs:
         with:
           pattern: serard-lab-quietcli-script-mutation-${{ github.sha }}-*-attempt${{ github.run_attempt }}
           path: artifacts/script-mutation-shards
-      - name: Verify every selected target from this revision and attempt
+      - name: Verify every selected module from this revision and attempt
         shell: pwsh
         env:
           SHARD_RESULT: ${{ needs.script-mutation.result }}

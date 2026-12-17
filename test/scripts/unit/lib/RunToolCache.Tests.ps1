@@ -11,14 +11,16 @@ BeforeAll {
 }
 
 Describe 'Get-RunTestToolPackages' {
-    It 'pins Pester 6.3.0 and PSScriptAnalyzer 1.25.0 by SHA-256 in catalogue order' {
+    It 'pins Pester 6.3.0, PSScriptAnalyzer 1.25.0 and PSMutant 0.9.2 by SHA-256 in catalogue order' {
         $packages=@(Get-RunTestToolPackages)
-        $packages.Name|Should -Be @('Pester','PSScriptAnalyzer')
+        $packages.Name|Should -Be @('Pester','PSScriptAnalyzer','PSMutant')
         $packages[0].Version|Should -BeExactly '6.3.0'
         $packages[1].Version|Should -BeExactly '1.25.0'
+        $packages[2].Version|Should -BeExactly '0.9.2'
+        $packages.Entrypoint|Should -Be @('Pester.psd1','PSScriptAnalyzer.psd1','PSMutant.psd1')
         foreach($package in $packages){$package.SHA256|Should -Match '^[0-9A-F]{64}$';$package.Url|Should -BeLike 'https://www.powershellgallery.com/api/v2/package/*'}
     }
-    It 'selects <Tool> once' -ForEach @(@{Tool=@('pester');Names=@('Pester')};@{Tool=@('scriptanalyzer','pester');Names=@('Pester','PSScriptAnalyzer')};@{Tool=@('scriptanalyzer');Names=@('PSScriptAnalyzer')}) {
+    It 'selects <Tool> once' -ForEach @(@{Tool=@('pester');Names=@('Pester')};@{Tool=@('scriptanalyzer','pester');Names=@('Pester','PSScriptAnalyzer')};@{Tool=@('scriptanalyzer');Names=@('PSScriptAnalyzer')};@{Tool=@('psmutant');Names=@('PSMutant')};@{Tool=@('psmutant','pester');Names=@('Pester','PSMutant')}) {
         @(Get-RunTestToolPackages -Tool $Tool).Name|Should -Be $Names
     }
     It 'rejects an unknown tool' {
@@ -207,6 +209,7 @@ Describe 'Initialize-QuietTestTools' {
         $tools=Initialize-QuietTestTools -WorkspaceRoot $TestDrive -OutputDirectory $target -Tool pester -Offline
         $tools.PesterModulePath|Should -BeLike '*Pester.psd1'
         $tools.ScriptAnalyzerModulePath|Should -BeNullOrEmpty
+        $tools.PSMutantModulePath|Should -BeNullOrEmpty
         (Import-PowerShellDataFile -LiteralPath $tools.PesterModulePath).ModuleVersion|Should -BeExactly '6.3.0'
     }
 }

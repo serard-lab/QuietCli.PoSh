@@ -13,7 +13,7 @@ Explicit pinned dotnet-trace DLL.
 .PARAMETER SkipTty
 Excludes native TTY/PTY execution from this run; local runs include it by default.
 .PARAMETER Suite
-Core, Git, Vagrant, All, Import, mandatory Integration, explicit-repository RealStatus, or complete RunProfiles/RunProfilesMutation tooling qualification.
+Core, Git, Vagrant, All, Import, mandatory Integration, or explicit-repository RealStatus.
 .PARAMETER RunDirectory
 New output directory; generated when omitted.
 .PARAMETER Headless
@@ -54,7 +54,7 @@ if($Profiler){
         $ProfilerModulePath=$tools.ProfilerModulePath;$ClrProfilerPath=$tools.ClrProfilerPath
     }
 }
-if(!$SkipBuild -and $Suite -notin @('DotNet','RunProfilesMutation','WorkspaceLayout','CompanionSmoke')){& ([IO.Path]::Combine($PSScriptRoot,'Build-Workspace.ps1')) -WorkspaceRoot $WorkspaceRoot -Suite $Suite}
+if(!$SkipBuild -and $Suite -notin @('DotNet','WorkspaceLayout','CompanionSmoke')){& ([IO.Path]::Combine($PSScriptRoot,'Build-Workspace.ps1')) -WorkspaceRoot $WorkspaceRoot -Suite $Suite}
 if(!$RunDirectory){$RunDirectory=[IO.Path]::Combine((Get-QuietReportRoot $WorkspaceRoot 'tests'),([DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss')+'-'+[guid]::NewGuid().ToString('N').Substring(0,6)))}
 if(Test-Path -LiteralPath $RunDirectory){throw 'TestRunDirectoryExists'}
 [void][IO.Directory]::CreateDirectory($RunDirectory)

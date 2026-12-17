@@ -76,6 +76,11 @@ Describe 'Format-RunTable' {
         $lines|ForEach-Object {$_.Length|Should -Be 15}
     }
 
+    It 'narrows the first of two equally wide columns' {
+        $lines=Format-RunTable -Headers @('abcdef','ghijkl') -Width 18
+        $lines[1]|Should -BeExactly '│ abcd… │ ghijkl │'
+    }
+
     It 'never shrinks a column below four characters' {
         $lines=Format-RunTable -Headers @('Alpha','Beta') -Rows @() -Width 5
         $lines[1]|Should -BeExactly '│ Alp… │ Beta │'
@@ -127,13 +132,26 @@ Describe 'Format-RunTable console width' {
         @($lines | ForEach-Object { $_.Length } | Sort-Object -Unique) | Should -Be @(110)
     }
 
-    It 'reports 0 when the output is redirected' {
-        & $script:runFormat { Get-RunConsoleWidth -Redirected $true } | Should -Be 0
+    It 'reports <Expected> for redirected output <Output>, redirected errors <ErrorStream> and window <Window>' -ForEach @(
+        @{ Output = $true; ErrorStream = $false; Window = 'fails'; Expected = 0 }
+        @{ Output = $false; ErrorStream = $true; Window = 'fails'; Expected = 0 }
+        @{ Output = $false; ErrorStream = $false; Window = 80; Expected = 80 }
+        @{ Output = $false; ErrorStream = $false; Window = -3; Expected = 0 }
+    ) {
+        # A redirected stream answers 0 without querying the window, which fails without a console.
+        $read = if ($Window -is [string]) { { throw 'unexpected window query' } } else { { $Window }.GetNewClosure() }
+        & $script:runFormat { param($Output, $ErrorStream, $Read) Get-RunConsoleWidth -OutputRedirected $Output -ErrorRedirected $ErrorStream -ReadWidth $Read } $Output $ErrorStream $read |
+            Should -Be $Expected
+    }
+
+    It 'reads the redirection state of this process by default' {
+        $expected = if ([Console]::IsOutputRedirected -or [Console]::IsErrorRedirected) { 0 } else { 80 }
+        & $script:runFormat { Get-RunConsoleWidth -ReadWidth { 80 } } | Should -Be $expected
     }
 
     It 'asks the console when the output is a terminal' {
         # A test worker may have no console window: the query then fails, which Format-RunTable turns into 110.
-        $width = try { & $script:runFormat { Get-RunConsoleWidth -Redirected $false } } catch { $_.Exception.GetBaseException() | Should -BeOfType [IO.IOException]; -1 }
+        $width = try { & $script:runFormat { Get-RunConsoleWidth -OutputRedirected $false -ErrorRedirected $false } } catch { $_.Exception.GetBaseException() | Should -BeOfType [IO.IOException]; -1 }
         $width | Should -BeGreaterOrEqual -1
     }
 }
@@ -141,6 +159,7 @@ Describe 'Format-RunTable console width' {
 Describe 'Format-RunCounters' {
     It 'sorts counters and renders .ms values as durations' {
         $lines=Format-RunCounters -Counters @{'zeta.ms'=90000;'alpha'=3;'beta.count'=12} -Width 80
+        $lines[1]|Should -BeExactly '│ Counter    │ Value │'
         $lines[3]|Should -BeExactly '│ alpha      │     3 │'
         $lines[4]|Should -BeExactly '│ beta.count │    12 │'
         $lines[5]|Should -BeExactly '│ zeta.ms    │ 1m30s │'

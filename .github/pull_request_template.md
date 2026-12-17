@@ -4,7 +4,6 @@ Select the checkboxes for the additional CI you want to run.
 
 <!-- quietcli-ci:begin -->
 
-- [ ] **Core** — [Mutation testing](https://github.com/FrenchExDev2/QuietCli.PoSh/blob/develop/docs/README-pull-request-ci.md#companion-mutation) <!-- ci:run-profile-mutation-core -->
 - [ ] **Core** — [Performance](https://github.com/FrenchExDev2/QuietCli.PoSh/blob/develop/docs/README-pull-request-ci.md#companion-performance) <!-- ci:performance-core -->
 - [ ] **Core** — [Profiling](https://github.com/FrenchExDev2/QuietCli.PoSh/blob/develop/docs/README-pull-request-ci.md#companion-profiling) <!-- ci:profiling-core -->
 - [ ] **Core** — [ReadyToRun comparison](https://github.com/FrenchExDev2/QuietCli.PoSh/blob/develop/docs/README-pull-request-ci.md#readytorun-performance) <!-- ci:readytorun -->

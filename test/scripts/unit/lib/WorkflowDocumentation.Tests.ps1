@@ -2,6 +2,12 @@
 BeforeAll {
     Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','TestWorkspace.psm1')) -DisableNameChecking -ErrorAction Stop
     $script:library=Import-QuietTestLibrary -Name 'WorkflowDocumentation'
+    # The pinned parser lives in the Core resources of the checkout, which a mutation sandbox does not copy: the resource
+    # is resolved against the workspace the runner names, by the real function behind the Ensure-QuietResource alias,
+    # kept by reference: Resources is loaded inside the library, not where the double runs.
+    $script:realEnsure = & $script:library { (Import-Module ([IO.Path]::Combine((Split-Path $ExecutionContext.SessionState.Module.Path -Parent), 'Resources.psm1')) -DisableNameChecking -ErrorAction Stop -PassThru).ExportedFunctions['Assert-QuietResource'] }
+    $script:resourceRoot = Get-QuietTestWorkspaceRoot
+    Mock Ensure-QuietResource -ModuleName WorkflowDocumentation { & $script:realEnsure -WorkspaceRoot $script:resourceRoot @PesterBoundParameters }
 }
 
 Describe 'Get-QuietWorkflowReadme' {
@@ -30,14 +36,8 @@ Describe 'Get-QuietWorkflowReadme' {
 }
 
 Describe 'Get-QuietWorkflowYamlParser' {
-    BeforeAll {
-        # The parser imports Resources.psm1 on first use; loading it the same way first lets the doubles bind in the module scope.
-        # The real function behind the Ensure-QuietResource alias is kept by reference: Resources is loaded inside the library, not where the double runs.
-        $script:realEnsure = & $script:library { (Import-Module ([IO.Path]::Combine((Split-Path $ExecutionContext.SessionState.Module.Path -Parent), 'Resources.psm1')) -DisableNameChecking -ErrorAction Stop -PassThru).ExportedFunctions['Assert-QuietResource'] }
-    }
-
     It 'forwards an explicit confirmation to the resource preparation' {
-        Mock Ensure-QuietResource -ModuleName WorkflowDocumentation { $script:restore = $PesterBoundParameters.Clone(); & $script:realEnsure @PesterBoundParameters }
+        Mock Ensure-QuietResource -ModuleName WorkflowDocumentation { $script:restore = $PesterBoundParameters.Clone(); & $script:realEnsure -WorkspaceRoot $script:resourceRoot @PesterBoundParameters }
         $parser = Get-QuietWorkflowYamlParser -ConfirmRestore $false
         $parser | Should -Not -BeNullOrEmpty
         $restore.Confirm | Should -BeFalse

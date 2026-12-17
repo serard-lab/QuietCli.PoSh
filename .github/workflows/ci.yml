@@ -36,7 +36,7 @@ on:
         required: false
         default: false
       run_tooling:
-        description: Require repository automation and run-profile mutation independently of the product matrix
+        description: Require repository automation and the PSMutant script mutation independently of the product matrix
         type: boolean
         required: false
         default: true
@@ -92,7 +92,7 @@ on:
         required: false
         default: false
       run_tooling:
-        description: Require repository automation and run-profile mutation independently of the product matrix
+        description: Require repository automation and the PSMutant script mutation independently of the product matrix
         type: boolean
         required: false
         default: true

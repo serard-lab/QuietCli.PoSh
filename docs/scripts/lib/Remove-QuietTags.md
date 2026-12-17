@@ -61,8 +61,8 @@ contract including case-sensitive path mismatches, checkout and remote identity 
 rejected URL forms), metadata parsing (non-tag, short/long/upper-case object IDs, duplicates,
 blank lines), command failure signals, the 2 MiB bound, deletion order and URI escaping,
 receipt progress after every step, failure and remaining-reference receipts, receipt path
-guards and the default temporary receipt. The `TagRemoval` mutation target in
-`test/scripts/mutation.targets.psd1` holds the entry point to `Break = 100`.
+guards and the default temporary receipt. PSMutant mutates
+`Remove-QuietTags.psm1` against those tests and requires 100 % (`test/scripts/psmutant.config.json`).
 
 Writing the tests found that the receipt was serialized with CRLF on Windows, contrary to the
 repository's LF rule. Every save now goes through one nested `Save-QuietTagRemovalReceipt`

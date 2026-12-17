@@ -16,8 +16,9 @@ Describe 'New-RunLogger' {
         $logger.Warn('careful')
         $logger.Error('broken')
         @($sink.Lines)|Should -HaveCount 2
-        $sink.Lines[0]|Should -Match '^\d\d:\d\d:\d\d\.\d{3} \[WARN \] bench: careful$'
-        $sink.Lines[1]|Should -Match '^\d\d:\d\d:\d\d\.\d{3} \[ERROR\] bench: broken$'
+        # Exact case: the level tag is upper case.
+        $sink.Lines[0]|Should -MatchExactly '^\d\d:\d\d:\d\d\.\d{3} \[WARN \] bench: careful$'
+        $sink.Lines[1]|Should -MatchExactly '^\d\d:\d\d:\d\d\.\d{3} \[ERROR\] bench: broken$'
         $logger.Get('log.info')|Should -Be 1
         $logger.Get('log.warn')|Should -Be 1
         $logger.Get('log.suppressed')|Should -Be 1
@@ -28,7 +29,7 @@ Describe 'New-RunLogger' {
         $logger=New-RunLogger -Level Trace -NoConsole -ExtraSinks $sink
         $child=$logger.Child('cache')
         $child.Trace('t');$child.Debug('d')
-        $sink.Lines[0]|Should -Match '\[TRACE\] run\.cache: t$'
+        $sink.Lines[0]|Should -MatchExactly '\[TRACE\] run\.cache: t$'
         $logger.Get('log.debug')|Should -Be 1
         $child.Increment('hits');$logger.Add('hits',4)
         $logger.Get('hits')|Should -Be 5
@@ -49,6 +50,8 @@ Describe 'New-RunLogger' {
         $logger.Get('step.ok')|Should -Be 1
         $logger.Get('step.failed')|Should -Be 1
         $logger.Get('step.ms')|Should -BeGreaterOrEqual 0
+        # Get answers 0 for a missing counter: the snapshot proves each one was written.
+        @($logger.Snapshot().Keys)|Should -Be @('step.count','step.failed','step.ms','step.ok')
     }
 
     It 'counts a failing sink without failing the caller' {
@@ -74,6 +77,7 @@ Describe 'New-RunLogger' {
         @($logger.Sinks|ForEach-Object {$_.GetType().Name})|Should -Be @('ConsoleLogSink')
         $logger.Level.ToString()|Should -BeExactly 'Info'
         $logger.Component|Should -BeExactly 'run'
+        @((New-RunLogger -NoConsole).Sinks)|Should -HaveCount 0
     }
 
     It 'snapshots counters sorted by name' {

@@ -110,6 +110,20 @@ Describe 'Get-RunModulePackageBytes' {
         Should -Invoke Compress-PSResource -ModuleName RunColdStart -Exactly 1 -ParameterFilter {$Path -ceq [IO.Path]::GetDirectoryName($manifest) -and $PassThru}
         Test-Path -LiteralPath $script:destinations[0]|Should -BeFalse
         $script:destinations[0]|Should -Not -BeLike ([IO.Path]::GetDirectoryName($manifest)+'*')
+        [IO.Path]::GetDirectoryName($script:destinations[0])|Should -BeExactly ([IO.Path]::GetTempPath().TrimEnd([IO.Path]::DirectorySeparatorChar))
+        [IO.Path]::GetFileName($script:destinations[0])|Should -MatchExactly '^quietcli-coldstart-pkg-[0-9a-f]{32}$'
+    }
+
+    It 'locates a file result by its full name, not by the text it was created from' {
+        Mock Compress-PSResource -ModuleName RunColdStart {
+            # A relative FileInfo resolves against the process directory, which the PowerShell location does not follow.
+            $previous=[Environment]::CurrentDirectory
+            try{[Environment]::CurrentDirectory=$DestinationPath;$file=[IO.FileInfo]::new('Mod.nupkg')}
+            finally{[Environment]::CurrentDirectory=$previous}
+            [IO.File]::WriteAllBytes($file.FullName,[byte[]]::new(9))
+            $file
+        }
+        Get-RunModulePackageBytes -ManifestPath (& $script:newModule @{})|Should -Be 9
     }
 
     It 'accepts a string path result' {

@@ -1,5 +1,5 @@
 #requires -Version 7.6
-using module ./RunLog.psm1
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'RunLog.psm1')) -DisableNameChecking -ErrorAction Stop
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'Ci.Process.psm1')) -DisableNameChecking -ErrorAction Stop
 
 function Invoke-QuietScriptMeasureColdStart {

@@ -231,6 +231,16 @@ Describe 'Run profile files' {
         {Read-RunProfile $path}|Should -Throw -ExpectedMessage $Error
     }
 
+    It 'rejects a file that is not valid UTF-8' {
+        # A lenient decoder would turn the 0xFF byte into U+FFFD and accept the file.
+        $bytes=[Collections.Generic.List[byte]][Text.Encoding]::ASCII.GetBytes("@{SchemaVersion=1;Name='latin';Script='A.ps1';Parameters=@{A='x'}}")
+        $bytes.Insert($bytes.IndexOf([byte][char]'x'),[byte]0xFF)
+        $path=New-QuietTestFile ([IO.Path]::Combine($directory,'latin.profile.psd1')) ''
+        [IO.File]::WriteAllBytes($path,$bytes.ToArray())
+        $failure=try{$null=Read-RunProfile $path;$null}catch{$_.Exception.GetBaseException()}
+        $failure|Should -BeOfType [Text.DecoderFallbackException]
+    }
+
     It 'reads the boolean constants of a data-only file' {
         $path=New-QuietTestFile ([IO.Path]::Combine($directory,'flags.profile.psd1')) "@{SchemaVersion=1;Name='flags';Script='A.ps1';Parameters=@{On=`$true;Off=`$false}}"
         $read=Read-RunProfile $path

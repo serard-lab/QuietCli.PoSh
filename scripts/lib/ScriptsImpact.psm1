@@ -1,7 +1,7 @@
-#Objective: Selects the script test files and mutation targets that a change under scripts/ or test/scripts/ can affect.
+#Objective: Selects the script test files and PSMutant mutation targets that a change under scripts/ or test/scripts/ can affect.
 #requires -Version 7.6
-Import-Module ([IO.Path]::Combine($PSScriptRoot,'ScriptMutation.psm1')) -DisableNameChecking -ErrorAction Stop
-Import-Module ([IO.Path]::Combine($PSScriptRoot,'ScriptMutationCache.psm1')) -DisableNameChecking -ErrorAction Stop
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'ScriptReferences.psm1')) -DisableNameChecking -ErrorAction Stop
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'ScriptMutationConfig.psm1')) -DisableNameChecking -ErrorAction Stop
 
 function Get-QuietScriptsTestFiles {
     <#
@@ -13,7 +13,7 @@ function Get-QuietScriptsTestFiles {
     param([Parameter(Mandatory)][string]$TestsRoot)
     $TestsRoot=[IO.Path]::GetFullPath($TestsRoot)
     $files=[string[]]@(foreach($kind in 'unit','integration'){
-        foreach($path in @(Get-QuietScriptMutationTreeFiles ([IO.Path]::Combine($TestsRoot,$kind)))){
+        foreach($path in @(Get-QuietScriptTreeFiles ([IO.Path]::Combine($TestsRoot,$kind)))){
             if($path.EndsWith('.Tests.ps1',[StringComparison]::Ordinal)){[IO.Path]::GetRelativePath($TestsRoot,$path).Replace([IO.Path]::DirectorySeparatorChar,[char]'/')}
         }
     })
@@ -21,45 +21,40 @@ function Get-QuietScriptsTestFiles {
     $files
 }
 
-function Compare-QuietScriptMutationCatalogue {
+function Compare-QuietScriptMutationConfig {
     <#
     .SYNOPSIS
-    Finds added or edited targets using the literal baseline and the validated current catalogue.
+    Finds the added or edited modules of the PSMutant configuration, from its baseline text and its validated current state.
+    .DESCRIPTION
+    A module is edited when its tests, _minutes, _inputs or equivalents differ. Nothing is returned, so every target runs,
+    when the baseline is missing or unreadable, drops a module, or differs in a key that is not one module's: operators,
+    thresholds, coveredLinesOnly or any other.
     .PARAMETER Previous
-    The catalogue text read from the baseline commit.
-    .PARAMETER CurrentPath
-    Path of the current catalogue, already validated by the mutation loader.
+    The configuration text read from the baseline commit.
+    .PARAMETER Current
+    The current configuration, from Read-QuietScriptMutationConfig.
     #>
-    param([string]$Previous,[string]$CurrentPath)
+    param([string]$Previous,[Parameter(Mandatory)]$Current)
     if(!$Previous){return}
-    $tokens=$null
-    $errors=$null
-    $ast=[Management.Automation.Language.Parser]::ParseInput($Previous,[ref]$tokens,[ref]$errors)
-    $statements=$ast.EndBlock.Statements
-    if($errors.Count -or $statements.Count -ne 1 -or $statements[0] -isnot [Management.Automation.Language.PipelineAst]){return}
-    $elements=$statements[0].PipelineElements
-    if($elements.Count -ne 1 -or $elements[0].Expression -isnot [Management.Automation.Language.HashtableAst]){return}
-    try{$baseline=$elements[0].Expression.SafeGetValue()}catch{return}
-    if($baseline.Count -ne 1 -or !$baseline.ContainsKey('Targets') -or !@($baseline.Targets).Count){return}
-
-    $before=[Collections.Generic.Dictionary[string,hashtable]]::new([StringComparer]::OrdinalIgnoreCase)
-    foreach($target in $baseline.Targets){
-        if($target -isnot [hashtable] -or $target.Name -isnot [string] -or !$target.Name -or !$before.TryAdd($target.Name,$target)){return}
+    try{$before=ConvertFrom-Json -InputObject $Previous -AsHashtable -Depth 10 -ErrorAction Stop}catch{return}
+    if($before -isnot [Collections.IDictionary]){return}
+    $after=$Current.Document
+    $json={param($Value) if($null -eq $Value){'null'}else{ConvertTo-Json -InputObject $Value -Depth 10 -Compress}}
+    $perModule=@('_comment','mutate','tests','equivalents','_minutes','_inputs')
+    foreach($key in @(@($before.Keys)+@($after.Keys)|Select-Object -Unique)){
+        if($key -cin $perModule){continue}
+        if((& $json $before[$key]) -cne (& $json $after[$key])){return}
     }
-    $current=Import-PowerShellDataFile -LiteralPath $CurrentPath
-    $names=@($current.Targets | ForEach-Object Name)
-    if(@($before.Keys | Where-Object {$_ -cnotin $names}).Count){return}
-
-    $changed=@(foreach($target in $current.Targets){
-        $old=$null
-        if(!$before.TryGetValue($target.Name,[ref]$old)){
-            $target.Name
-            continue
-        }
-        $oldJson=[Text.Json.Nodes.JsonNode]::Parse((ConvertTo-Json -InputObject $old -Depth 20 -Compress -WarningAction Stop))
-        $newJson=[Text.Json.Nodes.JsonNode]::Parse((ConvertTo-Json -InputObject $target -Depth 20 -Compress -WarningAction Stop))
-        if(![Text.Json.Nodes.JsonNode]::DeepEquals($oldJson,$newJson)){$target.Name}
-    })
+    $previousFiles=[string[]]@($before['mutate']|ForEach-Object {[string]$_})
+    if(@($previousFiles|Where-Object {$_ -cnotin @($Current.Modules.Path)}).Count){return}
+    # Everything that the configuration says about one module.
+    $slice={param($Document,[string]$File)
+        $section={param([string]$Name) $value=$Document[$Name];if($value -is [Collections.IDictionary] -and $value.Contains($File)){$value[$File]}}
+        $equivalents=[ordered]@{}
+        if($Document['equivalents'] -is [Collections.IDictionary]){foreach($entry in $Document['equivalents'].GetEnumerator()){if(([string]$entry.Key).StartsWith($File+':',[StringComparison]::Ordinal)){$equivalents[$entry.Key]=$entry.Value}}}
+        & $json ([ordered]@{tests=(& $section 'tests');minutes=(& $section '_minutes');inputs=(& $section '_inputs');equivalents=$equivalents})
+    }
+    $changed=@(foreach($module in $Current.Modules){if($module.Path -cnotin $previousFiles -or (& $slice $before $module.Path) -cne (& $slice $after $module.Path)){$module.Name}})
     [pscustomobject]@{ChangedNames=[string[]]$changed}
 }
 
@@ -68,33 +63,36 @@ function Get-QuietScriptsImpact {
     .SYNOPSIS
     Selects the script test files and mutation targets that changed scripts or script tests can affect.
     .DESCRIPTION
-    A test file is selected when it changed, when the scripts closure of its references (Get-QuietScriptMutationSourceFiles
-    from the file and the support modules) contains a changed script, or, for any script change, when it declares
-    '#ScriptsImpact: AllScripts' on a line of its own because it reads every script (inventories, analyzers). A mutation
-    target is selected when a changed path is its module closure, one of its unit test files or one of its Inputs.
-    A comparable mutation catalogue change selects the added or edited targets and their unit tests.
-    Every test and every target is selected, with the reason, when a changed path is deleted, is a script data file (not
-    .ps1 or .psm1), is a test-root file other than a unit or integration *.Tests.ps1 (support, analyzer, settings,
-    targets, inventories), or lies in the closure of Invoke-ScriptsTests.ps1; every target, when it lies in the closure of
-    Invoke-ScriptsMutation.ps1. Markdown paths select nothing. Errors: ScriptsImpactPathInvalid for an unsafe path and
-    ScriptsImpactPathOutsideScripts for a path outside scripts/ and test/scripts/.
+    A test file is selected when it changed, when the scripts closure of its references (the scripts files that
+    Get-QuietScriptReferences finds from the file and the support modules, followed transitively) contains a changed
+    script, or, for any script change, when it declares '#ScriptsImpact: AllScripts' on a line of its own because it
+    reads every script (inventories, analyzers). A mutation target, one module of test/scripts/psmutant.config.json, is
+    selected when a changed path is in its module closure, is one of its unit test files or matches its _inputs. A
+    comparable change of that configuration (Compare-QuietScriptMutationConfig) selects the added or edited modules and
+    their unit tests. Every test and every target is selected, with the reason, when a changed path is deleted, is a
+    script data file (not .ps1 or .psm1), is a test-root file other than a unit or integration *.Tests.ps1 (support,
+    analyzer, settings, configuration, inventories), or lies in the closure of Invoke-ScriptsTests.ps1; every target,
+    when it lies in the closure of Invoke-ScriptsMutation.ps1. Markdown paths select nothing. Errors:
+    ScriptsImpactPathInvalid for an unsafe path, ScriptsImpactPathOutsideScripts for a path outside scripts/ and
+    test/scripts/, and ScriptsImpactEntryPointMissing when Invoke-ScriptsTests.ps1 or Invoke-ScriptsMutation.ps1 is missing.
     .PARAMETER WorkspaceRoot
     Checkout whose scripts/ and test/scripts/ are inspected.
     .PARAMETER ChangedPaths
     Repository-relative changed paths, '/'-separated, under scripts/ or test/scripts/.
-    .PARAMETER PreviousMutationCatalogue
-    Literal mutation catalogue from the baseline. A missing or uncomparable baseline keeps the shared-input fallback.
+    .PARAMETER PreviousMutationConfig
+    Text of test/scripts/psmutant.config.json at the baseline. A missing or uncomparable baseline keeps the shared-input
+    fallback.
     #>
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$WorkspaceRoot,[Parameter(Mandatory)][AllowEmptyCollection()][AllowEmptyString()][string[]]$ChangedPaths,[string]$PreviousMutationCatalogue)
+    param([Parameter(Mandatory)][string]$WorkspaceRoot,[Parameter(Mandatory)][AllowEmptyCollection()][AllowEmptyString()][string[]]$ChangedPaths,[string]$PreviousMutationConfig)
     $ErrorActionPreference='Stop'
     foreach($path in $ChangedPaths){if(!$path -or $path.Contains([char]0) -or $path.Contains('\') -or $path.StartsWith('/') -or $path.Split('/') -contains '..'){throw 'ScriptsImpactPathInvalid'}}
     foreach($path in $ChangedPaths){if(!$path.StartsWith('scripts/',[StringComparison]::Ordinal) -and !$path.StartsWith('test/scripts/',[StringComparison]::Ordinal)){throw ('ScriptsImpactPathOutsideScripts: '+$path)}}
     $root=[IO.Path]::GetFullPath($WorkspaceRoot)
     $scriptsRoot=[IO.Path]::Combine($root,'scripts');$testsRoot=[IO.Path]::Combine($root,'test','scripts')
-    $cataloguePath='test/scripts/mutation.targets.psd1'
-    $catalogueFile=[IO.Path]::Combine($root,$cataloguePath)
-    $targets=@(Read-QuietScriptMutationTargets -Path $catalogueFile -ScriptsRoot $scriptsRoot -TestsRoot $testsRoot)
+    $cataloguePath='test/scripts/psmutant.config.json'
+    $config=Read-QuietScriptMutationConfig -Path ([IO.Path]::Combine($root,$cataloguePath)) -WorkspaceRoot $root
+    $targets=@($config.Modules)
     $testFiles=@(Get-QuietScriptsTestFiles $testsRoot)
     $reasons=[Collections.Generic.List[object]]::new()
     $changed=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
@@ -104,7 +102,7 @@ function Get-QuietScriptsImpact {
     foreach($path in $ChangedPaths){
         if($path.EndsWith('.md',[StringComparison]::Ordinal)){continue}
         if($path -ceq $cataloguePath){
-            $comparison=Compare-QuietScriptMutationCatalogue -Previous $PreviousMutationCatalogue -CurrentPath $catalogueFile
+            $comparison=Compare-QuietScriptMutationConfig -Previous $PreviousMutationConfig -Current $config
             if($comparison){
                 $catalogueTargets=$comparison.ChangedNames
                 $catalogueTests=@($targets | Where-Object {$_.Name -cin $catalogueTargets} | ForEach-Object UnitTestFiles)
@@ -120,18 +118,18 @@ function Get-QuietScriptsImpact {
             if(!$allTargets){$allTargets=$path+': '+$reason}
         }else{$changed[$full]=$path}
     }
-    # A start reaches a changed script when the scripts closure of the start (Get-QuietScriptMutationSourceFiles) holds
-    # it. That is computed backwards, once: from each changed file to every scanned file that names it, directly or
-    # through other scripts, instead of one closure per test file and per target.
+    # A start reaches a changed script when the scripts closure of the start holds it. That is computed backwards, once:
+    # from each changed file to every scanned file that names it, directly or through other scripts, instead of one
+    # closure per test file and per target.
     $references=[Collections.Generic.Dictionary[string,string[]]]::new([StringComparer]::Ordinal)
-    $support=[string[]]@(Get-QuietScriptMutationTreeFiles ([IO.Path]::Combine($testsRoot,'support')))
+    $support=[string[]]@(Get-QuietScriptTreeFiles ([IO.Path]::Combine($testsRoot,'support')))
     $runnerPath=[IO.Path]::GetFullPath([IO.Path]::Combine($scriptsRoot,'Invoke-ScriptsTests.ps1'))
     $enginePath=[IO.Path]::GetFullPath([IO.Path]::Combine($scriptsRoot,'Invoke-ScriptsMutation.ps1'))
     $order=[string[]]@($changed.Keys);[Array]::Sort($order,[StringComparer]::Ordinal)
     $reachers=[Collections.Generic.Dictionary[string,Collections.Generic.HashSet[string]]]::new([StringComparer]::Ordinal)
     $everywhere=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     if($changed.Count){
-        foreach($path in $runnerPath,$enginePath){if(![IO.File]::Exists($path)){throw ('ScriptMutationCacheModuleMissing: '+[IO.Path]::GetFileName($path))}}
+        foreach($path in $runnerPath,$enginePath){if(![IO.File]::Exists($path)){throw ('ScriptsImpactEntryPointMissing: '+[IO.Path]::GetFileName($path))}}
         # Every closure starts from a test, a support module, a target module, the runner or the engine: those files and
         # everything they reach are scanned once, and each reference is recorded backwards.
         $namedBy=[Collections.Generic.Dictionary[string,Collections.Generic.List[string]]]::new([StringComparer]::Ordinal)
@@ -141,7 +139,7 @@ function Get-QuietScriptsImpact {
         foreach($start in $starts){if($seen.Add($start)){$pending.Enqueue($start)}}
         [string]$node=$null
         while($pending.TryDequeue([ref]$node)){
-            foreach($reference in (Get-QuietScriptMutationReferences -ScriptsRoot $scriptsRoot -Path $node -ReferenceCache $references)){
+            foreach($reference in (Get-QuietScriptReferences -ScriptsRoot $scriptsRoot -Path $node -ReferenceCache $references)){
                 $list=$null
                 if(!$namedBy.TryGetValue($reference,[ref]$list)){$list=[Collections.Generic.List[string]]::new();$namedBy[$reference]=$list}
                 $list.Add($node)
@@ -209,17 +207,17 @@ function Get-QuietScriptsImpact {
 function Get-QuietScriptMutationBatches {
     <#
     .SYNOPSIS
-    Deals the mutation targets of the catalogue into a fixed number of batches and returns the selected targets of each.
+    Deals the mutation targets of the configuration into a fixed number of batches and returns the selected targets of each.
     .DESCRIPTION
-    One batch is one CI job with one incremental cache, so a target must keep its batch from one run to the next: the
-    batch of a target depends on the catalogue alone, never on the selection. The targets are dealt from the longest to
-    the shortest by their declared Minutes, in catalogue order when equal, each into the batch with the fewest minutes so
-    far, the first one when equal. Appending a target with the shortest duration, 1 minute, therefore moves no other
-    target. Batches are named batch-01, batch-02 and so on; a batch without a selected target is left out. Errors:
-    ScriptMutationBatchTargetDuplicate for a name given twice and ScriptMutationBatchTargetUnknown for a Selected name
-    outside the catalogue.
+    One batch is one CI job, one PSMutant run with its own incremental cache, so a target must keep its batch from one
+    run to the next: the batch of a target depends on the configuration alone, never on the selection. The targets are
+    dealt from the longest to the shortest by their _minutes, in configuration order when equal, each into the batch with
+    the fewest minutes so far, the first one when equal. Appending a target with the shortest duration, 1 minute,
+    therefore moves no other target. Batches are named batch-01, batch-02 and so on; a batch without a selected target is
+    left out. Errors: ScriptMutationBatchTargetDuplicate for a name given twice and ScriptMutationBatchTargetUnknown for a
+    Selected name outside the configuration.
     .PARAMETER Catalogue
-    Every target, in catalogue order: the Name and Minutes of Read-QuietScriptMutationTargets.
+    Every target, in configuration order: the Name and Minutes of the modules of Read-QuietScriptMutationConfig.
     .PARAMETER Selected
     Target names to run.
     .PARAMETER Count
@@ -290,15 +288,15 @@ function Resolve-QuietScriptsCiSelection {
     .DESCRIPTION
     Scope full runs every campaign and accepts only 'all' selections; scope scripts runs only the selected ones. Each
     selection is 'all' or a JSON array of names. Tests stay 'all' (one qualifying run with coverage) or become the
-    validated test files; targets always become the validated target names, 'all' expanding to the whole catalogue in
-    its order. MutationBatches deals the selected targets into the CI jobs of Get-QuietScriptMutationBatches, whose
+    validated test files; targets always become the validated module names of test/scripts/psmutant.config.json, 'all'
+    expanding to every module in configuration order. MutationBatches deals the selected targets into the CI jobs of Get-QuietScriptMutationBatches, whose
     errors pass through. RequiresBuild is true when the tests include one declaring '#ScriptsImpact: RequiresBuild' on a line of
     its own (an entry point that drives the built quiet engine). TestWorkers lists the worker counts the tests run with,
     one CI run each; 0 alone, the default of the test runner, unless requested otherwise. Errors: ToolingScopeInvalid, ToolingFullScopeSelectsAll,
     ScriptsCiSelectionInvalid for a value that is neither, ScriptsCiTestUnknown and ScriptsCiTargetUnknown for a name
     outside the catalogue, ScriptsCiWorkersInvalid for anything but distinct counts from 1 to 64.
     .PARAMETER WorkspaceRoot
-    Checkout whose test/scripts/ supplies the test files and the targets file.
+    Checkout whose test/scripts/ supplies the test files and the PSMutant configuration.
     .PARAMETER Scope
     full or scripts.
     .PARAMETER Tests
@@ -331,7 +329,7 @@ function Resolve-QuietScriptsCiSelection {
     $targetNames=& $read $Targets
     $knownTests=@(Get-QuietScriptsTestFiles $testsRoot)
     foreach($name in $testNames){if($name -cnotin $knownTests){throw ('ScriptsCiTestUnknown: '+$name)}}
-    $declared=@(Read-QuietScriptMutationTargets -Path ([IO.Path]::Combine($testsRoot,'mutation.targets.psd1')) -ScriptsRoot ([IO.Path]::Combine($root,'scripts')) -TestsRoot $testsRoot)
+    $declared=@((Read-QuietScriptMutationConfig -Path ([IO.Path]::Combine($testsRoot,'psmutant.config.json')) -WorkspaceRoot $root).Modules)
     $catalogue=[string[]]@($declared.Name)
     foreach($name in $targetNames){if($name -cnotin $catalogue){throw ('ScriptsCiTargetUnknown: '+$name)}}
     $selectedTests=if($null -eq $testNames){$knownTests}else{@($knownTests|Where-Object {$_ -cin $testNames})}

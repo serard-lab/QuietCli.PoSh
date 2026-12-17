@@ -73,13 +73,13 @@ Describe 'Expandable companion task list' {
         (Read-QuietPullRequestChecklist (New-QuietPullRequestBody -Body $selected -Template $extended)).Selected|Should -BeExactly $parsed.Selected
     }
 
-    It 'migrates a legacy selection to script and Core mutation, retaining the other selected options' {
+    It 'migrates a legacy selection to script mutation alone, retaining the other selected options' {
         $catalogue=@{Companions=[ordered]@{Core=@{Name='Core';Mutation=$true}}}
         $expanded=Expand-QuietPullRequestTemplate -Template $template -Configuration $catalogue
         $legacy=$template -creplace '(?m)^- .* ci:mutation-serial -->\r?\n',''
         $legacy=$legacy.Replace('- [ ] Repository scripts <!-- ci:script-mutation -->','- [x] Legacy <!-- ci:mutation -->').Replace('- [ ] Preview','- [x] Preview')
         $body=New-QuietPullRequestBody -Body $legacy -Template $expanded
-        (Read-QuietPullRequestChecklist $body).Selected|Should -BeExactly @('script-mutation','run-profile-mutation-core','preview')
+        (Read-QuietPullRequestChecklist $body).Selected|Should -BeExactly @('script-mutation','preview') -Because 'Core declares a mutation campaign here, but the legacy option never selects it'
         {Expand-QuietPullRequestTemplate -Template $legacy -Configuration $catalogue}|Should -Throw '*PullRequestCiChecklistTemplateInvalid*'
     }
 

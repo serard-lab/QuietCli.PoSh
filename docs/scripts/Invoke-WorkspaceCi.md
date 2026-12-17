@@ -14,7 +14,7 @@ Local build/test supervisor with a background worker and visible read-only monit
 ./scripts/Invoke-WorkspaceCi.ps1 -Suite Tooling -SkipBuild -Case 'CI *'
 ```
 
-`Suite` is discovered through WorkspaceProjects; All is the default. `SkipBuild` reuses prepared binaries. Without it, Build-Workspace builds the selected dependency closure, except DotNet and RunProfilesMutation, which do not request a product build. Ordinary companion selections validate metadata/scheduling before orchestration effects.
+`Suite` is discovered through WorkspaceProjects; All is the default. `SkipBuild` reuses prepared binaries. Without it, Build-Workspace builds the selected dependency closure, except for DotNet, WorkspaceLayout and CompanionSmoke, which do not request a product build. Ordinary companion selections validate metadata/scheduling before orchestration effects.
 
 | Options | Behavior |
 | --- | --- |

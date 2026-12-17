@@ -28,16 +28,14 @@ flowchart TD
     CORE --> FAN[Bounded companion suite processes]
     S -- Ordinary suite --> OWN[Owning declared runner and case scheduler]
     S -- Tooling or Distribution --> TOOLS[Independent private catalogue]
-    S -- RunProfilesMutation --> RP[Engine-independent mutation helper]
     FAN --> FIN[Source-drift checks and saved terminal summary]
     OWN --> FIN
     TOOLS --> FIN
-    RP --> FIN
 ```
 
 ## Focused tooling and evidence
 
-Tooling and Distribution load independent catalogues outside product All. Distribution reuses the complete tooling build for its three cases. RunProfilesMutation builds/imports no product engine and skips engine cleanup as well; its concurrency is capped at two. Shard controls are forwarded as a validated index/count pair, retaining Partial on intermediate summaries. The [GitHub entry boundary](Invoke-GitHubCi.md#shard-execution-and-completion) validates each shard report and keeps it partial; the dependent aggregator alone establishes full coverage.
+Tooling and Distribution load independent catalogues outside product All. Distribution reuses the complete tooling build for its three cases. The run-profile tooling is no longer a suite of this worker: it is tested and mutated as `scripts/` modules by [Invoke-ScriptsTests.ps1](Invoke-ScriptsTests.md) and [Invoke-ScriptsMutation.ps1](Invoke-ScriptsMutation.md).
 
 DotNet delegates to its selected readiness/provisioning/layout/locks scope without a product engine. Other focused suites keep their own helper contracts. Profiler supports Core/All/Integration and runs an instrumented pass separately from ordinary timing samples.
 

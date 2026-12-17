@@ -6,11 +6,11 @@ Click a checkbox in the PR description to request or clear an effect for its nam
 
 ## Repository script mutation
 
-Run every target declared by `test/scripts/mutation.targets.psd1`. Each target changes a script temporarily and checks whether its tests detect the change.
+Run PSMutant on every module of `test/scripts/psmutant.config.json`. PSMutant changes one operator, literal or condition of a module at a time in a sandbox copy, and checks that the module's unit tests detect the change. Every module must score 100 % with no survivor.
 
 ## Refresh the script mutation cache
 
-Rerun the baselines and mutants for the selected script targets and save fresh verdicts. This applies to diff-selected targets or every target when repository script mutation is checked.
+Run every mutant of the selected modules again, without the verdicts of the previous report, and save the new report. This applies to the modules the diff selects, or to every module when repository script mutation is checked.
 
 ## Script test workers
 

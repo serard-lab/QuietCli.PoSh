@@ -50,10 +50,10 @@ per-file replacement. Import itself performs no business I/O.
   (junction or symbolic link) fails the plan instead of being followed. Recursion depth is
   bounded by the source tree depth.
 - Offline Locks fixtures cover real files/hashes and byte-digest checks with stubbed metadata,
-  deterministic XML properties, malformed inputs and assertion-killed mutants (target
-  `DotNetLocks` in `test/scripts/mutation.targets.psd1`, Break 100; the BOM flag of a
+  deterministic XML properties, malformed inputs and assertion-killed mutants (PSMutant module
+  `DotNetLocks` in `test/scripts/psmutant.config.json`, 100 %). The former engine found the BOM flag of a
   decoding-only `UTF8Encoding`, an empty reader-dispose block and the Windows-only
-  `$IsWindows`/ordinal-comparison branches are documented equivalents). Internal workspace
+  `$IsWindows`/ordinal-comparison branches equivalent. Internal workspace
   source-lock labels are not generated; SDK/runtime source declarations remain authoritative.
 
 ## Verdict

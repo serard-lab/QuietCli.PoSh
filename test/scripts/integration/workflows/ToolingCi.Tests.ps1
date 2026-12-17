@@ -1,9 +1,9 @@
 #requires -Version 7.6
-# Contracts between tooling-ci.yml and the script test platform: every script test host, every mutation target, one completion gate.
+# Contracts between tooling-ci.yml and the script test platform: every script test host, every mutation module, one completion gate.
 BeforeAll {
     Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','TestWorkspace.psm1')) -Force -DisableNameChecking -ErrorAction Stop
     Import-QuietTestLibrary -Name CiCompanions
-    Import-QuietTestLibrary -Name ScriptMutation
+    Import-QuietTestLibrary -Name ScriptMutationConfig
     Import-QuietTestLibrary -Name ScriptsImpact
     $root=Get-QuietTestWorkspaceRoot
     # Reading the catalogue loads the pinned YAML parser shipped with Core.
@@ -13,7 +13,7 @@ BeforeAll {
     $runs={param($Job)(@($Job['steps']|ForEach-Object {[string]$_['run']})) -join "`n"}
     $uses={param($Job,$Prefix)@($Job['steps']|Where-Object {([string]$_['uses']).StartsWith($Prefix,[StringComparison]::Ordinal)})}
     $indexOf={param($Job,$Step)[Array]::IndexOf(@($Job['steps']),$Step)}
-    $targets=@(Read-QuietScriptMutationTargets -Path ([IO.Path]::Combine($root,'test','scripts','mutation.targets.psd1')) -ScriptsRoot ([IO.Path]::Combine($root,'scripts')) -TestsRoot ([IO.Path]::Combine($root,'test','scripts')))
+    $targets=@((Read-QuietScriptMutationConfig -Path ([IO.Path]::Combine($root,'test','scripts','psmutant.config.json')) -WorkspaceRoot $root).Modules)
 }
 
 Describe 'tooling-ci.yml selection' {
@@ -51,8 +51,6 @@ Describe 'tooling-ci.yml selection' {
     It 'runs <Job> only for the full scope' -ForEach @(
         @{Job='core-independence';Condition='inputs.scope == ''full'''}
         @{Job='tooling';Condition='inputs.scope == ''full'''}
-        @{Job='run-profiles-mutation';Condition='inputs.scope == ''full'''}
-        @{Job='mutation-complete';Condition='${{ always() && !cancelled() && inputs.scope == ''full'' }}'}
     ) {
         [string]$jobs[$Job]['if']|Should -BeExactly $Condition
     }
@@ -144,7 +142,7 @@ Describe 'tooling-ci.yml script tests' {
 }
 
 Describe 'tooling-ci.yml script mutation' {
-    It 'runs the selected targets in batches, one job each' {
+    It 'runs the selected modules in batches, one job each' {
         @($targets).Count|Should -BeGreaterThan 0
         $job=$jobs['script-mutation']
         (@($job['strategy']['matrix'].Keys) -join ',')|Should -BeExactly 'batch'
@@ -152,7 +150,7 @@ Describe 'tooling-ci.yml script mutation' {
         [string]$job['strategy']['fail-fast']|Should -BeExactly 'false'
         [string]$job['strategy']['max-parallel']|Should -BeExactly '${{ inputs.mutation_parallel && 12 || 1 }}' -Because 'the twelve batches of -MutationBatchCount 12 then run at once'
         [string]$job['name']|Should -BeExactly 'Script mutation (${{ matrix.batch.name }})'
-        (& $runs $job)|Should -Not -Match '-NoCache' -Because 'the content-addressed cache is what makes a batch incremental'
+        (& $runs $job)|Should -Not -Match '-NoCache' -Because 'the previous report is what makes a batch incremental'
         (& $runs $job)|Should -Not -Match '\$\{\{' -Because 'the batch reaches the script through env'
     }
 
@@ -163,70 +161,70 @@ Describe 'tooling-ci.yml script mutation' {
         (& $runs $jobs['script-mutation-complete'])|Should -Match ([regex]::Escape('if($env:SHARD_RESULT -cne ''success''){throw ''ScriptMutationShardJobsRequired''}')) -Because 'batches skipped after a failed test are not a success'
     }
 
-    It 'runs one campaign per target in a fresh process, goes on after a failed target and fails once at the end' {
+    It 'runs one PSMutant campaign over the whole batch in a fresh process' {
+        $initialize=@($jobs['script-mutation']['steps']|Where-Object {([string]$_['run']).Contains('./scripts/Initialize-TestTools.ps1')})[0]
+        [string]$initialize['run']|Should -BeExactly './scripts/Initialize-TestTools.ps1 -Tool pester,psmutant -Confirm:$false' -Because 'the campaign runs -Offline'
         $campaign=@($jobs['script-mutation']['steps']|Where-Object {$_['id'] -ceq 'script_mutation'})[0]
         [string]$campaign['env']['MUTATION_TARGETS']|Should -BeExactly '${{ toJson(matrix.batch.targets) }}'
-        [string]$campaign['env']['MUTATION_WORKERS']|Should -BeExactly '${{ inputs.mutation_parallel && 4 || 1 }}'
+        [string]$campaign['env']['MUTATION_WORKERS']|Should -BeExactly '${{ inputs.mutation_parallel && 0 || 1 }}' -Because '0 lets the driver take the processors less one, at most four'
         $lines=@(([string]$campaign['run']).Split("`n",[StringSplitOptions]::RemoveEmptyEntries)|ForEach-Object {$_.Trim()})
         $lines|Should -Be @(
-            '$failed=[Collections.Generic.List[string]]::new()'
             '$targets=[string[]](ConvertFrom-Json $env:MUTATION_TARGETS)'
-            'foreach($target in $targets){'
-            '$options=@(''-Headless'',''-Offline'',''-PruneCache'',''-Target'',$target,''-ThrottleLimit'',$env:MUTATION_WORKERS,''-TimeoutSeconds'',''8400'',''-RunDirectory'',"./artifacts/script-mutation/$target",''-CacheDirectory'',"./.cache/script-mutation/$target")'
-            'if($env:SCRIPT_MUTATION_NO_INPUT_CACHE -ceq ''true''){$options+=''-NoInputCache''}'
+            '$options=@(''-Headless'',''-Offline'',''-Target'',($targets -join '',''),''-Workers'',$env:MUTATION_WORKERS,''-TimeoutSeconds'',''8400'',''-RunDirectory'',"./artifacts/script-mutation/$env:BATCH_NAME",''-CacheDirectory'',''./.cache/script-mutation'')'
+            'if($env:SCRIPT_MUTATION_NO_INPUT_CACHE -ceq ''true''){$options+=''-RefreshCache''}'
             'pwsh -NoProfile -File ./scripts/Invoke-ScriptsMutation.ps1 @options'
-            '$outcome=if($LASTEXITCODE -eq 0){''success''}else{''failure''}'
-            'if($outcome -cne ''success''){$failed.Add($target)}'
-            '# The outcome of each finished target is a step output named after it, written even when the step fails.'
-            '[IO.File]::AppendAllText($env:GITHUB_OUTPUT,$target+''=''+$outcome+"`n",[Text.UTF8Encoding]::new($false))'
-            '}'
-            '# The log above ends with the summary of the last target alone: these lines give the result of the whole batch.'
-            'foreach($target in $targets){Write-Host (''Batch {0}: {1} {2}'' -f $env:BATCH_NAME,$target,$(if($failed.Contains($target)){''FAILED''}else{''passed''}))}'
-            'Write-Host (''Summary: ''+([ordered]@{Task="Mutation scripts ($env:BATCH_NAME)";State=$(if($failed.Count){''Failed''}else{''Success''});PassedTargets=$targets.Count-$failed.Count;FailedTargets=$failed.ToArray()}|ConvertTo-Json -Compress))'
-            'if($failed.Count){throw (''ScriptMutationTargetsFailed: ''+($failed -join '', ''))}'
-        ) -Because 'a target prunes only its own cache directory, and its report directory is the one Assert-ScriptMutationShards reads'
+            'if($LASTEXITCODE -ne 0){throw "ScriptMutationBatchFailed: $env:BATCH_NAME"}'
+        ) -Because 'the run directory of the batch is the one Assert-ScriptMutationShards reads'
+        [int]$jobs['script-mutation']['timeout-minutes']*60|Should -BeGreaterThan 8400 -Because 'PSMutant writes its partial report before the runner kills the job'
     }
 
-    It 'ends the log of a batch with the result of each target, then of the whole batch, when <Case>' -ForEach @(
-        @{Case='a target fails before the last one';Fails=@('B');Marks=@('A passed','B FAILED','C passed');Summary='{"Task":"Mutation scripts (batch-05)","State":"Failed","PassedTargets":2,"FailedTargets":["B"]}';Throws='ScriptMutationTargetsFailed: B'}
-        @{Case='every target passes';Fails=@();Marks=@('A passed','B passed','C passed');Summary='{"Task":"Mutation scripts (batch-05)","State":"Success","PassedTargets":3,"FailedTargets":[]}';Throws=$null}
+    It 'runs the batch with -Workers <Workers> when no_input_cache is <NoCache>, and exits with the campaign''s code <Code>' -ForEach @(
+        @{Workers='0';NoCache='false';Code=0;Tail=''}
+        @{Workers='1';NoCache='true';Code=0;Tail=' -RefreshCache'}
+        @{Workers='0';NoCache='false';Code=1;Tail=''}
     ) {
         $campaign=@($jobs['script-mutation']['steps']|Where-Object {$_['id'] -ceq 'script_mutation'})[0]
         [string]$campaign['env']['BATCH_NAME']|Should -BeExactly '${{ matrix.batch.name }}'
-        # The step runs in a child process whose pwsh command is a double: it prints as a campaign does and fails for B.
-        $output=[IO.Path]::Combine($TestDrive,[guid]::NewGuid().ToString('N'))
+        # The step runs in a child process whose pwsh command is a double that prints its arguments.
         $script=[IO.Path]::Combine($TestDrive,[guid]::NewGuid().ToString('N')+'.ps1')
-        $double='function pwsh { $target=$args[[Array]::IndexOf($args,"-Target")+1]; Write-Host "Summary: $target alone"; $global:LASTEXITCODE=[int]($target -cin $env:FAILS.Split(",")) }'
+        $double='function pwsh { Write-Host ("Arguments: "+($args -join " ")); $global:LASTEXITCODE=[int]$env:CODE }'
         [IO.File]::WriteAllText($script,$double+"`n"+[string]$campaign['run'],[Text.UTF8Encoding]::new($false))
-        $saved=@{};$values=@{BATCH_NAME='batch-05';MUTATION_TARGETS='["A","B","C"]';MUTATION_WORKERS='4';SCRIPT_MUTATION_NO_INPUT_CACHE='false';GITHUB_OUTPUT=$output;FAILS=($Fails -join ',');NO_COLOR='1'}
+        $saved=@{};$values=@{BATCH_NAME='batch-05';MUTATION_TARGETS='["A","B","C"]';MUTATION_WORKERS=$Workers;SCRIPT_MUTATION_NO_INPUT_CACHE=$NoCache;CODE=[string]$Code;NO_COLOR='1'}
         try{
             foreach($name in $values.Keys){$saved[$name]=[Environment]::GetEnvironmentVariable($name);[Environment]::SetEnvironmentVariable($name,$values[$name])}
-            $lines=@(& ([Environment]::ProcessPath) -NoProfile -File $script 2>&1|ForEach-Object {[string]$_});$code=$LASTEXITCODE
+            $lines=@(& ([Environment]::ProcessPath) -NoProfile -File $script 2>&1|ForEach-Object {[string]$_});$exit=$LASTEXITCODE
         }finally{foreach($name in $saved.Keys){[Environment]::SetEnvironmentVariable($name,$saved[$name])}}
-        $last=[Array]::IndexOf([string[]]$lines,'Summary: C alone')
-        $last|Should -BeGreaterOrEqual 0
-        $lines[($last+1)..($last+4)]|Should -BeExactly (@($Marks|ForEach-Object {"Batch batch-05: $_"})+@("Summary: $Summary"))
-        $code|Should -Be ([int][bool]$Throws)
-        if($Throws){($lines -join "`n")|Should -Match ([regex]::Escape($Throws))}
+        $lines[0]|Should -BeExactly ("Arguments: -NoProfile -File ./scripts/Invoke-ScriptsMutation.ps1 -Headless -Offline -Target A,B,C -Workers $Workers -TimeoutSeconds 8400 -RunDirectory ./artifacts/script-mutation/batch-05 -CacheDirectory ./.cache/script-mutation"+$Tail)
+        $exit|Should -Be $Code
+        if($Code){($lines -join "`n")|Should -Match 'ScriptMutationBatchFailed: batch-05'}
     }
 
-    It 'renders each target of the batch with its own outcome, or the outcome of the step when it was interrupted' {
+    It 'renders the batch with the outcome of its campaign step' {
         $render=@($jobs['script-mutation']['steps']|Where-Object {([string]$_['run']).Contains('./scripts/Export-CampaignReport.ps1')})
         $render.Count|Should -Be 1
-        [string]$render[0]['env']['MUTATION_TARGETS']|Should -BeExactly '${{ toJson(matrix.batch.targets) }}'
-        [string]$render[0]['env']['TARGET_OUTCOMES']|Should -BeExactly '${{ toJson(steps.script_mutation.outputs) }}'
+        [string]$render[0]['env']['BATCH_NAME']|Should -BeExactly '${{ matrix.batch.name }}'
         $lines=@(([string]$render[0]['run']).Split("`n",[StringSplitOptions]::RemoveEmptyEntries)|ForEach-Object {$_.Trim()}|Where-Object {!$_.StartsWith('#')})
         $lines|Should -Be @(
-            '$outcomes=ConvertFrom-Json $env:TARGET_OUTCOMES -AsHashtable'
-            'foreach($target in [string[]](ConvertFrom-Json $env:MUTATION_TARGETS)){'
-            'if(![IO.Directory]::Exists([IO.Path]::Combine($PWD.Path,''artifacts'',''script-mutation'',$target))){continue}'
-            '$outcome=if($outcomes.ContainsKey($target)){[string]$outcomes[$target]}else{$env:CAMPAIGN_OUTCOME}'
-            './scripts/Export-CampaignReport.ps1 -Kind ScriptMutation -Title "Script mutation $target" -Outcome $outcome -Directory ./artifacts/script-mutation/$target -SummaryPath $env:GITHUB_STEP_SUMMARY'
-            '}'
+            'if(![IO.Directory]::Exists([IO.Path]::Combine($PWD.Path,''artifacts'',''script-mutation'',$env:BATCH_NAME))){return}'
+            './scripts/Export-CampaignReport.ps1 -Kind ScriptMutation -Title "Script mutation $env:BATCH_NAME" -Outcome $env:CAMPAIGN_OUTCOME -Directory ./artifacts/script-mutation/$env:BATCH_NAME -SummaryPath $env:GITHUB_STEP_SUMMARY'
         )
     }
 
-    It 'deals the real catalogue into twelve batches of balanced duration, every target in exactly one' {
+    It 'uploads the judged result, PSMutant''s report, the rendered report, the configuration and the worker logs of the batch' {
+        $upload=@(& $uses $jobs['script-mutation'] 'actions/upload-artifact@')[0]
+        @(([string]$upload['with']['path']).Split("`n",[StringSplitOptions]::RemoveEmptyEntries)|ForEach-Object {$_.Trim()})|Should -Be @(
+            'artifacts/script-mutation/*/result.json'
+            'artifacts/script-mutation/*/report.json'
+            'artifacts/script-mutation/*/report.md'
+            'artifacts/script-mutation/*/report.html'
+            'artifacts/script-mutation/*/psmutant.config.json'
+            'artifacts/script-mutation/*/worker.stdout.log'
+            'artifacts/script-mutation/*/worker.stderr.log'
+        )
+        [string]$upload['with']['if-no-files-found']|Should -BeExactly 'error'
+    }
+
+    It 'deals the real configuration into twelve batches of balanced duration, every module in exactly one' {
         $batches=@(Get-QuietScriptMutationBatches -Catalogue $targets -Selected $targets.Name -Count 12)
         ($batches.Name -join ',')|Should -BeExactly (@(1..12|ForEach-Object {'batch-{0:00}' -f $_}) -join ',')
         (@($batches|ForEach-Object {$_.Targets}|Sort-Object -CaseSensitive) -join ',')|Should -BeExactly (@($targets.Name|Sort-Object -CaseSensitive) -join ',')
@@ -249,16 +247,16 @@ Describe 'tooling-ci.yml script mutation' {
         @(& $uses $job 'actions/cache@').Count|Should -Be 0 -Because 'the implicit post-job save of actions/cache skips failed jobs'
         $key='serard-lab-quietcli-script-mutation-${{ runner.os }}-${{ matrix.batch.name }}-${{ github.run_id }}-${{ github.run_attempt }}'
         foreach($step in $restore[0],$save[0]){
-            [string]$step['with']['path']|Should -BeExactly '.cache/script-mutation' -Because 'it holds one cache directory per target of the batch'
+            [string]$step['with']['path']|Should -BeExactly '.cache/script-mutation' -Because 'it holds the slot of the batch'
             [string]$step['with']['key']|Should -BeExactly $key
         }
-        ([string]$restore[0]['with']['restore-keys']).Trim()|Should -BeExactly 'serard-lab-quietcli-script-mutation-${{ runner.os }}-${{ matrix.batch.name }}-' -Because 'a batch never reads the outcomes of another batch'
+        ([string]$restore[0]['with']['restore-keys']).Trim()|Should -BeExactly 'serard-lab-quietcli-script-mutation-${{ runner.os }}-${{ matrix.batch.name }}-' -Because 'a batch never reads the report of another batch'
         [string]$save[0]['if']|Should -Match '^always\(\)'
         (& $indexOf $job $restore[0])|Should -BeLessThan (& $indexOf $job $campaign)
         (& $indexOf $job $save[0])|Should -BeGreaterThan (& $indexOf $job $campaign)
         [string]$restore[0]['uses']|Should -BeExactly ([string]$save[0]['uses']).Replace('/save@','/restore@') -Because 'both halves pin the same release'
     }
-    It 'requires every target of this revision and attempt before accepting the campaign' {
+    It 'requires every module of this revision and attempt before accepting the campaign' {
         $complete=$jobs['script-mutation-complete']
         @($complete['needs'])|Should -Be @('script-selection','script-mutation')
         [string]$complete['if']|Should -BeExactly '${{ always() && !cancelled() && needs.script-selection.outputs.run_mutation != ''false'' }}' -Because 'a failed selection must still fail here'
@@ -277,6 +275,7 @@ Describe 'tooling-ci.yml results' {
     It 'reports the script jobs through the existing functional, mutation and completion results' {
         $needs=@($jobs['results']['needs'])
         foreach($name in 'script-tests','script-tests-alpine','script-mutation','script-mutation-complete'){$needs|Should -Contain $name}
+        foreach($name in 'run-profiles-mutation','mutation-complete'){$jobs.ContainsKey($name)|Should -BeFalse -Because 'PSMutant mutates the run-profile libraries with the other scripts'}
         [string]$jobs['results']['if']|Should -BeExactly '${{ always() }}'
         (& $runs $jobs['results'])|Should -Match ([regex]::Escape('./scripts/Write-ToolingResults.ps1 -NeedsJson $env:TOOLING_NEEDS'))
     }
@@ -285,7 +284,6 @@ Describe 'tooling-ci.yml results' {
 Describe 'Campaign report artifacts' {
     It 'renders the <Kind> report after the campaign and before upload, even on failure' -ForEach @(
         @{JobName='script-mutation'; StepId='script_mutation'; Kind='ScriptMutation'; ArtifactPath='artifacts/script-mutation/*/report.html'}
-        @{JobName='run-profiles-mutation'; StepId='run_profiles_mutation'; Kind='RunProfilesMutation'; ArtifactPath='artifacts/run-profiles'}
         @{JobName='component'; StepId='campaign'; Kind='Component'; ArtifactPath='artifacts/component'}
     ) {
         $job=if($Kind -ceq 'Component'){
@@ -308,12 +306,11 @@ Describe 'Campaign report artifacts' {
 }
 
 Describe 'tooling-ci.yml worker budget' {
-    It 'gives the Tooling suite one worker per core of its runner, and leaves run profiles at their own limit' {
+    It 'gives the Tooling suite one worker per core of its runner' {
         $job=$jobs['tooling']
         # A standard Windows runner of a public repository has four cores; the commit workspace case spends them on its mutant workers.
         [string]$job['runs-on']|Should -BeExactly 'windows-2025'
         $run={param($Id)[string]@($job['steps']|Where-Object {[string]$_['id'] -ceq $Id})[0]['run']}
         (& $run 'tooling_tests')|Should -BeExactly './scripts/Invoke-GitHubCi.ps1 -Suite Tooling -SkipBuild -SkipTty -MaxConcurrency 4 -RunDirectory ./artifacts/tooling/tests'
-        (& $run 'run_profiles')|Should -BeExactly './scripts/Invoke-GitHubCi.ps1 -Suite RunProfiles -SkipBuild -MaxConcurrency 2 -RunDirectory ./artifacts/run-profiles/tests'
     }
 }

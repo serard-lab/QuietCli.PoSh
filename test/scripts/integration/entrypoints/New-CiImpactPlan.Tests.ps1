@@ -432,17 +432,15 @@ ConvertTo-Json -InputObject $plan -Depth 10 -Compress
         (@($selectedTargets) -join ',')|Should -BeExactly ([string]$Targets)
     }
 
-    It 'plans the edited mutation shard and its tests without a product or layout run' {
-        $path='test/scripts/mutation.targets.psd1'
+    It 'plans the edited mutation module and its tests without a product or layout run' {
+        $path='test/scripts/psmutant.config.json'
         $null=& $git @('checkout','-q','--detach',$baseRevision)
         $absolute=[IO.Path]::Combine($workspace,$path)
-        $catalogueText=[IO.File]::ReadAllText($absolute,[Text.Encoding]::UTF8)
-        $pattern=[regex]::new("(?s)(Name = 'SqliteDocumentation'.*?Break = )100")
-        $edited=$pattern.Replace($catalogueText,'${1}99',1)
-        $edited | Should -Not -BeExactly $catalogueText
-        [IO.File]::WriteAllText($absolute,$edited,[Text.UTF8Encoding]::new($false))
+        $document=[IO.File]::ReadAllText($absolute,[Text.Encoding]::UTF8)|ConvertFrom-Json -AsHashtable
+        $document['_minutes']['scripts/lib/SqliteDocumentation.psm1']=[int]$document['_minutes']['scripts/lib/SqliteDocumentation.psm1']+7
+        [IO.File]::WriteAllText($absolute,(ConvertTo-Json -InputObject $document -Depth 10),[Text.UTF8Encoding]::new($false))
         $null=& $git @('add','--',$path)
-        $null=& $git @('commit','-q','-m','change one mutation target')
+        $null=& $git @('commit','-q','-m','change one mutation module')
         $observed=& $plan (& $git @('rev-parse','HEAD'))
         $observed.Run.ExitCode | Should -Be 0 -Because ($observed.Run.Output+$observed.Run.Error)
         $observed.Values['run_products'] | Should -BeExactly 'false'

@@ -4,8 +4,8 @@ Performance aggregation scope is checked as a restricted boolean condition over 
 
 This private test companion owns repository automation qualification, independently of the Core product matrix.
 
-The existing release-gate case verifies separate functional, mutation-shard,
-catalogue-completeness and overall-workflow results: 625 status combinations,
+The existing release-gate case verifies separate functional, script-mutation,
+mutation-completeness and overall-workflow results: 250 status combinations,
 malformed needs objects, no-write preview, 24 gate cases and three targeted mutants.
 The existing PowerShell help/syntax case shares its inert source assertion with
 the local registry and early required CI job. It also checks generated Unicode
@@ -27,7 +27,7 @@ The same case exercises registry HTTP processing for single-image manifests, OCI
 Product `All` discovers Core, Git and Vagrant; the CI gate separately requires the tooling workflow when shared sources change.
 Private assertion helpers remain in Core.Tests and are invoked in that module's scope; ownership of the literal catalogue belongs here.
 
-The `GitHub CI excludes native TTY campaigns and has no dangling job dependencies` case checks profiler prerequisites separately for the two workflows: product preparation requires Core and explicit profiling; Tooling always prepares both pinned tools before its functional RunProfiles step. Equivalent boolean expressions and reordered literal tool lists are accepted. The `CI failure regressions reject empty Docker parents and skipped profiling uploads` case retains seed 20261112, generated scope properties, malformed-condition rejection and damaged-workflow mutations for this contract. Select these exact case names for a focused local regression; `CI *` does not include the first name.
+The `GitHub CI excludes native TTY campaigns and has no dangling job dependencies` case checks profiler prerequisites separately for the two workflows: product preparation requires Core and explicit profiling; the Tooling job prepares no profiler, since it runs no profiled suite. Equivalent boolean expressions and reordered literal tool lists are accepted. The `CI failure regressions reject empty Docker parents and skipped profiling uploads` case retains seed 20261112, generated scope properties, malformed-condition rejection and damaged-workflow mutations for this contract. Select these exact case names for a focused local regression; `CI *` does not include the first name.
 
 Each existing FrenchExDev PowerShell module is an application consumer. It can use Core and the separately generated companion for its executable.
 An application module does not become a QuietCli companion merely because it uses QuietCli.

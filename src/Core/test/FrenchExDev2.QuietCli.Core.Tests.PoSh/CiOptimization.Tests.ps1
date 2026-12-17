@@ -25,13 +25,11 @@ function Get-QuietCiProfilerModules {
 function Assert-QuietCiProfilerPreparation {
     <#
     .SYNOPSIS
-    Separates optional product profiling from mandatory functional-tooling prerequisites.
+    Keeps product profiling optional: the pinned profilers are prepared only for a Core run that collects performance.
     .PARAMETER ProductWorkflow
     Parsed reusable product workflow; only a restricted boolean condition is evaluated.
-    .PARAMETER ToolingWorkflow
-    Parsed tooling workflow whose preparation must precede its functional run.
     #>
-    param($ProductWorkflow,$ToolingWorkflow)
+    param($ProductWorkflow)
     $prepare=@($ProductWorkflow['jobs']['windows']['steps']|Where-Object {[string]$_['run'] -match 'Initialize-Profilers\.ps1'})
     if($prepare.Count -ne 1){throw 'CiProductProfilerPreparationRequired'}
     $null=Get-QuietCiProfilerModules ([string]$prepare[0]['run'])
@@ -47,22 +45,7 @@ function Assert-QuietCiProfilerPreparation {
         if([bool](& $evaluate) -ne $expected){throw 'CiProductProfilerScopeChanged'}
         $properties++
     }}
-    $steps=@($ToolingWorkflow['jobs']['tooling']['steps'])
-    $prepareIndices=@(0..($steps.Count-1)|Where-Object {[string]$steps[$_]['run'] -match 'Initialize-Profilers\.ps1'})
-    $runIndices=@(0..($steps.Count-1)|Where-Object {$steps[$_]['id'] -ceq 'run_profiles'})
-    if($prepareIndices.Count -ne 1 -or $runIndices.Count -ne 1){throw 'CiToolingProfilerPreparationRequired'}
-    $prepareIndex=$prepareIndices[0];$runIndex=$runIndices[0]
-    if($prepareIndex -ge $runIndex){throw 'CiToolingProfilerPreparationTooLate'}
-    $null=Get-QuietCiProfilerModules ([string]$steps[$prepareIndex]['run'])
-    foreach($index in @($prepareIndex,$runIndex)){
-        $condition=([string]$steps[$index]['if']).Trim()
-        if($condition.StartsWith('${{') -and $condition.EndsWith('}}')){$condition=$condition.Substring(3,$condition.Length-5).Trim()}
-        if($condition -and $condition -cne 'success()'){throw 'CiToolingProfilerMustRemainRequired'}
-    }
-    $preparation=[string]$steps[$prepareIndex]['run']
-    foreach($name in @('GITHUB_ENV','QUIETCLI_PROFILER_MODULE','QUIETCLI_CLR_PROFILER')){if(!$preparation.Contains($name)){throw 'CiToolingProfilerPathsNotForwarded'}}
-    if([string]$steps[$runIndex]['run'] -notmatch 'Invoke-GitHubCi\.ps1\s+-Suite\s+RunProfiles(?:\s|$)'){throw 'CiToolingProfilerFunctionalRunRequired'}
-    [pscustomobject]@{ProductScopeProperties=$properties;ToolingPreparationPrecedesRun=$true}
+    [pscustomobject]@{ProductScopeProperties=$properties}
 }
 
 function Test-QuietCiFailureRegression {
@@ -115,21 +98,18 @@ function Test-QuietCiFailureRegression {
     $functional=@($workflow['jobs']['tooling']['steps'])
     $toolingUpload=@($functional|Where-Object {$_['with'] -and $_['with']['name'] -clike 'serard-lab-quietcli-tooling-*'})[0]
     $reportPaths=@(([string]$toolingUpload['with']['path']).Trim().Split("`n")|ForEach-Object {$_.Trim()})
-    foreach($required in @('artifacts/tooling/tests/*.json','artifacts/tooling/tests/*.log','artifacts/run-profiles/tests/*.json','artifacts/core-independence/*/independence.json')){
+    foreach($required in @('artifacts/tooling/tests/*.json','artifacts/tooling/tests/*.log','artifacts/core-independence/*/independence.json')){
         if($required -cnotin $reportPaths){throw 'ToolingReportEvidenceMissing'}
     }
     foreach($path in $reportPaths){if($path -cnotmatch '\.(json|log)\z'){throw 'ToolingFixtureTreeUploadedOnSuccess'}}
     $failureUpload=@($functional|Where-Object {$_['with'] -and $_['with']['name'] -clike 'serard-lab-quietcli-failed-tooling-fixtures-*'})
     if($failureUpload.Count -ne 1 -or [string]$failureUpload[0]['if'] -cnotmatch '^failure\(\) && ' -or $failureUpload[0]['with']['retention-days'] -ne 7){throw 'ToolingFailureFixturesNotBounded'}
-    $mutation=@($workflow['jobs']['run-profiles-mutation']['steps'])
     $product=$yaml.Deserialize([IO.File]::ReadAllText([IO.Path]::Combine($WorkspaceRoot,'.github/workflows/ci.yml'),[Text.Encoding]::UTF8))
-    $profilerContract=Assert-QuietCiProfilerPreparation $product $workflow
+    $profilerContract=Assert-QuietCiProfilerPreparation $product
     $productText=$product|ConvertTo-Json -Depth 60 -Compress
-    $toolingText=$workflow|ConvertTo-Json -Depth 60 -Compress
     $productSteps=@($product['jobs']['windows']['steps'])
     $productIndex=@(0..($productSteps.Count-1)|Where-Object {[string]$productSteps[$_]['run'] -match 'Initialize-Profilers\.ps1'})[0]
-    $prepareIndex=@(0..($functional.Count-1)|Where-Object {[string]$functional[$_]['run'] -match 'Initialize-Profilers\.ps1'})[0]
-    $runIndex=@(0..($functional.Count-1)|Where-Object {$functional[$_]['id'] -ceq 'run_profiles'})[0]
+    if(@($functional|Where-Object {[string]$_['run'] -match 'Initialize-Profilers\.ps1'}).Count){throw 'ToolingProfilerPreparationWithoutUser'}
     $profilerProperties=0;$seed=20261112;$random=[Random]::new($seed)
     $conditions=@(
         "needs.linux-matrix.outputs.has_core == 'true' && inputs.collect_performance",
@@ -138,59 +118,43 @@ function Test-QuietCiFailureRegression {
     )
     foreach($iteration in 1..24){
         $candidateProduct=$productText|ConvertFrom-Json -AsHashtable
-        $candidateTooling=$toolingText|ConvertFrom-Json -AsHashtable
         $condition=$conditions[$random.Next($conditions.Count)]
         $condition=(' '*$random.Next(1,4))+'('+$condition+')'+(' '*$random.Next(1,4))
         if($iteration%2){$condition='${{ '+$condition+' }}'}
         $candidateProduct['jobs']['windows']['steps'][$productIndex]['if']=$condition
-        if($iteration%3){$candidateTooling['jobs']['tooling']['steps'][$prepareIndex]['run']=$candidateTooling['jobs']['tooling']['steps'][$prepareIndex]['run'].Replace('-Module profiler,dottrace','-Module dottrace,profiler')}
-        $profilerProperties+=(Assert-QuietCiProfilerPreparation $candidateProduct $candidateTooling).ProductScopeProperties
+        if($iteration%3){$candidateProduct['jobs']['windows']['steps'][$productIndex]['run']=$candidateProduct['jobs']['windows']['steps'][$productIndex]['run'].Replace('-Module profiler,dottrace','-Module dottrace,profiler')}
+        $profilerProperties+=(Assert-QuietCiProfilerPreparation $candidateProduct).ProductScopeProperties
     }
     $damages=@(
-        @{Id='legacy-stable-row-condition';Change={param($p,$t)$p['jobs']['windows']['steps'][$productIndex]['if']="needs.linux-matrix.outputs.has_core == 'true' && (inputs.collect_performance || (matrix.rid == 'win-x64' && matrix.channel == 'stable' && matrix.mode == 'InProcess'))"}},
-        @{Id='product-core-condition-only';Change={param($p,$t)$p['jobs']['windows']['steps'][$productIndex]['if']="needs.linux-matrix.outputs.has_core == 'true'"}},
-        @{Id='product-performance-condition-only';Change={param($p,$t)$p['jobs']['windows']['steps'][$productIndex]['if']='inputs.collect_performance'}},
-        @{Id='missing-product-preparation';Change={param($p,$t)$p['jobs']['windows']['steps'][$productIndex]['run']='Write-Host fixture'}},
-        @{Id='missing-product-clr-tool';Change={param($p,$t)$p['jobs']['windows']['steps'][$productIndex]['run']=$p['jobs']['windows']['steps'][$productIndex]['run'].Replace('-Module profiler,dottrace','-Module profiler')}},
-        @{Id='missing-tooling-ps-tool';Change={param($p,$t)$t['jobs']['tooling']['steps'][$prepareIndex]['run']=$t['jobs']['tooling']['steps'][$prepareIndex]['run'].Replace('-Module profiler,dottrace','-Module dottrace')}},
-        @{Id='missing-tooling-preparation';Change={param($p,$t)$t['jobs']['tooling']['steps'][$prepareIndex]['run']='Write-Host fixture'}},
-        @{Id='late-tooling-preparation';Change={param($p,$t)$steps=$t['jobs']['tooling']['steps'];$saved=$steps[$prepareIndex];$steps[$prepareIndex]=$steps[$runIndex];$steps[$runIndex]=$saved}},
-        @{Id='optional-tooling-preparation';Change={param($p,$t)$t['jobs']['tooling']['steps'][$prepareIndex]['if']='inputs.collect_performance'}},
-        @{Id='skipped-functional-run';Change={param($p,$t)$t['jobs']['tooling']['steps'][$runIndex]['if']='false'}},
-        @{Id='missing-tool-path-forwarding';Change={param($p,$t)$t['jobs']['tooling']['steps'][$prepareIndex]['run']=$t['jobs']['tooling']['steps'][$prepareIndex]['run'].Replace('QUIETCLI_CLR_PROFILER','UNRELATED_VARIABLE')}},
-        @{Id='dynamic-tool-selection';Change={param($p,$t)$t['jobs']['tooling']['steps'][$prepareIndex]['run']=$t['jobs']['tooling']['steps'][$prepareIndex]['run'].Replace('-Module profiler,dottrace','-Module $env:TOOLS')}}
+        @{Id='legacy-stable-row-condition';Change={param($p)$p['jobs']['windows']['steps'][$productIndex]['if']="needs.linux-matrix.outputs.has_core == 'true' && (inputs.collect_performance || (matrix.rid == 'win-x64' && matrix.channel == 'stable' && matrix.mode == 'InProcess'))"}},
+        @{Id='product-core-condition-only';Change={param($p)$p['jobs']['windows']['steps'][$productIndex]['if']="needs.linux-matrix.outputs.has_core == 'true'"}},
+        @{Id='product-performance-condition-only';Change={param($p)$p['jobs']['windows']['steps'][$productIndex]['if']='inputs.collect_performance'}},
+        @{Id='missing-product-preparation';Change={param($p)$p['jobs']['windows']['steps'][$productIndex]['run']='Write-Host fixture'}},
+        @{Id='missing-product-clr-tool';Change={param($p)$p['jobs']['windows']['steps'][$productIndex]['run']=$p['jobs']['windows']['steps'][$productIndex]['run'].Replace('-Module profiler,dottrace','-Module profiler')}},
+        @{Id='dynamic-tool-selection';Change={param($p)$p['jobs']['windows']['steps'][$productIndex]['run']=$p['jobs']['windows']['steps'][$productIndex]['run'].Replace('-Module profiler,dottrace','-Module $env:TOOLS')}}
     )
     foreach($damage in $damages){
-        $candidateProduct=$productText|ConvertFrom-Json -AsHashtable;$candidateTooling=$toolingText|ConvertFrom-Json -AsHashtable
-        & $damage.Change $candidateProduct $candidateTooling
-        $rejected=$false;try{$null=Assert-QuietCiProfilerPreparation $candidateProduct $candidateTooling}catch{$rejected=$_.Exception.Message -match '^Ci(?:ProductProfiler|ToolingProfiler|Profiler)'}
+        $candidateProduct=$productText|ConvertFrom-Json -AsHashtable
+        & $damage.Change $candidateProduct
+        $rejected=$false;try{$null=Assert-QuietCiProfilerPreparation $candidateProduct}catch{$rejected=$_.Exception.Message -match '^Ci(?:ProductProfiler|Profiler)'}
         if(!$rejected){throw ('CiProfilerWorkflowMutationAccepted: '+$damage.Id)}
     }
     $conditionDamages=@('inputs.collect_performance; throw "must never execute"','$(throw "must never execute")',"needs.linux-matrix.outputs.has_core == 'true' && inputs.collect_performance`0")
     foreach($condition in $conditionDamages){
         $candidateProduct=$productText|ConvertFrom-Json -AsHashtable
         $candidateProduct['jobs']['windows']['steps'][$productIndex]['if']=$condition
-        $rejected=$false;try{$null=Assert-QuietCiProfilerPreparation $candidateProduct $workflow}catch{$rejected=$_.Exception.Message -ceq 'CiProductProfilerConditionInvalid'}
+        $rejected=$false;try{$null=Assert-QuietCiProfilerPreparation $candidateProduct}catch{$rejected=$_.Exception.Message -ceq 'CiProductProfilerConditionInvalid'}
         if(!$rejected){throw 'CiProfilerUnsafeConditionAccepted'}
     }
-    if(@($functional|Where-Object {$_['id'] -ceq 'run_profiles'}).Count -ne 1 -or @($mutation|Where-Object {$_['id'] -ceq 'run_profiles_mutation'}).Count -ne 1){throw 'RunProfileEvidenceContractChanged'}
+    if(@($functional|Where-Object {$_['id'] -ceq 'tooling_tests'}).Count -ne 1){throw 'ToolingEvidenceContractChanged'}
     $properties=0
-    foreach($spec in @(@{Steps=$functional;Name='serard-lab-quietcli-tooling-*';Dual=$true},@{Steps=$mutation;Name='serard-lab-quietcli-run-profiles-mutation-*';Dual=$false})){
-        $upload=@($spec.Steps|Where-Object {$_['with'] -and $_['with']['name'] -like $spec.Name})
-        if($upload.Count -ne 1 -or $upload[0]['with']['if-no-files-found'] -cne 'error'){throw 'RunProfileEvidenceContractChanged'}
-        $expression=([string]$upload[0]['if']).Replace('always()','$true').Replace('steps.tooling_tests.outcome','$toolingOutcome').Replace('steps.run_profiles_mutation.outcome','$mutationOutcome').Replace('steps.run_profiles.outcome','$functionalOutcome').Replace('&&','-and').Replace('||','-or').Replace('!=','-cne')
-        $evaluate=[scriptblock]::Create($expression)
-        foreach($toolingOutcome in @('','skipped','success','failure','cancelled')){
-            foreach($functionalOutcome in @('','skipped','success','failure','cancelled')){
-                foreach($mutationOutcome in @('','skipped','success','failure','cancelled')){
-                    $expected=if($spec.Dual){@('success','failure','cancelled') -ccontains $toolingOutcome -or @('success','failure','cancelled') -ccontains $functionalOutcome}else{@('success','failure','cancelled') -ccontains $mutationOutcome}
-                    if([bool](& $evaluate) -ne $expected){throw 'RunProfileUploadConditionChanged'}
-                    $properties++
-                }
-            }
-        }
-        $toolingOutcome='skipped';$functionalOutcome='skipped';$mutationOutcome='skipped'
-        if([bool](& $evaluate)){throw 'RunProfileSkippedUploadMutantNotDetected'}
+    $upload=@($functional|Where-Object {$_['with'] -and $_['with']['name'] -like 'serard-lab-quietcli-tooling-*'})
+    if($upload.Count -ne 1 -or $upload[0]['with']['if-no-files-found'] -cne 'error'){throw 'ToolingEvidenceContractChanged'}
+    $expression=([string]$upload[0]['if']).Replace('always()','$true').Replace('steps.tooling_tests.outcome','$toolingOutcome').Replace('&&','-and').Replace('||','-or').Replace('!=','-cne')
+    $evaluate=[scriptblock]::Create($expression)
+    foreach($toolingOutcome in @('','skipped','success','failure','cancelled')){
+        if([bool](& $evaluate) -ne (@('success','failure','cancelled') -ccontains $toolingOutcome)){throw 'ToolingUploadConditionChanged'}
+        $properties++
     }
     Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'ci-failure-regression.json')) @{ImagePlans=$plans;InvalidParentDefaults=5;UploadDecisionProperties=$properties;MutantsKilled=2;ProfilerScopeProperties=($profilerProperties+$profilerContract.ProductScopeProperties);ProfilerWorkflowMutationsRejected=$damages.Count;MalformedProfilerConditionsRejected=$conditionDamages.Count;ProfilerSeed=$seed;DockerBuildExecuted=$false;RemoteWorkflowExecuted=$false}
 }

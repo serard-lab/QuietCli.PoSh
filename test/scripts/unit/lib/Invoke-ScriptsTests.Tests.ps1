@@ -620,7 +620,7 @@ Describe 'Invoke-QuietScriptsParallelTestWorker in process' {
 Describe 'Invoke-QuietScriptsTestWorker' {
     BeforeAll {
         # The worker imports Pester globally, so it runs in its own process, as under the supervisor.
-        $workspace = [IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot, '..', '..', '..', '..'))
+        $workspace = Get-QuietTestWorkspaceRoot
         $script:pesterPath = & $runnerModule { param($root) (Initialize-QuietTestTools -WorkspaceRoot $root -Tool pester -Offline).PesterModulePath } $workspace
         $script:pwsh = [IO.Path]::Combine($PSHOME, $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' }))
         # CoverageCommands makes the worker a coverage group: it measures the fixture library and saves its commands.
@@ -728,7 +728,7 @@ Describe 'Worker request errors' {
 }
 Describe 'Invoke-QuietScriptsParallelTestWorker' {
     BeforeAll {
-        $workspace = [IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot, '..', '..', '..', '..'))
+        $workspace = Get-QuietTestWorkspaceRoot
         $script:pesterPath = & $runnerModule { param($root) (Initialize-QuietTestTools -WorkspaceRoot $root -Tool pester -Offline).PesterModulePath } $workspace
         $script:pwsh = [IO.Path]::Combine($PSHOME, $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' }))
         # Runs the parallel worker in its own process over a fixture whose files are given as relative path => text.

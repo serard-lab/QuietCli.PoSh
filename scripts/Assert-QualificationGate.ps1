@@ -17,11 +17,11 @@ Explicit GitHub CI scope excluding TTY/PTY campaigns; recorded as excluded, neve
 .PARAMETER MutationResult
 Native mutation job result supplied by GitHub needs.
 .PARAMETER ToolingResult
-Repository automation and run-profile behavior result.
+Repository automation result.
 .PARAMETER ToolingMutationResult
-Isolated run-profile mutation campaign result.
+Result of the PSMutant script mutation batches.
 .PARAMETER ToolingCompletionResult
-Exact source-bound mutation catalogue completeness result.
+Result of the check that every selected module has a complete PSMutant report.
 .PARAMETER ToolingWorkflowResult
 Overall reusable workflow result, including setup and artifact failures.
 .PARAMETER RequireTooling

@@ -87,10 +87,10 @@ Describe 'Read-QuietCiCompanions' {
         {Read-QuietCiCompanions -WorkspaceRoot ([IO.Path]::Combine($TestDrive,'absent'))}|Should -Throw '*CiCompanionCatalogueMissing*'
     }
 
-    It 'round-trips both valid mutation declarations and workstation policy' {
-        $text=$valid.Replace('    image: base',"    image: base`n    mutation: {suite: RunProfilesMutation}").Replace('    image: overlay',"    image: overlay`n    mutation: {environment: {QUIETCLI_GIT_MUTATION: '1'}}`n    workstation: true`n    test: 'src\Git\test\Git.Tests'")
+    It 'round-trips a mutation declaration and the workstation policy' {
+        $text=$valid.Replace('    image: overlay',"    image: overlay`n    mutation: {environment: {QUIETCLI_GIT_MUTATION: '1'}}`n    workstation: true`n    test: 'src\Git\test\Git.Tests'")
         $result=& $read $text
-        $result.Companions['Core'].Mutation['suite']|Should -BeExactly 'RunProfilesMutation'
+        $result.Companions['Core'].Mutation|Should -BeNullOrEmpty
         $result.Companions['Git'].Mutation['environment']['QUIETCLI_GIT_MUTATION']|Should -BeExactly '1'
         $result.Companions.Git.Workstation|Should -BeTrue
         $result.Companions.Core.Workstation|Should -BeFalse
@@ -100,8 +100,8 @@ Describe 'Read-QuietCiCompanions' {
     It 'rejects malformed companion policy <Declaration>' -ForEach @(
         @{Declaration='mutation: bad';Message='CiCompanionMutationInvalid: Git'}
         @{Declaration='mutation: null';Message='CiCompanionMutationInvalid: Git'}
-        @{Declaration='mutation: {suite: RunProfilesMutation, environment: {}}';Message='CiCompanionMutationInvalid: Git'}
-        @{Declaration='mutation: {suite: WrongSuite}';Message='CiCompanionMutationInvalid: Git'}
+        @{Declaration='mutation: {suite: RunProfilesMutation}';Message='CiCompanionMutationInvalid: Git'}
+        @{Declaration="mutation: {suite: RunProfilesMutation, environment: {QUIETCLI_GIT_MUTATION: '1'}}";Message='CiCompanionMutationInvalid: Git'}
         @{Declaration='mutation: {environment: {}}';Message='CiCompanionMutationInvalid: Git'}
         @{Declaration='mutation: {environment: wrong}';Message='CiCompanionMutationInvalid: Git'}
         @{Declaration='mutation: {unknown: RunProfilesMutation}';Message='CiCompanionMutationInvalid: Git'}

@@ -4,7 +4,7 @@
 Source file: [`Invoke-GitHubCi.ps1`](../../scripts/Invoke-GitHubCi.ps1)
 <!-- script-source:end -->
 
-WorkspaceRoot and explicit RunDirectory values are normalized against the caller location before any worker runs. Product builds remain native-RID-only; Tooling, Distribution and GalleryPreview retain full IL distribution inputs. RunProfilesMutation skips product compilation. GitHub rejects Partial or Incomplete suite summaries even when their terminal state says Success.
+WorkspaceRoot and explicit RunDirectory values are normalized against the caller location before any worker runs. Product builds remain native-RID-only; Tooling, Distribution and GalleryPreview retain full IL distribution inputs. GitHub rejects Partial or Incomplete suite summaries even when their terminal state says Success.
 
 ## Scoped CI execution
 
@@ -61,25 +61,17 @@ Local development uses `Invoke-WorkspaceCi.ps1` or `Invoke-ContainerCi.ps1`. The
 `Invoke-GitHubCiSmoke.ps1` supplies the normal local monitoring window while testing the GitHub entry
 inside an existing Docker toolchain image; it does not claim hosted Windows/ARM qualification.
 
-
-
-## Shard execution and completion
-
-Only an explicit RunProfilesMutation shard context may return intermediate partial evidence. Before worker effects, the entry validates both environment controls, index/count range, exact GITHUB_SHA and direct non-profiled execution. Afterward it reads bounded strict UTF-8 JSON and requires the expected source-controlled partition, green baseline, identical source hash/revision, fixed seed/iterations and Killed-only results.
-
-Exactly one successful RunProfiles mutation summary must match that report: Partial=true, Incomplete=false, no failures/skips and consistent counts. The returned entry result retains Partial=true. Product partial/incomplete summaries and a partial mutation run without valid shard controls remain rejected. The dependent completion job still requires both current-attempt artifacts and their exact complete union; no shard emits complete qualification.
-
-The real GitHub entry is tested in owned child processes with synthetic worker reports: both shards accepted, damaged/stale evidence and product partials rejected, complete product behavior preserved, WhatIf effect-free, and mutations reproducing the old rejection or removing the product guard detected. This validates the entry boundary without claiming a new hosted campaign.
-
 ## Critical review and verdict
 
-`scripts/Invoke-GitHubCi.ps1:49` validates the context before effects; the final shard branch reuses Assert-QuietMutationShard, also consumed by the complete aggregator. Partition acceptance therefore has one implementation. Existing host/RID, failure-state and full product qualification checks remain active. See [the workflow contract](../ci/github/script-tooling-ci.md#shard-execution-boundary).
+- `scripts/Invoke-GitHubCi.ps1:44` requires the GitHub context, and `:46` guards every effect with `ShouldProcess`.
+- `scripts/Invoke-GitHubCi.ps1:73` rejects any Partial or Incomplete suite summary. No suite returns partial evidence through this entry: the script mutation runs through [Invoke-ScriptsMutation.ps1](Invoke-ScriptsMutation.md), whose batches are joined by [Assert-ScriptMutationShards.ps1](Assert-ScriptMutationShards.md).
+- Host/RID checks, failure-state checks and the requirement of a complete product qualification remain active.
 <!-- script-library-boundary:begin -->
 ## Automation library boundary
 
 This entry point contains no function definitions. Automation helpers are imported from `scripts/lib` with `-DisableNameChecking`; path composition uses `System.IO.Path`. Public parameters and the documented operation remain unchanged.
 
-Direct library contracts: [Common.psm1](lib/Common.md), [MutationShards.psm1](lib/MutationShards.md), [WorkspaceProjects.psm1](lib/WorkspaceProjects.md).
+Direct library contracts: [Common.psm1](lib/Common.md), [WorkspaceProjects.psm1](lib/WorkspaceProjects.md).
 
 See [the library index](README.md) and [RAC-PS-003 / RAC-PS-004](../README-automation-contracts.md) for dependency, preview and source-layout obligations.
 <!-- script-library-boundary:end -->

@@ -66,6 +66,8 @@ Describe 'Run console encoding' {
     It 'applies the encoding to the console and to native pipes' {
         $console=[Console]::OutputEncoding;$pipe=$global:OutputEncoding
         try{
+            # Start from another encoding: pwsh already defaults the pipe encoding to UTF-8 without BOM.
+            [Console]::OutputEncoding=[Text.ASCIIEncoding]::new();$global:OutputEncoding=[Text.ASCIIEncoding]::new()
             $encoding=Set-RunConsoleEncoding 'utf-8'
             $encoding.WebName|Should -BeExactly 'utf-8'
             $global:OutputEncoding|Should -Be $encoding

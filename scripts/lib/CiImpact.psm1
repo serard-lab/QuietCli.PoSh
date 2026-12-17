@@ -254,7 +254,6 @@ function Add-QuietCiPullRequestSelection {
         $profiling=$selection.profiling
         if(!$mutation -and !$profiling){continue}
         $campaign=if($mutation -and $profiling){'profiled-mutation'}elseif($profiling){'profiling'}else{'mutation'}
-        if($campaign -ceq 'mutation' -and $Plan.RunTooling -and $configuration.Companions[$companion].Mutation['suite'] -ceq 'RunProfilesMutation'){continue}
         [ordered]@{suite=$companion;campaign=$campaign}
     })
     $Plan | Add-Member -NotePropertyMembers ([ordered]@{

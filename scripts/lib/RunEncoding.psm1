@@ -72,7 +72,8 @@ function Resolve-RunConsoleEncoding {
     #>
     [OutputType([Text.Encoding])]
     param([Parameter(Mandatory)][string]$Name)
-    switch ($Name.ToLowerInvariant()) {
+    # switch compares strings case-insensitively.
+    switch ($Name) {
         'utf-8' { return [Text.UTF8Encoding]::new($false) }
         'oem' { return [Text.Encoding]::GetEncoding([Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage) }
         default { throw "RunConsoleEncodingUnknown: '$Name' (expected utf-8 or oem)" }

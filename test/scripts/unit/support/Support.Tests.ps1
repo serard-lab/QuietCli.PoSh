@@ -100,6 +100,22 @@ Describe 'TestWorkspace' {
             [object]::ReferenceEquals($visible.Module,(Get-Module Shadow))|Should -BeTrue -Because 'doubles bound to the imported library must reach what the tests run'
         }finally{$env:QUIETCLI_SCRIPTS_ROOT=$saved;Get-Module Shadow -All|Remove-Module -Force}
     }
+    It 'unloads the copy of the workspace when the scripts under test are another copy' {
+        $workspace=[IO.Path]::Combine($TestDrive,'workspace-copy')
+        $sandbox=[IO.Path]::Combine($TestDrive,'sandbox-copy')
+        $text="function Get-Twin{1}`nExport-ModuleMember -Function Get-Twin"
+        $workspaceLibrary=New-QuietTestFile ([IO.Path]::Combine($workspace,'scripts','lib','Twin.psm1')) $text
+        $null=New-QuietTestFile ([IO.Path]::Combine($sandbox,'lib','Twin.psm1')) $text
+        $savedScripts=$env:QUIETCLI_SCRIPTS_ROOT;$savedWorkspace=$env:QUIETCLI_WORKSPACE_ROOT
+        try{
+            $env:QUIETCLI_WORKSPACE_ROOT=$workspace
+            $env:QUIETCLI_SCRIPTS_ROOT=$sandbox
+            # A checkout script that a test runs imports the library of the workspace into the scope of another library.
+            $null=New-Module -ScriptBlock {param($path)Import-Module $path -ErrorAction Stop} -ArgumentList $workspaceLibrary
+            $library=Import-QuietTestLibrary -Name 'Twin'
+            @(Get-Module -Name Twin -All|ForEach-Object Path)|Should -BeExactly @($library.Path) -Because 'a double bound by module name must find one copy'
+        }finally{$env:QUIETCLI_SCRIPTS_ROOT=$savedScripts;$env:QUIETCLI_WORKSPACE_ROOT=$savedWorkspace;Get-Module Twin -All|Remove-Module -Force}
+    }
     It 'keeps the functions of a scope that the requested library itself created to run the tests' {
         $scripts=[IO.Path]::Combine($TestDrive,'running')
         $runner=New-QuietTestFile ([IO.Path]::Combine($scripts,'lib','Runner.psm1')) "function New-RunnerScope{New-Module -Name RunnerScope -ScriptBlock {}}"

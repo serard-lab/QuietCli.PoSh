@@ -1,5 +1,5 @@
 name: Cache pinned script test tools
-description: Reuse the pinned Pester and PSScriptAnalyzer archives; Initialize-TestTools re-verifies each SHA-256 before extracting.
+description: Reuse the pinned Pester, PSScriptAnalyzer and PSMutant archives; Initialize-TestTools re-verifies each SHA-256 before extracting.
 runs:
   using: composite
   steps:

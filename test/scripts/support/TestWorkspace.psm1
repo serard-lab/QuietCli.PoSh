@@ -26,7 +26,9 @@ function Import-QuietTestLibrary {
     .DESCRIPTION
     Also removes every other copy of the library from the scope of the caller, such as one that an earlier test file
     imported into the scope all test files share. Doubles bound to the imported library would miss such a
-    copy, so the tests could reach the real host. Throws QuietTestLibraryShadowed when a copy remains.
+    copy, so the tests could reach the real host. Throws QuietTestLibraryShadowed when a copy remains. When the scripts
+    under test are a copy, such as a mutation sandbox, it also unloads the workspace's own copy of the library, which a
+    checkout script that a test runs may have imported: Pester refuses to bind a double by module name to two copies.
     .PARAMETER Name
     Library base name, for example CiImpact.
     #>
@@ -34,6 +36,8 @@ function Import-QuietTestLibrary {
     param([Parameter(Mandatory)][ValidatePattern('^[A-Za-z][A-Za-z0-9.-]*$')][string]$Name)
     $path=[IO.Path]::Combine((Get-QuietTestScriptsRoot),'lib',$Name+'.psm1')
     if(![IO.File]::Exists($path)){throw "QuietTestLibraryMissing: $Name"}
+    $workspaceCopy=[IO.Path]::GetFullPath([IO.Path]::Combine((Get-QuietTestWorkspaceRoot),'scripts','lib',$Name+'.psm1'))
+    if($workspaceCopy -ne [IO.Path]::GetFullPath($path)){Get-Module -Name $Name -All|Where-Object {$_.Path -eq $workspaceCopy}|Remove-Module -Force}
     # A caller outside any module uses the global scope, where a forced import replaces every other copy by itself.
     $caller=$PSCmdlet.SessionState.Module
     # The runner creates that scope inside the library Invoke-ScriptsTests. When the tests of that library ask for it, the

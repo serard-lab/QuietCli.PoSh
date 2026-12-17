@@ -39,8 +39,8 @@ Use [Update-EnvFile.psm1](../Update-EnvFile.md) for command-line access and
 writing and previews, plus a seeded Unicode round-trip property (idempotent, other lines and secrets
 untouched and unexposed), literal read examples, malformed assignments, CR/NUL rejection, duplicate repair and
 BOM/CRLF normalization that WhatIf leaves untouched. On Windows a junction exercises the link
-rejection without the privilege a file symbolic link requires. The `EnvFileEditor` mutation target
-(Break 100) records its equivalents in `test/scripts/mutation.targets.psd1`.
+rejection without the privilege a file symbolic link requires. PSMutant mutates
+`EnvFile.psm1` against those tests and requires 100 % (`test/scripts/psmutant.config.json`).
 [`integration/entrypoints/EnvFileEntryPoints.Tests.ps1`](../../../test/scripts/integration/entrypoints/EnvFileEntryPoints.Tests.ps1)
 runs `Initialize-CiEnvironment.ps1` (both presets: preview, write, idempotence) and `Update-EnvFile.ps1` in a
 child process. These moved from the Tooling companion's dotenv campaign. Availability/precedence properties

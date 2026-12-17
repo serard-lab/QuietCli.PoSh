@@ -3,8 +3,9 @@ BeforeAll {
     Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','TestWorkspace.psm1')) -DisableNameChecking -ErrorAction Stop
     Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','Generators.psm1')) -DisableNameChecking -ErrorAction Stop
     Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','Property.psm1')) -DisableNameChecking -ErrorAction Stop
+    # GitHubWorkflowMap reuses the WorkflowDocumentation already loaded, so the doubles of the tests bind to the copy it calls.
+    $documentationModule = Import-QuietTestLibrary -Name WorkflowDocumentation
     $mapModule = Import-QuietTestLibrary -Name GitHubWorkflowMap
-    $null = Import-QuietTestLibrary -Name WorkflowDocumentation
 }
 
 Describe 'GitHub workflow map links' {
@@ -94,6 +95,14 @@ Describe 'GitHub workflow map helpers' {
 }
 
 Describe 'New-QuietGitHubWorkflowMap' {
+    BeforeAll {
+        # The pinned parser lives in the Core resources of the checkout, which a mutation sandbox does not copy: the
+        # resource is resolved against the workspace the runner names, by the real function behind the alias.
+        $script:realEnsure = & $documentationModule { (Import-Module ([IO.Path]::Combine((Split-Path $ExecutionContext.SessionState.Module.Path -Parent), 'Resources.psm1')) -DisableNameChecking -ErrorAction Stop -PassThru).ExportedFunctions['Assert-QuietResource'] }
+        $script:resourceRoot = Get-QuietTestWorkspaceRoot
+        Mock Ensure-QuietResource -ModuleName WorkflowDocumentation { & $script:realEnsure -WorkspaceRoot $script:resourceRoot @PesterBoundParameters }
+    }
+
     BeforeEach {
         $script:root = [IO.Path]::Combine($TestDrive, 'map-' + [guid]::NewGuid().ToString('N'))
         $script:write = { param([string]$Relative, [string]$Text) $null = New-QuietTestFile ([IO.Path]::Combine($root, $Relative)) $Text }
