@@ -28,9 +28,16 @@ function Invoke-WorkspaceNative {
     param($FilePath,$Arguments,$WorkingDirectory)
     Write-QuietFixtureCall 'native' @($Arguments)
     if($env:FIXTURE_FAIL_BUILD -and $Arguments[0] -ceq 'build'){throw 'FixtureSolutionBuildFailed'}
+    if($env:FIXTURE_FAIL_RESTORE -and $Arguments[0] -ceq 'restore'){throw 'FixtureRestoreFailed'}
+}
+function Test-QuietBuildManifest {
+    param($WorkspaceRoot,$Output)
+    if($env:FIXTURE_STALE -and $Output -like $env:FIXTURE_STALE){throw 'FixtureManifestStale'}
+    [pscustomobject]@{Configuration='Release';ReadyToRun=$false}
 }
 '@
     $publication='function Invoke-WorkspacePublication { param($Arguments,$WorkspaceRoot) Write-QuietFixtureCall ''publish'' @($Arguments) }'
+    $cache='function Test-QuietReusableBuild { param($WorkspaceRoot,$Modules,$Configuration,$RuntimeIdentifier,$ReadyToRunRuntimeIdentifier) [bool]$env:FIXTURE_REUSE }'
     $runner=@'
 param([string]$Entry,[string]$Arguments)
 $splat=$Arguments|ConvertFrom-Json -AsHashtable
@@ -44,7 +51,7 @@ $splat=$Arguments|ConvertFrom-Json -AsHashtable
         $null=[IO.Directory]::CreateDirectory($checkout)
         Copy-Item -LiteralPath ([IO.Path]::Combine($source,'Build-Workspace.ps1')) -Destination $scripts
         foreach($name in 'WorkspaceLayout.psm1','TextLines.psm1'){Copy-Item -LiteralPath ([IO.Path]::Combine($source,'lib',$name)) -Destination ([IO.Path]::Combine($scripts,'lib'))}
-        foreach($entry in @{'lib/Common.psm1'=$common;'lib/WorkspacePublication.psm1'=$publication;'run.ps1'=$runner}.GetEnumerator()){
+        foreach($entry in @{'lib/Common.psm1'=$common;'lib/WorkspacePublication.psm1'=$publication;'lib/CompanionBuildCache.psm1'=$cache;'run.ps1'=$runner}.GetEnumerator()){
             [IO.File]::WriteAllText([IO.Path]::Combine($scripts,$entry.Key),$entry.Value,[Text.UTF8Encoding]::new($false))
         }
         [IO.File]::WriteAllText([IO.Path]::Combine($checkout,'Quietly.slnx'),"<Solution><Project Path=`"$engine`" /><Project Path=`"$gitProject`" /></Solution>",[Text.UTF8Encoding]::new($false))
@@ -95,6 +102,40 @@ Describe 'Build-Workspace.ps1' {
         $coreManifest=@($log|Where-Object {$_.Kind -ceq 'manifest' -and $_.Value.Output -ceq 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/lib/inprocess'})
         $coreManifest.Count|Should -Be 1
         @($coreManifest[0].Value.Targets)|Should -Be $Selected
+    }
+
+    It 'restores the whole selection once and stops when the verified build is complete' {
+        $case=& $newCase
+        $result=& $build $case @{ReuseVerifiedBuild=$true} @{FIXTURE_REUSE='1'}
+        $result.ExitCode|Should -Be 0 -Because ($result.Output+$result.Error)
+        $log=& $calls $case
+        $native=@($log|Where-Object Kind -CEQ 'native')
+        $native.Count|Should -Be 1
+        @($native[0].Value)|Should -Be @('restore',[IO.Path]::Combine($case.Checkout,'Quietly.slnx'),'-p:Configuration=Release','--nologo')
+        @($log|Where-Object Kind -CEQ 'publish')|Should -BeNullOrEmpty
+    }
+
+    It 'restores the whole selection, then builds and republishes only the stale distribution' {
+        $case=& $newCase
+        $result=& $build $case @{ReuseVerifiedBuild=$true} @{FIXTURE_STALE='*Git*'}
+        $result.ExitCode|Should -Be 0 -Because ($result.Output+$result.Error)
+        $log=& $calls $case
+        $native=@($log|Where-Object Kind -CEQ 'native')
+        @($native|ForEach-Object {@($_.Value)[0]})|Should -Be @('restore','build')
+        @($native[0].Value)[1]|Should -BeExactly ([IO.Path]::Combine($case.Checkout,'Quietly.slnx')) -Because 'binary caches carry no project.assets.json'
+        $stale=[xml][IO.File]::ReadAllText(@($native[1].Value)[1])
+        @($stale.SelectNodes('//Project')|ForEach-Object {$_.GetAttribute('Path')})|Should -Be @([IO.Path]::GetFullPath($gitProject,$case.Checkout))
+        $published=@($log|Where-Object Kind -CEQ 'publish'|ForEach-Object {,@($_.Value)}|Where-Object {$_ -contains '--no-build'})
+        $published.Count|Should -Be 1
+        [IO.Path]::GetFullPath($published[0][1])|Should -BeExactly ([IO.Path]::GetFullPath([IO.Path]::Combine($case.Checkout,$gitProject)))
+    }
+
+    It 'stops at a failed restore before any build' {
+        $case=& $newCase
+        $result=& $build $case @{ReuseVerifiedBuild=$true} @{FIXTURE_FAIL_RESTORE='1';FIXTURE_STALE='*'}
+        $result.ExitCode|Should -Not -Be 0
+        ($result.Output+$result.Error)|Should -Match 'FixtureRestoreFailed'
+        @(& $calls $case|Where-Object {$_.Kind -ceq 'native' -and @($_.Value)[0] -ceq 'build'})|Should -BeNullOrEmpty
     }
 
     It 'invokes no tool under WhatIf' {

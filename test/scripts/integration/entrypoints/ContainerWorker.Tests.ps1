@@ -22,6 +22,19 @@ BeforeAll {
     $worker = [IO.Path]::Combine($fixtureScripts,'Invoke-ContainerWorker.ps1')
 }
 
+Describe 'Invoke-ContainerWorker preview' {
+    It 'writes nothing and starts no container under WhatIf' {
+        $reports = [IO.Path]::Combine($TestDrive,'preview')
+        $result = Invoke-QuietTestScript -ScriptPath $worker -ArgumentList @(
+            '-WorkspaceRoot',$workspace,'-RunDirectory',$reports,'-Image','fixture:prepared','-Platform','debian',
+            '-ContainerRuntime','docker','-Suite','Core','-WhatIf'
+        ) -TimeoutSeconds 20
+        $result.TimedOut | Should -BeFalse
+        $result.ExitCode | Should -Be 0 -Because ($result.Output + $result.Error)
+        Test-Path -LiteralPath $reports | Should -BeFalse
+    }
+}
+
 Describe 'Invoke-ContainerWorker guest progress' {
     It 'preserves valid progress after a truncated copy and enforces terminal evidence (<Terminal>)' -ForEach @(
         @{ Terminal='valid'; ExitCode=0; State='Success' }
