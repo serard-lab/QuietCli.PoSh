@@ -30,7 +30,6 @@ if($sourceWorkspace){
     Import-Module ([IO.Path]::Combine($sourceWorkspace,'scripts/lib/TestCaseScheduling.psm1')) -DisableNameChecking -ErrorAction Stop
 }
 . ([IO.Path]::Combine($PSScriptRoot,'ReadyToRun.Tests.ps1'))
-. ([IO.Path]::Combine($PSScriptRoot,'DevelopmentWorkstation.Tests.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot,'Emit.Tests.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot,'Performance.Tests.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot,'Import.Tests.ps1'))

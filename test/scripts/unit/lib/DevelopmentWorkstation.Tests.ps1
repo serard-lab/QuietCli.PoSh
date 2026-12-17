@@ -101,6 +101,7 @@ Describe 'Get-DevelopmentPackages' {
 
     It 'selects distribution-specific native and container packages' {
         Get-DevelopmentPackages $script:alpine Native|Should -Contain 'build-base'
+        Get-DevelopmentPackages $script:alpine Native|Should -Contain 'compiler-rt' -Because 'the native sanitizer builds need its runtime'
         Get-DevelopmentPackages $script:alpine Containers|Should -Contain 'shadow-uidmap'
         Get-DevelopmentPackages $script:alpine System|Should -Contain 'icu-libs'
         $fedora=[pscustomobject]@{Id='fedora';Version='43'}
@@ -126,6 +127,22 @@ Describe 'Test-DevelopmentGitVersion' {
         @{Text='';Expected=$false}
     ) {
         Test-DevelopmentGitVersion $Text|Should -Be $Expected
+    }
+}
+
+Describe 'Test-DevelopmentWrkflwVersion' {
+    It 'returns <Expected> for <Text>' -ForEach @(
+        @{Text='wrkflw 0.8.0';Expected=$true}
+        @{Text='wrkflw 0.8.1';Expected=$false}
+        @{Text='wrkflw 0.8.0-dev';Expected=$false}
+        @{Text='WRKFLW 0.8.0';Expected=$false}
+        @{Text='wrkflw 0.8.0 extra';Expected=$false}
+        @{Text='wrkflw 0.8.0;echo injected';Expected=$false}
+        @{Text="wrkflw 0.8.0`nextra";Expected=$false}
+        @{Text="wrkflw 0.8.0$([char]0)";Expected=$false}
+        @{Text='';Expected=$false}
+    ) {
+        & $script:workstation {param($Text) Test-DevelopmentWrkflwVersion $Text '0.8.0'} $Text|Should -Be $Expected
     }
 }
 

@@ -75,8 +75,8 @@ approved provisioning before the first component effect, avoiding a partially pr
   introduce duplicated installers or executable-specific parsing in Core.
 - **Diagnostics:** `scripts/lib/DevelopmentWorkstation.psm1:717` retains the exception message in
   a failed report, but not its stack. Detailed installation stack diagnostics remain a follow-up.
-- **Coverage:** `FrenchExDev2.QuietCli.Core.Tests.PoSh/DevelopmentWorkstation.Tests.ps1:1` covers
-  installer properties, hostile inputs and targeted mutations. Native architecture/platform runs,
+- **Coverage:** `test/scripts/unit/lib/DevelopmentWorkstation.Tests.ps1` covers the installer
+  decisions and hostile inputs; the library is not a PSMutant target. Native architecture/platform runs,
   real package-manager installation and local workflow execution are distinct evidence.
 
 ## Verdict

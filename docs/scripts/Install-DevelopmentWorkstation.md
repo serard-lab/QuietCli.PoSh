@@ -68,9 +68,9 @@ triggering, hooks and credentials are outside installation.
 - **Validation boundary:** the thin entry point delegates string/path validation to
   `New-DevelopmentPlan` (`scripts/lib/DevelopmentWorkstation.psm1:359`); the native wrkflw lock is
   validated by `Get-DevelopmentWrkflwSpecification` (`:110`).
-- **Coverage:** `src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/DevelopmentWorkstation.Tests.ps1:1` asserts
-  generated version/host policies, malformed lock/banner inputs, checksum cache integrity,
-  activation, control modes, idempotence and targeted mutations. This is not platform-wide
+- **Coverage:** `test/scripts/unit/lib/DevelopmentWorkstation.Tests.ps1` and `ModuleWorkstation.Tests.ps1` assert
+  version/host policies, malformed lock/banner inputs, checksum cache integrity, activation,
+  control modes and idempotence; PSMutant judges the ModuleWorkstation tests. This is not platform-wide
   real installation or actual workflow qualification.
 
 ## Verdict
