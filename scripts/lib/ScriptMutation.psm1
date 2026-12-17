@@ -148,11 +148,13 @@ function Select-QuietScriptMutationFocusChecks {
     .SYNOPSIS
     Decides, for each function of a focus map, whether proving its Focus then Rest split is worth one more full run.
     .DESCRIPTION
-    Without the split, a mutant killed by its function's own tests first runs every test the baseline ran before them.
-    The offset is the time of those tests: the summed durations of the baseline tests before the first one whose
-    top-level block matches a Focus pattern (with -like, as Pester matches it). The expected gain is the offset times
-    the function's mutants that will run. A check costs about one full run, so it is kept only when the gain exceeds
-    the suite's seconds. A function whose blocks the baseline never ran gets no offset and no check.
+    Without the split, a mutant killed by one of its function's own tests first runs every other test the baseline ran
+    before that one. A test is the function's own when its top-level block matches a Focus pattern (with -like, as
+    Pester matches it). Which of them kills is unknown, so the offset is an average over the own tests: the summed
+    durations of the other tests that ran before each. Tests between two blocks of the function thus count too. The
+    expected gain is the offset times the function's mutants that will run. A check costs about one full run, so it is
+    kept only when the gain exceeds the suite's seconds. A function whose blocks the baseline never ran gets no offset
+    and no check.
     Returns one {Function, Mutants, OffsetSeconds, GainSeconds, Check} per entry of the map, in its order; the seconds
     are rounded to 0.1.
     .PARAMETER Focus
@@ -167,17 +169,19 @@ function Select-QuietScriptMutationFocusChecks {
     param([Parameter(Mandatory)][Collections.IDictionary]$Focus,[Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Tests,[Parameter(Mandatory)][hashtable]$Mutants,[Parameter(Mandatory)][double]$SuiteSeconds)
     foreach($function in @($Focus.Keys)){
         $patterns=[string[]]@($Focus[$function].Focus)
-        $offset=0.0;$found=$false
+        # Others: the time of the other tests so far. Waited: its sum over the own tests met.
+        $others=0.0;$waited=0.0;$own=0
         foreach($test in $Tests){
             $top=[string]@($test.Blocks)[0]
-            if(@($patterns|Where-Object {$top -like $_}).Count){$found=$true;break}
-            $offset+=[double]$test.Milliseconds/1000
+            if(@($patterns|Where-Object {$top -like $_}).Count){$own++;$waited+=$others}
+            else{$others+=[double]$test.Milliseconds/1000}
         }
+        $offset=if($own){$waited/$own}
         $count=[int]$Mutants[$function]
-        $gain=if($found){$offset*$count}else{0.0}
+        $gain=[double]$offset*$count
         [pscustomobject][ordered]@{
             Function=$function;Mutants=$count
-            OffsetSeconds=$(if($found){[Math]::Round($offset,1)})
+            OffsetSeconds=$(if($own){[Math]::Round($offset,1)})
             GainSeconds=[Math]::Round($gain,1)
             Check=$gain -gt $SuiteSeconds
         }

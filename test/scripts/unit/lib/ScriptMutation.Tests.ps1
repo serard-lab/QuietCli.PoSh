@@ -282,6 +282,30 @@ Describe 'Select-QuietScriptMutationFocusChecks' {
         $rows[2].GainSeconds | Should -Be 0
     }
 
+    It 'counts the tests between two blocks of a function, on average over its own tests' {
+        $focus = [ordered]@{ 'Get-A' = [pscustomobject]@{ Focus = @('Get-A', 'Get-A again'); Rest = @('Other', 'Slow') } }
+        $tests = @(
+            (& $script:test @('Other') 200)
+            (& $script:test @('Get-A') 5000)
+            (& $script:test @('Get-A') 5000)
+            (& $script:test @('Slow') 30000)
+            (& $script:test @('Get-A again') 5000)
+            (& $script:test @('Slow') 70000)
+        )
+        $row = Select-QuietScriptMutationFocusChecks -Focus $focus -Tests $tests -Mutants @{ 'Get-A' = 20 } -SuiteSeconds 115.2
+        $row.OffsetSeconds | Should -Be 10.2 -Because 'its tests wait 0.2, 0.2 and 30.2 s for other tests, never for its own nor for the last one'
+        $row.GainSeconds | Should -Be 204
+        $row.Check | Should -BeTrue -Because 'before its first block alone, 20 mutants would seem to gain only 4 s'
+    }
+
+    It 'gives the same offset however the blocks of a function are split when no other test runs between them' {
+        $focus = [ordered]@{ 'Get-A' = [pscustomobject]@{ Focus = @('Get-A', 'Get-A again'); Rest = @('Other') } }
+        foreach ($count in 1..4) {
+            $tests = @((& $script:test @('Other') 3000)) + @(1..$count | ForEach-Object { & $script:test @(('Get-A', 'Get-A again')[$_ % 2]) (700 * $_) }) + @((& $script:test @('Other') 9000))
+            (Select-QuietScriptMutationFocusChecks -Focus $focus -Tests $tests -Mutants @{ 'Get-A' = 1 } -SuiteSeconds 20).OffsetSeconds | Should -Be 3
+        }
+    }
+
     It 'runs no check for a gain equal to the suite, nor for a function without mutants' {
         $rows = @(Select-QuietScriptMutationFocusChecks -Focus $script:focus -Tests $script:tests -Mutants @{ 'Get-B' = 2 } -SuiteSeconds 8)
         $rows[1].Check | Should -BeFalse

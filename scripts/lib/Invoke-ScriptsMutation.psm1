@@ -704,8 +704,8 @@ function Invoke-QuietScriptsMutationWorker {
                 $timeout=Get-QuietScriptMutantTimeout $seconds
                 # A split is used only once it runs every baseline test and passes: a block that needs another to run
                 # first would otherwise fail and falsely kill the mutants of that function.
-                # A check costs about one full run: it runs only when the function's mutants would otherwise first run
-                # more than that before reaching their own tests ('Progress: Focus skipped …' otherwise).
+                # A check costs about one full run: it runs only when the function's mutants would otherwise run more
+                # than that in other tests before their own, on average ('Progress: Focus skipped …' otherwise).
                 $counts=@{};foreach($item in $queue){$counts[[string]$item.Mutant.Function]++}
                 $worth=@(Select-QuietScriptMutationFocusChecks -Focus $focus -Tests $order -Mutants $counts -SuiteSeconds $seconds)
                 foreach($skip in $worth|Where-Object {!$_.Check}){
