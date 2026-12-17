@@ -33,7 +33,7 @@ Describe 'Expandable companion task list' {
         $catalogue=@{Companions=[ordered]@{Core=@{Name='Core';Mutation=$true};Box2=@{Name='Box2';Mutation=$true}}}
         $expanded=Expand-QuietPullRequestTemplate -Template $template -Configuration $catalogue
         $parsed=Read-QuietPullRequestChecklist $expanded
-        $parsed.Available|Should -BeExactly @('script-mutation','performance-box2','performance-core','profiling-box2','profiling-core','run-profile-mutation-box2','run-profile-mutation-core','script-mutation-no-input-cache','mutation-serial','readytorun','preview','renew-images-caches')
+        $parsed.Available|Should -BeExactly @('script-mutation','performance-box2','performance-core','profiling-box2','profiling-core','run-profile-mutation-box2','run-profile-mutation-core','script-mutation-no-input-cache','script-tests-workers-1','script-tests-workers-3','script-tests-workers-5','script-tests-workers-8','script-tests-workers-11','mutation-serial','readytorun','preview','renew-images-caches')
         foreach($id in 'script-mutation','mutation-serial','readytorun','preview'){
             $incomplete=$template -creplace ("(?m)^- .* ci:$id -->\r?\n"),''
             {Read-QuietPullRequestChecklist $incomplete}|Should -Throw '*PullRequestCiChecklistIncomplete*'
@@ -48,6 +48,19 @@ Describe 'Expandable companion task list' {
         $body=New-QuietPullRequestBody -Body 'Description' -Template $expanded -CiOption @('renew-images-caches')
         (Read-QuietPullRequestChecklist $body).Selected|Should -BeExactly @('renew-images-caches')
         (Read-QuietPullRequestChecklist $template).Available|Should -Not -Contain 'renew-images-caches'
+    }
+
+    It 'renders one script test box per worker count, for Scripts alone, and retains the checked ones' {
+        $catalogue=@{Companions=[ordered]@{Core=@{Name='Core';Mutation=$true}}}
+        $expanded=Expand-QuietPullRequestTemplate -Template $template -Configuration $catalogue
+        $rows=@($expanded -split "`n"|Where-Object {$_ -cmatch 'ci:script-tests-workers-'})
+        $rows.Count|Should -Be 5
+        $rows[0]|Should -BeExactly '- [ ] **Scripts** — [Tests, 1 worker](https://github.com/FrenchExDev2/QuietCli.PoSh/blob/develop/docs/README-pull-request-ci.md#script-test-workers) <!-- ci:script-tests-workers-1 -->'
+        $rows[1]|Should -Match '\*\*Scripts\*\* — \[Tests, 3 workers\]'
+        $body=New-QuietPullRequestBody -Body 'Description' -Template $expanded -CiOption @('script-tests-workers-11','script-tests-workers-1')
+        (Read-QuietPullRequestChecklist $body).Selected|Should -BeExactly @('script-tests-workers-1','script-tests-workers-11')
+        (Read-QuietPullRequestChecklist $template).Available|Should -Not -Contain 'script-tests-workers-1' -Because 'older descriptions omit the rows'
+        {Read-QuietPullRequestChecklist $body.Replace('workers-11 ','workers-2 ')}|Should -Throw '*PullRequestCiChecklistUnknownOption*'
     }
 
     It 'accepts both old descriptions and the optional cache checkbox in canonical order' {
@@ -88,7 +101,7 @@ Describe 'Expandable companion task list' {
         $body|Should -Not -Match '(?m)^\|'
         $body|Should -Match '(?m)^- \[x\] \*\*Git\*\* .+ <!-- ci:performance-git -->$'
         $body|Should -Match '(?m)^- \[ \] \*\*Core\*\* .+ <!-- ci:performance-core -->$'
-        ([regex]::Matches($body,'(?m)^- \[[ x]\] .+ <!-- ci:[a-z0-9-]+ -->$')).Count|Should -Be 15
+        ([regex]::Matches($body,'(?m)^- \[[ x]\] .+ <!-- ci:[a-z0-9-]+ -->$')).Count|Should -Be 20
         (Read-QuietPullRequestChecklist $body).Selected|Should -BeExactly @('script-mutation','performance-git','profiling-vagrant','mutation-serial')
         (Read-QuietPullRequestChecklist ($body.Replace('[x]','[X]').Replace("`n","`r`n"))).Selected|Should -BeExactly @('script-mutation','performance-git','profiling-vagrant','mutation-serial')
         $cleared=New-QuietPullRequestBody -Body $body -Template $expanded -CiOption @()

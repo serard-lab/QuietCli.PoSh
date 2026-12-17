@@ -103,7 +103,7 @@ Add-QuietCiPullRequestSelection -Plan $plan -WorkspaceRoot $sourceTree -Options 
 $scriptsImpact=if(!$plan.RunTooling -and @($plan.ScriptPaths).Count){
     Get-QuietScriptsImpact -WorkspaceRoot $sourceTree -ChangedPaths @($plan.ScriptPaths) -PreviousMutationCatalogue $previous['test/scripts/mutation.targets.psd1']
 }
-$scope=if($plan.RunTooling){'full'}elseif($plan.RunAllScriptMutations -or ($scriptsImpact -and ($scriptsImpact.TestFiles.Count -or $scriptsImpact.MutationTargets.Count))){'scripts'}else{'none'}
+$scope=if($plan.RunTooling){'full'}elseif($plan.RunAllScriptMutations -or $plan.ScriptTestWorkers.Count -or ($scriptsImpact -and ($scriptsImpact.TestFiles.Count -or $scriptsImpact.MutationTargets.Count))){'scripts'}else{'none'}
 $plan|Add-Member -NotePropertyName ToolingScope -NotePropertyValue $scope
 if($scriptsImpact){
     $plan.Reasons=@($plan.Reasons)+@(foreach($reason in $scriptsImpact.Reasons){
@@ -152,12 +152,14 @@ $outputs=@{
     # The generated-layout campaign is skipped only when script tests are the whole selected work.
     run_layout=!($scope -ceq 'scripts' -and !$plan.RunProducts -and !$plan.SmokeSuites.Count -and !$plan.RunDistribution -and !$plan.RunReadyToRun -and !$plan.CompanionChecks.Count)
     tooling_scope=$scope
-    script_tests=$(if($scope -ceq 'full' -or ($scriptsImpact -and $scriptsImpact.AllTests)){'all'}elseif($scriptsImpact){ConvertTo-Json -InputObject @($scriptsImpact.TestFiles) -Compress}else{'[]'})
+    script_test_workers=ConvertTo-Json -InputObject $plan.ScriptTestWorkers -Compress
+    # Requested worker counts regroup the files: only a run of every test puts them together.
+    script_tests=$(if($scope -ceq 'full' -or $plan.ScriptTestWorkers.Count -or ($scriptsImpact -and $scriptsImpact.AllTests)){'all'}elseif($scriptsImpact){ConvertTo-Json -InputObject @($scriptsImpact.TestFiles) -Compress}else{'[]'})
     script_mutation_targets=$(if($scope -ceq 'full' -or $plan.RunAllScriptMutations -or ($scriptsImpact -and $scriptsImpact.AllTargets)){'all'}elseif($scriptsImpact){ConvertTo-Json -InputObject @($scriptsImpact.MutationTargets) -Compress}else{'[]'})
 }
 $outputs.run_layout=$outputs.run_layout.ToString().ToLowerInvariant()
 $scriptSelection=if($scope -ceq 'scripts' -or (($localPreview -or $MarkdownPath) -and $scope -ceq 'full')){
-    Resolve-QuietScriptsCiSelection -WorkspaceRoot $sourceTree -Scope $scope -Tests $outputs.script_tests -Targets $outputs.script_mutation_targets
+    Resolve-QuietScriptsCiSelection -WorkspaceRoot $sourceTree -Scope $scope -Tests $outputs.script_tests -Targets $outputs.script_mutation_targets -Workers $outputs.script_test_workers
 }
 $outputs.tooling_requires_build=($scope -ceq 'full' -or $scriptSelection.RequiresBuild).ToString().ToLowerInvariant()
 $componentRequiresBuild=@($plan.CompanionChecks | Where-Object {$_ -and $_.campaign -cnotin @('mutation','profiled-mutation')}).Count -gt 0

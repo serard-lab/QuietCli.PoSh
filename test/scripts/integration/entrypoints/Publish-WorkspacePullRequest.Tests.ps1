@@ -62,7 +62,7 @@ function Get-QuietCompanions {
 '@
         Copy-Item -LiteralPath $scriptPath -Destination $copy
         $driver=New-QuietTestFile ([IO.Path]::Combine([IO.Path]::GetDirectoryName($copy),'Invoke-Fixture.ps1')) @'
-& ([IO.Path]::Combine($PSScriptRoot,'Publish-WorkspacePullRequest.ps1')) -Message 'Commit' -Body 'Body' -RunProfile Git,Box -Mutation -Performance -Parallel:$false -ScriptMutationNoInputCache -Confirm:$false
+& ([IO.Path]::Combine($PSScriptRoot,'Publish-WorkspacePullRequest.ps1')) -Message 'Commit' -Body 'Body' -RunProfile Git,Box -Mutation -Performance -Parallel:$false -ScriptMutationNoInputCache -ScriptTestWorkers 1,11 -Confirm:$false
 '@
         $result=Invoke-QuietTestScript -ScriptPath $driver -TimeoutSeconds 30
         $result.ExitCode|Should -Be 0 -Because ($result.Output+$result.Error)
@@ -75,5 +75,6 @@ function Get-QuietCompanions {
         $actual.'performance-box'|Should -BeTrue
         $actual.'mutation-serial'|Should -BeTrue
         $actual.'script-mutation-no-input-cache'|Should -BeTrue
+        foreach($count in 1,3,5,8,11){$actual."script-tests-workers-$count"|Should -Be ($count -in 1,11)}
     }
 }

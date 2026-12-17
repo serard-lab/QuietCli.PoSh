@@ -67,7 +67,7 @@ function Invoke-QuietScriptInvokeScriptsTests {
     .PARAMETER Offline
     Requires the pinned test tools to be cached already.
     .PARAMETER ThrottleLimit
-    Worker processes run at once, one per test file; 0 (default) uses every logical processor but one, at least one. A coverage run gives each worker a group of files and merges their coverage.
+    Worker processes run at once, one per test file; 0 (default) uses every logical processor but two, at least one. A coverage run gives each worker a group of files and merges their coverage.
     .PARAMETER NoDefenderExclusion
     Keeps Defender scanning the run's temporary directory. Otherwise Windows excludes it until the run ends: directly in an
     elevated session, through one elevation prompt in an interactive run, and not at all in an unelevated Headless run.
@@ -264,7 +264,7 @@ function Invoke-QuietScriptsTestsInContainer {
     Write-Host ('Location: container ({0}, {1})' -f $Placement.Engine,$Placement.Image)
     $build=$QuietCli -ceq 'on' -or (Test-QuietScriptsTestsRequireBuild -TestsRoot $TestsRoot -Kind $Kind -Path $relative)
     if(!$build){Write-Host 'Build: skipped, no selected test requires the engine'}
-    $guest=Invoke-QuietContainerScriptsTests -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory -Image $Placement.Image -ContainerRuntime $Placement.Engine -Pull:$Placement.Pull -Kind $Kind -Path $relative -Seed $Seed -Coverage:$Coverage -SkipBuild:(!$build) -TimeoutSeconds ([Math]::Min($TimeoutSeconds,6600)) -Monitor:(!$Headless) -Confirm:$false
+    $guest=Invoke-QuietContainerScriptsTests -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory -Image $Placement.Image -ContainerRuntime $Placement.Engine -Pull:$Placement.Pull -Kind $Kind -Path $relative -Seed $Seed -Coverage:$Coverage -SkipBuild:(!$build) -TimeoutSeconds ([Math]::Min($TimeoutSeconds,6600)) -ThrottleLimit $ThrottleLimit -Monitor:(!$Headless) -Confirm:$false
     $report=$guest.Report
     $counts=@{Passed=[int]$report.Passed;Failed=[int]$report.Failed}
     $state=[string]$guest.State

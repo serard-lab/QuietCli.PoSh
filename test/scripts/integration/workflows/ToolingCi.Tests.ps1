@@ -19,13 +19,14 @@ BeforeAll {
 Describe 'tooling-ci.yml selection' {
     It 'defaults every input to the full campaign, so callers without inputs keep it' {
         $inputs=$workflow['on']['workflow_call']['inputs']
-        (@($inputs.Keys)|Sort-Object -CaseSensitive) -join ','|Should -BeExactly 'build_artifact,mutation_parallel,scope,script_mutation_no_input_cache,script_mutation_targets,script_tests'
+        (@($inputs.Keys)|Sort-Object -CaseSensitive) -join ','|Should -BeExactly 'build_artifact,mutation_parallel,scope,script_mutation_no_input_cache,script_mutation_targets,script_test_workers,script_tests'
         [string]$inputs['build_artifact']['type']|Should -BeExactly 'string'
         [string]$inputs['build_artifact']['default']|Should -BeExactly ''
         [string]$inputs['mutation_parallel']['type']|Should -BeExactly 'boolean'
         [string]$inputs['mutation_parallel']['default']|Should -BeExactly 'true'
         [string]$inputs['scope']['default']|Should -BeExactly 'full'
         [string]$inputs['script_tests']['default']|Should -BeExactly 'all'
+        [string]$inputs['script_test_workers']['default']|Should -BeExactly '[]'
         [string]$inputs['script_mutation_targets']['default']|Should -BeExactly 'all'
         [string]$inputs['script_mutation_no_input_cache']['type']|Should -BeExactly 'boolean'
         [string]$inputs['script_mutation_no_input_cache']['default']|Should -BeExactly 'false'
@@ -35,12 +36,14 @@ Describe 'tooling-ci.yml selection' {
         $job=$jobs['script-selection']
         $job.ContainsKey('needs')|Should -BeFalse
         $job.ContainsKey('if')|Should -BeFalse -Because 'an invalid selection must fail the campaign, not skip it'
-        (@($job['outputs'].Keys)|Sort-Object -CaseSensitive) -join ','|Should -BeExactly 'batches,requires_build,run_mutation,run_tests,targets,tests'
+        (@($job['outputs'].Keys)|Sort-Object -CaseSensitive) -join ','|Should -BeExactly 'batches,requires_build,run_mutation,run_tests,targets,tests,workers'
         $step=@($job['steps']|Where-Object {$_['id'] -ceq 'select'})[0]
         [string]$step['env']['TOOLING_SCOPE']|Should -BeExactly '${{ inputs.scope }}'
         [string]$step['env']['SCRIPT_TESTS']|Should -BeExactly '${{ inputs.script_tests }}'
+        [string]$step['env']['SCRIPT_TEST_WORKERS']|Should -BeExactly '${{ inputs.script_test_workers }}'
         [string]$step['env']['SCRIPT_MUTATION_TARGETS']|Should -BeExactly '${{ inputs.script_mutation_targets }}'
-        [string]$step['run']|Should -Match ([regex]::Escape('Resolve-QuietScriptsCiSelection -WorkspaceRoot . -Scope $env:TOOLING_SCOPE -Tests $env:SCRIPT_TESTS -Targets $env:SCRIPT_MUTATION_TARGETS -MutationBatchCount 8 -MutationAlone CiImpact'))
+        [string]$step['run']|Should -Match ([regex]::Escape('Resolve-QuietScriptsCiSelection -WorkspaceRoot . -Scope $env:TOOLING_SCOPE -Tests $env:SCRIPT_TESTS -Targets $env:SCRIPT_MUTATION_TARGETS -MutationBatchCount 8 -MutationAlone CiImpact -Workers $env:SCRIPT_TEST_WORKERS'))
+        [string]$step['run']|Should -Match ([regex]::Escape('workers=(ConvertTo-Json -InputObject $selection.TestWorkers -Compress);')) -Because 'one count still serializes as a JSON array'
         [string]$step['run']|Should -Match ([regex]::Escape('ConvertTo-Json -InputObject @($selection.MutationBatches|ForEach-Object {[ordered]@{name=$_.Name;targets=$_.Targets}}) -Compress -Depth 3')) -Because 'the matrix reads lower-case name and targets'
         [string]$step['run']|Should -Match ([regex]::Escape('batches=$batches;'))
     }
@@ -76,10 +79,23 @@ Describe 'tooling-ci.yml script tests' {
         $step=@($job['steps']|Where-Object {$_['id'] -ceq 'script_tests'})[0]
         [string]$step['env']['SCRIPT_TESTS']|Should -BeExactly '${{ needs.script-selection.outputs.tests }}'
         $lines=@(([string]$step['run']).Split("`n",[StringSplitOptions]::RemoveEmptyEntries))
-        $lines.Count|Should -Be 2
-        $lines[0]|Should -BeExactly "if(`$env:SCRIPT_TESTS -ceq 'all'){./scripts/Invoke-ScriptsTests.ps1 -Headless -Coverage -RunDirectory ./artifacts/script-tests}"
-        $lines[1]|Should -BeExactly 'else{./scripts/Invoke-ScriptsTests.ps1 -Headless -Path ([string[]](ConvertFrom-Json $env:SCRIPT_TESTS)) -RunDirectory ./artifacts/script-tests}'
-        $commands|Should -Not -Match '-Kind|-FullNameFilter|-Tag' -Because 'only the impact selection may make a run partial'
+        $lines.Count|Should -Be 3
+        $lines[0]|Should -BeExactly '$options=@{Headless=$true;RunDirectory=''./artifacts/script-tests'';ThrottleLimit=[int]$env:WORKERS;TimeoutSeconds=5400}'
+        $lines[1]|Should -BeExactly 'if($env:SCRIPT_TESTS -ceq ''all''){$options.Coverage=$true}else{$options.Path=[string[]](ConvertFrom-Json $env:SCRIPT_TESTS)}'
+        $lines[2]|Should -BeExactly './scripts/Invoke-ScriptsTests.ps1 @options'
+        [int]$job['timeout-minutes']*60|Should -BeGreaterThan 5400 -Because 'the runner reports its own timeout before the job is killed'
+        $commands|Should -Not -Match 'Kind|FullNameFilter|Tag' -Because 'only the impact selection may make a run partial'
+    }
+
+    It 'runs <Job> once per worker count, each with its own name and artifact' -ForEach @(@{Job='script-tests'},@{Job='script-tests-alpine'}) {
+        $matrix=$jobs[$Job]['strategy']['matrix']
+        [string]$matrix['workers']|Should -BeExactly '${{ fromJson(needs.script-selection.outputs.workers) }}'
+        [string]$jobs[$Job]['strategy']['fail-fast']|Should -BeExactly 'false' -Because 'another count still tells whether the failure depends on the grouping'
+        [string]$jobs[$Job]['name']|Should -Match ([regex]::Escape('workers ${{ matrix.workers || ''auto'' }}'))
+        $step=@($jobs[$Job]['steps']|Where-Object {$_['id'] -ceq 'script_tests'})[0]
+        [string]$step['env']['WORKERS']|Should -BeExactly '${{ matrix.workers }}'
+        [string]$step['run']|Should -Match ([regex]::Escape('ThrottleLimit=[int]$env:WORKERS'))
+        [string]@(& $uses $jobs[$Job] 'actions/upload-artifact@')[0]['with']['name']|Should -Match ([regex]::Escape('-workers${{ matrix.workers || ''auto'' }}-'))
     }
 
     It 'builds the engine only when a selected test declares it' {
@@ -94,8 +110,8 @@ Describe 'tooling-ci.yml script tests' {
     It 'runs the same selection on Alpine musl in the digest-pinned SDK container, with its own bound and artifact' {
         $job=$jobs['script-tests-alpine']
         [string]$job['runs-on']|Should -BeExactly 'ubuntu-26.04'
-        [int]$job['timeout-minutes']|Should -Be 90 -Because 'the guest restores the resources and builds Core and Git itself'
-        $job.ContainsKey('strategy')|Should -BeFalse
+        [int]$job['timeout-minutes']|Should -Be 150 -Because 'the guest restores the resources and builds Core and Git itself'
+        @($job['strategy']['matrix'].Keys) -join ','|Should -BeExactly 'workers'
         [string]$job['needs']|Should -BeExactly 'script-selection'
         [string]$job['if']|Should -BeExactly 'needs.script-selection.outputs.run_tests == ''true'''
         (& $uses $job './.github/actions/cache-nuget').Count|Should -Be 0 -Because 'the guest restores its own packages'
@@ -108,7 +124,7 @@ Describe 'tooling-ci.yml script tests' {
         $lines[0]|Should -Match ([regex]::Escape("Image=`$env:SCRIPTS_TESTS_IMAGE;Pull=`$true;RunDirectory='./artifacts/script-tests'"))
         $upload=@(& $uses $job 'actions/upload-artifact@')
         $upload.Count|Should -Be 1
-        [string]$upload[0]['with']['name']|Should -BeExactly 'serard-lab-quietcli-script-tests-alpine-${{ github.sha }}-attempt${{ github.run_attempt }}'
+        [string]$upload[0]['with']['name']|Should -BeExactly 'serard-lab-quietcli-script-tests-alpine-workers${{ matrix.workers || ''auto'' }}-${{ github.sha }}-attempt${{ github.run_attempt }}'
     }
 
     It 'restores the pinned test tool archives before initializing them' -ForEach @(@{Job='script-tests'},@{Job='script-tests-alpine'},@{Job='script-mutation'}) {

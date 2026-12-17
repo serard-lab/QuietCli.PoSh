@@ -1,6 +1,6 @@
 # tooling-ci.yml
 
-<!-- workflow-source-sha256: 4804477ACD90D6E7A7C7D402DA2CF88EAE548FD995278052ADE65685235CE82B -->
+<!-- workflow-source-sha256: 0BF6C20B01BB41570B04A103CD9F4A33033DB7D9F40CDF448D456F92F5D15A85 -->
 
 ## Purpose
 
@@ -25,6 +25,7 @@ Optional `workflow_call` inputs choose what runs and how the mutation jobs execu
 | --- | --- | --- |
 | `scope` | `full` | `full` runs every job. `scripts` runs only the script tests and the script mutation targets. |
 | `script_tests` | `all` | `all`, or a JSON array of test files relative to `test/scripts`. |
+| `script_test_workers` | `[]` | JSON array of distinct worker counts, from 1 to 64. The script tests run once with each; an empty array selects the processors of the runner minus two, at least one. |
 | `script_mutation_targets` | `all` | `all`, or a JSON array of target names from `test/scripts/mutation.targets.psd1`. |
 | `script_mutation_no_input_cache` | `false` | `true` skips cache restoration and runs each selected script mutant and baseline afresh. The batch still saves fresh cache entries. |
 
@@ -33,18 +34,21 @@ Optional `workflow_call` inputs choose what runs and how the mutation jobs execu
 The `script-selection` job always runs. It validates the inputs with `Resolve-QuietScriptsCiSelection` and expands `all` to the whole catalogue. Its outputs are:
 - `tests`;
 - `run_tests`;
+- `workers`, a JSON array of worker counts, `[0]` by default;
 - `requires_build`;
 - `targets`, a JSON array;
 - `batches`, a JSON array of `{name, targets}`, one entry per mutation job;
 - `run_mutation`.
 
-An invalid scope, an unknown name, or a `full` scope with a partial selection fails this job, and therefore the workflow.
+An invalid scope, an unknown name, an invalid worker count, or a `full` scope with a partial selection fails this job, and therefore the workflow.
 
 ## Script tests and script mutation
 
 Two jobs run the script tests when `run_tests` is true, each with its own bound:
-- `script-tests` runs [Invoke-ScriptsTests](../../scripts/Invoke-ScriptsTests.md) on the runner itself, in two matrix rows (`windows-2025` and `ubuntu-26.04`, `fail-fast: false`), within 60 minutes.
-- `script-tests-alpine` runs the same selection on Alpine musl x64, on `ubuntu-26.04` through [Invoke-ContainerScriptsTests](../../scripts/Invoke-ContainerScriptsTests.md) `-ContainerRuntime docker -Pull`, within 90 minutes. The guest is the official .NET SDK Alpine image of `SCRIPTS_TESTS_IMAGE`: its tag follows `global.json` and its index digest pins it, and `ContainerScriptsTests.Tests.ps1` fails when the tag and `global.json` part ways. The host only restores and verifies the pinned tool archives; the guest installs them offline, restores the workspace and builds Core and Git itself unless the selection needs no build (`-SkipBuild`). Its report lands under `artifacts/script-tests/guest`.
+- `script-tests` runs [Invoke-ScriptsTests](../../scripts/Invoke-ScriptsTests.md) on the runner itself, on `windows-2025` and `ubuntu-26.04`, within 120 minutes.
+- `script-tests-alpine` runs the same selection on Alpine musl x64, on `ubuntu-26.04` through [Invoke-ContainerScriptsTests](../../scripts/Invoke-ContainerScriptsTests.md) `-ContainerRuntime docker -Pull`, within 150 minutes. The guest is the official .NET SDK Alpine image of `SCRIPTS_TESTS_IMAGE`: its tag follows `global.json` and its index digest pins it, and `ContainerScriptsTests.Tests.ps1` fails when the tag and `global.json` part ways. The host only restores and verifies the pinned tool archives; the guest installs them offline, restores the workspace and builds Core and Git itself unless the selection needs no build (`-SkipBuild`). Its report lands under `artifacts/script-tests/guest`.
+
+Both are matrices with one row per worker count (`fromJson` of the `script-selection` workers, `fail-fast: false`), passed as `-ThrottleLimit`. The default, 0, lets the test runner use every processor but two; names and artifacts show it as `auto`. The [script test checkboxes](../../README-pull-request-ci.md#script-test-workers) of a pull request request other counts. The deadlines leave room for one worker, which runs every file in a row.
 
 How each job runs depends on the selection:
 - With `all`, it runs every test with `-Headless -Coverage`. This is the only qualifying run with coverage.
@@ -56,7 +60,7 @@ Some test files drive git through `quiet` and declare `#ScriptsImpact: RequiresB
 
 The `cache-nuget` action runs for the Core independence build, standalone functional tooling and standalone script tests whose selected cases require a build.
 
-Each `script-tests` row uploads its report, JUnit, coverage and log as `serard-lab-quietcli-script-tests-<os>-<sha>-attempt<n>`, and `script-tests-alpine` as `serard-lab-quietcli-script-tests-alpine-<sha>-attempt<n>`, with the guest's files under `guest/`.
+Each `script-tests` row uploads its report, JUnit, coverage and log as `serard-lab-quietcli-script-tests-<os>-workers<count>-<sha>-attempt<n>`, and `script-tests-alpine` as `serard-lab-quietcli-script-tests-alpine-workers<count>-<sha>-attempt<n>`, with the guest's files under `guest/`.
 
 The `script-mutation` matrix has one job per batch of selected targets (`fromJson` of the `script-selection` batches), with `fail-fast: false`. It runs when `run_mutation` is true. One job per target spent more time starting runners than mutating: with a warm cache a target takes about ten seconds, and a job about thirty more.
 

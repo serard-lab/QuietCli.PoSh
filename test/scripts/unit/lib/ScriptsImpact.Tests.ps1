@@ -412,6 +412,23 @@ Describe 'Resolve-QuietScriptsCiSelection' {
         {Resolve-QuietScriptsCiSelection -WorkspaceRoot $root -Scope $Scope -Tests $Tests -Targets $Targets}|Should -Throw -ExpectedMessage $Message
     }
 
+    It 'runs the tests with the worker counts <Workers>: <Expected>' -ForEach @(
+        @{Workers='[]';Expected='0'}
+        @{Workers='[1]';Expected='1'}
+        @{Workers='[11,1,64]';Expected='11,1,64'}
+    ) {
+        $selection=Resolve-QuietScriptsCiSelection -WorkspaceRoot $root -Scope full -Tests all -Targets all -Workers $Workers
+        $selection.TestWorkers -join ','|Should -BeExactly $Expected
+        ,$selection.TestWorkers|Should -BeOfType [int[]]
+        (Resolve-QuietScriptsCiSelection -WorkspaceRoot $root -Scope full -Tests all -Targets all).TestWorkers|Should -BeExactly @(0) -Because 'the runner then derives the count from its processors'
+    }
+
+    It 'rejects the worker counts <Workers>' -ForEach @(
+        @{Workers='three'},@{Workers='3'},@{Workers='{"a":1}'},@{Workers='["3"]'},@{Workers='[1.5]'},@{Workers='[0]'},@{Workers='[65]'},@{Workers='[3,0]'},@{Workers='[3,3]'},@{Workers='[null]'}
+    ) {
+        {Resolve-QuietScriptsCiSelection -WorkspaceRoot $root -Scope full -Tests all -Targets all -Workers $Workers}|Should -Throw -ExpectedMessage 'ScriptsCiWorkersInvalid'
+    }
+
     It 'stops at an unreadable selected test file instead of guessing the build' {
         $script='param($Module,$Root) Import-Module $Module -DisableNameChecking; Resolve-QuietScriptsCiSelection -WorkspaceRoot $Root -Scope scripts -Tests ''["integration/Entry.Tests.ps1"]'' -Targets ''[]'''
         $readable=& $withoutTry '' $script $root

@@ -18,6 +18,11 @@ on:
         type: string
         required: false
         default: all
+      script_test_workers:
+        description: JSON array of worker counts; the script tests run once with each, [] with the processors of the runner minus two
+        type: string
+        required: false
+        default: '[]'
       script_mutation_targets:
         description: all, or a JSON array of mutation target names from test/scripts/mutation.targets.psd1
         type: string
@@ -74,6 +79,7 @@ jobs:
     outputs:
       tests: ${{ steps.select.outputs.tests }}
       run_tests: ${{ steps.select.outputs.run_tests }}
+      workers: ${{ steps.select.outputs.workers }}
       requires_build: ${{ steps.select.outputs.requires_build }}
       targets: ${{ steps.select.outputs.targets }}
       batches: ${{ steps.select.outputs.batches }}
@@ -89,15 +95,16 @@ jobs:
         env:
           TOOLING_SCOPE: ${{ inputs.scope }}
           SCRIPT_TESTS: ${{ inputs.script_tests }}
+          SCRIPT_TEST_WORKERS: ${{ inputs.script_test_workers }}
           SCRIPT_MUTATION_TARGETS: ${{ inputs.script_mutation_targets }}
         run: |
           Import-Module ./scripts/lib/ScriptsImpact.psm1 -DisableNameChecking -ErrorAction Stop
           # CiImpact takes minutes where every other target takes seconds, so it owns a mutation batch.
-          $selection=Resolve-QuietScriptsCiSelection -WorkspaceRoot . -Scope $env:TOOLING_SCOPE -Tests $env:SCRIPT_TESTS -Targets $env:SCRIPT_MUTATION_TARGETS -MutationBatchCount 8 -MutationAlone CiImpact
+          $selection=Resolve-QuietScriptsCiSelection -WorkspaceRoot . -Scope $env:TOOLING_SCOPE -Tests $env:SCRIPT_TESTS -Targets $env:SCRIPT_MUTATION_TARGETS -MutationBatchCount 8 -MutationAlone CiImpact -Workers $env:SCRIPT_TEST_WORKERS
           $tests=if($selection.AllTests){'all'}else{ConvertTo-Json -InputObject @($selection.TestFiles) -Compress}
           $batches=ConvertTo-Json -InputObject @($selection.MutationBatches|ForEach-Object {[ordered]@{name=$_.Name;targets=$_.Targets}}) -Compress -Depth 3
           $flag={param([bool]$Value)$Value.ToString().ToLowerInvariant()}
-          $values=[ordered]@{tests=$tests;run_tests=(& $flag $selection.TestFiles.Count);requires_build=(& $flag $selection.RequiresBuild);targets=(ConvertTo-Json -InputObject @($selection.MutationTargets) -Compress);batches=$batches;run_mutation=(& $flag $selection.MutationTargets.Count)}
+          $values=[ordered]@{tests=$tests;run_tests=(& $flag $selection.TestFiles.Count);workers=(ConvertTo-Json -InputObject $selection.TestWorkers -Compress);requires_build=(& $flag $selection.RequiresBuild);targets=(ConvertTo-Json -InputObject @($selection.MutationTargets) -Compress);batches=$batches;run_mutation=(& $flag $selection.MutationTargets.Count)}
           foreach($key in $values.Keys){[IO.File]::AppendAllText($env:GITHUB_OUTPUT,$key+'='+$values[$key]+"`n",[Text.UTF8Encoding]::new($false))}
   core-independence:
     name: Core builds and qualifies without the Git companion
@@ -268,16 +275,20 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   script-tests:
-    # Pester 6 unit and integration tests of scripts/ and scripts/lib (test/scripts), on both host families.
-    name: Script tests (${{ matrix.os }})
+    # Pester 6 unit and integration tests of scripts/ and scripts/lib (test/scripts), on both host families. With
+    # coverage each worker runs one group of files in one process, so every worker count groups the files differently.
+    # Count 0, named auto, is every processor but two. One worker runs the files in a row, for more than half an hour:
+    # hence the deadlines.
+    name: Script tests (${{ matrix.os }}, workers ${{ matrix.workers || 'auto' }})
     needs: script-selection
     if: needs.script-selection.outputs.run_tests == 'true'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
         os: [windows-2025, ubuntu-26.04]
+        workers: ${{ fromJson(needs.script-selection.outputs.workers) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -311,13 +322,15 @@ jobs:
         shell: pwsh
         env:
           SCRIPT_TESTS: ${{ needs.script-selection.outputs.tests }}
+          WORKERS: ${{ matrix.workers }}
         run: |
-          if($env:SCRIPT_TESTS -ceq 'all'){./scripts/Invoke-ScriptsTests.ps1 -Headless -Coverage -RunDirectory ./artifacts/script-tests}
-          else{./scripts/Invoke-ScriptsTests.ps1 -Headless -Path ([string[]](ConvertFrom-Json $env:SCRIPT_TESTS)) -RunDirectory ./artifacts/script-tests}
+          $options=@{Headless=$true;RunDirectory='./artifacts/script-tests';ThrottleLimit=[int]$env:WORKERS;TimeoutSeconds=5400}
+          if($env:SCRIPT_TESTS -ceq 'all'){$options.Coverage=$true}else{$options.Path=[string[]](ConvertFrom-Json $env:SCRIPT_TESTS)}
+          ./scripts/Invoke-ScriptsTests.ps1 @options
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && steps.script_tests.outcome != '' && steps.script_tests.outcome != 'skipped'
         with:
-          name: serard-lab-quietcli-script-tests-${{ matrix.os }}-${{ github.sha }}-attempt${{ github.run_attempt }}
+          name: serard-lab-quietcli-script-tests-${{ matrix.os }}-workers${{ matrix.workers || 'auto' }}-${{ github.sha }}-attempt${{ github.run_attempt }}
           path: |
             artifacts/script-tests/*.json
             artifacts/script-tests/*.xml
@@ -328,11 +341,15 @@ jobs:
     # The same script tests on Alpine musl x64: a disposable container of the official .NET SDK image, run by the
     # Ubuntu runner's Docker daemon, holds a Git snapshot of the checkout. The guest restores Core's resources and
     # builds Core and Git itself when the selection needs them, hence a longer deadline than the native rows.
-    name: Script tests (Alpine container)
+    name: Script tests (Alpine container, workers ${{ matrix.workers || 'auto' }})
     needs: script-selection
     if: needs.script-selection.outputs.run_tests == 'true'
     runs-on: ubuntu-26.04
-    timeout-minutes: 90
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        workers: ${{ fromJson(needs.script-selection.outputs.workers) }}
     env:
       # The SDK tag follows global.json; the index digest pins it (ContainerScriptsTests.Tests.ps1 checks both).
       SCRIPTS_TESTS_IMAGE: mcr.microsoft.com/dotnet/sdk:11.0.100-alpine3.24@sha256:52556c0fb9d0f609ae9aeab9efeeba96f4acc2f7038f7696f2235ccbdbb8e290
@@ -360,14 +377,15 @@ jobs:
         env:
           SCRIPT_TESTS: ${{ needs.script-selection.outputs.tests }}
           REQUIRES_BUILD: ${{ needs.script-selection.outputs.requires_build }}
+          WORKERS: ${{ matrix.workers }}
         run: |
-          $options=@{ContainerRuntime='docker';Image=$env:SCRIPTS_TESTS_IMAGE;Pull=$true;RunDirectory='./artifacts/script-tests';SkipBuild=($env:REQUIRES_BUILD -cne 'true')}
+          $options=@{ContainerRuntime='docker';Image=$env:SCRIPTS_TESTS_IMAGE;Pull=$true;RunDirectory='./artifacts/script-tests';SkipBuild=($env:REQUIRES_BUILD -cne 'true');ThrottleLimit=[int]$env:WORKERS;TimeoutSeconds=6600}
           if($env:SCRIPT_TESTS -ceq 'all'){$options.Coverage=$true}else{$options.Path=[string[]](ConvertFrom-Json $env:SCRIPT_TESTS)}
           ./scripts/Invoke-ContainerScriptsTests.ps1 @options
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && steps.script_tests.outcome != '' && steps.script_tests.outcome != 'skipped'
         with:
-          name: serard-lab-quietcli-script-tests-alpine-${{ github.sha }}-attempt${{ github.run_attempt }}
+          name: serard-lab-quietcli-script-tests-alpine-workers${{ matrix.workers || 'auto' }}-${{ github.sha }}-attempt${{ github.run_attempt }}
           # The guest's report stays under guest/, the host's summary beside it.
           path: |
             artifacts/script-tests/*.json

@@ -7,9 +7,10 @@ Pester 6 tests for the automation in [`scripts/`](../../scripts). Run them with 
 ./scripts/Invoke-ScriptsTests.ps1                   # unit + integration, visible monitor
 ./scripts/Invoke-ScriptsTests.ps1 -Kind Unit -Path unit/lib/CiImpact.Tests.ps1 -Seed 61207
 ./scripts/Invoke-ScriptsTests.ps1 -ThrottleLimit 6    # at most 6 worker processes
+./scripts/Invoke-ScriptsTests.ps1 -Coverage -ThrottleLimit 1 -TimeoutSeconds 5400   # every file in one process: finds a file that leaks state into a later one
 ```
 
-Without `-Coverage`, a run starts one `pwsh` worker per test file, up to one per logical processor but one by default (`-ThrottleLimit`). The longest files start first. A file that took longer than its share in earlier runs is split into parts by its `It` blocks, and the parts run in parallel. Each file therefore runs in a fresh process: a test must not rely on another file having run before it. A `-Coverage` run starts one worker per group of files instead, and merges the commands each group executed. Every worker uses `<run>/tmp` as its temporary directory. On Windows the runner adds a Defender exclusion for that directory for the duration of the run and removes it afterwards, also on failure. An elevated guardian outside the run's process tree holds the exclusion: an elevated session starts it directly, and an unelevated interactive run asks once through the Windows elevation prompt; `-NoDefenderExclusion` skips this. [Invoke-ScriptsMutation](../../docs/scripts/Invoke-ScriptsMutation.md) does the same for its campaign's `<run>/tmp`, which also holds the slot copies, and deletes it at the end.
+Without `-Coverage`, a run starts one `pwsh` worker per test file, up to one per logical processor but two by default (`-ThrottleLimit`). The longest files start first. A file that took longer than its share in earlier runs is split into parts by its `It` blocks, and the parts run in parallel. Each file therefore runs in a fresh process: a test must not rely on another file having run before it. A `-Coverage` run starts one worker per group of files instead, and merges the commands each group executed. Every worker uses `<run>/tmp` as its temporary directory. On Windows the runner adds a Defender exclusion for that directory for the duration of the run and removes it afterwards, also on failure. An elevated guardian outside the run's process tree holds the exclusion: an elevated session starts it directly, and an unelevated interactive run asks once through the Windows elevation prompt; `-NoDefenderExclusion` skips this. [Invoke-ScriptsMutation](../../docs/scripts/Invoke-ScriptsMutation.md) does the same for its campaign's `<run>/tmp`, which also holds the slot copies, and deletes it at the end.
 
 ## Layout
 
@@ -75,6 +76,7 @@ Over-inclusion only costs reuse, so a broad glob is safer than a missing one. Ke
 
 The jobs are:
 - `script-tests` runs on Windows and on Linux, with the pinned tools restored by the `cache-test-tools` action. It runs `Invoke-ScriptsTests.ps1 -Headless -Coverage` for every test, or `-Headless -Path <selected files>` for a selection, without coverage.
+  The tests run with the default count, the processors of the runner minus two. The [script test checkboxes](../../docs/README-pull-request-ci.md#script-test-workers) of a pull request run every test with 1, 3, 5, 8 or 11 workers instead.
 - `script-mutation` runs one job per selected target of `mutation.targets.psd1`, with `-PruneCache`. Each job restores the newest cache of its own target by default and saves it afterwards, even after a failure. The PR cache refresh checkbox skips the restore, runs the baseline and mutants afresh with `-NoInputCache`, and still saves fresh outcomes.
 - `script-mutation-complete` then requires every selected target exactly once, at or above its break, through [Assert-ScriptMutationShards](../../docs/scripts/Assert-ScriptMutationShards.md) `-Target`.
 

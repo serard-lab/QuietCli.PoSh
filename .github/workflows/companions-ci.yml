@@ -72,6 +72,7 @@ jobs:
       run_layout: ${{ steps.plan.outputs.run_layout }}
       tooling_scope: ${{ steps.plan.outputs.tooling_scope }}
       script_tests: ${{ steps.plan.outputs.script_tests }}
+      script_test_workers: ${{ steps.plan.outputs.script_test_workers }}
       script_mutation_targets: ${{ steps.plan.outputs.script_mutation_targets }}
       run_shared_build: ${{ steps.plan.outputs.run_shared_build }}
       tooling_requires_build: ${{ steps.plan.outputs.tooling_requires_build }}
@@ -253,6 +254,7 @@ jobs:
     with:
       scope: ${{ needs.plan.outputs.tooling_scope }}
       script_tests: ${{ needs.plan.outputs.script_tests }}
+      script_test_workers: ${{ needs.plan.outputs.script_test_workers }}
       script_mutation_targets: ${{ needs.plan.outputs.script_mutation_targets }}
       mutation_parallel: ${{ needs.plan.outputs.mutation_parallel == 'true' }}
       script_mutation_no_input_cache: ${{ needs.plan.outputs.script_mutation_no_input_cache == 'true' }}

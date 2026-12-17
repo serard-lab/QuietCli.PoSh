@@ -264,6 +264,7 @@ function Add-QuietCiPullRequestSelection {
         RunPreview='preview' -cin $Options
         RunAllScriptMutations='script-mutation' -cin $Options
         ScriptMutationNoInputCache='script-mutation-no-input-cache' -cin $Options
+        ScriptTestWorkers=[int[]]@(foreach($option in $Options){if($option -cmatch '\Ascript-tests-workers-(\d+)\z'){[int]$Matches[1]}})
         CompanionChecks=$checks
         MutationParallel='mutation-serial' -cnotin $Options
     })
@@ -287,7 +288,7 @@ function Add-QuietCiPullRequestSelection {
             'readytorun' {'ReadyToRun'}
             'renew-images-caches' {'Linux images'}
             'preview' {'Core'}
-            default {$companionByOption[$option]}
+            default {$companionByOption[$option] ?? 'Scripts'}
         }
         [pscustomobject]@{Input='pull_request.body';Package=$null;Project=$null;Companion=$target;Action=$option;Reason='RequestedByPullRequestChecklist'}
     })

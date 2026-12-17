@@ -13,11 +13,12 @@ BeforeAll {
 }
 
 Describe 'Get-QuietScriptsTestWorkerCount' {
-    It 'uses every processor but one by default, at least one, and never more than the files' {
-        Get-QuietScriptsTestWorkerCount -FileCount 40 -ProcessorCount 12 | Should -Be 11
-        Get-QuietScriptsTestWorkerCount -FileCount 40 -ProcessorCount 4 | Should -Be 3
+    It 'uses every processor but two by default, at least one, and never more than the files' {
+        Get-QuietScriptsTestWorkerCount -FileCount 40 -ProcessorCount 12 | Should -Be 10
+        Get-QuietScriptsTestWorkerCount -FileCount 40 -ProcessorCount 4 | Should -Be 2
         Get-QuietScriptsTestWorkerCount -FileCount 40 -ProcessorCount 1 | Should -Be 1
         Get-QuietScriptsTestWorkerCount -FileCount 40 -ProcessorCount 2 | Should -Be 1
+        Get-QuietScriptsTestWorkerCount -FileCount 40 -ProcessorCount 3 | Should -Be 1
         Get-QuietScriptsTestWorkerCount -FileCount 5 -ProcessorCount 12 | Should -Be 5
         Get-QuietScriptsTestWorkerCount -ThrottleLimit 3 -FileCount 40 -ProcessorCount 12 | Should -Be 3
         Get-QuietScriptsTestWorkerCount -ThrottleLimit 30 -FileCount 40 -ProcessorCount 12 | Should -Be 30

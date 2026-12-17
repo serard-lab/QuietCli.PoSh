@@ -7,20 +7,20 @@ Import-Module ([IO.Path]::Combine($PSScriptRoot,'WorkspaceJson.psm1')) -DisableN
 function Get-QuietScriptsTestWorkerCount {
     <#
     .SYNOPSIS
-    Number of worker processes run at once: every processor but one unless limited, never more than the files.
+    Number of worker processes run at once: every processor but two unless limited, never more than the files.
     .DESCRIPTION
-    One processor is left to the supervisor, the monitor and the system. Each worker starts more processes of its own
+    Two processors are left to the supervisor, the monitor and the system. Each worker starts more processes of its own
     (child pwsh, git, quiet): measured on 12 processors with one worker each, a file ran seven times slower in a full
     run than alone. ThrottleLimit lowers the count on a machine that must stay responsive.
     .PARAMETER ThrottleLimit
-    Requested limit; 0 selects the processor count minus one, at least one.
+    Requested limit; 0 selects the processor count minus two, at least one.
     .PARAMETER FileCount
     Number of planned test files.
     .PARAMETER ProcessorCount
     Logical processors available.
     #>
     param([ValidateRange(0,64)][int]$ThrottleLimit=0,[Parameter(Mandatory)][ValidateRange(1,2147483647)][int]$FileCount,[ValidateRange(1,4096)][int]$ProcessorCount=[Environment]::ProcessorCount)
-    $limit=if($ThrottleLimit -eq 0){[Math]::Max(1,$ProcessorCount-1)}else{$ThrottleLimit}
+    $limit=if($ThrottleLimit -eq 0){[Math]::Max(1,$ProcessorCount-2)}else{$ThrottleLimit}
     [Math]::Min($limit,$FileCount)
 }
 

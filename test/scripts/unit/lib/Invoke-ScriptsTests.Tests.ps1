@@ -1177,7 +1177,7 @@ Describe 'Invoke-QuietScriptsTestsInContainer' {
     It 'runs the selection in the container, then the tests it skipped on the Windows host' {
         $result = & $invokeContainer @{ Kind = 'Unit'; Path = @('unit\lib\', 'unit/W.Tests.ps1'); Seed = 0; Coverage = $true; Headless = $true; TimeoutSeconds = 7200; ThrottleLimit = 3; QuietCli = 'off'; NoDefenderExclusion = $true; Offline = $true }
         Should -Invoke Invoke-QuietContainerScriptsTests -ModuleName 'Invoke-ScriptsTests' -Times 1 -Exactly -ParameterFilter {
-            $Image -ceq 'sdk:alpine' -and $ContainerRuntime -ceq 'podman' -and !$Pull -and $Kind -ceq 'Unit' -and ($Path -join ',') -ceq 'unit/lib,unit/W.Tests.ps1' -and $Coverage -and $SkipBuild -and $TimeoutSeconds -eq 6600 -and !$Monitor -and
+            $Image -ceq 'sdk:alpine' -and $ContainerRuntime -ceq 'podman' -and !$Pull -and $Kind -ceq 'Unit' -and ($Path -join ',') -ceq 'unit/lib,unit/W.Tests.ps1' -and $Coverage -and $SkipBuild -and $TimeoutSeconds -eq 6600 -and $ThrottleLimit -eq 3 -and !$Monitor -and
             $PesterBoundParameters.ContainsKey('Confirm') -and !$PesterBoundParameters['Confirm']
         }
         Should -Invoke Invoke-QuietScriptInvokeScriptsTests -ModuleName 'Invoke-ScriptsTests' -Times 1 -Exactly -ParameterFilter {

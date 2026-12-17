@@ -12,6 +12,17 @@ Run every target declared by `test/scripts/mutation.targets.psd1`. Each target c
 
 Rerun the baselines and mutants for the selected script targets and save fresh verdicts. This applies to diff-selected targets or every target when repository script mutation is checked.
 
+## Script test workers
+
+Run every script test again with 1, 3, 5, 8 or 11 workers. Each checked count starts one job on Windows, on Ubuntu and on Alpine, in parallel, and a failure blocks the pull request. Without a checked count, the script tests that the diff selects run with the processors of the runner minus two, at least one.
+
+Use it to find a test file that leaves state behind for another one. A run with coverage starts one process per worker, and each process runs a group of test files in a fixed order, so the worker count decides which files share a process:
+
+- **1 worker** runs every file in the same process. It exposes nearly every leak from one file to a later one, and takes the longest: more than half an hour on a hosted runner.
+- **3, 5, 8 and 11 workers** give other groupings. They show a leak that a file in between hides, and failures that depend on load.
+
+Checking a count runs every test, even when the diff selects a few: a partial run gives each file its own process and cannot show such a leak. To reproduce a run locally, pass the same count, for example `./scripts/Invoke-ScriptsTests.ps1 -Coverage -ThrottleLimit 1 -TimeoutSeconds 5400`.
+
 ## Renew images caches
 
 Check **Renew images caches** to rebuild the selected Linux image chains. The run skips the existing Actions archive, BuildKit cache and GHCR images. It saves the new archive under a key for this PR run and attempt when the workflow has cache write access. Later runs prefer the newest renewed cache for the same recipe fingerprint when it is visible to them. A renewal-only PR prepares all declared Linux image chains without adding product suites. PRs have no GHCR publication path. Clear the checkbox to resume normal cache reuse. The publish script also accepts `-RenewImageCaches`.

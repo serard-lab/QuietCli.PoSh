@@ -17,6 +17,11 @@ Select the checkboxes for the additional CI you want to run.
 - [ ] **Vagrant** — [Profiling](https://github.com/FrenchExDev2/QuietCli.PoSh/blob/develop/docs/README-pull-request-ci.md#companion-profiling) <!-- ci:profiling-vagrant -->
 - [ ] **Scripts** — [Mutation testing](https://github.com/FrenchExDev2/QuietCli.PoSh/blob/develop/docs/README-pull-request-ci.md#repository-script-mutation) <!-- ci:script-mutation -->
 - [ ] **Scripts** — [Refresh mutation cache](https://github.com/FrenchExDev2/QuietCli.PoSh/blob/develop/docs/README-pull-request-ci.md#refresh-the-script-mutation-cache) <!-- ci:script-mutation-no-input-cache -->
+- [ ] **Scripts** — [Tests, 1 worker](https://github.com/FrenchExDev2/QuietCli.PoSh/blob/develop/docs/README-pull-request-ci.md#script-test-workers) <!-- ci:script-tests-workers-1 -->
+- [ ] **Scripts** — [Tests, 3 workers](https://github.com/FrenchExDev2/QuietCli.PoSh/blob/develop/docs/README-pull-request-ci.md#script-test-workers) <!-- ci:script-tests-workers-3 -->
+- [ ] **Scripts** — [Tests, 5 workers](https://github.com/FrenchExDev2/QuietCli.PoSh/blob/develop/docs/README-pull-request-ci.md#script-test-workers) <!-- ci:script-tests-workers-5 -->
+- [ ] **Scripts** — [Tests, 8 workers](https://github.com/FrenchExDev2/QuietCli.PoSh/blob/develop/docs/README-pull-request-ci.md#script-test-workers) <!-- ci:script-tests-workers-8 -->
+- [ ] **Scripts** — [Tests, 11 workers](https://github.com/FrenchExDev2/QuietCli.PoSh/blob/develop/docs/README-pull-request-ci.md#script-test-workers) <!-- ci:script-tests-workers-11 -->
 - [ ] [Renew images caches](https://github.com/FrenchExDev2/QuietCli.PoSh/blob/develop/docs/README-pull-request-ci.md#renew-images-caches) <!-- ci:renew-images-caches -->
 - [ ] Run mutation workers sequentially for all targets [Details](https://github.com/FrenchExDev2/QuietCli.PoSh/blob/develop/docs/README-pull-request-ci.md#sequential-mutation-workers) <!-- ci:mutation-serial -->
 <!-- quietcli-ci:end -->

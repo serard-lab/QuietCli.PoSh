@@ -138,9 +138,9 @@ Describe 'Get-QuietContainerScriptsTestsArguments' {
     }
 
     It 'forwards a selection, a seed, coverage and a deadline' {
-        $arguments = Get-QuietContainerScriptsTestsArguments -Kind Unit -Path @('unit/lib/A.Tests.ps1', 'unit') -Seed 42 -Coverage -TimeoutSeconds 60 -GuestRunDirectory '/run'
+        $arguments = Get-QuietContainerScriptsTestsArguments -Kind Unit -Path @('unit/lib/A.Tests.ps1', 'unit') -Seed 42 -Coverage -TimeoutSeconds 60 -GuestRunDirectory '/run' -ThrottleLimit 1
         $arguments.Count | Should -Be 3
-        $arguments[2] | Should -BeExactly "& '/workspace/scripts/Invoke-ScriptsTests.ps1' -Headless -Offline -Location host -Kind Unit -RunDirectory '/run' -TimeoutSeconds 60 -Path 'unit/lib/A.Tests.ps1','unit' -Seed 42 -Coverage"
+        $arguments[2] | Should -BeExactly "& '/workspace/scripts/Invoke-ScriptsTests.ps1' -Headless -Offline -Location host -Kind Unit -RunDirectory '/run' -TimeoutSeconds 60 -Path 'unit/lib/A.Tests.ps1','unit' -Seed 42 -Coverage -ThrottleLimit 1"
         , $arguments | Should -BeOfType [string[]]
     }
 

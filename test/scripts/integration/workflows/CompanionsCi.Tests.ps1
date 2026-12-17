@@ -471,7 +471,7 @@ Describe 'companions-ci.yml qualification ordering' {
 
 Describe 'companions-ci.yml script-only plans' {
     It 'exposes the plan output <Name> from the plan step' -ForEach @(
-        @{Name='run_layout'},@{Name='tooling_scope'},@{Name='script_tests'},@{Name='script_mutation_targets'},@{Name='script_mutation_no_input_cache'},@{Name='run_tooling'},
+        @{Name='run_layout'},@{Name='tooling_scope'},@{Name='script_tests'},@{Name='script_test_workers'},@{Name='script_mutation_targets'},@{Name='script_mutation_no_input_cache'},@{Name='run_tooling'},
         @{Name='run_shared_build'},@{Name='tooling_requires_build'},@{Name='draft'}
     ) {
         [string]$companions['jobs']['plan']['outputs'][$Name]|Should -BeExactly ('${{ steps.plan.outputs.'+$Name+' }}')
@@ -500,7 +500,7 @@ Describe 'companions-ci.yml script-only plans' {
         @{Name='scope';Source='tooling_scope'},@{Name='script_tests';Source='script_tests'},@{Name='script_mutation_targets';Source='script_mutation_targets'}
     ) {
         $with=$companions['jobs']['tooling-only']['with']
-        (@($with.Keys)|Sort-Object -CaseSensitive) -join ','|Should -BeExactly 'build_artifact,mutation_parallel,scope,script_mutation_no_input_cache,script_mutation_targets,script_tests'
+        (@($with.Keys)|Sort-Object -CaseSensitive) -join ','|Should -BeExactly 'build_artifact,mutation_parallel,scope,script_mutation_no_input_cache,script_mutation_targets,script_test_workers,script_tests'
         [string]$with[$Name]|Should -BeExactly ('${{ needs.plan.outputs.'+$Source+' }}')
     }
 
@@ -901,7 +901,7 @@ Describe 'companions-ci.yml qualification ordering' {
 
 Describe 'companions-ci.yml script-only plans' {
     It 'exposes the plan output <Name> from the plan step' -ForEach @(
-        @{Name='run_layout'},@{Name='tooling_scope'},@{Name='script_tests'},@{Name='script_mutation_targets'},@{Name='script_mutation_no_input_cache'},@{Name='run_tooling'},
+        @{Name='run_layout'},@{Name='tooling_scope'},@{Name='script_tests'},@{Name='script_test_workers'},@{Name='script_mutation_targets'},@{Name='script_mutation_no_input_cache'},@{Name='run_tooling'},
         @{Name='run_shared_build'},@{Name='tooling_requires_build'},@{Name='draft'}
     ) {
         [string]$companions['jobs']['plan']['outputs'][$Name]|Should -BeExactly ('${{ steps.plan.outputs.'+$Name+' }}')
@@ -930,7 +930,7 @@ Describe 'companions-ci.yml script-only plans' {
         @{Name='scope';Source='tooling_scope'},@{Name='script_tests';Source='script_tests'},@{Name='script_mutation_targets';Source='script_mutation_targets'}
     ) {
         $with=$companions['jobs']['tooling-only']['with']
-        (@($with.Keys)|Sort-Object -CaseSensitive) -join ','|Should -BeExactly 'build_artifact,mutation_parallel,scope,script_mutation_no_input_cache,script_mutation_targets,script_tests'
+        (@($with.Keys)|Sort-Object -CaseSensitive) -join ','|Should -BeExactly 'build_artifact,mutation_parallel,scope,script_mutation_no_input_cache,script_mutation_targets,script_test_workers,script_tests'
         [string]$with[$Name]|Should -BeExactly ('${{ needs.plan.outputs.'+$Source+' }}')
     }
 

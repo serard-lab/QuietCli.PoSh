@@ -19,6 +19,8 @@ function Read-QuietPullRequestChecklist {
     # Older PR descriptions can omit these optional rows.
     $options['script-mutation-no-input-cache']=$false
     $options['renew-images-caches']=$false
+    $workerOptions=[string[]]@(Get-QuietPullRequestScriptTestWorkers|ForEach-Object {'script-tests-workers-'+$_})
+    foreach($id in $workerOptions){$options[$id]=$false}
     $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $start = $end = -1
     $fence = ''
@@ -51,15 +53,23 @@ function Read-QuietPullRequestChecklist {
         }
     }
     if ($start -ne -1 -and $end -eq -1) {throw 'PullRequestCiChecklistIncomplete'}
-    $companionOptions=[string[]]@($options.Keys|Where-Object {$_ -cnotin @('mutation','script-mutation','script-mutation-no-input-cache','mutation-serial','readytorun','preview','renew-images-caches')})
+    $companionOptions=[string[]]@($options.Keys|Where-Object {$_ -cmatch '\A(?:run-profile-mutation|profiling|performance)-'})
     [Array]::Sort($companionOptions,[StringComparer]::Ordinal)
-    $canonical=@('mutation','script-mutation')+$companionOptions+@('script-mutation-no-input-cache','mutation-serial','readytorun','preview','renew-images-caches')
+    $canonical=@('mutation','script-mutation')+$companionOptions+@('script-mutation-no-input-cache')+$workerOptions+@('mutation-serial','readytorun','preview','renew-images-caches')
     [pscustomobject]@{
         StartLine = $start
         EndLine = $end
         Available = [string[]]@($canonical | Where-Object {$seen.Contains($_)})
         Selected = [string[]]@($canonical | Where-Object {$options[$_]})
     }
+}
+
+function Get-QuietPullRequestScriptTestWorkers {
+    <#
+    .SYNOPSIS
+    Lists the worker counts a pull request can request for the script tests, one checkbox each.
+    #>
+    [int[]]@(1,3,5,8,11)
 }
 
 function New-QuietPullRequestBody {
@@ -165,7 +175,7 @@ function Get-QuietPullRequestEffectMap {
     .SYNOPSIS
     Defines the supported CI effects and their option identifiers.
     #>
-    [ordered]@{
+    $effects=[ordered]@{
         'Mutation testing' = @{Anchor='companion-mutation'; Companion='run-profile-mutation-{0}'; Scripts='script-mutation'}
         'Performance' = @{Anchor='companion-performance'; Companion='performance-{0}'}
         'Profiling' = @{Anchor='companion-profiling'; Companion='profiling-{0}'}
@@ -173,6 +183,10 @@ function Get-QuietPullRequestEffectMap {
         'ReadyToRun comparison' = @{Anchor='readytorun-performance'; Core='readytorun'}
         'PowerShell Preview' = @{Anchor='powershell-preview'; Core='preview'}
     }
+    foreach($count in Get-QuietPullRequestScriptTestWorkers){
+        $effects['Tests, '+$count+' worker'+$(if($count -gt 1){'s'})]=@{Anchor='script-test-workers';Scripts='script-tests-workers-'+$count}
+    }
+    $effects
 }
 
 function Get-QuietPullRequestEffectOption {

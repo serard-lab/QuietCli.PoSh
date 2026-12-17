@@ -57,7 +57,7 @@ Fixed defect: a part selected its tests with `Filter.Line`. Pester treats a test
 <!-- script-contract:begin -->
 ## Execution contract
 
-Purpose: Number of worker processes run at once: every processor but one unless limited, never more than the files.
+Purpose: Number of worker processes run at once: every processor but two unless limited, never more than the files.
 
 Boundary: **Library**. Preview API: **Library**. Guarded functions: 0.
 

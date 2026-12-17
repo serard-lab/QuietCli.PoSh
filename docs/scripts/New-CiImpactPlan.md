@@ -81,6 +81,7 @@ Outputs are written once each, in a stable order:
 | `draft` | `true` for a draft pull request (`-Draft`). Every `run_*` flag except `run_layout`, and `renew_image_caches`, is then `false`: the selections stay in the outputs and in the report, and no campaign starts. |
 | `run_smokes`, `smoke_suites` | The dependent smokes. |
 | `script_mutation_no_input_cache` | `true` when the PR asks to rerun selected script mutants and refresh the cache. |
+| `script_test_workers` | JSON array of the worker counts that the PR requests for the script tests. `script_tests` is then `all`, and the tooling scope at least `scripts`. |
 | `script_mutation_targets`, `script_tests` | `all`, or the compact JSON array of the selected names. |
 | `tooling_scope` | `full`, `scripts` or `none`. |
 

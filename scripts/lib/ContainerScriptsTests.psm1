@@ -30,12 +30,14 @@ function Get-QuietContainerScriptsTestsArguments {
     Property and fuzz seed; 0 lets the guest generate and record one.
     .PARAMETER Coverage
     Measures coverage against test/scripts/coverage.targets.psd1 and enforces its threshold.
+    .PARAMETER ThrottleLimit
+    Guest worker processes run at once; 0 uses every guest processor but two.
     .PARAMETER TimeoutSeconds
     Guest worker deadline.
     .PARAMETER GuestRunDirectory
     Absolute guest path of the new run directory.
     #>
-    param([ValidateSet('Unit','Integration','All')][string]$Kind='All',[AllowEmptyCollection()][string[]]$Path=@(),[ValidateRange(0,2147483647)][int]$Seed=0,[switch]$Coverage,[ValidateRange(1,7200)][int]$TimeoutSeconds=1800,[Parameter(Mandatory)][ValidatePattern('\A/[A-Za-z0-9_./-]+\z')][string]$GuestRunDirectory)
+    param([ValidateSet('Unit','Integration','All')][string]$Kind='All',[AllowEmptyCollection()][string[]]$Path=@(),[ValidateRange(0,2147483647)][int]$Seed=0,[switch]$Coverage,[ValidateRange(1,7200)][int]$TimeoutSeconds=1800,[Parameter(Mandatory)][ValidatePattern('\A/[A-Za-z0-9_./-]+\z')][string]$GuestRunDirectory,[ValidateRange(0,64)][int]$ThrottleLimit=0)
     foreach($item in $Path){
         if($item -cnotmatch '\A[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*\z' -or $item.Split('/') -contains '..'){throw 'ContainerScriptsTestsPathInvalid'}
     }
@@ -45,6 +47,7 @@ function Get-QuietContainerScriptsTestsArguments {
     if($Path.Count){$command+=' -Path '+(@($Path|ForEach-Object {"'$_'"}) -join ',')}
     if($Seed){$command+=' -Seed '+$Seed}
     if($Coverage){$command+=' -Coverage'}
+    if($ThrottleLimit){$command+=' -ThrottleLimit '+$ThrottleLimit}
     ,[string[]]@('-NoProfile','-Command',$command)
 }
 
@@ -221,16 +224,18 @@ function Invoke-QuietContainerScriptsTests {
     Skips the resource restore and Build-Workspace; tests that drive the built engine then fail.
     .PARAMETER TimeoutSeconds
     Deadline of the guest test worker; the test step gets ten more minutes.
+    .PARAMETER ThrottleLimit
+    Guest worker processes run at once; 0 uses every guest processor but two.
     .PARAMETER Monitor
     Opens the visible Watch-Tests.ps1 monitor on the run directory once its status exists.
     #>
     [CmdletBinding(SupportsShouldProcess)]
-    param([Parameter(Mandatory)][string]$WorkspaceRoot,[string]$RunDirectory,[string]$Image,[AllowEmptyString()][ValidateSet('','podman','docker')][string]$ContainerRuntime,[switch]$Pull,[ValidateSet('Unit','Integration','All')][string]$Kind='All',[AllowEmptyCollection()][string[]]$Path=@(),[ValidateRange(0,2147483647)][int]$Seed=0,[switch]$Coverage,[switch]$SkipBuild,[ValidateRange(1,6600)][int]$TimeoutSeconds=3600,[switch]$Monitor)
+    param([Parameter(Mandatory)][string]$WorkspaceRoot,[string]$RunDirectory,[string]$Image,[AllowEmptyString()][ValidateSet('','podman','docker')][string]$ContainerRuntime,[switch]$Pull,[ValidateSet('Unit','Integration','All')][string]$Kind='All',[AllowEmptyCollection()][string[]]$Path=@(),[ValidateRange(0,2147483647)][int]$Seed=0,[switch]$Coverage,[switch]$SkipBuild,[ValidateRange(1,6600)][int]$TimeoutSeconds=3600,[switch]$Monitor,[ValidateRange(0,64)][int]$ThrottleLimit=0)
     $WorkspaceRoot=[IO.Path]::GetFullPath($WorkspaceRoot,$PWD.Path)
     if(!$Image){$Image=Get-QuietContainerScriptsTestsImage -WorkspaceRoot $WorkspaceRoot}
     $guestRun='/workspace/artifacts/container-scripts-tests'
     $guestExport='/workspace/artifacts/container-scripts-export'
-    $testArguments=Get-QuietContainerScriptsTestsArguments -Kind $Kind -Path $Path -Seed $Seed -Coverage:$Coverage -TimeoutSeconds $TimeoutSeconds -GuestRunDirectory $guestRun
+    $testArguments=Get-QuietContainerScriptsTestsArguments -Kind $Kind -Path $Path -Seed $Seed -Coverage:$Coverage -TimeoutSeconds $TimeoutSeconds -GuestRunDirectory $guestRun -ThrottleLimit $ThrottleLimit
     if(!$RunDirectory){$RunDirectory=[IO.Path]::Combine((Get-QuietReportRoot $WorkspaceRoot 'container-scripts-tests'),[DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss')+'-'+[guid]::NewGuid().ToString().Substring(0,8))}
     $RunDirectory=[IO.Path]::GetFullPath($RunDirectory,$PWD.Path)
     if(!$PSCmdlet.ShouldProcess($RunDirectory)){return}

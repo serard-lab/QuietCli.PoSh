@@ -14,6 +14,8 @@ Optional Markdown appended below the description and checklist.
 Check mutation testing for the repository script catalogue.
 .PARAMETER ScriptMutationNoInputCache
 Check the option to rerun selected repository script mutants without reading the cache.
+.PARAMETER ScriptTestWorkers
+Check the worker counts the script tests run with, one CI run each; the other counts are cleared.
 .PARAMETER RunProfile
 Select one or more companions declared in build/companions.yaml for -Mutation and -Profiling.
 .PARAMETER Mutation
@@ -45,6 +47,7 @@ param(
     [string]$Footer,
     [switch]$ScriptMutation,
     [switch]$ScriptMutationNoInputCache,
+    [AllowEmptyCollection()][ValidateSet(1,3,5,8,11)][int[]]$ScriptTestWorkers,
     [AllowEmptyCollection()][string[]]$RunProfile,
     [switch]$Mutation,
     [AllowEmptyCollection()][string[]]$RunProfileMutation,
@@ -65,6 +68,7 @@ $checkboxes=@{ScriptMutation='script-mutation';ScriptMutationNoInputCache='scrip
 foreach($name in $checkboxes.Keys){
     if($PSBoundParameters.ContainsKey($name)){$options[$checkboxes[$name]]=[bool]$PSBoundParameters[$name]}
 }
+if($PSBoundParameters.ContainsKey('ScriptTestWorkers')){foreach($count in 1,3,5,8,11){$options['script-tests-workers-'+$count]=$count -in $ScriptTestWorkers}}
 $catalogue=$null
 if($PSBoundParameters.ContainsKey('RunProfile') -or $PSBoundParameters.ContainsKey('RunProfileMutation')){
     Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/CiCompanions.psm1')) -DisableNameChecking -ErrorAction Stop

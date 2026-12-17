@@ -21,6 +21,7 @@ Explain the change and its local validation.
 - `-RunProfile Git,Vagrant -Performance` checks the performance option for each named companion. This runs a timed, unprofiled test pass in a separate job.
 - `-ScriptMutation` selects the repository script mutation catalogue.
 - `-ScriptMutationNoInputCache` checks the box to rerun selected script mutants and refresh the cache.
+- `-ScriptTestWorkers 1,3` checks those [script test worker counts](../README-pull-request-ci.md#script-test-workers) and clears the others. The counts are 1, 3, 5, 8 and 11.
 - `-Parallel:$false` runs the requested companion checks one at a time and selects one worker per mutation shard. Each mutation matrix also runs one shard at a time in this mode.
 - `-ReadyToRun` checks the IL and ReadyToRun cold-start comparison.
 - `-RenewImageCaches` checks **Renew images caches** for the selected Linux image chains.

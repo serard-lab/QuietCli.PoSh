@@ -22,6 +22,7 @@ pwsh -NoProfile -File scripts/Invoke-ContainerScriptsTests.ps1 -Path unit/lib/Ci
 | `-Kind`, `-Path`, `-Seed`, `-Coverage` | Forwarded to the guest `Invoke-ScriptsTests.ps1`; `-Path` makes the run partial. |
 | `-SkipBuild` | Skips the guest `Initialize-Workspace.ps1 -Restore` and `Build-Workspace.ps1 -Suite Git`; tests that drive the built engine then fail. |
 | `-TimeoutSeconds` | Guest test worker deadline, 3600 by default. |
+| `-ThrottleLimit` | Guest worker processes run at once; 0 (default) uses every guest processor but two. |
 | `-RunDirectory` | New host run directory; defaults under the `container-scripts-tests` report root. |
 
 It prints the build and test progress of the guest, then one summary object: state, passed, failed, coverage, image ID, snapshot tree, cleanup and run directory. It throws when the guest report is not `Success`, with the error code of the failed step, or the number of failed tests, and the run directory.

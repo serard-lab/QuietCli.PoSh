@@ -495,6 +495,21 @@ ConvertTo-Json -InputObject $plan -Depth 10 -Compress
         $observed.Values['script_mutation_targets']|Should -BeExactly '["SqliteDocumentation"]'
     }
 
+    It 'runs every script test with each checked worker count, whatever <Path> selects' -ForEach @(
+        @{Path='scripts/lib/SqliteDocumentation.psm1';Targets='["SqliteDocumentation"]'}
+        @{Path='docs/README-impact-workers.md';Targets='[]'}
+    ) {
+        $body=[IO.File]::ReadAllText([IO.Path]::Combine($repository,'.github','pull_request_template.md')) -creplace '(?m)^- \[ \](?= .*<!-- ci:script-tests-workers-(1|5) -->)','- [x]'
+        $observed=& $plan (& $commit $Path) @('-PullRequestBody',$body) 'pull_request'
+        $observed.Run.ExitCode|Should -Be 0 -Because ($observed.Run.Output+$observed.Run.Error)
+        $observed.Values['script_test_workers']|Should -BeExactly '[1,5]'
+        $observed.Values['script_tests']|Should -BeExactly 'all'
+        $observed.Values['script_mutation_targets']|Should -BeExactly $Targets
+        $observed.Values['tooling_scope']|Should -BeExactly 'scripts'
+        $observed.Values['run_tooling']|Should -BeExactly 'true'
+        $observed.Values['tooling_requires_build']|Should -BeExactly 'true' -Because 'all the tests include those that drive the built engine'
+    }
+
     It 'plans only the selected companion effects from the Git and Vagrant task-list checkboxes' {
         $body=Get-Content -LiteralPath ([IO.Path]::Combine($repository,'.github','pull_request_template.md')) -Raw -Encoding utf8
         foreach ($option in @('performance-git','profiling-vagrant')) {
@@ -608,7 +623,7 @@ if($Suite -ceq $env:QUIETCLI_PLAN_REJECT){throw ('FixtureProfileRejected: '+$Sui
     It 'writes every output key once, in a stable order' {
         $observed=& $plan (& $commit 'docs/README-impact-keys.md')
         $observed.Values['script_mutation_no_input_cache']|Should -BeExactly 'false'
-        @($observed.Values.Keys) -join ','|Should -BeExactly 'suite,run_products,run_tooling,companion_checks,draft,image_suites,matrix,mutation_parallel,pr_ci_options,renew_image_caches,run_companion_checks,run_distribution,run_layout,run_readytorun,run_shared_build,run_smokes,script_mutation_no_input_cache,script_mutation_targets,script_tests,smoke_suites,tooling_requires_build,tooling_scope'
+        @($observed.Values.Keys) -join ','|Should -BeExactly 'suite,run_products,run_tooling,companion_checks,draft,image_suites,matrix,mutation_parallel,pr_ci_options,renew_image_caches,run_companion_checks,run_distribution,run_layout,run_readytorun,run_shared_build,run_smokes,script_mutation_no_input_cache,script_mutation_targets,script_test_workers,script_tests,smoke_suites,tooling_requires_build,tooling_scope'
     }
 
     It 'qualifies <Expected> in full on a manual dispatch of <Suite>, without reading a diff' -ForEach @(
@@ -630,9 +645,10 @@ if($Suite -ceq $env:QUIETCLI_PLAN_REJECT){throw ('FixtureProfileRejected: '+$Sui
         $values['tooling_scope']|Should -BeExactly $Tooling
         $values['script_tests']|Should -BeExactly $(if($Tooling -ceq 'full'){'all'}else{'[]'})
         $values['script_mutation_targets']|Should -BeExactly $(if($Tooling -ceq 'full'){'all'}else{'[]'})
+        $values['script_test_workers']|Should -BeExactly '[]'
         $values['run_layout']|Should -BeExactly 'true'
         $values['run_distribution']|Should -BeExactly 'false'
-        @($values.Keys) -join ','|Should -BeExactly 'suite,run_products,run_tooling,companion_checks,draft,image_suites,matrix,mutation_parallel,pr_ci_options,renew_image_caches,run_companion_checks,run_distribution,run_layout,run_readytorun,run_shared_build,run_smokes,script_mutation_no_input_cache,script_mutation_targets,script_tests,smoke_suites,tooling_requires_build,tooling_scope'
+        @($values.Keys) -join ','|Should -BeExactly 'suite,run_products,run_tooling,companion_checks,draft,image_suites,matrix,mutation_parallel,pr_ci_options,renew_image_caches,run_companion_checks,run_distribution,run_layout,run_readytorun,run_shared_build,run_smokes,script_mutation_no_input_cache,script_mutation_targets,script_test_workers,script_tests,smoke_suites,tooling_requires_build,tooling_scope'
         $report=[IO.File]::ReadAllText([IO.Path]::Combine($workspace,'artifacts','ci-plan','impact.md'))
         $report|Should -Match 'Base: manual-dispatch;'
         $report|Should -Match '\| workflow_dispatch \|.*\| full \| ManualDispatch \|'

@@ -31,7 +31,7 @@ Scripts root exported as QUIETCLI_SCRIPTS_ROOT (a mutated copy for mutation test
 .PARAMETER Offline
 Requires the pinned test tools to be cached already.
 .PARAMETER ThrottleLimit
-Worker processes run at once, one per test file; 0 (default) uses every logical processor but one, at least one. A -Coverage run gives each worker a group of files and merges their coverage.
+Worker processes run at once, one per test file; 0 (default) uses every logical processor but two, at least one. A -Coverage run gives each worker a group of files and merges their coverage.
 .PARAMETER NoDefenderExclusion
 Keeps Microsoft Defender scanning the run's temporary directory. By default Windows excludes it until the run ends,
 and removes it on success, failure or interruption, through an elevated guardian outside the run's process tree:

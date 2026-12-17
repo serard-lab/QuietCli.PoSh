@@ -40,6 +40,21 @@ Describe 'Add-QuietCiPullRequestSelection companion campaigns' {
         $plan.Reasons[0].Action|Should -BeExactly 'renew-images-caches'
     }
 
+    It 'reads the requested script test worker counts without adding any other work' {
+        $plan=[pscustomobject]@{RunTooling=$false;FullSuites=@();Reasons=@()}
+        Add-QuietCiPullRequestSelection -Plan $plan -WorkspaceRoot $TestDrive -Options @('script-tests-workers-1','script-tests-workers-11')
+        ,$plan.ScriptTestWorkers|Should -BeOfType [int[]]
+        $plan.ScriptTestWorkers|Should -BeExactly @(1,11)
+        $plan.RunTooling|Should -BeFalse
+        $plan.RunAllScriptMutations|Should -BeFalse
+        $plan.Reasons.Companion|Should -BeExactly @('Scripts','Scripts')
+        $plan.Reasons.Action|Should -BeExactly @('script-tests-workers-1','script-tests-workers-11')
+        $none=[pscustomobject]@{RunTooling=$false;FullSuites=@();Reasons=@()}
+        Add-QuietCiPullRequestSelection -Plan $none -WorkspaceRoot $TestDrive -Options @('mutation-serial')
+        ,$none.ScriptTestWorkers|Should -BeOfType [int[]]
+        $none.ScriptTestWorkers.Count|Should -Be 0
+    }
+
     It 'bypasses cache input without adding any mutation targets' {
         $plan=[pscustomobject]@{RunTooling=$false;FullSuites=@();Reasons=@()}
         Add-QuietCiPullRequestSelection -Plan $plan -WorkspaceRoot $TestDrive -Options @('script-mutation-no-input-cache')

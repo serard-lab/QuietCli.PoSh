@@ -295,9 +295,10 @@ function Resolve-QuietScriptsCiSelection {
     validated test files; targets always become the validated target names, 'all' expanding to the whole catalogue in
     its order. MutationBatches deals the selected targets into the CI jobs of Get-QuietScriptMutationBatches, whose
     errors pass through. RequiresBuild is true when the tests include one declaring '#ScriptsImpact: RequiresBuild' on a line of
-    its own (an entry point that drives the built quiet engine). Errors: ToolingScopeInvalid, ToolingFullScopeSelectsAll,
+    its own (an entry point that drives the built quiet engine). TestWorkers lists the worker counts the tests run with,
+    one CI run each; 0 alone, the default of the test runner, unless requested otherwise. Errors: ToolingScopeInvalid, ToolingFullScopeSelectsAll,
     ScriptsCiSelectionInvalid for a value that is neither, ScriptsCiTestUnknown and ScriptsCiTargetUnknown for a name
-    outside the catalogue.
+    outside the catalogue, ScriptsCiWorkersInvalid for anything but distinct counts from 1 to 64.
     .PARAMETER WorkspaceRoot
     Checkout whose test/scripts/ supplies the test files and the targets file.
     .PARAMETER Scope
@@ -310,9 +311,11 @@ function Resolve-QuietScriptsCiSelection {
     Number of mutation batches of the whole catalogue.
     .PARAMETER MutationAlone
     Heavy mutation targets that each own a batch.
+    .PARAMETER Workers
+    JSON array of worker counts; an empty one leaves the count to the test runner.
     #>
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$WorkspaceRoot,[Parameter(Mandatory)][string]$Scope,[Parameter(Mandatory)][string]$Tests,[Parameter(Mandatory)][string]$Targets,[ValidateRange(1,99)][int]$MutationBatchCount=8,[AllowEmptyCollection()][string[]]$MutationAlone=@())
+    param([Parameter(Mandatory)][string]$WorkspaceRoot,[Parameter(Mandatory)][string]$Scope,[Parameter(Mandatory)][string]$Tests,[Parameter(Mandatory)][string]$Targets,[ValidateRange(1,99)][int]$MutationBatchCount=8,[AllowEmptyCollection()][string[]]$MutationAlone=@(),[string]$Workers='[]')
     $ErrorActionPreference='Stop'
     if($Scope -cnotin @('full','scripts')){throw 'ToolingScopeInvalid'}
     if($Scope -ceq 'full' -and ($Tests -cne 'all' -or $Targets -cne 'all')){throw 'ToolingFullScopeSelectsAll'}
@@ -325,6 +328,9 @@ function Resolve-QuietScriptsCiSelection {
         if($items -isnot [array] -or @($items|Where-Object {$_ -isnot [string] -or !$_}).Count){throw 'ScriptsCiSelectionInvalid'}
         ,[string[]]@($items)
     }
+    if(!(Test-Json -Json $Workers -ErrorAction Ignore)){throw 'ScriptsCiWorkersInvalid'}
+    $counts=ConvertFrom-Json -InputObject $Workers -NoEnumerate
+    if($counts -isnot [array] -or @($counts|Where-Object {$_ -isnot [long] -or $_ -lt 1 -or $_ -gt 64}).Count -or @($counts|Select-Object -Unique).Count -ne $counts.Count){throw 'ScriptsCiWorkersInvalid'}
     $testNames=& $read $Tests
     $targetNames=& $read $Targets
     $knownTests=@(Get-QuietScriptsTestFiles $testsRoot)
@@ -340,6 +346,7 @@ function Resolve-QuietScriptsCiSelection {
         MutationTargets=[string[]]@($selectedTargets)
         MutationBatches=@(Get-QuietScriptMutationBatches -Catalogue $catalogue -Selected @($selectedTargets) -Count $MutationBatchCount -Alone $MutationAlone)
         RequiresBuild=$build
+        TestWorkers=[int[]]$(if($counts.Count){$counts}else{0})
     }
 }
 Export-ModuleMember -Function Get-QuietScriptsTestFiles,Get-QuietScriptsImpact,Get-QuietScriptMutationBatches,Test-QuietScriptsTestsRequireBuild,Resolve-QuietScriptsCiSelection

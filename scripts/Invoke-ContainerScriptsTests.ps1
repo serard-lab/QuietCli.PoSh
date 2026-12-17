@@ -24,13 +24,15 @@ Measures coverage against test/scripts/coverage.targets.psd1 and enforces its th
 Skips the guest Initialize-Workspace -Restore and Build-Workspace -Suite Git steps.
 .PARAMETER TimeoutSeconds
 Deadline of the guest test worker (default 3600).
+.PARAMETER ThrottleLimit
+Guest worker processes run at once; 0 (default) uses every guest processor but two, at least one.
 #>
 [CmdletBinding(SupportsShouldProcess)]
-param([string]$WorkspaceRoot=[IO.Path]::GetDirectoryName($PSScriptRoot),[string]$RunDirectory,[string]$Image,[AllowEmptyString()][ValidateSet('','podman','docker')][string]$ContainerRuntime,[switch]$Pull,[ValidateSet('Unit','Integration','All')][string]$Kind='All',[string[]]$Path=@(),[ValidateRange(0,2147483647)][int]$Seed=0,[switch]$Coverage,[switch]$SkipBuild,[ValidateRange(1,6600)][int]$TimeoutSeconds=3600)
+param([string]$WorkspaceRoot=[IO.Path]::GetDirectoryName($PSScriptRoot),[string]$RunDirectory,[string]$Image,[AllowEmptyString()][ValidateSet('','podman','docker')][string]$ContainerRuntime,[switch]$Pull,[ValidateSet('Unit','Integration','All')][string]$Kind='All',[string[]]$Path=@(),[ValidateRange(0,2147483647)][int]$Seed=0,[switch]$Coverage,[switch]$SkipBuild,[ValidateRange(1,6600)][int]$TimeoutSeconds=3600,[ValidateRange(0,64)][int]$ThrottleLimit=0)
 if(!$PSCmdlet.ShouldProcess($PSCommandPath,'Execute automation: Invoke-ContainerScriptsTests')){return}
 $ErrorActionPreference='Stop'
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/ContainerScriptsTests.psm1')) -DisableNameChecking -ErrorAction Stop
-$summary=Invoke-QuietContainerScriptsTests -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory -Image $Image -ContainerRuntime $ContainerRuntime -Pull:$Pull -Kind $Kind -Path $Path -Seed $Seed -Coverage:$Coverage -SkipBuild:$SkipBuild -TimeoutSeconds $TimeoutSeconds -Confirm:$false
+$summary=Invoke-QuietContainerScriptsTests -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory -Image $Image -ContainerRuntime $ContainerRuntime -Pull:$Pull -Kind $Kind -Path $Path -Seed $Seed -Coverage:$Coverage -SkipBuild:$SkipBuild -TimeoutSeconds $TimeoutSeconds -ThrottleLimit $ThrottleLimit -Confirm:$false
 [pscustomobject]@{State=$summary.State;Passed=$summary.Report.Passed;Failed=$summary.Report.Failed;Coverage=$summary.Report.Coverage;Image=$summary.Image.Id;Snapshot=$summary.Source.Snapshot;Dirty=$summary.Source.Dirty;Cleanup=$summary.Cleanup;RunDirectory=$summary.RunDirectory}
 $reason=if($summary.Error){$summary.Error}else{[string]$summary.Report.Failed+' failed test(s)'}
 if($summary.State -ne 'Success'){throw ('Container script tests '+$summary.State+': '+$reason+'. See '+$summary.RunDirectory)}

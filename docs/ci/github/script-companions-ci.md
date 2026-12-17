@@ -1,6 +1,6 @@
 # companions-ci.yml
 
-<!-- workflow-source-sha256: B5B3A5A4936AACEA06760CAD5CB6CBA9CF18070F3F5A2C56D5EABEC1BEF28EDF -->
+<!-- workflow-source-sha256: 58D25D08D15710D58385252A9494B3D32C31988DBABC7FBCCEB05EC48FCDD990 -->
 
 ## Purpose
 
@@ -9,7 +9,7 @@ One automatic PR/develop entry point reads the complete diff and publishes the p
 ## Triggers
 
 Every pull request and develop push. The planner selects work from the complete diff. A change limited to repository scripts (`scripts/**`, `test/scripts/**`) runs only the script tests and the script mutation targets it reaches:
-- `tooling-only` calls `tooling-ci.yml` with `scope: scripts` and the planned `script_tests` and `script_mutation_targets`;
+- `tooling-only` calls `tooling-ci.yml` with `scope: scripts` and the planned `script_tests`, `script_test_workers` and `script_mutation_targets`;
 - `layout-tests`, products, smokes, images and distribution are skipped;
 - `source-checks` still runs every workspace check, as `scripts-docs-check.yml` does.
 
@@ -144,6 +144,8 @@ flowchart TD
 See [companion layout and selective CI](../../README-companion-layout-and-ci.md).
 
 ## Pull request checklist
+
+The script test worker checkboxes pass their counts as `script_test_workers` to `tooling-ci.yml`, and make the plan select every script test.
 
 The script mutation cache checkbox passes `script_mutation_no_input_cache` to `tooling-ci.yml`. It changes how the selected script mutation shards run. Their selection still comes from the diff and the repository script mutation checkbox.
 
