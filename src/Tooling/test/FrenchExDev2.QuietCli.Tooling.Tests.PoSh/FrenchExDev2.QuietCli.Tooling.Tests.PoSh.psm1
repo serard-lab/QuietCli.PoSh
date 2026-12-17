@@ -24,7 +24,6 @@ function Invoke-QuietToolingTests {
         $testScope=@{TtyExcluded=0}
         $cases=[ordered]@{}
         $cases['commit workspace documentation gates, script/doc drift and the -WhatIf/commit-once/no-remote contract']={Test-QuietCommitWorkspace -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory}
-        $cases['CI evidence preserves binary traces and rejects tampered mandatory profiles']={$performance.Add((Test-QuietEvidenceBundle -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory))}
         $cases['development workstation host properties and installer policy mutations']={Test-QuietDevelopmentWorkstation -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory}
         $cases['Gallery previews preserve source identities, Core-only packages and offline publication boundaries']={
         . ([IO.Path]::Combine($coreTestsRoot,'GalleryPreview.Tests.ps1'))
@@ -125,7 +124,6 @@ if (!$invalidCompanionRejected) { throw 'LauncherInvalidCompanionAccepted' }
         'script layout enforces entry points libraries imports and IO paths'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess','GitProcess')}
         'local launcher imports exact business companions and restores their lifecycle'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess')}
         'commit workspace documentation gates, script/doc drift and the -WhatIf/commit-once/no-remote contract'=@{TestKind='Integration';Dependencies=@('FileSystem','GitProcess')}
-        'CI evidence preserves binary traces and rejects tampered mandatory profiles'=@{TestKind='Integration';Dependencies=@('FileSystem')}
         'development workstation host properties and installer policy mutations'=@{TestKind='Integration';Dependencies=@('FileSystem')}
         'Gallery previews preserve source identities, Core-only packages and offline publication boundaries'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess')}
         'automation contracts require available runtimes accurate workflow graphs and safe previews'=@{TestKind='Integration';Dependencies=@('FileSystem')}

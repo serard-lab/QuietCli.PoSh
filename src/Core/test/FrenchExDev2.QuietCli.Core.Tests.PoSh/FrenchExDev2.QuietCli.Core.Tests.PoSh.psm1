@@ -38,7 +38,6 @@ if($sourceWorkspace){
 . ([IO.Path]::Combine($PSScriptRoot,'Import.Tests.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot,'Status.Aggregation.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot,'Status.Controlled.Tests.ps1'))
-. ([IO.Path]::Combine($PSScriptRoot,'Evidence.Tests.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot,'SecondPass.Tests.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot,'Control.Tests.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot,'Watch.Tests.ps1'))

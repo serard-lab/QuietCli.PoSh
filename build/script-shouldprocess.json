@@ -65,7 +65,6 @@
     "src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/CoreMigration.Tests.ps1",
     "src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/DevelopmentWorkstation.Tests.ps1",
     "src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Emit.Tests.ps1",
-    "src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Evidence.Tests.ps1",
     "src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/FrenchExDev2.QuietCli.Core.Tests.PoSh.psm1",
     "src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Gain.Baseline.ps1",
     "src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Gain.Output.Tests.ps1",

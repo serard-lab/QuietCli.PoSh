@@ -131,3 +131,14 @@ Describe 'Performance evidence of ci.yml' {
         [string]$report[0]['run']|Should -BeLike "*if(`$env:QUIETCLI_COLLECT_PERFORMANCE -ceq 'true' -and `$env:QUIETCLI_SUITE_HAS_CORE -ceq 'true'){*New-CorePerformanceReport.ps1*"
     }
 }
+
+Describe 'Core evidence uploads of ci.yml' {
+    It 'uploads the evidence of <Job> once, hidden owned files included, and fails without it' -ForEach @(@{Job='windows'},@{Job='linux-result'}) {
+        $uploads=@($engine['jobs'][$Job]['steps']|Where-Object {[string]$_['uses'] -like 'actions/upload-artifact@*' -and [string]$_['with']['name'] -like 'serard-lab-quietcli-core-evidence-*'})
+        $uploads.Count|Should -Be 1
+        [string]$uploads[0]['with']['include-hidden-files']|Should -BeExactly 'true'
+        [string]$uploads[0]['with']['path']|Should -BeExactly 'artifacts/evidence'
+        [string]$uploads[0]['with']['if-no-files-found']|Should -BeExactly 'error'
+        [string]$uploads[0]['if']|Should -BeExactly 'always()'
+    }
+}
