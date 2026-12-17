@@ -26,7 +26,8 @@ BeforeAll {
         & $write $root 'src/Core/Core.csproj' '<Project />'
         $root
     }
-    $failure={param([string]$Root)try{$null=Test-QuietAgentInstructionFiles -WorkspaceRoot $Root;'no error'}catch{$_.Exception.Message}}
+    # Stop turns a non-terminating error of a provider cmdlet, such as Test-Path on Linux, into the untyped failure it is.
+    $failure={param([string]$Root)try{$null=Test-QuietAgentInstructionFiles -WorkspaceRoot $Root -ErrorAction Stop;'no error'}catch{$_.Exception.Message}}
 }
 
 Describe 'Get-QuietAgentInstructionLimits' {
@@ -262,6 +263,7 @@ Describe 'Test-QuietAgentInstructionFiles' {
 
     It 'rejects <Label>' -ForEach @(
         @{Label='a broken link in AGENTS.md';Files=@{'AGENTS.md'=$routes+" [m](docs/missing.md)`n"};Expected='AGENTS.md: broken link docs/missing.md'}
+        @{Label='a link with a component too long for the file system (fuzz seed 1001502919, case 25)';Files=@{'AGENTS.md'=$routes+" [m]($('z'*300).md)`n"};Expected="AGENTS.md: broken link $('z'*300).md"}
         @{Label='a broken link in a scope file';Files=@{'.agents/scripts.md'="---`nkind: scope`nscopes: **`nfacets:`n---`nRAC-PS-001 [m](missing.md)`n"};Expected='.agents/scripts.md: broken link .agents/missing.md'}
         @{Label='a requirement cited by AGENTS.md without explanation';Files=@{'AGENTS.md'=$routes+" RAC-XX-001`n";'.agents/scripts.md'="---`nkind: scope`nscopes: **`nfacets:`n---`nRAC-PS-001`n"};Expected='AGENTS.md: RAC-XX-001 is not explained in .agents/rac.md'}
         @{Label='a requirement cited by a scope file without explanation';Files=@{'.agents/scripts.md'="---`nkind: scope`nscopes: **`nfacets:`n---`nRAC-PS-001 RAC-PS-002`n"};Expected='.agents/scripts.md: RAC-PS-002 is not explained in .agents/rac.md'}
@@ -278,6 +280,7 @@ Describe 'Test-QuietAgentInstructionFiles' {
         @{Label='a scope file named as a facet';Files=@{'AGENTS.md'=$other;'.agents/other.md'="---`nkind: scope`nscopes: **`nfacets: scripts`n---`n"};Expected='.agents/other.md: unknown facet scripts'}
         @{Label='empty scopes';Files=@{'AGENTS.md'=$other;'.agents/other.md'="---`nkind: scope`nscopes: ,`nfacets:`n---`n"};Expected='.agents/other.md: scopes is empty; use ** for everywhere'}
         @{Label='a scope directory that does not exist';Files=@{'AGENTS.md'=$other;'.agents/other.md'="---`nkind: scope`nscopes: scripts/**, missing/**`nfacets:`n---`n"};Expected='.agents/other.md: scope matches nothing in the workspace: missing/**'}
+        @{Label='a scope with a component too long for the file system';Files=@{'AGENTS.md'=$other;'.agents/other.md'="---`nkind: scope`nscopes: $('z'*300)/**`nfacets:`n---`n"};Expected=".agents/other.md: scope matches nothing in the workspace: $('z'*300)/**"}
         @{Label='a scope file that does not exist';Files=@{'AGENTS.md'=$other;'.agents/other.md'="---`nkind: scope`nscopes: nofile.json`nfacets:`n---`n"};Expected='.agents/other.md: scope matches nothing in the workspace: nofile.json'}
         @{Label='a scope above the workspace';Files=@{'AGENTS.md'=$other;'.agents/other.md'="---`nkind: scope`nscopes: ..`nfacets:`n---`n"};Expected='.agents/other.md: scope matches nothing in the workspace: ..'}
         @{Label='a scope with a parent segment';Files=@{'AGENTS.md'=$other;'.agents/other.md'="---`nkind: scope`nscopes: scripts/../scripts/**`nfacets:`n---`n"};Expected='.agents/other.md: scope matches nothing in the workspace: scripts/../scripts/**'}

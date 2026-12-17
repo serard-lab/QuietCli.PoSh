@@ -108,7 +108,8 @@ function Test-QuietAgentInstructionFiles {
         foreach($problem in $file.Problems){$violations.Add($file.Path+': '+$problem)}
         if($file.Problems.Count){continue}
         foreach($link in $file.Links){
-            if(!(Test-Path -LiteralPath ([IO.Path]::Combine($root,$link)))){$violations.Add($file.Path+': broken link '+$link)}
+            $target=[IO.Path]::Combine($root,$link)
+            if(![IO.File]::Exists($target) -and ![IO.Directory]::Exists($target)){$violations.Add($file.Path+': broken link '+$link)}
         }
         foreach($id in $file.Requirements){
             if($id -cnotin $explained){$violations.Add($file.Path+': '+$id+' is not explained in .agents/rac.md')}
@@ -125,7 +126,8 @@ function Test-QuietAgentInstructionFiles {
         if(!$file.Scopes.Count){$violations.Add($file.Path+': scopes is empty; use ** for everywhere')}
         foreach($scope in $file.Scopes){
             $base=[regex]::Match($scope,'\A(?:[^*/]+(?:/|\z))*').Value
-            if($scope -cmatch '(\A/|\\|:|(\A|/)\.\.(/|\z))' -or !(Test-Path -LiteralPath ([IO.Path]::Combine($root,$base)))){$violations.Add($file.Path+': scope matches nothing in the workspace: '+$scope)}
+            $target=[IO.Path]::Combine($root,$base)
+            if($scope -cmatch '(\A/|\\|:|(\A|/)\.\.(/|\z))' -or (![IO.File]::Exists($target) -and ![IO.Directory]::Exists($target))){$violations.Add($file.Path+': scope matches nothing in the workspace: '+$scope)}
         }
     }
     foreach($group in $explained|Group-Object -CaseSensitive){

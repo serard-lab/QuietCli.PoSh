@@ -33,7 +33,7 @@ An entry of `.agents/` that is a directory or is not named `lower-kebab-case.md`
 
 ## Dependencies and side effects
 
-Uses only .NET file APIs and `Test-Path`; no other library, native executable, product engine or network. It reads the supplied tree and writes nothing.
+Uses only .NET file APIs; no other library, native executable, product engine or network. It reads the supplied tree and writes nothing. A link or scope base is checked with `File.Exists` and `Directory.Exists`, which answer false for a name the file system rejects; `Test-Path` would raise an untyped error on Linux for a component longer than 255 bytes.
 
 ## Critical review and verdict
 
