@@ -58,6 +58,14 @@ Describe 'Publish-QuietGitHubRelease' {
         $create.target_commitish|Should -BeExactly $script:revision
         $create.make_latest|Should -BeExactly 'false'
         $script:requests[6].Body.draft|Should -BeFalse
+        $script:requests[6].Body.make_latest|Should -BeExactly 'false'
+    }
+
+    It 'accepts the smallest positive draft id' {
+        $script:draft.id=[long]1
+        $null=Publish-QuietGitHubRelease -Tag $script:tag -Revision $script:revision -Assets @($package) -Version '1.2.3-preview1' -Confirm:$false
+        @($script:requests|ForEach-Object Uri)|Should -Contain 'https://uploads.github.com/repos/FrenchExDev2/QuietCli.PoSh/releases/1/assets?name=Box.1.2.3-preview1.nupkg'
+        $script:requests[-1].Uri|Should -BeExactly "$($script:api)/releases/1"
     }
 
     It 'publishes a stable version as a full release' {
@@ -73,6 +81,8 @@ Describe 'Publish-QuietGitHubRelease' {
         @{Label='a tag of another version';Tag='FrenchExDev2.QuietCli.Box.PoSh/v1.2.4';Version='1.2.3';Error='GitHubReleaseTagVersionMismatch'}
         @{Label='a tag outside the module namespace';Tag='v1.2.3';Version='1.2.3';Error='GitHubReleaseTagVersionMismatch'}
         @{Label='an invalid semantic version';Tag='FrenchExDev2.QuietCli.Box.PoSh/vone';Version='one';Error='*'}
+        @{Label='a namespace in another case';Tag='frenchexdev2.quietcli.Box.PoSh/v1.2.3';Version='1.2.3';Error='GitHubReleaseTagVersionMismatch'}
+        @{Label='a tag version in another case';Tag='FrenchExDev2.QuietCli.Box.PoSh/v1.2.3-PREVIEW1';Version='1.2.3-preview1';Error='GitHubReleaseTagVersionMismatch'}
     ) {
         {Publish-QuietGitHubRelease -Tag $Tag -Revision $script:revision -Assets @($package) -Version $Version -Confirm:$false}|Should -Throw -ExpectedMessage $Error
         $script:requests.Count|Should -Be 0
@@ -84,6 +94,24 @@ Describe 'Publish-QuietGitHubRelease' {
         @{Label='more than ten assets';Assets={@(1..11|ForEach-Object {New-QuietTestFile ([IO.Path]::Combine($directory,"a$_.txt")) 'x'})}}
     ) {
         {Publish-QuietGitHubRelease -Tag $script:tag -Revision $script:revision -Assets (& $Assets) -Version '1.2.3-preview1' -Confirm:$false}|Should -Throw -ExpectedMessage 'GitHubReleaseAssetsInvalid'
+        $script:requests.Count|Should -Be 0
+    }
+
+    It 'accepts exactly ten assets' {
+        $assets=@(1..10|ForEach-Object {New-QuietTestFile ([IO.Path]::Combine($directory,"a$_.txt")) 'x'})
+        Publish-QuietGitHubRelease -Tag $script:tag -Revision $script:revision -Assets $assets -Version '1.2.3-preview1' -WhatIf|Should -BeNullOrEmpty
+        $script:requests.Count|Should -Be 0
+    }
+
+    It 'refuses an asset of 2 GiB and accepts one byte less' {
+        Mock Get-Item -ModuleName GitHubRelease -ParameterFilter {$LiteralPath -ceq 'huge.nupkg'} {
+            [pscustomobject]@{PSIsContainer=$false;Attributes=[IO.FileAttributes]::Normal;Length=$script:hugeLength;Name='huge.nupkg';FullName='huge.nupkg'}
+        }
+        Mock Get-FileHash -ModuleName GitHubRelease -ParameterFilter {$LiteralPath -ceq 'huge.nupkg'} {[pscustomobject]@{Hash='AB'}}
+        $script:hugeLength=[long]2GB
+        {Publish-QuietGitHubRelease -Tag $script:tag -Revision $script:revision -Assets @('huge.nupkg') -Version '1.2.3-preview1' -WhatIf}|Should -Throw -ExpectedMessage 'GitHubReleaseAssetsInvalid'
+        $script:hugeLength=[long]2GB-1
+        Publish-QuietGitHubRelease -Tag $script:tag -Revision $script:revision -Assets @('huge.nupkg') -Version '1.2.3-preview1' -WhatIf|Should -BeNullOrEmpty
         $script:requests.Count|Should -Be 0
     }
 
@@ -101,9 +129,15 @@ Describe 'Publish-QuietGitHubRelease' {
         @($script:requests|Where-Object Method -ceq 'POST')|Should -HaveCount 0
     }
 
-    It 'rejects a malformed annotated tag object' {
-        $script:tagObject.object.sha='not-a-sha'
+    It 'rejects a malformed annotated tag object: <Sha>' -ForEach @(@{Sha='not-a-sha'},@{Sha=('D'*40)}) {
+        $script:tagObject.object.sha=$Sha
         {Publish-QuietGitHubRelease -Tag $script:tag -Revision $script:revision -Assets @($package) -Version '1.2.3-preview1' -Confirm:$false}|Should -Throw -ExpectedMessage 'GitHubReleaseTagInvalid'
+    }
+
+    It 'compares the peeled object type and revision case-sensitively: <Field>' -ForEach @(@{Field='type';Value='Commit'},@{Field='sha';Value=('C'*40)}) {
+        $script:commitObject.object.$Field=$Value
+        {Publish-QuietGitHubRelease -Tag $script:tag -Revision $script:revision -Assets @($package) -Version '1.2.3-preview1' -Confirm:$false}|Should -Throw -ExpectedMessage 'GitHubReleaseRevisionMismatch'
+        @($script:requests|Where-Object Method -ceq 'POST')|Should -HaveCount 0
     }
 
     It 'stops following nested tags after four levels' {
@@ -130,6 +164,7 @@ Describe 'Publish-QuietGitHubRelease' {
         @{Label='a zero id';Field='id';Value=0}
         @{Label='a published release';Field='draft';Value=$false}
         @{Label='another tag';Field='tag_name';Value='FrenchExDev2.QuietCli.Box.PoSh/v9.9.9'}
+        @{Label='the tag in another case';Field='tag_name';Value='FRENCHEXDEV2.QUIETCLI.BOX.POSH/V1.2.3-PREVIEW1'}
     ) {
         $script:draft.$Field=$Value
         {Publish-QuietGitHubRelease -Tag $script:tag -Revision $script:revision -Assets @($package) -Version '1.2.3-preview1' -Confirm:$false}|Should -Throw -ExpectedMessage 'GitHubReleaseDraftInvalid'
@@ -147,14 +182,30 @@ Describe 'Publish-QuietGitHubRelease' {
         @($script:requests|Where-Object Method -ceq 'PATCH')|Should -HaveCount 0
     }
 
-    It 'verifies the published release' {
-        $script:published.prerelease=$false
+    It 'compares uploaded asset names, states and digests case-sensitively: <Field>' -ForEach @(@{Field='name'},@{Field='state'},@{Field='digest'}) {
+        $name=[IO.Path]::GetFileName($package)
+        $script:assetOverride=@{$Field=$(switch($Field){'name'{$name.ToUpperInvariant()}'state'{'Uploaded'}default{$script:digests[$name].ToUpperInvariant()}})}
+        {Publish-QuietGitHubRelease -Tag $script:tag -Revision $script:revision -Assets @($package) -Version '1.2.3-preview1' -Confirm:$false}|Should -Throw -ExpectedMessage 'GitHubReleaseAssetMismatch'
+        @($script:requests|Where-Object Method -ceq 'PATCH')|Should -HaveCount 0
+    }
+
+    It 'verifies the published release: <Label>' -ForEach @(
+        @{Label='still a draft';Field='draft';Value=$true}
+        @{Label='another tag';Field='tag_name';Value='FrenchExDev2.QuietCli.Box.PoSh/v9.9.9'}
+        @{Label='the tag in another case';Field='tag_name';Value='FRENCHEXDEV2.QUIETCLI.BOX.POSH/V1.2.3-PREVIEW1'}
+        @{Label='a stable release for a preview';Field='prerelease';Value=$false}
+    ) {
+        $script:published.$Field=$Value
         {Publish-QuietGitHubRelease -Tag $script:tag -Revision $script:revision -Assets @($package) -Version '1.2.3-preview1' -Confirm:$false}|Should -Throw -ExpectedMessage 'GitHubReleasePublicationMismatch'
     }
 
-    It 'sends nothing under WhatIf' {
-        Publish-QuietGitHubRelease -Tag $script:tag -Revision $script:revision -Assets @($package) -Version '1.2.3-preview1' -WhatIf|Should -BeNullOrEmpty
+    It 'sends nothing under WhatIf and names the tag and the operation' {
+        $transcript=[IO.Path]::Combine($TestDrive,'whatif-'+[guid]::NewGuid().ToString('N')+'.txt')
+        $null=Start-Transcript -LiteralPath $transcript
+        try{$output=Publish-QuietGitHubRelease -Tag $script:tag -Revision $script:revision -Assets @($package) -Version '1.2.3-preview1' -WhatIf}finally{$null=Stop-Transcript}
+        $output|Should -BeNullOrEmpty
         $script:requests.Count|Should -Be 0
+        [IO.File]::ReadAllText($transcript)|Should -Match ([regex]::Escape('"Create GitHub release with verified Gallery assets" on target "'+$script:tag+'"'))
     }
 }
 
@@ -171,8 +222,16 @@ Describe 'GitHub release requests' {
     It 'sends JSON bodies with authentication and no retry' {
         $null=& $script:module {Send-QuietGitHubReleaseRequest -Method POST -Uri 'https://api.github.com/x' -Body @{name='é'}}
         Should -Invoke Invoke-RestMethod -ModuleName GitHubRelease -Exactly 1 -ParameterFilter {
-            $Headers.Authorization -ceq 'Bearer placeholder-not-a-token' -and $Headers.'X-GitHub-Api-Version' -ceq '2022-11-28' -and $MaximumRetryCount -eq 0 -and
+            $Headers.Authorization -ceq 'Bearer placeholder-not-a-token' -and $Headers.'X-GitHub-Api-Version' -ceq '2022-11-28' -and $Headers.Accept -ceq 'application/vnd.github+json' -and $MaximumRetryCount -eq 0 -and $TimeoutSec -eq 300 -and
                 $ContentType -ceq 'application/json; charset=utf-8' -and [Text.Encoding]::UTF8.GetString($Body) -ceq '{"name":"é"}' -and !$InFile
+        }
+    }
+
+    It 'serializes a JSON body eight levels deep' {
+        $body='leaf';foreach($level in 10..1){$body=[ordered]@{("l$level")=$body}}
+        $null=& $script:module {param($value) $WarningPreference='SilentlyContinue';Send-QuietGitHubReleaseRequest -Method POST -Uri 'https://api.github.com/x' -Body $value} $body
+        Should -Invoke Invoke-RestMethod -ModuleName GitHubRelease -Exactly 1 -ParameterFilter {
+            [Text.Encoding]::UTF8.GetString($Body) -ceq '{"l1":{"l2":{"l3":{"l4":{"l5":{"l6":{"l7":{"l8":{"l9":"System.Collections.Specialized.OrderedDictionary"}}}}}}}}}'
         }
     }
 
@@ -191,5 +250,93 @@ Describe 'GitHub release requests' {
         $env:GH_TOKEN=' '
         {& $script:module {Send-QuietGitHubReleaseRequest -Method GET -Uri 'https://api.github.com/x'}}|Should -Throw -ExpectedMessage 'GitHubReleaseTokenRequired'
         Should -Invoke Invoke-RestMethod -ModuleName GitHubRelease -Exactly 0
+    }
+}
+
+Describe 'Assert-QuietGitHubReleaseContext' {
+    BeforeEach {
+        $script:context=@{GITHUB_REPOSITORY='FrenchExDev2/QuietCli.PoSh';GITHUB_EVENT_NAME='push';GITHUB_REF='refs/tags/'+$script:tag;GITHUB_SHA=$script:revision}
+    }
+
+    It 'accepts the tag push of the canonical repository at the qualified revision' {
+        {Assert-QuietGitHubReleaseContext -TriggerTag $script:tag -Revision $script:revision -Environment $script:context}|Should -Not -Throw
+    }
+
+    It 'refuses a run whose <Name> differs' -ForEach @(
+        @{Name='GITHUB_REPOSITORY';Value='fork/QuietCli.PoSh'}
+        @{Name='GITHUB_EVENT_NAME';Value='workflow_dispatch'}
+        @{Name='GITHUB_REF';Value='refs/heads/develop'}
+        @{Name='GITHUB_SHA';Value=('d'*40)}
+    ) {
+        $script:context[$Name]=$Value
+        {Assert-QuietGitHubReleaseContext -TriggerTag $script:tag -Revision $script:revision -Environment $script:context}|Should -Throw -ExpectedMessage 'GitHubReleaseWorkflowContextRequired'
+    }
+
+    It 'compares <Name> case-sensitively' -ForEach @(@{Name='GITHUB_REPOSITORY'},@{Name='GITHUB_EVENT_NAME'},@{Name='GITHUB_REF'},@{Name='GITHUB_SHA'}) {
+        $script:context[$Name]=$script:context[$Name].ToUpperInvariant()
+        {Assert-QuietGitHubReleaseContext -TriggerTag $script:tag -Revision $script:revision -Environment $script:context}|Should -Throw -ExpectedMessage 'GitHubReleaseWorkflowContextRequired'
+    }
+
+    It 'reads the process environment by default' {
+        $saved=$env:GITHUB_REPOSITORY
+        try{
+            $env:GITHUB_REPOSITORY='fork/QuietCli.PoSh'
+            {Assert-QuietGitHubReleaseContext -TriggerTag $script:tag -Revision $script:revision}|Should -Throw -ExpectedMessage 'GitHubReleaseWorkflowContextRequired'
+        }finally{$env:GITHUB_REPOSITORY=$saved}
+    }
+}
+
+Describe 'Assert-QuietGalleryPublicationReceipt' {
+    BeforeAll {
+        $script:receiptHash='D'*64
+        $script:writeReceipt={param([hashtable]$Change=@{},[string]$Name='publication.json')
+            $receipt=[ordered]@{SchemaVersion=1;Repository='PSGallery';State='Published';Version='1.2.3-preview1';Modules=@([ordered]@{Module='FrenchExDev2.QuietCli.Box.PoSh';State='Published';SHA256=$script:receiptHash})}
+            foreach($key in $Change.Keys){if($key -clike 'Module.*'){$receipt.Modules[0][$key.Substring(7)]=$Change[$key]}else{$receipt[$key]=$Change[$key]}}
+            New-QuietTestFile ([IO.Path]::Combine($TestDrive,[guid]::NewGuid().ToString('N'),$Name)) ($receipt|ConvertTo-Json -Depth 4)
+        }
+        $script:assertReceipt={param([string]$Path)Assert-QuietGalleryPublicationReceipt -Path $Path -Module 'FrenchExDev2.QuietCli.Box.PoSh' -Version '1.2.3-preview1' -SHA256 $script:receiptHash}
+    }
+
+    It 'accepts the receipt of the published package' {
+        {& $script:assertReceipt (& $script:writeReceipt)}|Should -Not -Throw
+    }
+
+    It 'refuses a receipt whose <Label>' -ForEach @(
+        @{Label='schema is unknown';Change=@{SchemaVersion=2}}
+        @{Label='repository is another feed';Change=@{Repository='Internal'}}
+        @{Label='batch failed';Change=@{State='Failed'}}
+        @{Label='version differs';Change=@{Version='1.2.3'}}
+        @{Label='module differs';Change=@{'Module.Module'='FrenchExDev2.QuietCli.Other.PoSh'}}
+        @{Label='module failed';Change=@{'Module.State'='Failed'}}
+        @{Label='package hash differs';Change=@{'Module.SHA256'=('E'*64)}}
+        @{Label='hash differs only in case';Change=@{'Module.SHA256'=('d'*64)}}
+        @{Label='repository differs only in case';Change=@{Repository='psgallery'}}
+        @{Label='batch state differs only in case';Change=@{State='published'}}
+        @{Label='version differs only in case';Change=@{Version='1.2.3-PREVIEW1'}}
+        @{Label='module differs only in case';Change=@{'Module.Module'='frenchexdev2.quietcli.box.posh'}}
+        @{Label='module state differs only in case';Change=@{'Module.State'='published'}}
+        @{Label='lists two modules';Change=@{Modules=@(@{Module='FrenchExDev2.QuietCli.Box.PoSh';State='Published';SHA256=('D'*64)},@{Module='FrenchExDev2.QuietCli.Box.PoSh';State='Published';SHA256=('D'*64)})}}
+        @{Label='lists no module';Change=@{Modules=@()}}
+    ) {
+        {& $script:assertReceipt (& $script:writeReceipt $Change)}|Should -Throw -ExpectedMessage 'GitHubReleasePublicationReceiptInvalid'
+    }
+
+    It 'refuses a receipt of 32 KiB and one byte before reading it' {
+        $path=& $script:writeReceipt
+        [IO.File]::AppendAllText($path,(' '*(32769-(Get-Item -LiteralPath $path).Length)))
+        {& $script:assertReceipt $path}|Should -Throw -ExpectedMessage 'GitHubReleasePublicationReceiptInvalid'
+    }
+
+    It 'accepts a receipt of exactly 32 KiB' {
+        $path=& $script:writeReceipt
+        [IO.File]::AppendAllText($path,(' '*(32768-(Get-Item -LiteralPath $path).Length)))
+        {& $script:assertReceipt $path}|Should -Not -Throw
+    }
+
+    It 'refuses a receipt that is a link' {
+        $target=& $script:writeReceipt
+        $link=[IO.Path]::Combine($TestDrive,[guid]::NewGuid().ToString('N')+'.json')
+        try{$null=[IO.File]::CreateSymbolicLink($link,$target)}catch{Set-ItResult -Skipped -Because ('this account cannot create symbolic links: '+$_.Exception.Message);return}
+        {& $script:assertReceipt $link}|Should -Throw -ExpectedMessage 'GitHubReleasePublicationReceiptInvalid'
     }
 }

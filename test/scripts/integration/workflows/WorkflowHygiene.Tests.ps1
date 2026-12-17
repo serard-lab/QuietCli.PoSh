@@ -404,3 +404,24 @@ Describe 'Dependabot' {
         }
     }
 }
+
+Describe 'Job graph' {
+    It 'needs only jobs of its own workflow' {
+        foreach($workflow in $workflows){
+            $declared=$workflow.Document['jobs']
+            foreach($name in @($declared.Keys)){
+                foreach($dependency in @($declared[$name]['needs']|Where-Object {$_})){
+                    $declared.ContainsKey($dependency)|Should -BeTrue -Because "$($workflow.Name)/$name needs $dependency"
+                }
+            }
+        }
+    }
+
+    It 'schedules no native TTY campaign: no PTY or TTY job, no PTY mutation, no independence probe, no container mutation suite' {
+        foreach($workflow in $workflows){foreach($name in @($workflow.Document['jobs'].Keys)){$name|Should -Not -Match '(?i)pty|tty' -Because $workflow.Name}}
+        foreach($entry in $steps){
+            if(!$entry.Step){continue}
+            [string]$entry.Step['run']|Should -Not -Match 'Invoke-PtyMutation|Probe-Independent|Invoke-ContainerCi[^\r\n]+-Suite Mutation' -Because $entry.Owner
+        }
+    }
+}

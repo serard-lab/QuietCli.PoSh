@@ -21,12 +21,9 @@
     <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/AgentInstructions.Probe.ps1" />
     <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/AgentInstructions.Tests.ps1" />
     <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/AutomationContracts.Tests.ps1" />
-    <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/CiCache.Tests.ps1" />
     <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/CiCompanions.Tests.ps1" />
     <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/CiImageRecipe.Tests.ps1" />
-    <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/CiOptimization.Tests.ps1" />
     <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/CiRegistry.Tests.ps1" />
-    <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/CiScalability.Tests.ps1" />
     <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/CommitWorkspace.MutationWorker.ps1" />
     <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/CommitWorkspace.Tests.ps1" />
     <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/CompanionSmoke.Tests.psm1" />
@@ -47,7 +44,6 @@
     <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/GalleryPreview.Tests.ps1" />
     <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/GitHubCi.Tests.ps1" />
     <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/GitHubImageAdapters.Tests.ps1" />
-    <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/GitHubRelease.Tests.ps1" />
     <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/GitMutationScheduling.Tests.ps1" />
     <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Import.DiagnosticProbe.ps1" />
     <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Import.Probe.ps1" />
@@ -73,8 +69,6 @@
     <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Recall.Rtk.ps1" />
     <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Recall.Tests.ps1" />
     <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Recall.Tools.ps1" />
-    <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/ReleaseFlow.Tests.ps1" />
-    <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/ReleaseTags.Tests.ps1" />
     <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Script.Tests.ps1" />
     <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/SecondPass.Tests.ps1" />
     <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Startup.Probe.ps1" />
@@ -171,7 +165,6 @@
   <Folder Name="/Tooling/" />
   <Folder Name="/Tooling/test/" />
   <Folder Name="/Tooling/test/FrenchExDev2.QuietCli.Tooling.Tests.PoSh/">
-    <File Path="src/Tooling/test/FrenchExDev2.QuietCli.Tooling.Tests.PoSh/CompanionReports.Tests.ps1" />
     <File Path="src/Tooling/test/FrenchExDev2.QuietCli.Tooling.Tests.PoSh/FrenchExDev2.QuietCli.Tooling.Tests.PoSh.psd1" />
     <File Path="src/Tooling/test/FrenchExDev2.QuietCli.Tooling.Tests.PoSh/FrenchExDev2.QuietCli.Tooling.Tests.PoSh.psm1" />
     <File Path="src/Tooling/test/FrenchExDev2.QuietCli.Tooling.Tests.PoSh/PowerShellSources.Tests.ps1" />

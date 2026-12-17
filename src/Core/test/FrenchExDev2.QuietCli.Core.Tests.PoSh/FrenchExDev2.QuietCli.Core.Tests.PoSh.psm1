@@ -27,8 +27,6 @@ if($sourceWorkspace){Import-Module ([IO.Path]::Combine($sourceWorkspace,'scripts
 . ([IO.Path]::Combine($PSScriptRoot,'Recall.Tests.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot,'GitHubCi.Tests.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot,'CiCompanions.Tests.ps1'))
-. ([IO.Path]::Combine($PSScriptRoot,'CiOptimization.Tests.ps1'))
-. ([IO.Path]::Combine($PSScriptRoot,'CiScalability.Tests.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot,'TestCaseMetadata.Tests.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot,'TestCaseScheduling.Tests.ps1'))
 if($sourceWorkspace){

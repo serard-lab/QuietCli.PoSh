@@ -23,16 +23,8 @@ function Invoke-QuietToolingTests {
         $integration=[Collections.Generic.List[object]]::new()
         $testScope=@{TtyExcluded=0}
         $cases=[ordered]@{}
-        $cases['CI scales by affected suites with verified merge reuse and intermediate caches']={Test-QuietCiScalability -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory}
         $cases['test case classifications are complete explicit and fail closed before filtering']={Test-QuietCaseMetadata -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory}
         $cases['test execution declarations preserve barriers and bounded isolated workers']={Test-QuietCaseScheduling -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory}
-        $cases['CI optimization preserves Core prerequisites, parallel isolation and qualified checkpoints']={
-            . ([IO.Path]::Combine($toolingRoot,'CompanionReports.Tests.ps1'))
-            $receipts=Test-QuietCompanionReportAggregation -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory
-            Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'companion-reports-campaign.json')) $receipts
-            Test-QuietCiOptimization -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory
-        }
-        $cases['CI failure regressions reject empty Docker parents and skipped profiling uploads']={Test-QuietCiFailureRegression -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory}
         $cases['workspace project discovery keeps suite modes and package publication policy separate']={Test-QuietWorkspaceProjects -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory}
         $cases['commit workspace documentation gates, script/doc drift and the -WhatIf/commit-once/no-remote contract']={Test-QuietCommitWorkspace -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory}
         $cases['Alpine image recipe installs locked PowerShell and separates its runtime from the SDK']={Test-QuietCiImageRecipe -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory}
@@ -72,70 +64,6 @@ function Invoke-QuietToolingTests {
         if($summary.State.Error -notlike '*NativeMutationRuntimeMismatch*'){throw 'Wrong guest was not rejected before compiler discovery'}
         Assert-QuietEqual $summary.Mutation.Selected 0
         Assert-QuietEqual (Test-Path ([IO.Path]::Combine($directory,'inputs.json'))) $false
-    }
-        $cases['GitHub CI excludes native TTY campaigns and has no dangling job dependencies']={
-        $productWorkflow=$null
-        $null=[Reflection.Assembly]::LoadFrom([IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/yaml/YamlDotNet.dll'))
-        $parser=[YamlDotNet.Serialization.DeserializerBuilder]::new().Build()
-        foreach($file in Get-ChildItem -LiteralPath ([IO.Path]::Combine($WorkspaceRoot,'.github/workflows')) -Filter '*.yml'){
-            $reader=[IO.StringReader]::new([IO.File]::ReadAllTextAsync($file.FullName,[Text.Encoding]::UTF8).GetAwaiter().GetResult())
-            try{$workflow=$parser.Deserialize($reader,[object])}finally{$reader.Dispose()}
-            $jobs=$workflow['jobs']
-            if($file.Name -ceq 'ci.yml'){$productWorkflow=$workflow}
-            foreach($name in $jobs.Keys){
-                if($name -match '(?i)pty|tty'){throw 'NativeTtyJobStillScheduled'}
-                foreach($dependency in @($jobs[$name]['needs'])){
-                    if($dependency -and !$jobs.ContainsKey($dependency)){throw ('DanglingJobDependency: '+$dependency)}
-                }
-                foreach($step in @($jobs[$name]['steps'])){
-                    if(!$step){continue}
-                    $command=[string]$step['run']
-                    if($command -match 'Invoke-PtyMutation|Probe-Independent|Invoke-ContainerCi[^\r\n]+-Suite Mutation'){throw 'NativeTtyCampaignStillScheduled'}
-                }
-            }
-            if($file.Name -ceq 'ci.yml'){
-                foreach($name in @('windows','linux-result')){
-                    $runs=@($jobs[$name]['steps']|ForEach-Object {[string]$_['run']}) -join "`n"
-                    if(!$runs.Contains('SkipTty=$true')){throw ('TtyScopeNotForwarded: '+$name)}
-                }
-                $gate=@($jobs['qualification-gate']['steps']|ForEach-Object {[string]$_['run']}) -join "`n"
-                if($gate -notmatch '(?<!\S)-MutationResult\s+skipped(?=\s|$)' -or $gate -notmatch '(?<!\S)-SkipTty(?=\s|$)'){throw 'TtyGateExclusionNotExplicit'}
-                if(@($jobs['qualification-gate']['needs']) -cnotcontains 'performance-results' -or $gate -notmatch '-PerformanceResult \$env:PERFORMANCE_RESULT'){throw 'PerformanceEvidenceMustGateQualification'}
-                foreach($trigger in @('workflow_call','workflow_dispatch')){
-                    $option=$workflow['on'][$trigger]['inputs']['collect_performance']
-                    if(!$option -or $option['type'] -cne 'boolean' -or [string]$option['default'] -cne 'true'){throw 'PerformanceMustBeEnabledByDefault'}
-                }
-                $assertAggregationScope={
-                    param([string]$condition)
-                    $condition=$condition.Trim()
-                    if($condition.StartsWith('${{') -and $condition.EndsWith('}}')){$condition=$condition.Substring(3,$condition.Length-5).Trim()}
-                    if($condition -cnotmatch '(?<![\w.])always\(\)'){throw 'PerformanceAggregationFailureReportsRequired'}
-                    if($condition -cnotmatch "\A(?:(?:always\(\)|inputs\.qualification_mode|inputs\.images_only|inputs\.collect_performance|needs\.linux-matrix\.outputs\.has_core|'true'|'false'|'full'|'')|&&|\|\||==|!=|!|[()]|\s)+\z"){throw 'PerformanceAggregationConditionInvalid'}
-                    $expression=$condition.Replace('always()','$true').Replace('inputs.qualification_mode','$qualificationMode').Replace('inputs.images_only','$imagesOnly').Replace('inputs.collect_performance','$collectPerformance').Replace('needs.linux-matrix.outputs.has_core','$hasCore').Replace('&&',' -and ').Replace('||',' -or ').Replace('==',' -eq ').Replace('!=',' -ne ').Replace('!',' -not ')
-                    $evaluate=[scriptblock]::Create($expression)
-                    foreach($qualificationMode in @('','full','smoke','build','unknown')){foreach($imagesOnly in @($false,$true)){foreach($collectPerformance in @($false,$true)){foreach($hasCore in @('true','false','','unknown')){
-                        $expected=$qualificationMode -cin @('','full') -and !$imagesOnly -and $collectPerformance -and $hasCore -ceq 'true'
-                        if([bool](& $evaluate) -ne $expected){throw 'PerformanceAggregationScopeChanged'}
-                    }}}}
-                }
-                $aggregationCondition=[string]$jobs['performance-results']['if']
-                & $assertAggregationScope $aggregationCondition
-                $aggregationDamages=@($aggregationCondition.Replace('!inputs.images_only && ',''),$aggregationCondition.Replace('inputs.collect_performance && ',''),$aggregationCondition.Replace("needs.linux-matrix.outputs.has_core == 'true'","'true' == 'true'"),$aggregationCondition.Replace('always() && ',''))
-                foreach($damaged in $aggregationDamages){
-                    $rejected=$false;try{& $assertAggregationScope $damaged}catch{$rejected=$true}
-                    if(!$rejected){throw 'PerformanceAggregationGuardMutantSurvived'}
-                }
-                Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'ci-performance-aggregation-scope.json')) @{ScopeProperties=80;GuardMutantsRejected=4;CachePreparationProducesQualification=$false}
-                foreach($name in @('windows','linux-result')){
-                    $runs=@($jobs[$name]['steps']|ForEach-Object {[string]$_['run']}) -join "`n"
-                    if($runs.Contains('if($env:QUIETCLI_SUITE -ne ''Git'')')){throw ('UnconditionalProfiling: '+$name)}
-                    $reportSteps=@($jobs[$name]['steps']|Where-Object {$_['run'] -match 'New-CorePerformanceReport.ps1'})
-                    if($reportSteps.Count -ne 1 -or [string]$reportSteps[0]['env']['QUIETCLI_COLLECT_PERFORMANCE'] -cne '${{ inputs.collect_performance }}' -or !([string]$reportSteps[0]['run']).Contains('if($env:QUIETCLI_COLLECT_PERFORMANCE -ceq ''true'' -and $env:QUIETCLI_SUITE_HAS_CORE -ceq ''true'')')){throw ('PerformanceReportNotOptIn: '+$name)}
-                }
-            }
-        }
-        if(!$productWorkflow){throw 'ProfilerQualificationWorkflowsRequired'}
-        $null=Assert-QuietCiProfilerPreparation $productWorkflow
     }
         $cases['PowerShell functions have readable help and sources parse without errors']={
         . ([IO.Path]::Combine($toolingRoot,'PowerShellSources.Tests.ps1'))
@@ -206,12 +134,9 @@ if (!$invalidCompanionRejected) { throw 'LauncherInvalidCompanionAccepted' }
     }
     $caseMetadata=@{
         'script layout enforces entry points libraries imports and IO paths'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess','GitProcess')}
-        'CI scales by affected suites with verified merge reuse and intermediate caches'=@{TestKind='Integration';Dependencies=@('FileSystem')}
         'local launcher imports exact business companions and restores their lifecycle'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess')}
         'test case classifications are complete explicit and fail closed before filtering'=@{TestKind='Integration';Dependencies=@('FileSystem','ProcessEnvironment')}
         'test execution declarations preserve barriers and bounded isolated workers'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess')}
-        'CI optimization preserves Core prerequisites, parallel isolation and qualified checkpoints'=@{Dependencies=@('FileSystem','NativeProcess');NativeTransport='OwnedFixture';TestKind='Integration'}
-        'CI failure regressions reject empty Docker parents and skipped profiling uploads'=@{Dependencies=@('FileSystem');NativeTransport='Stubbed';TestKind='Integration'}
         'workspace project discovery keeps suite modes and package publication policy separate'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess')}
         'commit workspace documentation gates, script/doc drift and the -WhatIf/commit-once/no-remote contract'=@{TestKind='Integration';Dependencies=@('FileSystem','GitProcess')}
         'Alpine image recipe installs locked PowerShell and separates its runtime from the SDK'=@{TestKind='Integration';Dependencies=@('FileSystem')}
@@ -231,7 +156,6 @@ if (!$invalidCompanionRejected) { throw 'LauncherInvalidCompanionAccepted' }
         'automation resource and script review gates inspect the prepared index'=@{TestKind='Integration';Dependencies=@('FileSystem','GitProcess')}
         'automation commit pipeline checks staged workflow and preview contracts'=@{TestKind='Integration';Dependencies=@('FileSystem','GitProcess')}
         'native mutation refuses a mismatched guest before invoking a compiler'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess')}
-        'GitHub CI excludes native TTY campaigns and has no dangling job dependencies'=@{TestKind='Integration';Dependencies=@('FileSystem')}
         'PowerShell functions have readable help and sources parse without errors'=@{TestKind='Integration';Dependencies=@('FileSystem')}
         'packaged modules verify and import outside source checkouts'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess')}
     }

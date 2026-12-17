@@ -352,6 +352,17 @@ Describe 'Read-QuietCiCompanionProgress' {
         $again.Passed,$again.Failed|Should -Be @(1,0)
     }
 
+    It 'never reopens a counted receipt, even one another process holds exclusively' {
+        $worker=& $newProgressWorker
+        & $writeReceipt $worker 'a' '{"Name":"cas-é漢-1","State":"Passed"}'
+        & $writeReceipt $worker 'b' '{"Name":"cas-é漢-2","State":"Failed"}'
+        $null=& $progress $worker
+        $held=[IO.File]::Open([IO.Path]::Combine($worker.Directory,'core-cases','a','case-result.json'),[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::None)
+        try{$again=& $progress $worker}finally{$held.Dispose()}
+        $again.Passed,$again.Failed|Should -Be @(1,1)
+        $worker.CaseStates['cas-é漢-1']|Should -BeExactly 'Passed'
+    }
+
     It 'rejects an invalid receipt (<Case>)' -ForEach @(
         @{Case='missing name';Text='{"State":"Passed"}'}
         @{Case='blank name';Text='{"Name":"  ","State":"Passed"}'}

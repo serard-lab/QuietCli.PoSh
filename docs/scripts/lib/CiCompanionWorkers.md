@@ -37,12 +37,11 @@ Its existing exit-code/state/suite-count gates remain mandatory. Malformed, dupl
 or invalid case receipts remain explicit errors; completed-case progress is not a
 qualification waiver. The parent writes only its own aggregate, never a child report.
 
-CompanionReports.Tests.ps1 checks 32 Unicode receipts, repeated polls without recounting,
-four malformed/duplicate cases and three targeted mutants. The real two-worker fixture
-holds both mutable status files exclusively locked while publishing terminal case
-receipts, then waits for the parent to observe both before publishing final summaries.
-The old active-status reader fails this Windows reproducer; aggregation requires no
-new report protocol or changes to the shared JSON writer and visible monitor.
+`test/scripts/unit/lib/CiCompanionWorkers.Tests.ps1` checks the progress reader: nothing counted before the
+first receipt, each receipt counted once, a counted receipt never reopened, even rewritten or held exclusively by
+another process, Unicode case names, and invalid, duplicate and malformed receipts. Aggregation reads only the
+immutable case receipts, never a mutable status file, so it needs no new report protocol or change to the shared JSON
+writer and visible monitor.
 
 `CoreSummary` is mandatory, so binding refuses null; a summary without `Failed`, with failures, partial or incomplete is rejected before creating child directories. A worker that already exited is released in `finally` too: `Kill` does nothing for an exited process. The Core prerequisite is checked before creating child directories. Each actual child exit code and saved terminal summary must succeed. Reports are returned in declaration order. Real-process regressions require both sibling start markers, distinct PIDs, preserved RID/TTY arguments, rejection of failed/partial Core, failed child rejection and no-effect preview.
 

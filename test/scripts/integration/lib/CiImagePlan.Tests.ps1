@@ -48,3 +48,54 @@ Describe 'Get-QuietCiImagePlan on the reviewed recipes' {
         {Get-QuietCiImagePlan $copy linux-arm64}|Should -Throw -ExpectedMessage 'CiImageDigestInvalid'
     }
 }
+
+# The real Core declaration and suite planner run in a child pwsh: they import the checkout's own libraries, which
+# must not replace the copies this test process doubles.
+Describe 'Suite image plans of this checkout' {
+    BeforeAll {
+        $probe=New-QuietTestFile ([IO.Path]::Combine($TestDrive,'suite-plans.ps1')) @'
+param([string]$WorkspaceRoot,[string]$ScriptsRoot,[string]$OutputPath)
+$ErrorActionPreference='Stop'
+$result=foreach($rid in 'linux-x64','linux-arm64','linux-musl-x64','linux-musl-arm64'){
+    $declaration=& ([IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/ci/Get-CiImageArguments.ps1')) -WorkspaceRoot $WorkspaceRoot -RuntimeIdentifier $rid
+    $packages=@(@($declaration.Containerfile.Stages|Where-Object Name -CEQ ci)[0].Packages.Split(' '))
+    foreach($suite in 'Core','Git','All'){
+        $plan=& ([IO.Path]::Combine($ScriptsRoot,'New-CiSuiteImage.ps1')) -WorkspaceRoot $WorkspaceRoot -Suite $suite -RuntimeIdentifier $rid -PlanOnly
+        $default=[regex]::Match([string]$plan.ContainerfileText,'(?m)^ARG CORE_IMAGE=(\S+)$')
+        [pscustomobject]@{Rid=$rid;Suite=$suite;Tar=@($packages|Where-Object {$_ -match '^tar='}).Count;Zstd=@($packages|Where-Object {$_ -match '^zstd='}).Count
+            UsesCoreImage=([string]$plan.ContainerfileText).Contains('${CORE_IMAGE}');Fingerprint=[string]$plan.Fingerprint;Default=$(if($default.Success){$default.Groups[1].Value}else{''})
+            Parent=[string]$plan.ParentReference;CoreFingerprint=[string]$plan.Core.Fingerprint;CoreArchitecture=[string]$plan.Core.Architecture}
+    }
+}
+[IO.File]::WriteAllText($OutputPath,($result|ConvertTo-Json -Depth 3 -Compress),[Text.UTF8Encoding]::new($false))
+'@
+        $output=[IO.Path]::Combine($TestDrive,'suite-plans.json')
+        $run=Invoke-QuietTestScript -ScriptPath $probe -ArgumentList @('-WorkspaceRoot',$script:root,'-ScriptsRoot',(Get-QuietTestScriptsRoot),'-OutputPath',$output)
+        $run.ExitCode|Should -Be 0 -Because $run.Error
+        $plans=@([IO.File]::ReadAllText($output)|ConvertFrom-Json)
+    }
+
+    It 'installs the cache archive tools tar and zstd exactly once in the Core image of every RID' {
+        $plans.Count|Should -Be 12
+        foreach($plan in $plans){
+            $plan.Tar|Should -Be 1 -Because $plan.Rid
+            $plan.Zstd|Should -Be 1 -Because $plan.Rid
+        }
+    }
+
+    It 'builds the Core image of every RID without a parent image' {
+        foreach($plan in @($plans|Where-Object Suite -CEQ Core)){
+            $plan.UsesCoreImage|Should -BeFalse -Because $plan.Rid
+            $plan.Fingerprint|Should -Match '\A[a-f0-9]{64}\z'
+        }
+    }
+
+    It 'defaults the parent of every overlay to the exact Core image of its RID' {
+        foreach($plan in @($plans|Where-Object Suite -CNE Core)){
+            $plan.Default|Should -BeExactly $plan.Parent -Because "$($plan.Suite) on $($plan.Rid)"
+            $plan.Parent|Should -Match '\Alocalhost/quietcli2-ci-core-(?:debian|alpine)-(?:x64|arm64):[a-f0-9]{64}\z'
+            $plan.Parent.EndsWith(':'+$plan.CoreFingerprint)|Should -BeTrue
+            $plan.Parent.Contains('-'+$plan.CoreArchitecture+':')|Should -BeTrue
+        }
+    }
+}

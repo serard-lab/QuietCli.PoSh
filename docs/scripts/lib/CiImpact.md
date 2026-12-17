@@ -33,7 +33,7 @@ Look-alike paths never inherit this scope: `Scripts/`, `scriptsx/`, `Test/script
 The `scripts-docs-check` and `sync-credits-check` workflows run their own path-filtered checks; edits to their manual apply workflows also do not select product suites or the full tooling campaign. Other unrecognized workflow or shared inputs keep the conservative full plan.
 
 Tests:
-- `CiScalability.Tests` exercises generated profile names, look-alike prefixes, mixed scopes and a targeted resolver mutation;
+- `test/scripts/unit/lib/CiImpact.Tests.ps1` exercises generated profile names, look-alike prefixes, mixed scopes and path rejection; PSMutant judges it;
 - `test/scripts/unit/lib/CiImpact.Tests.ps1` covers these rows, the neutrality of editor settings, companion automation and its look-alikes, monotonicity, order invariance and path fuzzing.
 
 ## Manual dispatch
