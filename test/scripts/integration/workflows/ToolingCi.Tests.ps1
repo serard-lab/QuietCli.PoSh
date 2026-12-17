@@ -170,7 +170,8 @@ Describe 'tooling-ci.yml script mutation' {
         $lines=@(([string]$campaign['run']).Split("`n",[StringSplitOptions]::RemoveEmptyEntries)|ForEach-Object {$_.Trim()})
         $lines|Should -Be @(
             '$failed=[Collections.Generic.List[string]]::new()'
-            'foreach($target in [string[]](ConvertFrom-Json $env:MUTATION_TARGETS)){'
+            '$targets=[string[]](ConvertFrom-Json $env:MUTATION_TARGETS)'
+            'foreach($target in $targets){'
             '$options=@(''-Headless'',''-Offline'',''-PruneCache'',''-Target'',$target,''-ThrottleLimit'',$env:MUTATION_WORKERS,''-TimeoutSeconds'',''8400'',''-RunDirectory'',"./artifacts/script-mutation/$target",''-CacheDirectory'',"./.cache/script-mutation/$target")'
             'if($env:SCRIPT_MUTATION_NO_INPUT_CACHE -ceq ''true''){$options+=''-NoInputCache''}'
             'pwsh -NoProfile -File ./scripts/Invoke-ScriptsMutation.ps1 @options'
@@ -179,8 +180,34 @@ Describe 'tooling-ci.yml script mutation' {
             '# The outcome of each finished target is a step output named after it, written even when the step fails.'
             '[IO.File]::AppendAllText($env:GITHUB_OUTPUT,$target+''=''+$outcome+"`n",[Text.UTF8Encoding]::new($false))'
             '}'
+            '# The log above ends with the summary of the last target alone: these lines give the result of the whole batch.'
+            'foreach($target in $targets){Write-Host (''Batch {0}: {1} {2}'' -f $env:BATCH_NAME,$target,$(if($failed.Contains($target)){''FAILED''}else{''passed''}))}'
+            'Write-Host (''Summary: ''+([ordered]@{Task="Mutation scripts ($env:BATCH_NAME)";State=$(if($failed.Count){''Failed''}else{''Success''});PassedTargets=$targets.Count-$failed.Count;FailedTargets=$failed.ToArray()}|ConvertTo-Json -Compress))'
             'if($failed.Count){throw (''ScriptMutationTargetsFailed: ''+($failed -join '', ''))}'
         ) -Because 'a target prunes only its own cache directory, and its report directory is the one Assert-ScriptMutationShards reads'
+    }
+
+    It 'ends the log of a batch with the result of each target, then of the whole batch, when <Case>' -ForEach @(
+        @{Case='a target fails before the last one';Fails=@('B');Marks=@('A passed','B FAILED','C passed');Summary='{"Task":"Mutation scripts (batch-05)","State":"Failed","PassedTargets":2,"FailedTargets":["B"]}';Throws='ScriptMutationTargetsFailed: B'}
+        @{Case='every target passes';Fails=@();Marks=@('A passed','B passed','C passed');Summary='{"Task":"Mutation scripts (batch-05)","State":"Success","PassedTargets":3,"FailedTargets":[]}';Throws=$null}
+    ) {
+        $campaign=@($jobs['script-mutation']['steps']|Where-Object {$_['id'] -ceq 'script_mutation'})[0]
+        [string]$campaign['env']['BATCH_NAME']|Should -BeExactly '${{ matrix.batch.name }}'
+        # The step runs in a child process whose pwsh command is a double: it prints as a campaign does and fails for B.
+        $output=[IO.Path]::Combine($TestDrive,[guid]::NewGuid().ToString('N'))
+        $script=[IO.Path]::Combine($TestDrive,[guid]::NewGuid().ToString('N')+'.ps1')
+        $double='function pwsh { $target=$args[[Array]::IndexOf($args,"-Target")+1]; Write-Host "Summary: $target alone"; $global:LASTEXITCODE=[int]($target -cin $env:FAILS.Split(",")) }'
+        [IO.File]::WriteAllText($script,$double+"`n"+[string]$campaign['run'],[Text.UTF8Encoding]::new($false))
+        $saved=@{};$values=@{BATCH_NAME='batch-05';MUTATION_TARGETS='["A","B","C"]';MUTATION_WORKERS='4';SCRIPT_MUTATION_NO_INPUT_CACHE='false';GITHUB_OUTPUT=$output;FAILS=($Fails -join ',');NO_COLOR='1'}
+        try{
+            foreach($name in $values.Keys){$saved[$name]=[Environment]::GetEnvironmentVariable($name);[Environment]::SetEnvironmentVariable($name,$values[$name])}
+            $lines=@(& ([Environment]::ProcessPath) -NoProfile -File $script 2>&1|ForEach-Object {[string]$_});$code=$LASTEXITCODE
+        }finally{foreach($name in $saved.Keys){[Environment]::SetEnvironmentVariable($name,$saved[$name])}}
+        $last=[Array]::IndexOf([string[]]$lines,'Summary: C alone')
+        $last|Should -BeGreaterOrEqual 0
+        $lines[($last+1)..($last+4)]|Should -BeExactly (@($Marks|ForEach-Object {"Batch batch-05: $_"})+@("Summary: $Summary"))
+        $code|Should -Be ([int][bool]$Throws)
+        if($Throws){($lines -join "`n")|Should -Match ([regex]::Escape($Throws))}
     }
 
     It 'renders each target of the batch with its own outcome, or the outcome of the step when it was interrupted' {

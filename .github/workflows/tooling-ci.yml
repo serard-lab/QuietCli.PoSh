@@ -447,12 +447,14 @@ jobs:
         id: script_mutation
         shell: pwsh
         env:
+          BATCH_NAME: ${{ matrix.batch.name }}
           MUTATION_TARGETS: ${{ toJson(matrix.batch.targets) }}
           SCRIPT_MUTATION_NO_INPUT_CACHE: ${{ inputs.script_mutation_no_input_cache }}
           MUTATION_WORKERS: ${{ inputs.mutation_parallel && 4 || 1 }}
         run: |
           $failed=[Collections.Generic.List[string]]::new()
-          foreach($target in [string[]](ConvertFrom-Json $env:MUTATION_TARGETS)){
+          $targets=[string[]](ConvertFrom-Json $env:MUTATION_TARGETS)
+          foreach($target in $targets){
             $options=@('-Headless','-Offline','-PruneCache','-Target',$target,'-ThrottleLimit',$env:MUTATION_WORKERS,'-TimeoutSeconds','8400','-RunDirectory',"./artifacts/script-mutation/$target",'-CacheDirectory',"./.cache/script-mutation/$target")
             if($env:SCRIPT_MUTATION_NO_INPUT_CACHE -ceq 'true'){$options+='-NoInputCache'}
             pwsh -NoProfile -File ./scripts/Invoke-ScriptsMutation.ps1 @options
@@ -461,6 +463,9 @@ jobs:
             # The outcome of each finished target is a step output named after it, written even when the step fails.
             [IO.File]::AppendAllText($env:GITHUB_OUTPUT,$target+'='+$outcome+"`n",[Text.UTF8Encoding]::new($false))
           }
+          # The log above ends with the summary of the last target alone: these lines give the result of the whole batch.
+          foreach($target in $targets){Write-Host ('Batch {0}: {1} {2}' -f $env:BATCH_NAME,$target,$(if($failed.Contains($target)){'FAILED'}else{'passed'}))}
+          Write-Host ('Summary: '+([ordered]@{Task="Mutation scripts ($env:BATCH_NAME)";State=$(if($failed.Count){'Failed'}else{'Success'});PassedTargets=$targets.Count-$failed.Count;FailedTargets=$failed.ToArray()}|ConvertTo-Json -Compress))
           if($failed.Count){throw ('ScriptMutationTargetsFailed: '+($failed -join ', '))}
       - name: Render script mutation results
         if: always() && steps.script_mutation.outcome != '' && steps.script_mutation.outcome != 'skipped'
