@@ -14,7 +14,7 @@ Rerun the baselines and mutants for the selected script targets and save fresh v
 
 ## Script test workers
 
-Run every script test again with 1, 3, 5, 8 or 11 workers. Each checked count starts one job on Windows, on Ubuntu and on Alpine, in parallel, and a failure blocks the pull request. Without a checked count, the script tests that the diff selects run with the processors of the runner minus two, at least one.
+Run every script test again with 1, 3, 5, 8 or 11 workers. Each checked count starts one job on Windows, on Ubuntu and on Alpine, in parallel, and a failure blocks the pull request. Without a checked count, the script tests that the diff selects run with the processors of the runner minus one, at least one.
 
 Use it to find a test file that leaves state behind for another one. A run with coverage starts one process per worker, and each process runs a group of test files in a fixed order, so the worker count decides which files share a process:
 

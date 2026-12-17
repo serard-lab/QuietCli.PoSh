@@ -19,7 +19,7 @@ on:
         required: false
         default: all
       script_test_workers:
-        description: JSON array of worker counts; the script tests run once with each, [] with the processors of the runner minus two
+        description: JSON array of worker counts; the script tests run once with each, [] with the processors of the runner minus one
         type: string
         required: false
         default: '[]'
@@ -277,8 +277,9 @@ jobs:
   script-tests:
     # Pester 6 unit and integration tests of scripts/ and scripts/lib (test/scripts), on both host families. With
     # coverage each worker runs one group of files in one process, so every worker count groups the files differently.
-    # Count 0, named auto, is every processor but two. One worker runs the files in a row, for more than half an hour:
-    # hence the deadlines.
+    # Count 0, named auto, is every processor of the runner but one: nothing else needs it, while a workstation, or a
+    # container on it, keeps two (the default of the test runner). One worker runs the files in a row, for more than
+    # half an hour: hence the deadlines.
     name: Script tests (${{ matrix.os }}, workers ${{ matrix.workers || 'auto' }})
     needs: script-selection
     if: needs.script-selection.outputs.run_tests == 'true'
@@ -324,7 +325,8 @@ jobs:
           SCRIPT_TESTS: ${{ needs.script-selection.outputs.tests }}
           WORKERS: ${{ matrix.workers }}
         run: |
-          $options=@{Headless=$true;RunDirectory='./artifacts/script-tests';ThrottleLimit=[int]$env:WORKERS;TimeoutSeconds=5400}
+          $workers=if([int]$env:WORKERS){[int]$env:WORKERS}else{[Math]::Max(1,[Environment]::ProcessorCount-1)}
+          $options=@{Headless=$true;RunDirectory='./artifacts/script-tests';ThrottleLimit=$workers;TimeoutSeconds=5400}
           if($env:SCRIPT_TESTS -ceq 'all'){$options.Coverage=$true}else{$options.Path=[string[]](ConvertFrom-Json $env:SCRIPT_TESTS)}
           ./scripts/Invoke-ScriptsTests.ps1 @options
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -379,7 +381,9 @@ jobs:
           REQUIRES_BUILD: ${{ needs.script-selection.outputs.requires_build }}
           WORKERS: ${{ matrix.workers }}
         run: |
-          $options=@{ContainerRuntime='docker';Image=$env:SCRIPTS_TESTS_IMAGE;Pull=$true;RunDirectory='./artifacts/script-tests';SkipBuild=($env:REQUIRES_BUILD -cne 'true');ThrottleLimit=[int]$env:WORKERS;TimeoutSeconds=6600}
+          # The container sees every processor of the runner, but not that it runs on GitHub.
+          $workers=if([int]$env:WORKERS){[int]$env:WORKERS}else{[Math]::Max(1,[Environment]::ProcessorCount-1)}
+          $options=@{ContainerRuntime='docker';Image=$env:SCRIPTS_TESTS_IMAGE;Pull=$true;RunDirectory='./artifacts/script-tests';SkipBuild=($env:REQUIRES_BUILD -cne 'true');ThrottleLimit=$workers;TimeoutSeconds=6600}
           if($env:SCRIPT_TESTS -ceq 'all'){$options.Coverage=$true}else{$options.Path=[string[]](ConvertFrom-Json $env:SCRIPT_TESTS)}
           ./scripts/Invoke-ContainerScriptsTests.ps1 @options
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

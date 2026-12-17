@@ -79,10 +79,10 @@ Describe 'tooling-ci.yml script tests' {
         $step=@($job['steps']|Where-Object {$_['id'] -ceq 'script_tests'})[0]
         [string]$step['env']['SCRIPT_TESTS']|Should -BeExactly '${{ needs.script-selection.outputs.tests }}'
         $lines=@(([string]$step['run']).Split("`n",[StringSplitOptions]::RemoveEmptyEntries))
-        $lines.Count|Should -Be 3
-        $lines[0]|Should -BeExactly '$options=@{Headless=$true;RunDirectory=''./artifacts/script-tests'';ThrottleLimit=[int]$env:WORKERS;TimeoutSeconds=5400}'
-        $lines[1]|Should -BeExactly 'if($env:SCRIPT_TESTS -ceq ''all''){$options.Coverage=$true}else{$options.Path=[string[]](ConvertFrom-Json $env:SCRIPT_TESTS)}'
-        $lines[2]|Should -BeExactly './scripts/Invoke-ScriptsTests.ps1 @options'
+        $lines.Count|Should -Be 4
+        $lines[1]|Should -BeExactly '$options=@{Headless=$true;RunDirectory=''./artifacts/script-tests'';ThrottleLimit=$workers;TimeoutSeconds=5400}'
+        $lines[2]|Should -BeExactly 'if($env:SCRIPT_TESTS -ceq ''all''){$options.Coverage=$true}else{$options.Path=[string[]](ConvertFrom-Json $env:SCRIPT_TESTS)}'
+        $lines[3]|Should -BeExactly './scripts/Invoke-ScriptsTests.ps1 @options'
         [int]$job['timeout-minutes']*60|Should -BeGreaterThan 5400 -Because 'the runner reports its own timeout before the job is killed'
         $commands|Should -Not -Match 'Kind|FullNameFilter|Tag' -Because 'only the impact selection may make a run partial'
     }
@@ -94,7 +94,15 @@ Describe 'tooling-ci.yml script tests' {
         [string]$jobs[$Job]['name']|Should -Match ([regex]::Escape('workers ${{ matrix.workers || ''auto'' }}'))
         $step=@($jobs[$Job]['steps']|Where-Object {$_['id'] -ceq 'script_tests'})[0]
         [string]$step['env']['WORKERS']|Should -BeExactly '${{ matrix.workers }}'
-        [string]$step['run']|Should -Match ([regex]::Escape('ThrottleLimit=[int]$env:WORKERS'))
+        [string]$step['run']|Should -Match ([regex]::Escape('ThrottleLimit=$workers;'))
+        $line=@(([string]$step['run']).Split("`n")|Where-Object {$_.StartsWith('$workers=')})
+        $line.Count|Should -Be 1
+        $saved=$env:WORKERS
+        try{
+            $count={param([string]$Requested)$env:WORKERS=$Requested;& ([scriptblock]::Create($line[0]+';$workers'))}
+            & $count '5'|Should -Be 5 -Because 'a requested count is passed as it is'
+            & $count '0'|Should -Be ([Math]::Max(1,[Environment]::ProcessorCount-1)) -Because 'a hosted runner keeps one processor free by default'
+        }finally{$env:WORKERS=$saved}
         [string]@(& $uses $jobs[$Job] 'actions/upload-artifact@')[0]['with']['name']|Should -Match ([regex]::Escape('-workers${{ matrix.workers || ''auto'' }}-'))
     }
 
@@ -120,8 +128,8 @@ Describe 'tooling-ci.yml script tests' {
         [string]$step['env']['SCRIPT_TESTS']|Should -BeExactly '${{ needs.script-selection.outputs.tests }}'
         [string]$step['env']['REQUIRES_BUILD']|Should -BeExactly '${{ needs.script-selection.outputs.requires_build }}'
         $lines=@(([string]$step['run']).Split("`n",[StringSplitOptions]::RemoveEmptyEntries))
-        $lines[2]|Should -BeExactly './scripts/Invoke-ContainerScriptsTests.ps1 @options'
-        $lines[0]|Should -Match ([regex]::Escape("Image=`$env:SCRIPTS_TESTS_IMAGE;Pull=`$true;RunDirectory='./artifacts/script-tests'"))
+        $lines[4]|Should -BeExactly './scripts/Invoke-ContainerScriptsTests.ps1 @options'
+        $lines[2]|Should -Match ([regex]::Escape("Image=`$env:SCRIPTS_TESTS_IMAGE;Pull=`$true;RunDirectory='./artifacts/script-tests'"))
         $upload=@(& $uses $job 'actions/upload-artifact@')
         $upload.Count|Should -Be 1
         [string]$upload[0]['with']['name']|Should -BeExactly 'serard-lab-quietcli-script-tests-alpine-workers${{ matrix.workers || ''auto'' }}-${{ github.sha }}-attempt${{ github.run_attempt }}'

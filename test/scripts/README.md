@@ -76,7 +76,7 @@ Over-inclusion only costs reuse, so a broad glob is safer than a missing one. Ke
 
 The jobs are:
 - `script-tests` runs on Windows and on Linux, with the pinned tools restored by the `cache-test-tools` action. It runs `Invoke-ScriptsTests.ps1 -Headless -Coverage` for every test, or `-Headless -Path <selected files>` for a selection, without coverage.
-  The tests run with the default count, the processors of the runner minus two. The [script test checkboxes](../../docs/README-pull-request-ci.md#script-test-workers) of a pull request run every test with 1, 3, 5, 8 or 11 workers instead.
+  By default the workflow uses the processors of the runner minus one; a local run, on the host or in a container, uses the processors minus two. The [script test checkboxes](../../docs/README-pull-request-ci.md#script-test-workers) of a pull request run every test with 1, 3, 5, 8 or 11 workers instead.
 - `script-mutation` runs one job per selected target of `mutation.targets.psd1`, with `-PruneCache`. Each job restores the newest cache of its own target by default and saves it afterwards, even after a failure. The PR cache refresh checkbox skips the restore, runs the baseline and mutants afresh with `-NoInputCache`, and still saves fresh outcomes.
 - `script-mutation-complete` then requires every selected target exactly once, at or above its break, through [Assert-ScriptMutationShards](../../docs/scripts/Assert-ScriptMutationShards.md) `-Target`.
 
