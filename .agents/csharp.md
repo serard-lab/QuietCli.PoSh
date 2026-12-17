@@ -44,7 +44,7 @@ Task WaitAsync(CancellationToken token);
 
 ```powershell
 pwsh -NoProfile -File scripts/Build-Workspace.ps1
-pwsh -File scripts/Invoke-WorkspaceCi.ps1 -SkipBuild -Suite DotNet     # focused monitored evidence
+pwsh -File scripts/Invoke-ScriptsTests.ps1 -Kind Unit -Path unit/lib/DotNetReadiness.Tests.ps1,unit/lib/DotNetProvisioning.Tests.ps1,unit/lib/DotNetLocks.Tests.ps1   # focused, partial
 ```
 
 - Build through `Build-Workspace.ps1` (RAC-BUILD-001), not an ad hoc `dotnet build` of one project.

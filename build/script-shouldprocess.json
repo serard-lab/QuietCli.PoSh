@@ -27,11 +27,6 @@
       "SHA256": "43228BDDA6693378F7A165098E16E1968B868E75666838E9587E8275F6E4C33D"
     },
     {
-      "Path": "scripts/Watch-DotNetTests.ps1",
-      "SHA256": "1AE5470CBD1A2762719F343C5C6D340C86766CBE3915076EAD3C03B008264A35",
-      "Reason": "Reviewed read-only observer: delegates solely to the shared Watch-Tests monitor, reading saved run reports and drawing terminal output; no source/report writes or test execution."
-    },
-    {
       "Path": "scripts/Test-TestCaseMetadata.ps1",
       "Reason": "Reviewed read-only gate: parses UTF-8 case sources and inert manifest scheduling declarations without importing the product engine, executing tests, downloading, building or writing files.",
       "SHA256": "854F09EA3A64EB4BB89995966EBFBD6F3B910293AC7F3AD69B836E7FF949DE46"

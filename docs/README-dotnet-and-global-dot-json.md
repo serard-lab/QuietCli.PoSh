@@ -259,18 +259,14 @@ Import-Module ./scripts/lib/DotNetProvisioning.psm1
 $plan = Get-DotNetGlobalJsonPlan -Path ./global.json -Version 11.0.100
 $setup = Install-DotNetEnvironment -Channel 11.0 -UpdateGlobalJson -WhatIf
 
-./scripts/Invoke-DotNetTests.ps1
-./scripts/Invoke-DotNetTests.ps1 -Suite Provisioning
-./scripts/Invoke-DotNetTests.ps1 -Suite Locks
-# Equivalent shared launcher:
-./scripts/Invoke-WorkspaceCi.ps1 -Suite DotNet -SkipBuild
+./scripts/Invoke-ScriptsTests.ps1 -Kind Unit -Path unit/lib/DotNetReadiness.Tests.ps1,unit/lib/DotNetProvisioning.Tests.ps1,unit/lib/DotNetLocks.Tests.ps1
+./scripts/Invoke-ScriptsMutation.ps1 -Target DotNetProvisioning
 ```
 
-The shared launcher opens a visible monitor and saves reports under the checkout's
-external temporary report root. It prints a reopening command. SDK downloads, native
-inventories and pulls are stubbed in the offline suites; actual small archives, file
-hashes, pin updates and policy fixtures are exercised. Targeted mutation counts,
-generated properties and malformed-input counts remain separate. Real installation,
+The Pester tests live under `test/scripts` and PSMutant judges them (see the
+[script tests guide](../test/scripts/README.md)). A path selection is a partial run.
+SDK downloads, native inventories and pulls are doubled in the unit tests; actual small
+archives, file hashes, pin updates and policy fixtures are exercised. Real installation,
 native image pulls, interactive confirmation and unexecuted platforms remain outside
 that offline evidence.
 

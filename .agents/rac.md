@@ -18,15 +18,15 @@ A `RAC-<AREA>-<NNN>` identifier names one automation requirement that code enfor
 | RAC-ENV-001 | One shared local and GitHub configuration resolution | `Initialize-CiEnvironment.ps1` | [environment](environment.md) |
 | RAC-WF-001 | A workflow change updates its doc and receipt | `Test-GitHubWorkflowDocs.ps1` | [workflows](workflows.md) |
 | RAC-RES-001 | A resource change regenerates the inventory | `Test-Resources.ps1` | [resources](resources.md) |
-| RAC-NET-001 | .NET tooling previews probe and write nothing | `Invoke-DotNetTests.ps1` | [dotnet](dotnet.md) |
-| RAC-NET-002 | Official metadata, stable by default, failures stay Unknown | `Invoke-DotNetTests.ps1` | [dotnet](dotnet.md) |
-| RAC-NET-003 | Hash-verified portable SDK in its own directory | `Invoke-DotNetTests.ps1` | [dotnet](dotnet.md) |
-| RAC-NET-004 | Only the selected `global.json` files change | `Invoke-DotNetTests.ps1` | [dotnet](dotnet.md) |
-| RAC-NET-005 | Verified SDK before a pin, backups, atomic writes | `Invoke-DotNetTests.ps1` | [dotnet](dotnet.md) |
-| RAC-NET-006 | Image pulls and session activation are opt-in | `Invoke-DotNetTests.ps1` | [dotnet](dotnet.md) |
-| RAC-NET-007 | Tooling is engine-independent; evidence is focused | `Invoke-DotNetTests.ps1` | [dotnet](dotnet.md) |
-| RAC-NET-008 | CI locks follow `global.json` with canonical hashes | `Invoke-DotNetTests.ps1` | [dotnet](dotnet.md) |
-| RAC-NET-009 | Runtime versions change per explicit target framework | `Invoke-DotNetTests.ps1` | [dotnet](dotnet.md) |
+| RAC-NET-001 | .NET tooling previews probe and write nothing | `Invoke-ScriptsTests.ps1` | [dotnet](dotnet.md) |
+| RAC-NET-002 | Official metadata, stable by default, failures stay Unknown | `Invoke-ScriptsTests.ps1` | [dotnet](dotnet.md) |
+| RAC-NET-003 | Hash-verified portable SDK in its own directory | `Invoke-ScriptsTests.ps1` | [dotnet](dotnet.md) |
+| RAC-NET-004 | Only the selected `global.json` files change | `Invoke-ScriptsTests.ps1` | [dotnet](dotnet.md) |
+| RAC-NET-005 | Verified SDK before a pin, backups, atomic writes | `Invoke-ScriptsTests.ps1` | [dotnet](dotnet.md) |
+| RAC-NET-006 | Image pulls and session activation are opt-in | `Invoke-ScriptsTests.ps1` | [dotnet](dotnet.md) |
+| RAC-NET-007 | Tooling is engine-independent; evidence is focused | `Invoke-ScriptsTests.ps1` | [dotnet](dotnet.md) |
+| RAC-NET-008 | CI locks follow `global.json` with canonical hashes | `Invoke-ScriptsTests.ps1` | [dotnet](dotnet.md) |
+| RAC-NET-009 | Runtime versions change per explicit target framework | `Invoke-ScriptsTests.ps1` | [dotnet](dotnet.md) |
 
 ## Reading one
 

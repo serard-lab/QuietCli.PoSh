@@ -12,7 +12,7 @@ pwsh -NoProfile -File scripts/Test-SdkReadiness.ps1                # pinned SDK 
 pwsh -NoProfile -File scripts/Test-DotNetReadiness.ps1 -WhatIf     # no probe, no request
 pwsh -NoProfile -File scripts/Install-DotNet.ps1 -WhatIf
 pwsh -NoProfile -File scripts/Update-DotNetGlobalJson.ps1 -WhatIf
-pwsh -File scripts/Invoke-WorkspaceCi.ps1 -SkipBuild -Suite DotNet # focused monitored evidence
+pwsh -File scripts/Invoke-ScriptsTests.ps1 -Kind Unit -Path unit/lib/DotNetReadiness.Tests.ps1,unit/lib/DotNetProvisioning.Tests.ps1,unit/lib/DotNetLocks.Tests.ps1   # focused, partial
 ```
 
 ## Preview and sources
@@ -34,6 +34,6 @@ pwsh -File scripts/Invoke-WorkspaceCi.ps1 -SkipBuild -Suite DotNet # focused mon
 
 ## Tooling boundaries
 
-- RAC-NET-007: infrastructure uses `scripts/lib/Ci.Process.psm1`, without importing the product engine or requiring a built Core. Keep HTTP, native query, archive and pin policies in `scripts/lib/`; assertions belong in Core.Tests.
-- Use `Invoke-DotNetTests.ps1` or the `DotNet` suite for focused monitored evidence, retaining source hashes, seeds and separate property, fuzz and mutation counts.
+- RAC-NET-007: infrastructure uses `scripts/lib/Ci.Process.psm1`, without importing the product engine or requiring a built Core. Keep HTTP, native query, archive and pin policies in `scripts/lib/`; their tests belong in `test/scripts`, judged by PSMutant: see [script-tests](script-tests.md).
+- Focused evidence is a partial `Invoke-ScriptsTests.ps1` run of the `DotNet*` unit tests, plus `Invoke-ScriptsMutation.ps1 -Target DotNetReadiness` (or `DotNetProvisioning`, `DotNetLocks`) for their mutation score.
 - That evidence is not companion or release qualification. It does not establish unexecuted platforms, real installations or pulls, or interactive confirmation behaviour.

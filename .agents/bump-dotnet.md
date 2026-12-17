@@ -45,7 +45,7 @@ pwsh -NoProfile -File scripts/Update-DotNetCiLock.ps1
 
 ```powershell
 pwsh -NoProfile -File scripts/Build-Workspace.ps1
-pwsh -File scripts/Invoke-WorkspaceCi.ps1 -SkipBuild -Suite DotNet
+pwsh -File scripts/Invoke-ScriptsTests.ps1 -Kind Unit -Path unit/lib/DotNetReadiness.Tests.ps1,unit/lib/DotNetProvisioning.Tests.ps1,unit/lib/DotNetLocks.Tests.ps1
 pwsh -NoProfile -File scripts/Test-SdkReadiness.ps1
 pwsh -NoProfile -File scripts/Invoke-WorkspaceChecks.ps1
 ```
@@ -63,5 +63,5 @@ pwsh -NoProfile -File scripts/Invoke-WorkspaceChecks.ps1
 ## Done when
 
 - `global.json` and the archive locks name the same SDK, with hashes from official metadata.
-- The workspace builds with warnings as errors, and the `DotNet` suite and every workspace check pass locally.
+- The workspace builds with warnings as errors, and the `DotNet*` script tests and every workspace check pass locally.
 - The report states the old and the new version, what `Test-SdkReadiness.ps1` found, and that hosted qualification is still to run.
