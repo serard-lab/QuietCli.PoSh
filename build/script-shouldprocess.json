@@ -56,7 +56,6 @@
     "src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/audit/Probe-GalleryInstall.ps1",
     "src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/audit/Probe-Package.ps1",
     "src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/audit/Probe-PublishedGallery.ps1",
-    "src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/CiImageRecipe.Tests.ps1",
     "src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/CommitWorkspace.Tests.ps1",
     "src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Configuration.TestSupport.ps1",
     "src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/ConfigurationDelivery.Mutation.ps1",

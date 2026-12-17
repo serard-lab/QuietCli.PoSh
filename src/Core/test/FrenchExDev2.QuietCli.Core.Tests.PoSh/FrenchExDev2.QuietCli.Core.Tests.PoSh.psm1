@@ -34,7 +34,6 @@ if($sourceWorkspace){
 . ([IO.Path]::Combine($PSScriptRoot,'DevelopmentWorkstation.Tests.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot,'Emit.Tests.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot,'CommitWorkspace.Tests.ps1'))
-. ([IO.Path]::Combine($PSScriptRoot,'CiImageRecipe.Tests.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot,'Performance.Tests.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot,'Import.Tests.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot,'Status.Aggregation.ps1'))

@@ -21,7 +21,6 @@
     <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/AgentInstructions.Probe.ps1" />
     <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/AgentInstructions.Tests.ps1" />
     <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/AutomationContracts.Tests.ps1" />
-    <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/CiImageRecipe.Tests.ps1" />
     <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/CommitWorkspace.MutationWorker.ps1" />
     <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/CommitWorkspace.Tests.ps1" />
     <File Path="src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/CompanionSmoke.Tests.psm1" />

@@ -17,6 +17,9 @@ the explicit, visible decision to install a plain distro `git` -- needed only be
 image, so its stages name an explicit base (the pinned debian/alpine digest) instead of `${CORE_IMAGE}`.
 There is no longer a checked-in `Dockerfile.ci.debian`/`Dockerfile.ci.alpine` text file: both are rendered
 by the same `Get-QuietModuleContainerfile` generator a module's image goes through.
+`test/scripts/integration/entrypoints/CoreCiImageArguments.Tests.ps1` checks Core's script on a copy of the
+committed locks: the final stage of each RID, the Alpine PowerShell package taken from both locks, and
+each refused source or package lock.
 
 Core's own final stage also conditionally adds the native mutation/ASan/UBSan toolchain (`gcc`/`clang`/etc.)
 only when `MUTATION_TESTING` is set in the environment that resolves the plan -- the ordinary CI matrix
