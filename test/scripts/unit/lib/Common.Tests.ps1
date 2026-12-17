@@ -340,17 +340,16 @@ Describe 'Wait-WorkspaceWorker' {
         $outcome.Hosted | Should -Be @('Summary: {"Project":"P","Task":"T","State":"Success","Passed":3,"Failed":0,"Error":null}')
     }
 
-    It 'prints the newest report lines while the worker runs, with one heartbeat' {
+    It 'prints the newest report lines as they are while the worker runs, and nothing else' {
         $run = & $newRun
         & $write $run 'summary.json' $saved
         & $write $run 'worker.stdout.log' "o1`no2`no3`no4`no5`n`no7`no8`n"
         & $write $run 'worker.stderr.log' "e1`n"
         $worker = & $startWorker $run 2
         $outcome = & $supervise $worker $run
-        $outcome.Hosted.Count | Should -Be 6
-        $outcome.Hosted[0..3] | Should -Be @('[report] o5', '[report] o7', '[report] o8', '[report] e1') -Because 'the loop shows the last four new lines of each stream, without blank lines'
-        $outcome.Hosted[4] | Should -Match ('\AProgress: Follow active report \| elapsed=\d+s \| observed lines=9 \| PID=' + $worker.Id + '\z')
-        $outcome.Hosted[5] | Should -BeLike 'Summary: *'
+        $outcome.Hosted.Count | Should -Be 5
+        $outcome.Hosted[0..3] | Should -Be @('o5', 'o7', 'o8', 'e1') -Because 'the loop shows the last four new lines of each stream, without blank lines'
+        $outcome.Hosted[4] | Should -BeLike 'Summary: *'
         $outcome.Polls | Should -BeGreaterThan 1
     }
 
@@ -362,13 +361,13 @@ Describe 'Wait-WorkspaceWorker' {
         Mock Test-QuietWorkspaceColorOutput -ModuleName 'Common' { $true }
         $worker = & $startWorker $run 2
         $outcome = & $supervise $worker $run
-        $outcome.Hosted[0..1] | Should -Be @("[report] [a][$escape[32m$check$escape[0m][one]", "[report] [a][$escape[31m$cross$escape[0m][two]")
+        $outcome.Hosted[0..1] | Should -Be @("[a][$escape[32m$check$escape[0m][one]", "[a][$escape[31m$cross$escape[0m][two]")
         Mock Test-QuietWorkspaceColorOutput -ModuleName 'Common' { $false }
         $run = & $newRun
         & $write $run 'summary.json' $saved
         & $write $run 'worker.stdout.log' "[a][$check][one]`n"
         $plain = & $supervise (& $startWorker $run 2) $run
-        $plain.Hosted[0] | Should -BeExactly "[report] [a][$check][one]" -Because 'a redirected output keeps the plain line'
+        $plain.Hosted[0] | Should -BeExactly "[a][$check][one]" -Because 'a redirected output keeps the plain line'
     }
 
     It 'prints the last six new lines when the worker has already exited' {
@@ -377,7 +376,7 @@ Describe 'Wait-WorkspaceWorker' {
         & $write $run 'worker.stdout.log' "o1`no2`no3`no4`no5`n`no7`no8`n"
         & $write $run 'worker.stderr.log' "e1`n"
         $outcome = & $supervise (& $exitedProcess) $run
-        $outcome.Hosted[0..5] | Should -Be @('[report] o3', '[report] o4', '[report] o5', '[report] o7', '[report] o8', '[report] e1')
+        $outcome.Hosted[0..5] | Should -Be @('o3', 'o4', 'o5', 'o7', 'o8', 'e1')
         $outcome.Hosted.Count | Should -Be 7
     }
 
@@ -387,14 +386,14 @@ Describe 'Wait-WorkspaceWorker' {
         & $write $run 'summary.json' $saved
         & $write $run 'status.json' $status
         $outcome = & $supervise (& $startWorker $run 1) $run @{ ShowRemoteJobs = $true }
-        $outcome.Hosted[1..3] | Should -Be @('Job case', '[jobs] failure: 1', '[jobs] success: 2')
-        $outcome.Hosted.Count | Should -Be 5
+        $outcome.Hosted[0..2] | Should -Be @('Job case', '[jobs] failure: 1', '[jobs] success: 2')
+        $outcome.Hosted.Count | Should -Be 4
 
         $run = & $newRun
         & $write $run 'summary.json' $saved
         & $write $run 'status.json' $status
         $outcome = & $supervise (& $startWorker $run 1) $run
-        $outcome.Hosted.Count | Should -Be 2 -Because 'without ShowRemoteJobs only the heartbeat and the summary are printed'
+        $outcome.Hosted.Count | Should -Be 1 -Because 'without ShowRemoteJobs only the summary is printed'
     }
 
     It 'prints no blank case line for remote jobs without a case' {
@@ -402,15 +401,15 @@ Describe 'Wait-WorkspaceWorker' {
         & $write $run 'summary.json' $saved
         & $write $run 'status.json' '{"State":"Running","Runs":[{"State":"queued"}]}'
         $outcome = & $supervise (& $startWorker $run 1) $run @{ ShowRemoteJobs = $true }
-        $outcome.Hosted[1] | Should -BeExactly '[jobs] queued: 1'
-        $outcome.Hosted.Count | Should -Be 3
+        $outcome.Hosted[0] | Should -BeExactly '[jobs] queued: 1'
+        $outcome.Hosted.Count | Should -Be 2
     }
 
     It 'shows no remote jobs without a saved status' {
         $run = & $newRun
         & $write $run 'summary.json' $saved
         $outcome = & $supervise (& $startWorker $run 1) $run @{ ShowRemoteJobs = $true }
-        $outcome.Hosted.Count | Should -Be 2
+        $outcome.Hosted.Count | Should -Be 1
     }
 
     It 'leaves a running monitor alone' {

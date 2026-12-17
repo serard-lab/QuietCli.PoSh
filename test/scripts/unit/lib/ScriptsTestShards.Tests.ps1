@@ -614,10 +614,14 @@ Describe 'Invoke-QuietScriptsTestShards' {
         # A stand-in worker module: it records its start and end, then saves the report its test file names.
         $script:fakeModule = New-QuietTestFile -Path ([IO.Path]::Combine($TestDrive, 'fake', 'FakeWorker.psm1')) -Text @'
 function Add-FakeLog {
-    # Workers append to one shared log; an append racing another one is retried instead of being lost.
+    # Workers append to one shared log, each with the file to itself: on Linux two AppendAllText calls can open it
+    # together, and one line then overwrites the other. An append that finds the file held is retried.
     param([string]$Text)
+    $bytes = [Text.Encoding]::UTF8.GetBytes($Text + "`n")
     for ($attempt = 0; $attempt -lt 200; $attempt++) {
-        try { [IO.File]::AppendAllText($env:QUIETCLI_FAKE_LOG, $Text + "`n"); return } catch [IO.IOException] { Start-Sleep -Milliseconds 5 }
+        try { $stream = [IO.FileStream]::new($env:QUIETCLI_FAKE_LOG, [IO.FileMode]::Append, [IO.FileAccess]::Write, [IO.FileShare]::None) } catch [IO.IOException] { Start-Sleep -Milliseconds 5; continue }
+        try { $stream.Write($bytes, 0, $bytes.Length) } finally { $stream.Dispose() }
+        return
     }
     throw 'FakeLogBusy'
 }
@@ -715,7 +719,7 @@ function Invoke-QuietScriptsTestWorker {
         $clock = [Diagnostics.Stopwatch]::StartNew()
         # The interruption waits until the slow worker has logged its child: on a loaded host, starting it takes longer
         # than the fast worker.
-        $interrupt = '$deadline = [DateTime]::UtcNow.AddSeconds(15); while ([DateTime]::UtcNow -lt $deadline -and !([IO.File]::Exists($env:QUIETCLI_FAKE_LOG) -and @([IO.File]::ReadAllLines($env:QUIETCLI_FAKE_LOG) | Where-Object { $_ -like ''child *'' }).Count)) { Start-Sleep -Milliseconds 50 }; throw ''interrupted'''
+        $interrupt = '$deadline = [DateTime]::UtcNow.AddSeconds(15); while ([DateTime]::UtcNow -lt $deadline -and !([IO.File]::Exists($env:QUIETCLI_FAKE_LOG) -and @($(try { [IO.File]::ReadAllLines($env:QUIETCLI_FAKE_LOG) } catch [IO.IOException] { }) | Where-Object { $_ -like ''child *'' }).Count)) { Start-Sleep -Milliseconds 50 }; throw ''interrupted'''
         { & $runShards $items 2 $interrupt } | Should -Throw '*interrupted*'
         $clock.Elapsed.TotalSeconds | Should -BeLessThan 25 -Because 'the slow worker is not awaited'
         Start-Sleep -Milliseconds 1000

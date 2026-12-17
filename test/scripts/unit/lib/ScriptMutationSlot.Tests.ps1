@@ -603,6 +603,7 @@ Describe 'Invoke-QuietScriptsMutationSlotWorker' {
     }
     $script:writeJob={param([int]$Sequence)[IO.File]::WriteAllText([IO.Path]::Combine($script:workerDirectory,'job-'+$Sequence+'.json'),'{"Sequence":'+$Sequence+'}')}
     $script:jobs=[Collections.Generic.List[int]]::new()
+    $script:scopes=[Collections.Generic.List[object]]::new()
     $script:workerDoubles={param([scriptblock]$Job,[bool]$Pester=$true)
       $script:pesterValid=$Pester
       @{
@@ -617,6 +618,9 @@ Describe 'Invoke-QuietScriptsMutationSlotWorker' {
       $script:lastJob=$Last;$script:jobSleep=$SleepMilliseconds
       {param($Request,$Job,$State,$Scope)
         $script:jobs.Add([int]$Job.Sequence)
+        $script:scopes.Add([pscustomobject]@{Module=$Scope;Left=@(& $Scope {Get-Command -Name Get-QuietSlotLeftover -ErrorAction Ignore}).Count})
+        # What a script run by the tests leaves behind: a function imported into their scope.
+        & $Scope {Set-Item -Path function:script:Get-QuietSlotLeftover -Value {'earlier run'}}
         if($script:jobSleep){[void][Threading.Tasks.Task]::Delay($script:jobSleep).GetAwaiter().GetResult()}
         if([int]$Job.Sequence -ge $script:lastJob){[IO.File]::WriteAllText([IO.Path]::Combine($Request.Directory,'stop'),'')}
         [ordered]@{Sequence=$Job.Sequence;State='Success';Passed=1;Failed=0;Seconds=0.0;Error=$null;Failures=@()}
@@ -638,6 +642,17 @@ Describe 'Invoke-QuietScriptsMutationSlotWorker' {
     (Get-Content -LiteralPath ([IO.Path]::Combine($script:workerDirectory,'result-2.json')) -Raw|ConvertFrom-Json).Sequence|Should -Be 2
     $script:importedPester|Should -BeExactly 'pester.psd1'
     $PSStyle.OutputRendering|Should -Be 'PlainText'
+  }
+
+  It 'gives each job a scope of its own, without the functions an earlier job left in its scope' {
+    $request=& $script:writeRequest
+    & $script:writeJob 1
+    & $script:writeJob 2
+    $doubles=& $script:workerDoubles (& $script:stopAfter 2)
+    Use-QuietTestFunctionDouble -Module $script:slotLibrary -Doubles $doubles -Action {Invoke-QuietScriptsMutationSlotWorker -RequestPath $request}
+    @($script:scopes.Left)|Should -Be @(0,0)
+    @($script:scopes.Module.Name)|Should -Be @('QuietScriptsMutationScope','QuietScriptsMutationScope')
+    [object]::ReferenceEquals($script:scopes[0].Module,$script:scopes[1].Module)|Should -BeFalse
   }
 
   It 'returns without running anything once its parent is gone' {

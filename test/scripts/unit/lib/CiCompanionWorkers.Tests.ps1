@@ -12,7 +12,13 @@ BeforeAll {
     [IO.File]::WriteAllText($fakeWorker,@'
 param([string]$WorkspaceRoot,[string]$RunDirectory,[string]$Suite,[int]$MaxConcurrency,[switch]$SkipTty,[string]$ExpectedRuntimeIdentifier)
 function Add-FakeLog([string]$Text){
-    for($attempt=0;$attempt -lt 200;$attempt++){try{[IO.File]::AppendAllText([IO.Path]::Combine($WorkspaceRoot,'log.txt'),$Text+"`n");return}catch [IO.IOException]{Start-Sleep -Milliseconds 5}}
+    # Exclusive: on Linux two AppendAllText calls can open the file together, and one line then overwrites the other.
+    $bytes=[Text.Encoding]::UTF8.GetBytes($Text+"`n")
+    for($attempt=0;$attempt -lt 200;$attempt++){
+        try{$stream=[IO.FileStream]::new([IO.Path]::Combine($WorkspaceRoot,'log.txt'),[IO.FileMode]::Append,[IO.FileAccess]::Write,[IO.FileShare]::None)}catch [IO.IOException]{Start-Sleep -Milliseconds 5;continue}
+        try{$stream.Write($bytes,0,$bytes.Length)}finally{$stream.Dispose()}
+        return
+    }
     throw 'FakeLogBusy'
 }
 $spec=Get-Content -LiteralPath ([IO.Path]::Combine($WorkspaceRoot,"spec-$Suite.json")) -Raw|ConvertFrom-Json

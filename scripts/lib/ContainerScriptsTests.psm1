@@ -201,7 +201,7 @@ function Invoke-QuietContainerScriptsTests {
     The run directory holds a status.json that Watch-Tests.ps1 reads: Case names the running step, then, while the
     tests run, the guest status (Passed, Failed, Expected, ExpectedPartial, Case, Counters) read again at most every two seconds
     as lines arrive; it ends in the run's state before summary.json is saved. Each line the build and test steps
-    stream is appended to worker.stdout.log, without the guest relay's prefix and heartbeat.
+    stream is appended to worker.stdout.log.
     .PARAMETER WorkspaceRoot
     Source checkout.
     .PARAMETER RunDirectory
@@ -254,12 +254,7 @@ function Invoke-QuietContainerScriptsTests {
     }
     Write-WorkspaceJson $statusPath $status
     if($Monitor){$null=Start-QuietScriptsMonitor -RunDirectory $RunDirectory}
-    # The guest supervisor relays each worker line as '[report] <line>' and beats 'Progress: Follow active report | …'
-    # while it waits: the monitor gets the worker's lines alone.
-    $append={param([string]$Text)
-        if($Text -cmatch '\AProgress: Follow active report \|'){return}
-        [IO.File]::AppendAllText($logPath,($Text -creplace '\A\[report\] ','')+"`n")
-    }
+    $append={param([string]$Text)[IO.File]::AppendAllText($logPath,$Text+"`n")}
     # While the tests run, each line also reads the guest status again, at most every two seconds. The callback runs
     # under the step, whose $Name parameter hides the container name: it names the container through the summary.
     $clock=@{Read=$null}

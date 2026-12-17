@@ -327,7 +327,6 @@ function Invoke-QuietScriptsMutationSlotWorker {
     # Global, as in the Invoke-ScriptsTests worker: test files must resolve Describe/It to the pinned Pester.
     Import-Module $request.PesterModulePath -Force -Global -DisableNameChecking -ErrorAction Stop
     if(!(Test-QuietScriptsMutationSlotPester)){throw 'ScriptsTestPesterVersionMismatch'}
-    $scope=New-Module -Name QuietScriptsMutationScope -ScriptBlock {}
     $state=Get-QuietScriptsMutationSlotState
     $sequence=1
     $lastParentCheck=[Diagnostics.Stopwatch]::StartNew()
@@ -353,6 +352,9 @@ function Invoke-QuietScriptsMutationSlotWorker {
             # coverage: windows-only end
         }
         $job=$jobJson|ConvertFrom-Json -AsHashtable
+        # One scope per job: unloading a module leaves the functions a script imported into the scope of the tests, so
+        # a shared scope would let a run call the code of an earlier mutant.
+        $scope=New-Module -Name QuietScriptsMutationScope -ScriptBlock {}
         $result=Invoke-QuietScriptsMutationSlotJob -Request $request -Job $job -State $state -Scope $scope
         Write-WorkspaceJson ([IO.Path]::Combine($request.Directory,'result-'+$sequence+'.json')) $result
         $sequence++

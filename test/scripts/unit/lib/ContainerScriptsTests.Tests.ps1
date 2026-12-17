@@ -65,7 +65,7 @@ BeforeAll {
                 & $script:snapshot
                 if ($label -like 'tr -d*') { return [pscustomobject]@{ Command = $label; Outcome = $(if ('status' -in $script:fail) { 'Failed' } else { 'Success' }); ExitCode = 0; ElapsedMs = 1; Lines = @($script:guestLines + $script:guestStatus) } }
                 # A streamed step prints two lines, which reach the callback as they arrive.
-                if ($OnLine) { foreach ($line in '[report] first', 'Progress: Follow active report | elapsed=1s | observed lines=1 | PID=9', '[report] second') { $null = & $OnLine $line }; $script:streamed = if ($script:statusPath) { Get-Content -LiteralPath $script:statusPath -Raw | ConvertFrom-Json -DateKind String } }
+                if ($OnLine) { foreach ($line in 'first', 'second') { $null = & $OnLine $line }; $script:streamed = if ($script:statusPath) { Get-Content -LiteralPath $script:statusPath -Raw | ConvertFrom-Json -DateKind String } }
                 $fromGuest = $verb -eq 'cp' -and $Arguments[1] -like 'quietcli-scripts-*:*'
                 $export = $verb -eq 'exec' -and $Arguments[$Arguments.Count - 1] -like '*container-scripts-export*'
                 $failed = $verb -in $script:fail -or @($Arguments | Where-Object { $_ -in $script:fail }).Count -or ($fromGuest -and 'report' -in $script:fail) -or ($export -and 'export' -in $script:fail)
@@ -496,7 +496,7 @@ Describe 'Invoke-QuietContainerScriptsTests' {
         @($script:streamed.Counters.PSObject.Properties.Value) | Should -Be @(2, 0, 0, 1, '0/5')
         @($final.Counters.PSObject.Properties.Value) | Should -Be @(3, 0, 1, 1, '0/5') -Because 'the guest columns end with its report counts'
         $final.Error | Should -BeNullOrEmpty
-        [IO.File]::ReadAllText([IO.Path]::Combine($outcome.Run, 'worker.stdout.log')) | Should -BeExactly "first`nsecond`nfirst`nsecond`n" -Because 'the build and the tests append each streamed line, without the relay prefix and the heartbeat'
+        [IO.File]::ReadAllText([IO.Path]::Combine($outcome.Run, 'worker.stdout.log')) | Should -BeExactly "first`nsecond`nfirst`nsecond`n" -Because 'the build and the tests append each streamed line'
         $script:monitors.Count | Should -Be 0 -Because 'only -Monitor opens the monitor'
     }
 

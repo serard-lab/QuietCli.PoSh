@@ -41,11 +41,11 @@ sequenceDiagram
 
 ## Critical review and verdict
 
-Reusing a process is only sound if every run starts from the same state. Environment variables, globals, the location and the modules under test are reset before each job. A run that unloads or replaces Pester makes the next job `Corrupted`: the engine replays that mutant once on a fresh slot, and raises the error if it happens again, instead of blaming the mutant. State outside these, such as static .NET fields or loaded assemblies, is not reset; a library under mutation that kept state there would leak it from one run to the next.
+Reusing a process is only sound if every run starts from the same state. Environment variables, globals, the location and the modules under test are reset before each job, and each job runs its tests in a new scope: unloading a module leaves the functions that a script imported into the scope of the tests, so a shared scope let a run call the code of an earlier mutant. A run that unloads or replaces Pester makes the next job `Corrupted`: the engine replays that mutant once on a fresh slot, and raises the error if it happens again, instead of blaming the mutant. State outside these, such as static .NET fields or loaded assemblies, is not reset; a library under mutation that kept state there would leak it from one run to the next.
 
 Tests:
 
-- `test/scripts/unit/lib/ScriptMutationSlot.Tests.ps1` (58 tests): the job protocol and its rejections, including an empty phase, crash, timeout and corruption outcomes, a saved result held by another process (pending, then returned; a timeout at the deadline), the pinned-Pester check (none, another version, two copies, a namesake exported by another module), stop and kill, state restore and module unloading by root (a sibling sharing the prefix is not under the root);
+- `test/scripts/unit/lib/ScriptMutationSlot.Tests.ps1` (59 tests): the job protocol and its rejections, including an empty phase, crash, timeout and corruption outcomes, a saved result held by another process (pending, then returned; a timeout at the deadline), the pinned-Pester check (none, another version, two copies, a namesake exported by another module), stop and kill, state restore and module unloading by root (a sibling sharing the prefix is not under the root);
 - `test/scripts/integration/lib/ScriptMutationSlot.Tests.ps1`: real workers running several jobs in one process, reloading an edited library, bail, phases that add up, bail across phases, a phase that selects nothing, a crash that keeps the worker serving, a deadline kill, a clean stop, and recovery from an exclusive Windows lock on a job file.
 
 The library is itself a mutation target.

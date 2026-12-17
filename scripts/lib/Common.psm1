@@ -192,19 +192,17 @@ function Wait-WorkspaceWorker {
     $monitorPath=[IO.Path]::Combine(([IO.Path]::GetDirectoryName($PSScriptRoot)),'Watch-Tests.ps1')
     $streams=@(New-QuietReportStream ([IO.Path]::Combine($RunDirectory,'worker.stdout.log'));New-QuietReportStream ([IO.Path]::Combine($RunDirectory,'worker.stderr.log')))
     $statusPath=[IO.Path]::Combine($RunDirectory,'status.json');$summaryPath=[IO.Path]::Combine($RunDirectory,'summary.json')
-    $nextHeartbeat=$started
+    $nextJobs=$started
     # A terminal shows the test marks in color; a redirected output (CI, a pipe) keeps them plain.
     $colored=Test-QuietWorkspaceColorOutput
     while(!$Worker.HasExited){
-        foreach($stream in $streams){foreach($line in (Read-QuietReportStream $stream -MaxLines 4)){if($line){Write-Host ('[report] '+$(if($colored){Format-QuietReportMarks $line}else{$line}))}}}
-        if($nextHeartbeat -le [DateTimeOffset]::UtcNow){
-            Write-Host ('Progress: Follow active report | elapsed='+[int]([DateTimeOffset]::UtcNow-$started).TotalSeconds+'s | observed lines='+(($streams|ForEach-Object {$_.TotalLines}|Measure-Object -Sum).Sum)+' | PID='+$Worker.Id)
-            if($ShowRemoteJobs -and (Test-Path -LiteralPath $statusPath)){
-                $progress=Get-Content -LiteralPath $statusPath -Raw -Encoding utf8 -ErrorAction SilentlyContinue | ConvertFrom-Json -ErrorAction SilentlyContinue
-                if($progress.Case){Write-Host $progress.Case}
-                $progress.Runs | Group-Object State | Sort-Object Name | ForEach-Object {Write-Host ('[jobs] '+$_.Name+': '+$_.Count)}
-            }
-            $nextHeartbeat=[DateTimeOffset]::UtcNow.AddSeconds(10)
+        foreach($stream in $streams){foreach($line in (Read-QuietReportStream $stream -MaxLines 4)){if($line){Write-Host $(if($colored){Format-QuietReportMarks $line}else{$line})}}}
+        if($ShowRemoteJobs -and $nextJobs -le [DateTimeOffset]::UtcNow){
+            # A status that is missing, or that the worker is rewriting, reads as nothing and prints nothing.
+            $progress=Get-Content -LiteralPath $statusPath -Raw -Encoding utf8 -ErrorAction SilentlyContinue | ConvertFrom-Json -ErrorAction SilentlyContinue
+            if($progress.Case){Write-Host $progress.Case}
+            $progress.Runs | Group-Object State | Sort-Object Name | ForEach-Object {Write-Host ('[jobs] '+$_.Name+': '+$_.Count)}
+            $nextJobs=[DateTimeOffset]::UtcNow.AddSeconds(10)
         }
         if($Monitor -and $Monitor.HasExited){
             # A monitor that closed after the terminal report is not reopened.
@@ -232,7 +230,7 @@ function Wait-WorkspaceWorker {
         if($state.ContainsKey('ContainerId')){$state.Cleanup='Unconfirmed: worker terminated before cleanup receipt'}
         Write-WorkspaceJson $summaryPath @{State=$state};Write-WorkspaceJson $statusPath $state
     }
-    foreach($stream in $streams){foreach($line in (Read-QuietReportStream $stream -MaxLines 6)){if($line){Write-Host ('[report] '+$line)}}}
+    foreach($stream in $streams){foreach($line in (Read-QuietReportStream $stream -MaxLines 6)){if($line){Write-Host $line}}}
     $saved=Get-Content -LiteralPath $summaryPath -Encoding utf8 -Raw|ConvertFrom-Json
     Write-Host ('Summary: '+($saved.State|Select-Object Project,Task,State,Passed,Failed,Error|ConvertTo-Json -Compress))
     return $saved

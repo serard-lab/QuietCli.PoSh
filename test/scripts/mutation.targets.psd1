@@ -43,7 +43,7 @@
             UnitTestFiles = @('unit/lib/Common.Tests.ps1')
             Break = 100
             Equivalent = @(
-                @{Function='Wait-WorkspaceWorker';Mutator='EqualityOperator';Original='-le';Replacement='-lt';Reason='The first heartbeat compares the start time with the clock read just after; equality to the exact tick cannot be observed, so -lt and -le behave alike.'}
+                @{Function='Wait-WorkspaceWorker';Mutator='EqualityOperator';Original='-le';Replacement='-lt';Reason='The first job summary compares the start time with the clock read just after; equality to the exact tick cannot be observed, so -lt and -le behave alike.'}
                 @{Function='Wait-WorkspaceWorker';Mutator='EqualityOperator';Original='-gt';Replacement='-ge';Reason='The deadline compares two clock readings; equality to the exact tick cannot be observed, so -ge and -gt behave alike.'}
             )
         }

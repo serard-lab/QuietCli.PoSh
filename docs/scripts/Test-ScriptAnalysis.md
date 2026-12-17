@@ -36,7 +36,7 @@ Exclusions and their reasons:
 
 | Rule | Scope | Reason |
 | --- | --- | --- |
-| `PSAvoidUsingWriteHost` | all | `Progress:`, `Summary:` and `[report]` lines are the host protocol read by monitors and CI logs. |
+| `PSAvoidUsingWriteHost` | all | `Progress:` and `Summary:` lines and the relayed report lines are the host protocol read by monitors and CI logs. |
 | `PSUseSingularNouns` | all | Plural nouns are part of the published API; renaming breaks callers. |
 | `PSUseBOMForUnicodeEncodedFile` | all | Sources are UTF-8 without BOM, enforced by the PowerShellSources check. |
 | `PSUseShouldProcessForStateChangingFunctions` | all | ShouldProcess is enforced at the entry-point boundary (RAC-PS-001). |
