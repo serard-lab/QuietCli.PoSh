@@ -233,6 +233,50 @@ Describe 'Test-QuietScriptShouldProcessPolicy test containers' {
         {Test-QuietScriptShouldProcessPolicy -WorkspaceRoot $root}|Should -Throw -ExpectedMessage 'ScriptShouldProcessRequired: tools/Elsewhere.Tests.ps1; implement SupportsShouldProcess and a real $PSCmdlet.ShouldProcess guard, or document a reviewed read-only exception.'
     }
 
+    It 'skips the scripts and directories git ignores and still checks an untracked script' {
+        $root=[IO.Path]::Combine($TestDrive,('git-ignored-'+[guid]::NewGuid().ToString('N')))
+        $null=New-QuietTestFile ([IO.Path]::Combine($root,'build','script-shouldprocess.json')) '{"SchemaVersion":1,"ReadOnlyExceptions":[],"LegacyPaths":[]}'
+        $null=& git -C $root init -q 2>&1
+        $LASTEXITCODE|Should -Be 0
+        $null=New-QuietTestFile ([IO.Path]::Combine($root,'.gitignore')) "scratch/`n*.local.ps1`n"
+        $null=New-QuietTestFile ([IO.Path]::Combine($root,'scratch','deep','Unsafe.ps1')) 'Remove-Item x'
+        $null=New-QuietTestFile ([IO.Path]::Combine($root,'tools','Mine.local.ps1')) 'Remove-Item x'
+        (Test-QuietScriptShouldProcessPolicy -WorkspaceRoot $root).Check|Should -BeExactly 'ScriptShouldProcess'
+        $null=New-QuietTestFile ([IO.Path]::Combine($root,'tools','New.ps1')) 'Remove-Item x'
+        {Test-QuietScriptShouldProcessPolicy -WorkspaceRoot $root}|Should -Throw -ExpectedMessage 'ScriptShouldProcessRequired: tools/New.ps1; *'
+    }
+
+    It 'reads the ignored list from git stdout only, and only for a root with .git (<Case>)' -ForEach @(
+        @{Case='stdout in a checkout';Git=$true;Stream='stdout';Skipped=$true}
+        @{Case='stderr in a checkout';Git=$true;Stream='stderr';Skipped=$false}
+        @{Case='stdout without .git';Git=$false;Stream='stdout';Skipped=$false}
+    ) {
+        $root=[IO.Path]::Combine($TestDrive,('git-double-'+[guid]::NewGuid().ToString('N')))
+        $null=New-QuietTestFile ([IO.Path]::Combine($root,'build','script-shouldprocess.json')) '{"SchemaVersion":1,"ReadOnlyExceptions":[],"LegacyPaths":[]}'
+        $null=New-QuietTestFile ([IO.Path]::Combine($root,'tools','Unsafe.ps1')) 'Remove-Item x'
+        if($Git){$null=New-Item -ItemType Directory -Path ([IO.Path]::Combine($root,'.git')) -Force}
+        $script:gitStream=$Stream
+        Mock Invoke-CiProcess -ModuleName 'ScriptShouldProcess' {
+            $null=& $OnOutput ([pscustomobject]@{Stream=$script:gitStream;Text='tools/'}) $State
+            [pscustomobject]@{Outcome='Success';ExitCode=0}
+        }
+        if($Skipped){(Test-QuietScriptShouldProcessPolicy -WorkspaceRoot $root).Check|Should -BeExactly 'ScriptShouldProcess'}
+        else{{Test-QuietScriptShouldProcessPolicy -WorkspaceRoot $root}|Should -Throw -ExpectedMessage 'ScriptShouldProcessRequired: tools/Unsafe.ps1; *'}
+        Should -Invoke Invoke-CiProcess -ModuleName 'ScriptShouldProcess' -Times ([int]$Git) -Exactly
+    }
+
+    It 'never borrows the ignore rules of an enclosing repository for a .git that is not one' {
+        $outer=[IO.Path]::Combine($TestDrive,('git-outer-'+[guid]::NewGuid().ToString('N')))
+        $root=[IO.Path]::Combine($outer,'inner')
+        $null=New-QuietTestFile ([IO.Path]::Combine($root,'build','script-shouldprocess.json')) '{"SchemaVersion":1,"ReadOnlyExceptions":[],"LegacyPaths":[]}'
+        $null=& git -C $outer init -q 2>&1
+        $LASTEXITCODE|Should -Be 0
+        $null=New-QuietTestFile ([IO.Path]::Combine($outer,'.gitignore')) "*.ps1`n"
+        $null=New-Item -ItemType Directory -Path ([IO.Path]::Combine($root,'.git')) -Force
+        $null=New-QuietTestFile ([IO.Path]::Combine($root,'Unsafe.ps1')) 'Remove-Item x'
+        {Test-QuietScriptShouldProcessPolicy -WorkspaceRoot $root}|Should -Throw -ExpectedMessage 'ScriptShouldProcessRequired: Unsafe.ps1; *'
+    }
+
     It 'rejects malformed frozen legacy entries and reviewed exceptions' -ForEach @(
         @{Name='absolute legacy path';Policy='{"SchemaVersion":1,"ReadOnlyExceptions":[],"LegacyPaths":["/outside.ps1"]}';ExpectedError='ScriptShouldProcessLegacyPathInvalid'}
         @{Name='invalid legacy extension';Policy='{"SchemaVersion":1,"ReadOnlyExceptions":[],"LegacyPaths":["tools/file.txt"]}';ExpectedError='ScriptShouldProcessLegacyPathInvalid'}

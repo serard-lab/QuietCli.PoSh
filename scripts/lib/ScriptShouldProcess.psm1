@@ -1,4 +1,5 @@
 #requires -Version 7.6
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'Ci.Process.psm1')) -DisableNameChecking -ErrorAction Stop
 function Get-QuietScriptShouldProcess {
     <#
     .SYNOPSIS
@@ -107,16 +108,25 @@ function Test-QuietScriptShouldProcessPolicy {
         $exceptions[$exception.Path]=$exception
     }
     $directory=[IO.Path]::GetFullPath($WorkspaceRoot)
+    # Git never commits an ignored path, so a checkout leaves ignored scratch scripts and directories out of the walk.
+    # The repository is named explicitly, so a .git that is not one is never resolved to an enclosing repository. Every
+    # listed line is an ignored path: a failed or partial listing only checks more, so its outcome needs no test.
+    $ignored=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $gitDirectory=[IO.Path]::Combine($directory,'.git')
+    if(Test-Path -LiteralPath $gitDirectory){
+        $null=Invoke-CiProcess -FilePath git -ArgumentList @('-c',('safe.directory='+$directory),'-c','core.quotepath=false',('--git-dir='+$gitDirectory),('--work-tree='+$directory),'ls-files','--others','--ignored','--exclude-standard','--directory') -WorkingDirectory $directory -State $ignored -OnOutput {param($e,$s)if($e.Stream -eq 'stdout'){[void]$s.Add($e.Text.TrimEnd('/'))}}
+    }
     $pending=[Collections.Generic.Stack[string]]::new();$pending.Push($directory)
     $checked=0;$grandfathered=0;$readOnly=0;$libraries=0;$testContainers=0
     while($pending.TryPop([ref]$directory)){
         foreach($item in [IO.DirectoryInfo]::new($directory).EnumerateFileSystemInfos()){
             if($item.Name -in @('.git','bin','obj','artifacts','.profilers','.cache','.vs')){continue}
             if($item -is [IO.DirectoryInfo] -and $item.Name -eq 'lib' -and $item.FullName -ne [IO.Path]::GetFullPath([IO.Path]::Combine($WorkspaceRoot,'scripts/lib'))){continue}
+            $relative=[IO.Path]::GetRelativePath($WorkspaceRoot,$item.FullName).Replace('\','/')
+            if($ignored.Contains($relative)){continue}
             if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'ScriptSafetyLinkRejected'}
             if($item -is [IO.DirectoryInfo]){$pending.Push($item.FullName);continue}
             if($item.Extension -notin @('.ps1','.psm1')){continue}
-            $relative=[IO.Path]::GetRelativePath($WorkspaceRoot,$item.FullName).Replace('\','/')
             if($item.Extension -eq '.psm1' -and $relative -like 'scripts/*' -and $relative -notlike 'scripts/lib/*'){
                 throw ('ScriptLibraryLocationRequired: '+$relative+'; place dependent script modules under scripts/lib/.')
             }

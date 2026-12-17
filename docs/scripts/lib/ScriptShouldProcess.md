@@ -34,7 +34,7 @@ does not. The policy walk drains its pending directory stack through `TryPop` ov
 
 ## Dependencies and side effects
 
-Uses the host PowerShell parser and UTF-8 JSON policy. Scans .ps1/.psm1 sources without executing them, excluding generated .git/bin/obj/lib/artifacts/.profilers/.cache/.vs trees and rejecting links. Authored scripts/lib sources are included, unlike generated lib outputs; a dedicated unsafe-module regression checks that boundary. No native command, build, network or file mutation.
+Uses the host PowerShell parser and UTF-8 JSON policy. Scans .ps1/.psm1 sources without executing them, excluding generated .git/bin/obj/lib/artifacts/.profilers/.cache/.vs trees and rejecting links. Authored scripts/lib sources are included, unlike generated lib outputs; a dedicated unsafe-module regression checks that boundary. In a Git checkout (a `.git` entry at the root) it also skips every file and directory that Git ignores, listed once with `git ls-files --others --ignored --exclude-standard --directory` through `Ci.Process.psm1`, so scratch scripts under `.claude_tmp/` never block a check; an untracked script that is not ignored is still checked, because a commit would add it. The repository is passed as `--git-dir` and `--work-tree`, so a `.git` that is not a repository never resolves to an enclosing one. Every listed line is an ignored path, so a failed or partial listing only checks more. A tree without `.git`, such as an exported index snapshot, is walked whole. No other native command, no build, network or file mutation.
 
 ## Critical review
 
