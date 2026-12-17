@@ -404,8 +404,10 @@ jobs:
     # One job per batch of selected targets of test/scripts/mutation.targets.psd1. A target keeps its batch from one run
     # to the next, so the cache of the batch holds its outcomes; script-mutation-complete rejects a missing target.
     name: Script mutation (${{ matrix.batch.name }})
-    needs: script-selection
-    if: needs.script-selection.outputs.run_mutation == 'true'
+    # Mutants judge the tests, so they wait until every script test job has passed. Both jobs are skipped when the
+    # selection holds no test. After a failed test the batches are skipped and script-mutation-complete fails.
+    needs: [script-selection, script-tests, script-tests-alpine]
+    if: ${{ !cancelled() && needs.script-selection.outputs.run_mutation == 'true' && contains(fromJson('["success","skipped"]'), needs.script-tests.result) && contains(fromJson('["success","skipped"]'), needs.script-tests-alpine.result) }}
     runs-on: ubuntu-26.04
     timeout-minutes: 150
     strategy:

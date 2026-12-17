@@ -147,8 +147,6 @@ Describe 'tooling-ci.yml script mutation' {
     It 'runs the selected targets in batches, one job each' {
         @($targets).Count|Should -BeGreaterThan 0
         $job=$jobs['script-mutation']
-        [string]$job['needs']|Should -BeExactly 'script-selection'
-        [string]$job['if']|Should -BeExactly 'needs.script-selection.outputs.run_mutation == ''true'''
         (@($job['strategy']['matrix'].Keys) -join ',')|Should -BeExactly 'batch'
         [string]$job['strategy']['matrix']['batch']|Should -BeExactly '${{ fromJson(needs.script-selection.outputs.batches) }}' -Because 'Resolve-QuietScriptsCiSelection deals the selected targets into batches'
         [string]$job['strategy']['fail-fast']|Should -BeExactly 'false'
@@ -156,6 +154,13 @@ Describe 'tooling-ci.yml script mutation' {
         [string]$job['name']|Should -BeExactly 'Script mutation (${{ matrix.batch.name }})'
         (& $runs $job)|Should -Not -Match '-NoCache' -Because 'the content-addressed cache is what makes a batch incremental'
         (& $runs $job)|Should -Not -Match '\$\{\{' -Because 'the batch reaches the script through env'
+    }
+
+    It 'waits for every script test job and starts only when each one passed or had no test to run' {
+        $job=$jobs['script-mutation']
+        @($job['needs'])|Should -Be @('script-selection','script-tests','script-tests-alpine')
+        [string]$job['if']|Should -BeExactly '${{ !cancelled() && needs.script-selection.outputs.run_mutation == ''true'' && contains(fromJson(''["success","skipped"]''), needs.script-tests.result) && contains(fromJson(''["success","skipped"]''), needs.script-tests-alpine.result) }}' -Because 'without !cancelled(), a selection without tests would skip the mutation too'
+        (& $runs $jobs['script-mutation-complete'])|Should -Match ([regex]::Escape('if($env:SHARD_RESULT -cne ''success''){throw ''ScriptMutationShardJobsRequired''}')) -Because 'batches skipped after a failed test are not a success'
     }
 
     It 'runs one campaign per target in a fresh process, goes on after a failed target and fails once at the end' {
