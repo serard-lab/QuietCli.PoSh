@@ -13,6 +13,40 @@ BeforeAll {
         $null = New-QuietTestFile -Path ([IO.Path]::Combine($scripts, 'lib', 'Target.psm1')) -Text "function Get-Target { 1 }`n"
         [pscustomobject]@{ Root = $root; Tests = $tests; Scripts = $scripts; Run = [IO.Path]::Combine($root, 'run') }
     }
+    # Runs a worker of the library in this process. Pester, the shard runner and the report builders are doubles: the
+    # child-process tests run them for real, and a second Pester run would disturb the one that executes this file.
+    # Filter adds name or tag filters to the plan.
+    function Invoke-WorkerInProcess([string]$Worker, [hashtable]$Request, [hashtable]$Doubles, [hashtable]$Filter = @{}) {
+        $fixture = New-RunnerFixture
+        $null = [IO.Directory]::CreateDirectory($fixture.Run)
+        $plan = & $script:runnerModule { param($tests, $filter) Get-QuietScriptsTestPlan -TestsRoot $tests -Kind All @filter } $fixture.Tests $Filter
+        $full = [ordered]@{ WorkspaceRoot = $fixture.Root; ScriptsRoot = $fixture.Scripts; RunDirectory = $fixture.Run; Seed = 77; PesterModulePath = 'fixture/Pester.psd1'; Plan = $plan; CoverageTarget = $null; Workers = 2; Configuration = @{ Run = @{ Path = @($plan.Files) }; TestResult = @{ Enabled = $true; OutputPath = [IO.Path]::Combine($fixture.Run, 'results.junit.xml') } } }
+        foreach ($key in $Request.Keys) { $full[$key] = $Request[$key] }
+        $requestPath = [IO.Path]::Combine($fixture.Run, 'request.json')
+        [IO.File]::WriteAllText($requestPath, ($full | ConvertTo-Json -Depth 12))
+        $script:hostLines = [Collections.Generic.List[string]]::new()
+        $all = @{ 'Write-Host' = { param($Object) $script:hostLines.Add([string]$Object) } }
+        foreach ($key in $Doubles.Keys) { $all[$key] = $Doubles[$key] }
+        $saved = @{ Rendering = $PSStyle.OutputRendering; Seed = $env:QUIETCLI_TEST_SEED; Scripts = $env:QUIETCLI_SCRIPTS_ROOT; Workspace = $env:QUIETCLI_WORKSPACE_ROOT }
+        try {
+            Use-QuietTestFunctionDouble -Module $script:runnerModule -Doubles $all -Action {
+                & $script:runnerModule { param($Name, $Path) & $Name -RequestPath $Path } $Worker $requestPath
+            }
+        } finally {
+            $PSStyle.OutputRendering = $saved.Rendering; $env:QUIETCLI_TEST_SEED = $saved.Seed; $env:QUIETCLI_SCRIPTS_ROOT = $saved.Scripts; $env:QUIETCLI_WORKSPACE_ROOT = $saved.Workspace
+        }
+        $read = { param($Name) $path = [IO.Path]::Combine($fixture.Run, $Name); if ([IO.File]::Exists($path)) { Get-Content -LiteralPath $path -Raw | ConvertFrom-Json } }
+        [pscustomobject]@{ Run = $fixture.Run; Plan = $plan; Lines = @($script:hostLines); Status = & $read 'status.json'; Summary = & $read 'summary.json'; Report = & $read 'report.json'; Commands = & $read 'coverage.commands.json'; Durations = & $read 'durations.json' }
+    }
+    # Error id of a worker given a request that does not exist: the read itself must stop it, not a later consequence.
+    $script:unreadable = { param([string]$Worker)
+        $rendering = $PSStyle.OutputRendering
+        $missing = [IO.Path]::Combine($TestDrive, 'missing-' + [guid]::NewGuid().ToString('N'), 'request.json')
+        try { $null = & $script:runnerModule { param($Name, $Path) & $Name -RequestPath $Path } $Worker $missing; 'none' }
+        catch { $_.FullyQualifiedErrorId }
+        finally { $PSStyle.OutputRendering = $rendering }
+    }
+    $script:report = { param([string]$State = 'Success', [int]$Passed = 2, [int]$Failed = 0) [ordered]@{ State = $State; Passed = $Passed; Failed = $Failed; Skipped = 0; Failures = @(if ($Failed) { @{ Name = 'a.broken'; File = 'A.Tests.ps1'; Message = 'boom'; StackTrace = '' } }) } }
 }
 
 Describe 'Split-QuietScriptsTestPath' {
@@ -250,6 +284,336 @@ Describe 'Invoke-QuietScriptInvokeScriptsTests' {
         $result.State | Should -BeExactly 'Success'
         Should -Invoke Enter-QuietDefenderTemporaryExclusion -ModuleName 'Invoke-ScriptsTests' -Times 0 -Exactly
         Should -Invoke Write-Host -ModuleName 'Invoke-ScriptsTests' -Times 0 -Exactly -ParameterFilter { $Object -clike 'Defender exclusion:*' }
+    }
+}
+
+# This block directly follows the first one of the same function: mutation testing weighs running a function's blocks
+# first on the tests that precede its first block only, so slow tests between the two would run for every mutant.
+Describe 'Invoke-QuietScriptInvokeScriptsTests with a QuietCli setting' {
+    BeforeEach {
+        $script:fixture = New-RunnerFixture
+        Mock Write-Host -ModuleName 'Invoke-ScriptsTests' {}
+        Mock Initialize-QuietTestTools -ModuleName 'Invoke-ScriptsTests' { [pscustomobject]@{ PesterModulePath = 'C:/tools/Pester.psd1' } }
+        Mock Enter-QuietDefenderTemporaryExclusion -ModuleName 'Invoke-ScriptsTests' { $null }
+        Mock Exit-QuietDefenderTemporaryExclusion -ModuleName 'Invoke-ScriptsTests' {}
+        Mock Invoke-QuietScriptsSupervisedWorker -ModuleName 'Invoke-ScriptsTests' { [pscustomobject]@{ State = [pscustomobject]@{ State = 'Success'; Passed = 1; Failed = 0 } } }
+        $script:invokeRun = { param([string]$Setting) Invoke-QuietScriptInvokeScriptsTests -WorkspaceRoot $fixture.Root -TestsRoot $fixture.Tests -ScriptsRoot $fixture.Scripts -Seed 1 -Headless -RunDirectory $fixture.Run -QuietCli $Setting }
+        $script:readRequest = { Get-Content -LiteralPath ([IO.Path]::Combine($fixture.Run, 'request.json')) -Raw | ConvertFrom-Json -AsHashtable }
+    }
+
+    It 'never looks for the engine when off' {
+        Mock Resolve-QuietScriptsTestEngine -ModuleName 'Invoke-ScriptsTests' { throw 'not reached' }
+        $null = & $invokeRun 'off'
+        (& $readRequest).EngineManifest | Should -BeNullOrEmpty
+        Should -Invoke Write-Host -ModuleName 'Invoke-ScriptsTests' -ParameterFilter { "$Object" -ceq 'Runner: direct processes (QuietCli engine unavailable: quietCli: off)' }
+    }
+
+    It 'uses a current engine when <Setting>' -ForEach @(@{ Setting = 'auto' }, @{ Setting = 'on' }) {
+        Mock Resolve-QuietScriptsTestEngine -ModuleName 'Invoke-ScriptsTests' { [pscustomobject]@{ Manifest = 'C:/core/Core.psd1'; Reason = $null } }
+        $null = & $invokeRun $Setting
+        (& $readRequest).EngineManifest | Should -BeExactly 'C:/core/Core.psd1'
+        Should -Invoke Write-Host -ModuleName 'Invoke-ScriptsTests' -ParameterFilter { "$Object" -ceq 'Runner: Invoke-QuietCli (C:/core/Core.psd1)' }
+    }
+
+    It 'runs without the engine when auto finds none' {
+        Mock Resolve-QuietScriptsTestEngine -ModuleName 'Invoke-ScriptsTests' { [pscustomobject]@{ Manifest = $null; Reason = 'StaleBuild: engine' } }
+        $null = & $invokeRun 'auto'
+        (& $readRequest).EngineManifest | Should -BeNullOrEmpty
+    }
+
+    It 'fails before any effect when on finds no engine' {
+        Mock Resolve-QuietScriptsTestEngine -ModuleName 'Invoke-ScriptsTests' { [pscustomobject]@{ Manifest = $null; Reason = 'StaleBuild: engine' } }
+        { & $invokeRun 'on' } | Should -Throw -ExpectedMessage 'ScriptsTestQuietCliUnavailable: StaleBuild: engine'
+        Should -Invoke Initialize-QuietTestTools -ModuleName 'Invoke-ScriptsTests' -Times 0 -Exactly
+        [IO.Directory]::Exists($fixture.Run) | Should -BeFalse
+    }
+}
+
+# The tests in process come before the child-process tests of the same worker, and their blocks name the worker too:
+# mutation testing runs the blocks that name the mutated function first, in file order, so most mutants die in seconds.
+Describe 'Invoke-QuietScriptsTestWorker in process' {
+    BeforeEach {
+        $script:pesterVersion = '6.3.0'
+        $script:junitPath = $null; $script:junitExports = 0
+        $script:pesterSeen = $null
+        $script:reportCommands = 'unset'
+        $script:single = @{
+            'Import-Module' = { param($Name, [switch]$Force, [switch]$Global, [switch]$DisableNameChecking) $script:importedPester = $Name }
+            'Get-Module' = { param($Name, [switch]$All) [pscustomobject]@{ Version = [version]$script:pesterVersion } }
+            'Get-Command' = { param($Name) { param($Configuration) $script:pesterSeen = $Configuration; [pscustomobject]@{ Result = 'Passed' } } }
+            'Protect-QuietScriptsTestResult' = { param($Result) $Result }
+            'Export-JUnitReport' = { param($Result, $Path) $script:junitPath = $Path; $script:junitExports++ }
+            'ConvertTo-QuietScriptsCoverageCommands' = { param($Result, $ScriptsRoot) [ordered]@{ Executed = @('lib/Target.psm1:1'); Missed = @() } }
+            'ConvertTo-QuietScriptsTestReport' = { param($Result, $Plan, $Seed, $CoverageTarget, $CoverageCommands) $script:reportCommands = $CoverageCommands; & $script:report 'Failed' 1 1 }
+        }
+    }
+
+    It 'runs the pinned Pester, exports JUnit and the group commands, and saves report, status and summary' {
+        $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsTestWorker' @{ CoverageCommands = $true } $single
+        $script:importedPester | Should -BeExactly 'fixture/Pester.psd1'
+        $script:pesterSeen.TestResult.Enabled.Value | Should -BeFalse -Because 'the worker writes the JUnit report itself'
+        $script:junitPath | Should -BeExactly ([IO.Path]::Combine($run.Run, 'results.junit.xml'))
+        $run.Commands.Executed | Should -Be @('lib/Target.psm1:1')
+        $run.Report.Failed | Should -Be 1
+        $run.Status.State | Should -BeExactly 'Failed'
+        $run.Summary.State.State | Should -BeExactly 'Failed'
+        $run.Lines | Should -Contain 'Seed: 77 (replay with -Seed 77)'
+        $run.Lines | Should -Contain '[FAILED] a.broken'
+        @($run.Lines | Where-Object { $_ -like 'Tests expected:*' }).Count | Should -Be 0 -Because 'only a work item of a parallel run announces its count'
+        $script:reportCommands | Should -BeNullOrEmpty -Because 'a group without a target of its own leaves the percentage to the merged run'
+    }
+
+    It 'computes the percentage of a measured single process from its command lists' {
+        $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsTestWorker' @{ CoverageTarget = 100 } $single
+        @($script:reportCommands.Executed) | Should -Be @('lib/Target.psm1:1')
+        $run.Report | Should -Not -BeNullOrEmpty
+    }
+
+    It 'announces the count of a work item before running its tests' {
+        $single['Measure-QuietScriptsTestCount'] = { param($Configuration, $Scope) $script:measuredScope = $Scope; $script:pesterSeen | Should -BeNullOrEmpty -Because 'the count comes first'; 7 }
+        $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsTestWorker' @{ Announce = $true } $single
+        $run.Lines | Should -Contain 'Tests expected: 7'
+        $script:measuredScope.Name | Should -BeExactly 'QuietScriptsTestScope' -Because 'discovery runs the test files where the run does'
+        $run.Report | Should -Not -BeNullOrEmpty
+    }
+
+    It 'writes no JUnit report or commands when neither is requested' {
+        $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsTestWorker' @{ Configuration = @{ Run = @{ Path = @('x') }; TestResult = @{ Enabled = $false } } } $single
+        $script:junitExports | Should -Be 0
+        $run.Commands | Should -BeNullOrEmpty
+        $run.Report | Should -Not -BeNullOrEmpty
+    }
+
+    It 'records a crash when another Pester is loaded' {
+        $script:pesterVersion = '5.7.1'
+        $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsTestWorker' @{} $single
+        $run.Status.State | Should -BeExactly 'Crash'
+        $run.Status.Error | Should -BeExactly 'ScriptsTestPesterVersionMismatch'
+        $run.Lines | Should -Contain 'Worker error: ScriptsTestPesterVersionMismatch'
+        $run.Report | Should -BeNullOrEmpty
+    }
+
+    It 'stops at the request it cannot read' {
+        & $script:unreadable 'Invoke-QuietScriptsTestWorker' | Should -BeExactly 'PathNotFound,Microsoft.PowerShell.Commands.GetContentCommand'
+    }
+}
+
+Describe 'Invoke-QuietScriptsTestCountWorker in process' {
+    It 'counts in the run environment with the pinned Pester and saves expected.json' {
+        $script:countSeen = $null
+        $doubles = @{
+            'Import-Module' = { param($Name, [switch]$Force, [switch]$Global, [switch]$DisableNameChecking) $script:importedPester = $Name }
+            'Measure-QuietScriptsTestCount' = { param($Configuration, $Scope)
+                $script:countSeen = [pscustomobject]@{ Paths = @($Configuration.Run.Path); Scope = $Scope.Name; Seed = $env:QUIETCLI_TEST_SEED; Scripts = $env:QUIETCLI_SCRIPTS_ROOT; Workspace = $env:QUIETCLI_WORKSPACE_ROOT; Temp = $env:TEMP }
+                9 }
+        }
+        $savedTemp = $env:TEMP; $savedTmp = $env:TMP; $savedTmpDir = $env:TMPDIR
+        $temporary = [IO.Path]::Combine($TestDrive, 'discovery-' + [guid]::NewGuid().ToString('N'))
+        try { $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsTestCountWorker' @{ TempDirectory = $temporary } $doubles }
+        finally { $env:TEMP = $savedTemp; $env:TMP = $savedTmp; $env:TMPDIR = $savedTmpDir }
+        (Get-Content -LiteralPath ([IO.Path]::Combine($run.Run, 'expected.json')) -Raw | ConvertFrom-Json).Count | Should -Be 9
+        $script:importedPester | Should -BeExactly 'fixture/Pester.psd1'
+        $countSeen.Paths | Should -Be @($run.Plan.Files)
+        $countSeen.Scope | Should -BeExactly 'QuietScriptsTestScope' -Because 'discovery runs the test files where the run does'
+        $countSeen.Seed | Should -BeExactly '77'
+        $countSeen.Scripts | Should -Not -BeNullOrEmpty
+        $countSeen.Workspace | Should -Not -BeNullOrEmpty
+        $countSeen.Temp | Should -BeExactly $temporary
+        $run.Lines | Should -BeNullOrEmpty
+    }
+
+    It 'stops at the request it cannot read' {
+        & $script:unreadable 'Invoke-QuietScriptsTestCountWorker' | Should -BeExactly 'PathNotFound,Microsoft.PowerShell.Commands.GetContentCommand'
+    }
+}
+
+Describe 'Invoke-QuietScriptsParallelTestWorker in process' {
+    BeforeEach {
+        $script:shardRequests = @()
+        $script:discoveryStart = $null; $script:discoveryKilled = $null
+        # The whole-run discovery: by default its process has already exited without a count.
+        $script:newDiscovery = { param([bool]$Exited)
+            $process = [pscustomobject]@{ HasExited = $Exited }
+            $process | Add-Member -MemberType ScriptMethod -Name Kill -Value { param($Tree) $script:discoveryKilled = $Tree }
+            $process }
+        $script:parallel = @{
+            'Read-QuietScriptsTestDurations' = { param($ReportRoot) @{} }
+            'Start-QuietScriptsWorkerProcess' = { param($ModulePath, $WorkerFunction, $RequestPath, $StandardOutput, $StandardError)
+                $script:discoveryStart = [pscustomobject]@{ ModulePath = $ModulePath; WorkerFunction = $WorkerFunction; RequestPath = $RequestPath; StandardOutput = $StandardOutput; StandardError = $StandardError }
+                & $script:newDiscovery $true }
+            'Invoke-QuietScriptsTestShards' = { param($Request, $Items, $ThrottleLimit, $ModulePath, $WorkerFunction, $OnShard, $OnTick)
+                $script:shardRequests += @([pscustomobject]@{ Items = @($Items); ModulePath = $ModulePath; WorkerFunction = $WorkerFunction })
+                $root = [IO.Path]::Combine($TestDrive, 'shards-' + [guid]::NewGuid().ToString('N'))
+                $running = @(for ($index = 0; $index -lt $Items.Count; $index++) {
+                    $directory = [IO.Path]::Combine($root, [string]$index)
+                    # The first item announces its tests and reports them; the second announces later and dies.
+                    $log = if ($index -eq 0) { "Tests expected: 2`nDescribing Live`n  [+] one 5ms`n  [-] two 3ms (2ms|1ms)`n  [?] three 1ms`n" } else { "Pester v6.3.0`n" }
+                    $null = New-QuietTestFile -Path ([IO.Path]::Combine($directory, 'output.log')) -Text $log
+                    [pscustomobject]@{ Item = $Items[$index]; Index = $index; Directory = $directory }
+                })
+                $statusPath = [IO.Path]::Combine($Request.RunDirectory, 'status.json')
+                # The first poll sees only the first item, the next one both.
+                $null = & $OnTick @($running[0])
+                $script:liveFirst = [IO.File]::ReadAllText($statusPath) | ConvertFrom-Json
+                $null = & $OnTick $running
+                $script:liveStarted = [IO.File]::ReadAllText($statusPath) | ConvertFrom-Json
+                [IO.File]::AppendAllText([IO.Path]::Combine($running[1].Directory, 'output.log'), "Tests expected: 0`n")
+                $null = & $OnTick $running
+                $script:liveAll = [IO.File]::ReadAllText($statusPath) | ConvertFrom-Json
+                $shards = @(for ($index = 0; $index -lt $Items.Count; $index++) {
+                    $item = $Items[$index]
+                    $file = if ($item.Files) { @($item.Files)[0] } else { $item.File }
+                    $result = if ($index -eq 0) { & $script:report 'Success' 2 0 } else { $null }
+                    [pscustomobject]@{ File = $file; Item = $item; Directory = $running[$index].Directory; Report = $result; Error = $(if ($null -eq $result) { 'worker exited with 3' }); Seconds = 1.25 }
+                })
+                $done = 0
+                foreach ($shard in $shards) {
+                    $done++; & $OnShard $shard $done $shards.Count
+                    if ($done -eq 1) { $script:liveFinished = [IO.File]::ReadAllText($statusPath) | ConvertFrom-Json }
+                }
+                $shards
+            }
+            'Merge-QuietScriptsTestShardReports' = { param($Plan, $Seed, $Shards) & $script:report 'Failed' 2 1 }
+            'Merge-QuietScriptsCoverageGroupReports' = { param($Plan, $Seed, $Groups, $Shards, $CoverageTarget) $merged = & $script:report 'Success' 2 0; $merged['Coverage'] = @{ Percent = 100 }; $merged }
+            'Merge-QuietScriptsJUnitDocuments' = { param($Shards) $script:junitShards = @($Shards); [xml]'<testsuites />' }
+            'Format-QuietScriptsCoverageSummary' = { param($Coverage) 'Coverage: fixture {0} %' -f $Coverage.Percent }
+        }
+    }
+
+    It 'reports each finished work item and a crashed one, then saves the merged results and durations' {
+        $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsParallelTestWorker' @{} $parallel
+        $script:shardRequests[0].ModulePath | Should -BeExactly $script:libraryPath
+        $script:shardRequests[0].WorkerFunction | Should -BeExactly 'Invoke-QuietScriptsTestWorker' -Because 'a run without the engine starts each worker itself'
+        $run.Lines | Should -Contain 'Parallel: 2 test file(s) as 2 work item(s) on 2 worker process(es), longest first'
+        @($run.Lines | Where-Object { $_ -match '^\[1/2\] Success .*: 2 \u2713, 0 \u2717, 0 \u221e \(1[.,]3 s\)$' }).Count | Should -Be 1
+        @($run.Lines | Where-Object { $_ -match '^\[2/2\] Crash .*: worker exited with 3' }).Count | Should -Be 1
+        @($run.Lines | Where-Object { $_ -match ' part \d' }).Count | Should -Be 0 -Because 'a whole file has no part'
+        @($run.Lines | Where-Object { $_ -like 'Coverage:*' }).Count | Should -Be 0 -Because 'nothing was measured'
+        $run.Lines | Should -Contain 'Seed: 77 (replay with -Seed 77)'
+        @($script:junitShards.File) | Should -Be @($run.Plan.Files) -Because 'the merged JUnit keeps the order of the plan'
+        $run.Report.State | Should -BeExactly 'Failed'
+        $run.Status.State | Should -BeExactly 'Failed'
+        @($run.Durations.Files).Count | Should -Be 2
+        [IO.File]::Exists([IO.Path]::Combine($run.Run, 'results.junit.xml')) | Should -BeTrue
+    }
+
+    It 'runs each work item through the QuietCli launcher when the request names an engine' {
+        $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsParallelTestWorker' @{ EngineManifest = 'C:/core/Core.psd1' } $parallel
+        $script:shardRequests[0].WorkerFunction | Should -BeExactly 'Invoke-QuietScriptsTestQuietLauncher'
+        $run.Report | Should -Not -BeNullOrEmpty
+    }
+
+    It 'prints each test of a running item as it ends and keeps the counts and the expected total current' {
+        $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsParallelTestWorker' @{} $parallel
+        @($run.Lines | Where-Object { $_ -like '*test(s) expected' }).Count | Should -Be 0 -Because 'an item counts silently; only a discovered run total is printed'
+        $key = @($run.Lines | Where-Object { $_.EndsWith('][Live > one] 5ms') })
+        $key.Count | Should -Be 1
+        $label = $key[0].Substring(4, $key[0].IndexOf(']', 4) - 4)
+        $label | Should -Not -Match ' \d+/\d+$' -Because 'a whole file is named by its key alone'
+        $run.Lines | Should -Contain "[$($symbols.Passed)][$label][Live > one] 5ms"
+        $run.Lines | Should -Contain "[$($symbols.Failed)][$label][Live > two] 3ms"
+        $liveFirst.Passed, $liveFirst.Failed, $liveFirst.Expected | Should -Be @(1, 1, 2)
+        @($liveFirst.Counters.PSObject.Properties.Name) | Should -BeExactly @('Passed', 'Failed', 'Skipped', 'Inconclusive', 'Items') -Because 'the monitor shows these columns'
+        @($liveFirst.Counters.PSObject.Properties.Value) | Should -Be @(1, 1, 0, 1, '0/2')
+        $liveFirst.ExpectedPartial | Should -BeTrue -Because 'the second item has not started'
+        $liveFirst.Case | Should -BeExactly '2/2+ test(s) run; 0/2 work item(s) finished'
+        $liveStarted.ExpectedPartial | Should -BeTrue -Because 'the second item started without announcing its count'
+        $liveStarted.Case | Should -BeExactly '2/2+ test(s) run; 0/2 work item(s) finished'
+        $liveAll.ExpectedPartial | Should -BeFalse -Because 'every item announced its count'
+        $liveAll.Case | Should -BeExactly '2/2 test(s) run; 0/2 work item(s) finished'
+        $liveFinished.Passed, $liveFinished.Failed | Should -Be @(2, 0) -Because 'a finished item counts its saved report instead of its live results'
+        $liveFinished.Case | Should -BeExactly '2/2 test(s) run; 1/2 work item(s) finished'
+        @($liveFinished.Counters.PSObject.Properties.Value) | Should -Be @(2, 0, 0, 1, '1/2') -Because 'a finished item keeps its live inconclusive count'
+        $run.Status.Expected | Should -Be 2
+        $script:discoveryStart.WorkerFunction | Should -BeExactly 'Invoke-QuietScriptsTestCountWorker'
+        $script:discoveryStart.ModulePath | Should -BeExactly $script:libraryPath
+        $script:discoveryStart.RequestPath | Should -BeExactly ([IO.Path]::Combine($run.Run, 'request.json'))
+        $script:discoveryStart.StandardOutput | Should -BeExactly ([IO.Path]::Combine($run.Run, 'discovery.stdout.log'))
+        $script:discoveryStart.StandardError | Should -BeExactly ([IO.Path]::Combine($run.Run, 'discovery.stderr.log'))
+        $script:discoveryKilled | Should -BeNullOrEmpty -Because 'a discovery that exited is not stopped'
+        @($run.Lines | Where-Object { $_ -ceq '[info] Computing # tests...' }).Count | Should -Be 1 -Because 'the discovery is announced once, when it starts'
+        @($run.Lines | Where-Object { $_ -like '`[info`] Found*' }).Count | Should -Be 0 -Because 'a discovery without a count finds nothing to print'
+    }
+
+    It 'takes the exact total from the discovery of every file once it is saved, then stops a discovery still running' {
+        $parallel['Start-QuietScriptsWorkerProcess'] = { param($ModulePath, $WorkerFunction, $RequestPath, $StandardOutput, $StandardError)
+            [IO.File]::WriteAllText([IO.Path]::Combine([IO.Path]::GetDirectoryName($RequestPath), 'expected.json'), '{"Count":5}')
+            & $script:newDiscovery $false }
+        $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsParallelTestWorker' @{} $parallel
+        $found = @($run.Lines | Where-Object { $_ -cmatch '\A\[info\] Found 5 tests \(\d+[.,]\d s\)\z' })
+        $found.Count | Should -Be 1 -Because 'the count is announced once, with the time the discovery took'
+        $run.Lines.IndexOf('[info] Computing # tests...') | Should -BeLessThan $run.Lines.IndexOf($found[0])
+        $liveFirst.Expected, $liveFirst.ExpectedPartial | Should -Be @(5, $false) -Because 'the discovery outranks the items that have not announced yet'
+        $liveFirst.Case | Should -BeExactly '2/5 test(s) run; 0/2 work item(s) finished'
+        $run.Status.Expected | Should -Be 5
+        $script:discoveryKilled | Should -BeTrue -Because 'the run stops the discovery tree it started'
+    }
+
+    It 'runs coverage groups, prints the coverage and records no duration' {
+        $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsParallelTestWorker' @{ CoverageTarget = 100 } $parallel
+        $run.Lines | Should -Contain 'Parallel: 2 test file(s) as 2 coverage group(s) on 2 worker process(es), longest first'
+        @($run.Lines | Where-Object { $_ -match ' and 0 more file\(s\): 2 \u2713, 0 \u2717, 0 \u221e ' }).Count | Should -Be 1
+        $run.Lines | Should -Contain "[$($symbols.Passed)][G1][Live > one] 5ms"
+        $run.Lines[-1] | Should -BeExactly 'Coverage: fixture 100 %'
+        $run.Durations | Should -BeNullOrEmpty
+        $run.Status.State | Should -BeExactly 'Success'
+    }
+
+    It 'plans the items from the sizes and test lines of the files, and splits none under <Name>' -ForEach @(
+        @{ Name = 'no filter'; Filter = @{}; NoSplit = $false }
+        @{ Name = 'test names'; Filter = @{ FullNameFilter = @('a.first') }; NoSplit = $true }
+        @{ Name = 'tags'; Filter = @{ Tag = @('slow') }; NoSplit = $true }
+        @{ Name = 'excluded tags'; Filter = @{ ExcludeTag = @('slow') }; NoSplit = $true }
+    ) {
+        $script:planned = $null
+        $parallel['Get-QuietScriptsTestShardPlan'] = { param($Files, $TestsRoot, $Durations, $Sizes, $TestLines, $Workers, [switch]$NoSplit)
+            $script:planned = [pscustomobject]@{ Sizes = $Sizes; TestLines = $TestLines; NoSplit = [bool]$NoSplit }
+            @($Files | ForEach-Object { [pscustomobject]@{ File = $_; Part = 1; Parts = 1; Seconds = 1 } }) }
+        $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsParallelTestWorker' @{} $parallel $Filter
+        $run.Status.State | Should -BeExactly 'Failed' -Because 'the fixture ends with one failure, not with a crash'
+        $script:planned.NoSplit | Should -Be $NoSplit
+        foreach ($file in $run.Plan.Files) {
+            $script:planned.Sizes[$file] | Should -Be ([IO.FileInfo]::new($file).Length)
+            @($script:planned.TestLines[$file]) | Should -Be @(1) -Because 'its only test is on the first line'
+        }
+    }
+
+    It 'names a coverage group after its first file and counts the others' {
+        $parallel['Get-QuietScriptsCoverageGroups'] = { param($Files, $TestsRoot, $Durations, $Sizes, $Workers)
+            $script:groupSizes = $Sizes
+            [pscustomobject]@{ File = $Files[0]; Files = $Files; Part = 1; Parts = 1 }
+            [pscustomobject]@{ File = $Files[1]; Files = @($Files[1]); Part = 1; Parts = 1 } }
+        $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsParallelTestWorker' @{ CoverageTarget = 100 } $parallel
+        @($run.Lines | Where-Object { $_ -match '^\[1/2\] Success .* and 1 more file\(s\): 2 ' }).Count | Should -Be 1
+        $script:groupSizes.Count | Should -Be 2
+    }
+
+    It 'merges the parts of a file in their order and records their summed duration' {
+        $parallel['Get-QuietScriptsTestShardPlan'] = { param($Files, $TestsRoot, $Durations, $Sizes, $TestLines, $Workers, [switch]$NoSplit)
+            @(2, 1 | ForEach-Object { [pscustomobject]@{ File = $Files[0]; Part = $_; Parts = 2; Seconds = 1 } }) }
+        $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsParallelTestWorker' @{} $parallel
+        @($script:junitShards | ForEach-Object { $_.Item.Part }) | Should -Be @(1, 2)
+        $run.Durations.Files[0].Seconds | Should -Be 2.5 -Because 'both parts ran for 1.25 s'
+    }
+
+    It 'names each part of a split test file' {
+        $parallel['Get-QuietScriptsTestShardPlan'] = { param($Files, $TestsRoot, $Durations, $Sizes, $TestLines, $Workers, [switch]$NoSplit)
+            @(1, 2 | ForEach-Object { [pscustomobject]@{ File = $Files[0]; Part = $_; Parts = 2; Seconds = 1 } }) }
+        $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsParallelTestWorker' @{} $parallel
+        @($run.Lines | Where-Object { $_ -match ' part 1/2: 2 \u2713, 0 \u2717, 0 \u221e ' }).Count | Should -Be 1
+        @($run.Lines | Where-Object { $_ -match ' part 2/2: worker exited' }).Count | Should -Be 1
+        @($run.Lines | Where-Object { $_ -match '^\[\u2713\]\[[^\]]+ 1/2\]\[Live > one\] 5ms$' }).Count | Should -Be 1
+    }
+
+    It 'records a crash when the shard runner fails' {
+        $parallel['Invoke-QuietScriptsTestShards'] = { param($Request, $Items, $ThrottleLimit, $ModulePath, $WorkerFunction, $OnShard, $OnTick) throw 'FixtureShardsFailed' }
+        $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsParallelTestWorker' @{} $parallel
+        $run.Status.State | Should -BeExactly 'Crash'
+        $run.Lines | Should -Contain 'Worker error: FixtureShardsFailed'
+    }
+
+    It 'stops at the request it cannot read' {
+        & $script:unreadable 'Invoke-QuietScriptsParallelTestWorker' | Should -BeExactly 'PathNotFound,Microsoft.PowerShell.Commands.GetContentCommand'
     }
 }
 
@@ -531,7 +895,7 @@ Describe 'Set-QuietScriptsTestTemporaryDirectory' {
 Describe 'Write-QuietScriptsTestFailures' {
     BeforeAll {
         $script:lines = [Collections.Generic.List[string]]::new()
-        $script:printFailures = { param($Report, [string]$Run = 'R')
+        $script:printFailures = { param($Report, [string]$Run = [IO.Path]::Combine($TestDrive, 'unused'))
             $lines.Clear()
             Mock Write-Host -ModuleName 'Invoke-ScriptsTests' { $script:lines.Add([string]$Object) }
             & $runnerModule { param($report, $run) Write-QuietScriptsTestFailures -Report $report -RunDirectory $run } $Report $Run
@@ -565,269 +929,6 @@ Describe 'Write-QuietScriptsTestFailures' {
         [IO.File]::ReadAllText([IO.Path]::Combine($run, 'failures.log')) | Should -BeExactly "[FAILED] a.bare`n"
     }
 }
-Describe 'Scripts test workers in process' {
-    BeforeAll {
-        # Pester, the shard runner and the report builders are doubles here: the child-process tests above run them for real,
-        # and a second Pester run or a global Pester import would disturb the run that executes this file.
-        function Invoke-WorkerInProcess([string]$Worker, [hashtable]$Request, [hashtable]$Doubles) {
-            $fixture = New-RunnerFixture
-            $null = [IO.Directory]::CreateDirectory($fixture.Run)
-            $plan = & $script:runnerModule { param($tests) Get-QuietScriptsTestPlan -TestsRoot $tests -Kind All } $fixture.Tests
-            $full = [ordered]@{ WorkspaceRoot = $fixture.Root; ScriptsRoot = $fixture.Scripts; RunDirectory = $fixture.Run; Seed = 77; PesterModulePath = 'fixture/Pester.psd1'; Plan = $plan; CoverageTarget = $null; Workers = 2; Configuration = @{ Run = @{ Path = @($plan.Files) }; TestResult = @{ Enabled = $true; OutputPath = [IO.Path]::Combine($fixture.Run, 'results.junit.xml') } } }
-            foreach ($key in $Request.Keys) { $full[$key] = $Request[$key] }
-            $requestPath = [IO.Path]::Combine($fixture.Run, 'request.json')
-            [IO.File]::WriteAllText($requestPath, ($full | ConvertTo-Json -Depth 12))
-            $script:hostLines = [Collections.Generic.List[string]]::new()
-            $all = @{ 'Write-Host' = { param($Object) $script:hostLines.Add([string]$Object) } }
-            foreach ($key in $Doubles.Keys) { $all[$key] = $Doubles[$key] }
-            $saved = @{ Rendering = $PSStyle.OutputRendering; Seed = $env:QUIETCLI_TEST_SEED; Scripts = $env:QUIETCLI_SCRIPTS_ROOT; Workspace = $env:QUIETCLI_WORKSPACE_ROOT }
-            try {
-                Use-QuietTestFunctionDouble -Module $script:runnerModule -Doubles $all -Action {
-                    & $script:runnerModule { param($Name, $Path) & $Name -RequestPath $Path } $Worker $requestPath
-                }
-            } finally {
-                $PSStyle.OutputRendering = $saved.Rendering; $env:QUIETCLI_TEST_SEED = $saved.Seed; $env:QUIETCLI_SCRIPTS_ROOT = $saved.Scripts; $env:QUIETCLI_WORKSPACE_ROOT = $saved.Workspace
-            }
-            $read = { param($Name) $path = [IO.Path]::Combine($fixture.Run, $Name); if ([IO.File]::Exists($path)) { Get-Content -LiteralPath $path -Raw | ConvertFrom-Json } }
-            [pscustomobject]@{ Run = $fixture.Run; Plan = $plan; Lines = @($script:hostLines); Status = & $read 'status.json'; Summary = & $read 'summary.json'; Report = & $read 'report.json'; Commands = & $read 'coverage.commands.json'; Durations = & $read 'durations.json' }
-        }
-        $script:report = { param([string]$State = 'Success', [int]$Passed = 2, [int]$Failed = 0) [ordered]@{ State = $State; Passed = $Passed; Failed = $Failed; Skipped = 0; Failures = @(if ($Failed) { @{ Name = 'a.broken'; File = 'A.Tests.ps1'; Message = 'boom'; StackTrace = '' } }) } }
-    }
-
-    Context 'single worker' {
-        BeforeEach {
-            $script:pesterVersion = '6.3.0'
-            $script:junitPath = $null
-            $script:pesterSeen = $null
-            $script:reportCommands = 'unset'
-            $script:single = @{
-                'Import-Module' = { param($Name, [switch]$Force, [switch]$Global, [switch]$DisableNameChecking) $script:importedPester = $Name }
-                'Get-Module' = { param($Name, [switch]$All) [pscustomobject]@{ Version = [version]$script:pesterVersion } }
-                'Get-Command' = { param($Name) { param($Configuration) $script:pesterSeen = $Configuration; [pscustomobject]@{ Result = 'Passed' } } }
-                'Protect-QuietScriptsTestResult' = { param($Result) $Result }
-                'Export-JUnitReport' = { param($Result, $Path) $script:junitPath = $Path }
-                'ConvertTo-QuietScriptsCoverageCommands' = { param($Result, $ScriptsRoot) [ordered]@{ Executed = @('lib/Target.psm1:1'); Missed = @() } }
-                'ConvertTo-QuietScriptsTestReport' = { param($Result, $Plan, $Seed, $CoverageTarget, $CoverageCommands) $script:reportCommands = $CoverageCommands; & $script:report 'Failed' 1 1 }
-            }
-        }
-
-        It 'runs the pinned Pester, exports JUnit and the group commands, and saves report, status and summary' {
-            $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsTestWorker' @{ CoverageCommands = $true } $single
-            $script:importedPester | Should -BeExactly 'fixture/Pester.psd1'
-            $script:pesterSeen.TestResult.Enabled.Value | Should -BeFalse -Because 'the worker writes the JUnit report itself'
-            $script:junitPath | Should -BeExactly ([IO.Path]::Combine($run.Run, 'results.junit.xml'))
-            $run.Commands.Executed | Should -Be @('lib/Target.psm1:1')
-            $run.Report.Failed | Should -Be 1
-            $run.Status.State | Should -BeExactly 'Failed'
-            $run.Summary.State.State | Should -BeExactly 'Failed'
-            $run.Lines | Should -Contain 'Seed: 77 (replay with -Seed 77)'
-            $run.Lines | Should -Contain '[FAILED] a.broken'
-            @($run.Lines | Where-Object { $_ -like 'Tests expected:*' }).Count | Should -Be 0 -Because 'only a work item of a parallel run announces its count'
-            $script:reportCommands | Should -BeNullOrEmpty -Because 'a group without a target of its own leaves the percentage to the merged run'
-        }
-
-        It 'computes the percentage of a measured single process from its command lists' {
-            $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsTestWorker' @{ CoverageTarget = 100 } $single
-            @($script:reportCommands.Executed) | Should -Be @('lib/Target.psm1:1')
-            $run.Report | Should -Not -BeNullOrEmpty
-        }
-
-        It 'announces the count of a work item before running its tests' {
-            $single['Measure-QuietScriptsTestCount'] = { param($Configuration, $Scope) $script:measuredScope = $Scope; $script:pesterSeen | Should -BeNullOrEmpty -Because 'the count comes first'; 7 }
-            $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsTestWorker' @{ Announce = $true } $single
-            $run.Lines | Should -Contain 'Tests expected: 7'
-            $script:measuredScope.Name | Should -BeExactly 'QuietScriptsTestScope' -Because 'discovery runs the test files where the run does'
-            $run.Report | Should -Not -BeNullOrEmpty
-        }
-
-        It 'writes no JUnit report or commands when neither is requested' {
-            $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsTestWorker' @{ Configuration = @{ Run = @{ Path = @('x') }; TestResult = @{ Enabled = $false } } } $single
-            $script:junitPath | Should -BeNullOrEmpty
-            $run.Commands | Should -BeNullOrEmpty
-            $run.Report | Should -Not -BeNullOrEmpty
-        }
-
-        It 'records a crash when another Pester is loaded' {
-            $script:pesterVersion = '5.7.1'
-            $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsTestWorker' @{} $single
-            $run.Status.State | Should -BeExactly 'Crash'
-            $run.Status.Error | Should -BeExactly 'ScriptsTestPesterVersionMismatch'
-            $run.Lines | Should -Contain 'Worker error: ScriptsTestPesterVersionMismatch'
-            $run.Report | Should -BeNullOrEmpty
-        }
-    }
-
-    Context 'discovery worker' {
-        It 'counts in the run environment with the pinned Pester and saves expected.json' {
-            $script:countSeen = $null
-            $doubles = @{
-                'Import-Module' = { param($Name, [switch]$Force, [switch]$Global, [switch]$DisableNameChecking) $script:importedPester = $Name }
-                'Measure-QuietScriptsTestCount' = { param($Configuration, $Scope)
-                    $script:countSeen = [pscustomobject]@{ Paths = @($Configuration.Run.Path); Scope = $Scope.Name; Seed = $env:QUIETCLI_TEST_SEED; Scripts = $env:QUIETCLI_SCRIPTS_ROOT; Workspace = $env:QUIETCLI_WORKSPACE_ROOT; Temp = $env:TEMP }
-                    9 }
-            }
-            $savedTemp = $env:TEMP; $savedTmp = $env:TMP; $savedTmpDir = $env:TMPDIR
-            $temporary = [IO.Path]::Combine($TestDrive, 'discovery-' + [guid]::NewGuid().ToString('N'))
-            try { $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsTestCountWorker' @{ TempDirectory = $temporary } $doubles }
-            finally { $env:TEMP = $savedTemp; $env:TMP = $savedTmp; $env:TMPDIR = $savedTmpDir }
-            (Get-Content -LiteralPath ([IO.Path]::Combine($run.Run, 'expected.json')) -Raw | ConvertFrom-Json).Count | Should -Be 9
-            $script:importedPester | Should -BeExactly 'fixture/Pester.psd1'
-            $countSeen.Paths | Should -Be @($run.Plan.Files)
-            $countSeen.Scope | Should -BeExactly 'QuietScriptsTestScope' -Because 'discovery runs the test files where the run does'
-            $countSeen.Seed | Should -BeExactly '77'
-            $countSeen.Scripts | Should -Not -BeNullOrEmpty
-            $countSeen.Workspace | Should -Not -BeNullOrEmpty
-            $countSeen.Temp | Should -BeExactly $temporary
-            $run.Lines | Should -BeNullOrEmpty
-        }
-    }
-
-    Context 'parallel worker' {
-        BeforeEach {
-            $script:shardRequests = @()
-            $script:discoveryStart = $null; $script:discoveryKilled = $null
-            # The whole-run discovery: by default its process has already exited without a count.
-            $script:newDiscovery = { param([bool]$Exited)
-                $process = [pscustomobject]@{ HasExited = $Exited }
-                $process | Add-Member -MemberType ScriptMethod -Name Kill -Value { param($Tree) $script:discoveryKilled = $Tree }
-                $process }
-            $script:parallel = @{
-                'Read-QuietScriptsTestDurations' = { param($ReportRoot) @{} }
-                'Start-QuietScriptsWorkerProcess' = { param($ModulePath, $WorkerFunction, $RequestPath, $StandardOutput, $StandardError)
-                    $script:discoveryStart = [pscustomobject]@{ ModulePath = $ModulePath; WorkerFunction = $WorkerFunction; RequestPath = $RequestPath; StandardOutput = $StandardOutput; StandardError = $StandardError }
-                    & $script:newDiscovery $true }
-                'Invoke-QuietScriptsTestShards' = { param($Request, $Items, $ThrottleLimit, $ModulePath, $WorkerFunction, $OnShard, $OnTick)
-                    $script:shardRequests += @([pscustomobject]@{ Items = @($Items); ModulePath = $ModulePath; WorkerFunction = $WorkerFunction })
-                    $root = [IO.Path]::Combine($TestDrive, 'shards-' + [guid]::NewGuid().ToString('N'))
-                    $running = @(for ($index = 0; $index -lt $Items.Count; $index++) {
-                        $directory = [IO.Path]::Combine($root, [string]$index)
-                        # The first item announces its tests and reports them; the second announces later and dies.
-                        $log = if ($index -eq 0) { "Tests expected: 2`nDescribing Live`n  [+] one 5ms`n  [-] two 3ms (2ms|1ms)`n  [?] three 1ms`n" } else { "Pester v6.3.0`n" }
-                        $null = New-QuietTestFile -Path ([IO.Path]::Combine($directory, 'output.log')) -Text $log
-                        [pscustomobject]@{ Item = $Items[$index]; Index = $index; Directory = $directory }
-                    })
-                    $statusPath = [IO.Path]::Combine($Request.RunDirectory, 'status.json')
-                    # The first poll sees only the first item, the next one both.
-                    $null = & $OnTick @($running[0])
-                    $script:liveFirst = [IO.File]::ReadAllText($statusPath) | ConvertFrom-Json
-                    $null = & $OnTick $running
-                    $script:liveStarted = [IO.File]::ReadAllText($statusPath) | ConvertFrom-Json
-                    [IO.File]::AppendAllText([IO.Path]::Combine($running[1].Directory, 'output.log'), "Tests expected: 0`n")
-                    $null = & $OnTick $running
-                    $script:liveAll = [IO.File]::ReadAllText($statusPath) | ConvertFrom-Json
-                    $shards = @(for ($index = 0; $index -lt $Items.Count; $index++) {
-                        $item = $Items[$index]
-                        $file = if ($item.Files) { @($item.Files)[0] } else { $item.File }
-                        $result = if ($index -eq 0) { & $script:report 'Success' 2 0 } else { $null }
-                        [pscustomobject]@{ File = $file; Item = $item; Directory = $running[$index].Directory; Report = $result; Error = $(if ($null -eq $result) { 'worker exited with 3' }); Seconds = 1.25 }
-                    })
-                    $done = 0
-                    foreach ($shard in $shards) {
-                        $done++; & $OnShard $shard $done $shards.Count
-                        if ($done -eq 1) { $script:liveFinished = [IO.File]::ReadAllText($statusPath) | ConvertFrom-Json }
-                    }
-                    $shards
-                }
-                'Merge-QuietScriptsTestShardReports' = { param($Plan, $Seed, $Shards) & $script:report 'Failed' 2 1 }
-                'Merge-QuietScriptsCoverageGroupReports' = { param($Plan, $Seed, $Groups, $Shards, $CoverageTarget) $merged = & $script:report 'Success' 2 0; $merged['Coverage'] = @{ Percent = 100 }; $merged }
-                'Merge-QuietScriptsJUnitDocuments' = { param($Shards) [xml]'<testsuites />' }
-                'Format-QuietScriptsCoverageSummary' = { param($Coverage) 'Coverage: fixture' }
-            }
-        }
-
-        It 'reports each finished work item and a crashed one, then saves the merged results and durations' {
-            $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsParallelTestWorker' @{} $parallel
-            $script:shardRequests[0].ModulePath | Should -BeExactly $script:libraryPath
-            $script:shardRequests[0].WorkerFunction | Should -BeExactly 'Invoke-QuietScriptsTestWorker' -Because 'a run without the engine starts each worker itself'
-            $run.Lines | Should -Contain 'Parallel: 2 test file(s) as 2 work item(s) on 2 worker process(es), longest first'
-            @($run.Lines | Where-Object { $_ -match '^\[1/2\] Success .*: 2 \u2713, 0 \u2717, 0 \u221e \(1[.,]3 s\)$' }).Count | Should -Be 1
-            @($run.Lines | Where-Object { $_ -match '^\[2/2\] Crash .*: worker exited with 3' }).Count | Should -Be 1
-            $run.Report.State | Should -BeExactly 'Failed'
-            $run.Status.State | Should -BeExactly 'Failed'
-            @($run.Durations.Files).Count | Should -Be 2
-            [IO.File]::Exists([IO.Path]::Combine($run.Run, 'results.junit.xml')) | Should -BeTrue
-        }
-
-        It 'runs each work item through the QuietCli launcher when the request names an engine' {
-            $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsParallelTestWorker' @{ EngineManifest = 'C:/core/Core.psd1' } $parallel
-            $script:shardRequests[0].WorkerFunction | Should -BeExactly 'Invoke-QuietScriptsTestQuietLauncher'
-            $run.Report | Should -Not -BeNullOrEmpty
-        }
-
-        It 'prints each test of a running item as it ends and keeps the counts and the expected total current' {
-            $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsParallelTestWorker' @{} $parallel
-            @($run.Lines | Where-Object { $_ -like '*test(s) expected' }).Count | Should -Be 0 -Because 'an item counts silently; only a discovered run total is printed'
-            $key = @($run.Lines | Where-Object { $_.EndsWith('][Live > one] 5ms') })
-            $key.Count | Should -Be 1
-            $label = $key[0].Substring(4, $key[0].IndexOf(']', 4) - 4)
-            $label | Should -Not -Match ' \d+/\d+$' -Because 'a whole file is named by its key alone'
-            $run.Lines | Should -Contain "[$($symbols.Passed)][$label][Live > one] 5ms"
-            $run.Lines | Should -Contain "[$($symbols.Failed)][$label][Live > two] 3ms"
-            $liveFirst.Passed, $liveFirst.Failed, $liveFirst.Expected | Should -Be @(1, 1, 2)
-            @($liveFirst.Counters.PSObject.Properties.Name) | Should -BeExactly @('Passed', 'Failed', 'Skipped', 'Inconclusive', 'Items') -Because 'the monitor shows these columns'
-            @($liveFirst.Counters.PSObject.Properties.Value) | Should -Be @(1, 1, 0, 1, '0/2')
-            $liveFirst.ExpectedPartial | Should -BeTrue -Because 'the second item has not started'
-            $liveFirst.Case | Should -BeExactly '2/2+ test(s) run; 0/2 work item(s) finished'
-            $liveStarted.ExpectedPartial | Should -BeTrue -Because 'the second item started without announcing its count'
-            $liveStarted.Case | Should -BeExactly '2/2+ test(s) run; 0/2 work item(s) finished'
-            $liveAll.ExpectedPartial | Should -BeFalse -Because 'every item announced its count'
-            $liveAll.Case | Should -BeExactly '2/2 test(s) run; 0/2 work item(s) finished'
-            $liveFinished.Passed, $liveFinished.Failed | Should -Be @(2, 0) -Because 'a finished item counts its saved report instead of its live results'
-            $liveFinished.Case | Should -BeExactly '2/2 test(s) run; 1/2 work item(s) finished'
-            @($liveFinished.Counters.PSObject.Properties.Value) | Should -Be @(2, 0, 0, 1, '1/2') -Because 'a finished item keeps its live inconclusive count'
-            $run.Status.Expected | Should -Be 2
-            $script:discoveryStart.WorkerFunction | Should -BeExactly 'Invoke-QuietScriptsTestCountWorker'
-            $script:discoveryStart.ModulePath | Should -BeExactly $script:libraryPath
-            $script:discoveryStart.RequestPath | Should -BeExactly ([IO.Path]::Combine($run.Run, 'request.json'))
-            $script:discoveryStart.StandardOutput | Should -BeExactly ([IO.Path]::Combine($run.Run, 'discovery.stdout.log'))
-            $script:discoveryStart.StandardError | Should -BeExactly ([IO.Path]::Combine($run.Run, 'discovery.stderr.log'))
-            $script:discoveryKilled | Should -BeNullOrEmpty -Because 'a discovery that exited is not stopped'
-            @($run.Lines | Where-Object { $_ -ceq '[info] Computing # tests...' }).Count | Should -Be 1 -Because 'the discovery is announced once, when it starts'
-            @($run.Lines | Where-Object { $_ -like '`[info`] Found*' }).Count | Should -Be 0 -Because 'a discovery without a count finds nothing to print'
-        }
-
-        It 'takes the exact total from the discovery of every file once it is saved, then stops a discovery still running' {
-            $parallel['Start-QuietScriptsWorkerProcess'] = { param($ModulePath, $WorkerFunction, $RequestPath, $StandardOutput, $StandardError)
-                [IO.File]::WriteAllText([IO.Path]::Combine([IO.Path]::GetDirectoryName($RequestPath), 'expected.json'), '{"Count":5}')
-                & $script:newDiscovery $false }
-            $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsParallelTestWorker' @{} $parallel
-            $found = @($run.Lines | Where-Object { $_ -cmatch '\A\[info\] Found 5 tests \(\d+[.,]\d s\)\z' })
-            $found.Count | Should -Be 1 -Because 'the count is announced once, with the time the discovery took'
-            $run.Lines.IndexOf('[info] Computing # tests...') | Should -BeLessThan $run.Lines.IndexOf($found[0])
-            $liveFirst.Expected, $liveFirst.ExpectedPartial | Should -Be @(5, $false) -Because 'the discovery outranks the items that have not announced yet'
-            $liveFirst.Case | Should -BeExactly '2/5 test(s) run; 0/2 work item(s) finished'
-            $run.Status.Expected | Should -Be 5
-            $script:discoveryKilled | Should -BeTrue -Because 'the run stops the discovery tree it started'
-        }
-
-        It 'runs coverage groups, prints the coverage and records no duration' {
-            $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsParallelTestWorker' @{ CoverageTarget = 100 } $parallel
-            $run.Lines | Should -Contain 'Parallel: 2 test file(s) as 2 coverage group(s) on 2 worker process(es), longest first'
-            @($run.Lines | Where-Object { $_ -match ' and 0 more file\(s\): 2 \u2713, 0 \u2717, 0 \u221e ' }).Count | Should -Be 1
-            $run.Lines | Should -Contain "[$($symbols.Passed)][G1][Live > one] 5ms"
-            $run.Lines[-1] | Should -BeExactly 'Coverage: fixture'
-            $run.Durations | Should -BeNullOrEmpty
-            $run.Status.State | Should -BeExactly 'Success'
-        }
-
-        It 'names each part of a split test file' {
-            $parallel['Get-QuietScriptsTestShardPlan'] = { param($Files, $TestsRoot, $Durations, $Sizes, $TestLines, $Workers, [switch]$NoSplit)
-                @(1, 2 | ForEach-Object { [pscustomobject]@{ File = $Files[0]; Part = $_; Parts = 2; Seconds = 1 } }) }
-            $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsParallelTestWorker' @{} $parallel
-            @($run.Lines | Where-Object { $_ -match ' part 1/2: 2 \u2713, 0 \u2717, 0 \u221e ' }).Count | Should -Be 1
-            @($run.Lines | Where-Object { $_ -match ' part 2/2: worker exited' }).Count | Should -Be 1
-            @($run.Lines | Where-Object { $_ -match '^\[\u2713\]\[[^\]]+ 1/2\]\[Live > one\] 5ms$' }).Count | Should -Be 1
-        }
-
-        It 'records a crash when the shard runner fails' {
-            $parallel['Invoke-QuietScriptsTestShards'] = { param($Request, $Items, $ThrottleLimit, $ModulePath, $WorkerFunction, $OnShard, $OnTick) throw 'FixtureShardsFailed' }
-            $run = Invoke-WorkerInProcess 'Invoke-QuietScriptsParallelTestWorker' @{} $parallel
-            $run.Status.State | Should -BeExactly 'Crash'
-            $run.Lines | Should -Contain 'Worker error: FixtureShardsFailed'
-        }
-    }
-}
-
 Describe 'Measure-QuietScriptsTestCount' {
     It 'discovers only, quietly and without coverage or result file, and counts the tests its filters select' {
         $script:discovery = $null
@@ -1016,45 +1117,6 @@ Describe 'Invoke-QuietScriptsTestQuietLauncher' {
         [AppDomain]::CurrentDomain.SetData('QuietLauncherRecords', @())
         $result = Invoke-Launcher 'blank-status' -Prepare { param($run) [IO.File]::WriteAllText([IO.Path]::Combine($run, 'status.json'), '{"State":"Running","Error":" "}') }
         (Get-Content -LiteralPath $result.Status -Raw | ConvertFrom-Json).Error | Should -BeExactly 'Invoke-QuietCli outcome: Failed'
-    }
-}
-Describe 'Invoke-QuietScriptInvokeScriptsTests with a QuietCli setting' {
-    BeforeEach {
-        $script:fixture = New-RunnerFixture
-        Mock Write-Host -ModuleName 'Invoke-ScriptsTests' {}
-        Mock Initialize-QuietTestTools -ModuleName 'Invoke-ScriptsTests' { [pscustomobject]@{ PesterModulePath = 'C:/tools/Pester.psd1' } }
-        Mock Enter-QuietDefenderTemporaryExclusion -ModuleName 'Invoke-ScriptsTests' { $null }
-        Mock Exit-QuietDefenderTemporaryExclusion -ModuleName 'Invoke-ScriptsTests' {}
-        Mock Invoke-QuietScriptsSupervisedWorker -ModuleName 'Invoke-ScriptsTests' { [pscustomobject]@{ State = [pscustomobject]@{ State = 'Success'; Passed = 1; Failed = 0 } } }
-        $script:invokeRun = { param([string]$Setting) Invoke-QuietScriptInvokeScriptsTests -WorkspaceRoot $fixture.Root -TestsRoot $fixture.Tests -ScriptsRoot $fixture.Scripts -Seed 1 -Headless -RunDirectory $fixture.Run -QuietCli $Setting }
-        $script:readRequest = { Get-Content -LiteralPath ([IO.Path]::Combine($fixture.Run, 'request.json')) -Raw | ConvertFrom-Json -AsHashtable }
-    }
-
-    It 'never looks for the engine when off' {
-        Mock Resolve-QuietScriptsTestEngine -ModuleName 'Invoke-ScriptsTests' { throw 'not reached' }
-        $null = & $invokeRun 'off'
-        (& $readRequest).EngineManifest | Should -BeNullOrEmpty
-        Should -Invoke Write-Host -ModuleName 'Invoke-ScriptsTests' -ParameterFilter { "$Object" -ceq 'Runner: direct processes (QuietCli engine unavailable: quietCli: off)' }
-    }
-
-    It 'uses a current engine when <Setting>' -ForEach @(@{ Setting = 'auto' }, @{ Setting = 'on' }) {
-        Mock Resolve-QuietScriptsTestEngine -ModuleName 'Invoke-ScriptsTests' { [pscustomobject]@{ Manifest = 'C:/core/Core.psd1'; Reason = $null } }
-        $null = & $invokeRun $Setting
-        (& $readRequest).EngineManifest | Should -BeExactly 'C:/core/Core.psd1'
-        Should -Invoke Write-Host -ModuleName 'Invoke-ScriptsTests' -ParameterFilter { "$Object" -ceq 'Runner: Invoke-QuietCli (C:/core/Core.psd1)' }
-    }
-
-    It 'runs without the engine when auto finds none' {
-        Mock Resolve-QuietScriptsTestEngine -ModuleName 'Invoke-ScriptsTests' { [pscustomobject]@{ Manifest = $null; Reason = 'StaleBuild: engine' } }
-        $null = & $invokeRun 'auto'
-        (& $readRequest).EngineManifest | Should -BeNullOrEmpty
-    }
-
-    It 'fails before any effect when on finds no engine' {
-        Mock Resolve-QuietScriptsTestEngine -ModuleName 'Invoke-ScriptsTests' { [pscustomobject]@{ Manifest = $null; Reason = 'StaleBuild: engine' } }
-        { & $invokeRun 'on' } | Should -Throw -ExpectedMessage 'ScriptsTestQuietCliUnavailable: StaleBuild: engine'
-        Should -Invoke Initialize-QuietTestTools -ModuleName 'Invoke-ScriptsTests' -Times 0 -Exactly
-        [IO.Directory]::Exists($fixture.Run) | Should -BeFalse
     }
 }
 
