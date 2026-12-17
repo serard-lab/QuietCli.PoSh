@@ -1409,6 +1409,8 @@ flowchart TD
     j7 -. uses .-> n7
     j7 -. uses .-> n4
     j8 -. depends on .-> j1
+    j8 -. depends on .-> j6
+    j8 -. depends on .-> j7
     j8 -. uses .-> n0
     j8 -. uses .-> n4
     j9 -. depends on .-> j1
@@ -1512,7 +1514,7 @@ Condition · <code>&#36;{{ always() &#38;&#38; !cancelled() &#38;&#38; inputs.sc
 
 Condition · <code>needs.script-selection.outputs.run&#95;tests == 'true'</code>
 
-Declared matrix · <code>{"os"&#58;&#91;"windows-2025","ubuntu-26.04"&#93;}</code>
+Declared matrix · <code>{"os"&#58;&#91;"windows-2025","ubuntu-26.04"&#93;,"workers"&#58;"&#36;{{ fromJson(needs.script-selection.outputs.workers) }}"}</code>
 
 | Order | Step | Action or script | Condition |
 | ---: | --- | --- | --- |
@@ -1534,6 +1536,8 @@ Declared matrix · <code>{"os"&#58;&#91;"windows-2025","ubuntu-26.04"&#93;}</cod
 
 Condition · <code>needs.script-selection.outputs.run&#95;tests == 'true'</code>
 
+Declared matrix · <code>{"workers"&#58;"&#36;{{ fromJson(needs.script-selection.outputs.workers) }}"}</code>
+
 | Order | Step | Action or script | Condition |
 | ---: | --- | --- | --- |
 | 1 |  | actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 |  |
@@ -1549,7 +1553,7 @@ Condition · <code>needs.script-selection.outputs.run&#95;tests == 'true'</code>
 
 ### script-mutation
 
-Condition · <code>needs.script-selection.outputs.run&#95;mutation == 'true'</code>
+Condition · <code>&#36;{{ !cancelled() &#38;&#38; needs.script-selection.outputs.run&#95;mutation == 'true' &#38;&#38; contains(fromJson('&#91;"success","skipped"&#93;'), needs.script-tests.result) &#38;&#38; contains(fromJson('&#91;"success","skipped"&#93;'), needs.script-tests-alpine.result) }}</code>
 
 Declared matrix · <code>{"batch"&#58;"&#36;{{ fromJson(needs.script-selection.outputs.batches) }}"}</code>
 
