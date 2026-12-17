@@ -75,6 +75,48 @@ Describe 'TestWorkspace' {
         {Import-QuietTestLibrary -Name '../Common'}|Should -Throw
         {Import-QuietTestLibrary -Name 'DoesNotExist'}|Should -Throw -ExpectedMessage 'QuietTestLibraryMissing: DoesNotExist'
     }
+    It 'replaces a copy of the library in the scope of the caller, and keeps the functions of the tests themselves' {
+        $scripts=[IO.Path]::Combine($TestDrive,'shadowed')
+        $path=New-QuietTestFile ([IO.Path]::Combine($scripts,'lib','Shadow.psm1')) "function Get-Shadow{1}`nExport-ModuleMember -Function Get-Shadow"
+        $saved=$env:QUIETCLI_SCRIPTS_ROOT
+        $import={param($command)(& $command -Name 'Shadow').Name}
+        $command=Get-Command Import-QuietTestLibrary
+        try{
+            $env:QUIETCLI_SCRIPTS_ROOT=$scripts
+            $clean=New-Module -ScriptBlock {}
+            & $clean $import $command|Should -BeExactly 'Shadow'
+            & $clean $import $command|Should -BeExactly 'Shadow' -Because 'a repeated import replaces the previous one'
+            $own=New-Module -ScriptBlock {function Get-Shadow{3}}
+            & $own $import $command|Should -BeExactly 'Shadow'
+            & $own {Get-Shadow}|Should -Be 3 -Because 'a function of the tests themselves is no copy of the library'
+            # An argument completer that loads the library first leaves that copy in the scope all test files share.
+            Get-Module Shadow -All|Remove-Module -Force
+            $shared=New-Module -ScriptBlock {}
+            & $shared {param($path)Import-Module $path -ErrorAction Stop} $path
+            $stale=& $shared {Get-Command Get-Shadow}
+            & $shared $import $command|Should -BeExactly 'Shadow'
+            $visible=& $shared {Get-Command Get-Shadow}
+            [object]::ReferenceEquals($visible.Module,$stale.Module)|Should -BeFalse
+            [object]::ReferenceEquals($visible.Module,(Get-Module Shadow))|Should -BeTrue -Because 'doubles bound to the imported library must reach what the tests run'
+        }finally{$env:QUIETCLI_SCRIPTS_ROOT=$saved;Get-Module Shadow -All|Remove-Module -Force}
+    }
+    It 'keeps the functions of a scope that the requested library itself created to run the tests' {
+        $scripts=[IO.Path]::Combine($TestDrive,'running')
+        $runner=New-QuietTestFile ([IO.Path]::Combine($scripts,'lib','Runner.psm1')) "function New-RunnerScope{New-Module -Name RunnerScope -ScriptBlock {}}"
+        $helper=New-QuietTestFile ([IO.Path]::Combine($scripts,'Helper.psm1')) "function Get-Helper{7}"
+        $saved=$env:QUIETCLI_SCRIPTS_ROOT
+        try{
+            $env:QUIETCLI_SCRIPTS_ROOT=$scripts
+            Import-Module $runner -Global -DisableNameChecking -ErrorAction Stop
+            $running=Get-Module Runner
+            $scope=New-RunnerScope
+            $running.NestedModules|Should -Contain $scope
+            & $scope {param($path)Import-Module $path -ErrorAction Stop} $helper
+            $library=& $scope {param($command)& $command -Name 'Runner'} (Get-Command Import-QuietTestLibrary)
+            [object]::ReferenceEquals($library,$running)|Should -BeFalse
+            & $scope {Get-Helper}|Should -Be 7
+        }finally{$env:QUIETCLI_SCRIPTS_ROOT=$saved;Get-Module Runner,Helper -All|Remove-Module -Force}
+    }
     It 'copies a fixture tree with its empty and read-only parts, and refuses a missing source or an existing destination' {
         $source=[IO.Path]::Combine($TestDrive,'copy-source')
         $null=New-QuietTestFile ([IO.Path]::Combine($source,'a','b.txt')) 'b'

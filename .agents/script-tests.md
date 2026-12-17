@@ -32,6 +32,7 @@ pwsh -NoProfile -File scripts/Invoke-ContainerScriptsTests.ps1 -Coverage  # Linu
 
 - Logic lives in a library, so test the library. An entry point only orchestrates and gets an integration test.
 - Import a library with `Import-QuietTestLibrary -Name <Library>`, never through a relative path.
+- Test an argument completer with `Get-QuietTestCompletion`. Never call `TabExpansion2` in the test process: the library it imports escapes the doubles of later test files, which then reach the real host.
 - Test fixtures preserve the imported library graph. Module-bound doubles and mutations run in their owning module and restore adapters after use.
 - Assert typed error codes, not localized messages:
 

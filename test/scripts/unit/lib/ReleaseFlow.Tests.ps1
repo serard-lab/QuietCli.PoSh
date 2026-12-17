@@ -1,7 +1,7 @@
 #requires -Version 7.6
 BeforeAll {
     Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','TestWorkspace.psm1')) -DisableNameChecking -ErrorAction Stop
-    $null=Import-QuietTestLibrary -Name 'ReleaseFlow'
+    $script:releaseFlowModule=Import-QuietTestLibrary -Name 'ReleaseFlow'
     $script:check='QuietCli required CI'
     $script:tag='FrenchExDev2.QuietCli.Core.PoSh/v1.2.3'
     $script:sha={param([string]$Digit) $Digit*40}
@@ -470,7 +470,7 @@ Describe 'Invoke-QuietReleaseFlow' {
         $script:selection[0].VersionChanged=$false
         $script:world.Fail['tags']=@{When='Before';Error='TagsUnavailable'}
         $receipt=(& $fail).Exception.Data['ReleaseFlowReceipt']
-        Invoke-QuietTestAsPlatform -Module (Get-Module ReleaseFlow) -Platform Linux -ScriptBlock {(& $resume $receipt).Completed|Should -BeTrue}
+        Invoke-QuietTestAsPlatform -Module $script:releaseFlowModule -Platform Linux -ScriptBlock {(& $resume $receipt).Completed|Should -BeTrue}
     }
 
     It 'requires a clean checkout before writing a receipt' {
@@ -521,7 +521,7 @@ Describe 'Invoke-QuietReleaseFlow' {
                 Import-Module $ModulePath -DisableNameChecking -ErrorAction Stop
                 $git={param([string[]]$Arguments) [void]$Calls.Add('git '+($Arguments -join ' '));[pscustomobject]@{Value='';HasOutput=$false;Lines=@()}}.GetNewClosure()
                 Invoke-QuietReleaseFlow -WorkspaceRoot ($Root+"`0x") -Version '1.2.3' -Repository 'o/r' -GitCommand $git -CommitCommand {} -PushBranchCommand {} -GitHubCommand {} -Confirm:$false
-            }).AddArgument((Get-Module ReleaseFlow).Path).AddArgument($root).AddArgument($calls)
+            }).AddArgument($script:releaseFlowModule.Path).AddArgument($root).AddArgument($calls)
             $failure=$null;try{$null=$ps.Invoke()}catch{$failure=$_}
             ($failure -or $ps.HadErrors)|Should -BeTrue
         }finally{$ps.Dispose()}
@@ -656,7 +656,7 @@ Describe 'Invoke-QuietReleaseFlow' {
         # PowerShell.Stop() is the Ctrl+C path: catch blocks are skipped and only finally runs.
         $shared=[hashtable]::Synchronized(@{Calls=[Collections.ArrayList]::Synchronized([Collections.ArrayList]::new());Messages=[Collections.ArrayList]::Synchronized([Collections.ArrayList]::new())
             Current='feature/work';Branches=[hashtable]::Synchronized(@{'feature/work'=('1'*40)});Remote=[hashtable]::Synchronized(@{});BlockOn=$BlockOn;Blocked=$false})
-        $module=(Get-Module ReleaseFlow).Path
+        $module=$script:releaseFlowModule.Path
         $ps=[powershell]::Create()
         try{
             $null=$ps.AddScript({
@@ -1136,7 +1136,7 @@ Describe 'Stop-QuietReleaseFlowRun' {
                 'switch'{if($script:stopGit.SwitchError){throw $script:stopGit.SwitchError};$script:stopGit.Current=$Arguments[-1];[pscustomobject]@{HasOutput=$false;Value=''}}
             }
         }
-        $script:invokeStop={param([bool]$Active=$false) & (Get-Module ReleaseFlow) {param($State,$Names,$Active,$Git) Stop-QuietReleaseFlowRun -State $State -PhaseNames $Names -GitEffectActive $Active -GitCommand $Git} $stopState $stopNames $Active $stopCommand}
+        $script:invokeStop={param([bool]$Active=$false) & $script:releaseFlowModule {param($State,$Names,$Active,$Git) Stop-QuietReleaseFlowRun -State $State -PhaseNames $Names -GitEffectActive $Active -GitCommand $Git} $stopState $stopNames $Active $stopCommand}
     }
 
     It 'marks an operator stop as interrupted, pending phases as unknown, and restores a clean checkout' {

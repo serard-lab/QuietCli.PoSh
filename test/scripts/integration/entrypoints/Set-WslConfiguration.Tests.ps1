@@ -36,8 +36,7 @@ Describe 'Set-WslConfiguration.ps1' {
         $fixture = New-Fixture ''
         foreach ($name in 'podman-dev', 'podman-machine-default', 'other') { $null = New-QuietTestFile -Path ([IO.Path]::Combine($fixture.Workspace, '.wsl', $name + '.wsl.conf')) -Text '' }
         $line = "& '$entryPoint' -WorkspaceRoot '$($fixture.Workspace)' -Distribution podman-"
-        $completion = TabExpansion2 -inputScript $line -cursorColumn $line.Length
-        @($completion.CompletionMatches.CompletionText) | Should -Be @('podman-dev', 'podman-machine-default')
+        @(Get-QuietTestCompletion -Line $line -Directory $TestDrive) | Should -Be @('podman-dev', 'podman-machine-default')
     }
 
     It 'fails without a Windows template' {

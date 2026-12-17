@@ -216,6 +216,10 @@ $projects = ./scripts/Update-DotNetRuntimeFrameworkVersion.ps1 -PlanOnly
 ./scripts/Update-DotNetRuntimeFrameworkVersion.ps1 -Version 11.0.0 -Confirm
 ```
 
+`RuntimeFrameworkVersion` is the minimum runtime of an executable, not its exact one: the engine and the
+test executables declare `RollForward` `LatestPatch`, so they start on the latest installed patch of the same
+major and minor version. A machine that only has 11.0.1 runs an engine built for 11.0.0.
+
 The default scope is net11.0 project/props files inside this checkout. Discovery prunes
 generated/toolchain directories. The updater handles an explicit net11.0 property/group
 condition and unconditional pins in single-target net11.0 projects. Other framework

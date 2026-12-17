@@ -18,6 +18,7 @@ effect. Deliver diagnostics with `Out-QuietResult $result -MaxItems 8 -MaxOutput
 | Callback output appears in the pipeline | `-Output` emitted a value (a method return, for example) | Use `[void]` on calls whose result is discarded |
 | `Invoke-QuietRecall` stops on missing ranges | The retention budget dropped bytes | Rerun with a larger `-RecallMaxBytes`, or pass `-AllowPartial` and report the result as partial |
 | A saved Recall cannot be found | Wrong `-RecallRoot`, or `-RecallName` used as an identity | Use `RecallId` as the identity; a name is only a searchable label |
+| Exception `EngineCommunicationFailed: …; exit=…; stderr=…` | The isolated engine (`engine.hosting: Process`) ended. `exit=0x80008096` (150 on Linux) means that no .NET 11.0 runtime is installed for this architecture | Read the `stderr` part. Install a .NET 11.0 runtime or use `Auto` hosting. Check the effect of the interrupted command before repeating it |
 | `$result` is gone in a later tool call | Each completed shell call started a new PowerShell process | Keep one process alive ([persistent-shell.md](persistent-shell.md)) or use `-SaveRecall` |
 | Telemetry or Recall files appear in the wrong place | `QUIETCLI_CONFIG_DIRECTORY` alone does not relocate default storage | Set the database and Recall root in `config.yaml` and reload with `Import-QuietCliConfiguration` |
 

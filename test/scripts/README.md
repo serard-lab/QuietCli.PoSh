@@ -27,7 +27,8 @@ Without `-Coverage`, a run starts one `pwsh` worker per test file, up to one per
 ## Writing a test
 
 - **Rule for code placement.** When the logic lives in a library, test the library and its exported functions. Entry points only orchestrate (RAC-PS-003), so they get an integration test, not a unit test.
-- **Imports.** Import libraries through `Import-QuietTestLibrary -Name <Library>`. It reads `QUIETCLI_SCRIPTS_ROOT`, which the runner sets and which mutation testing points to a mutated copy. Never import `scripts/lib` through a hard-coded relative path.
+- **Imports.** Import libraries through `Import-QuietTestLibrary -Name <Library>`. It reads `QUIETCLI_SCRIPTS_ROOT`, which the runner sets and which mutation testing points to a mutated copy. Never import `scripts/lib` through a hard-coded relative path. It also removes any other copy of the library that an earlier test file left in the scope they share, and throws `QuietTestLibraryShadowed` if one remains: doubles would miss that copy, and the tests could reach the real host. To run code inside the library, keep the module that it returns: `Get-Module` may still list a copy that another test file imported.
+- **Completion.** Test an argument completer with `Get-QuietTestCompletion -Line <command line> -Directory $TestDrive`, which completes in a child `pwsh`. `TabExpansion2` in the test process imports the completer's library into the scope that the test files of a worker share, where it shadows the library of every later file.
 - **File shape.** A `*.Tests.ps1` file holds only `BeforeAll`, `BeforeDiscovery`, `Describe` and `AfterAll` blocks at top level. The ScriptShouldProcess check classifies such a file as a test container. Any other top-level statement makes the file an executable script that needs ShouldProcess.
 - **Errors.** Assert typed error codes (`Should -Throw -ExpectedMessage 'CiImpactPathInvalid*'`), not localized messages.
 

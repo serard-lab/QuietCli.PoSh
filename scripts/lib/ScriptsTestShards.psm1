@@ -34,7 +34,7 @@ function ConvertTo-QuietScriptsTestKey {
     Full tests root.
     #>
     param([Parameter(Mandatory)][string]$Path,[Parameter(Mandatory)][string]$TestsRoot)
-    [IO.Path]::GetRelativePath($TestsRoot,$Path).Replace('\','/')
+    [IO.Path]::GetRelativePath($TestsRoot,$Path).Replace([string][IO.Path]::DirectorySeparatorChar,'/')
 }
 
 function Read-QuietScriptsTestDurations {

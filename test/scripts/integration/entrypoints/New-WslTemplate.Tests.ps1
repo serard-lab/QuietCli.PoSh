@@ -41,7 +41,6 @@ Describe 'New-WslTemplate.ps1' {
     It 'completes -From with the templates of -WorkspaceRoot' {
         $root = New-Fixture @{ 'podman-machine-default.wsl.conf' = ''; 'local/podman-dev.wsl.conf' = ''; 'other.wsl.conf' = '' }
         $line = "& '$entryPoint' -WorkspaceRoot '$root' -From podman-"
-        $completion = TabExpansion2 -inputScript $line -cursorColumn $line.Length
-        @($completion.CompletionMatches.CompletionText) | Should -Be @('podman-dev', 'podman-machine-default')
+        @(Get-QuietTestCompletion -Line $line -Directory $TestDrive) | Should -Be @('podman-dev', 'podman-machine-default')
     }
 }

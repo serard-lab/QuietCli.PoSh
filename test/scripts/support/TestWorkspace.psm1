@@ -23,13 +23,33 @@ function Import-QuietTestLibrary {
     <#
     .SYNOPSIS
     Imports scripts/lib/<Name>.psm1 from the scripts root under test, globally, replacing a previous import.
+    .DESCRIPTION
+    Also removes every other copy of the library from the scope of the caller, such as one that an earlier test file
+    imported into the scope all test files share. Doubles bound to the imported library would miss such a
+    copy, so the tests could reach the real host. Throws QuietTestLibraryShadowed when a copy remains.
     .PARAMETER Name
     Library base name, for example CiImpact.
     #>
+    [CmdletBinding()]
     param([Parameter(Mandatory)][ValidatePattern('^[A-Za-z][A-Za-z0-9.-]*$')][string]$Name)
     $path=[IO.Path]::Combine((Get-QuietTestScriptsRoot),'lib',$Name+'.psm1')
     if(![IO.File]::Exists($path)){throw "QuietTestLibraryMissing: $Name"}
-    Import-Module $path -Force -DisableNameChecking -Global -ErrorAction Stop -PassThru
+    # A caller outside any module uses the global scope, where a forced import replaces every other copy by itself.
+    $caller=$PSCmdlet.SessionState.Module
+    # The runner creates that scope inside the library Invoke-ScriptsTests. When the tests of that library ask for it, the
+    # running copy stays: removing it would take the scope, with every function the tests imported, along.
+    if($caller){& $caller {param($path,$caller)
+        Get-Module|Where-Object {$_.Path -eq $path -and $_.NestedModules -notcontains $caller}|Remove-Module -Force
+    } ([IO.Path]::GetFullPath($path)) $caller}
+    $library=Import-Module $path -Force -DisableNameChecking -Global -ErrorAction Stop -PassThru
+    if($caller -and $library.ExportedFunctions.Count){
+        # The caller's own lookup decides what its tests run, so it has the last word.
+        $stale=@(& $caller {param($names,$library)
+            Get-Command -Name $names -CommandType Function|Where-Object {$_.Module.Path -ceq $library.Path -and ![object]::ReferenceEquals($_.Module,$library)}|ForEach-Object Name
+        } ([string[]]$library.ExportedFunctions.Keys) $library)
+        if($stale.Count){throw ('QuietTestLibraryShadowed: '+$library.Name+': '+($stale -join ', '))}
+    }
+    $library
 }
 
 function New-QuietTestFile {
@@ -99,6 +119,28 @@ function Invoke-QuietTestScript {
         if($timedOut){$process.Kill($true);$process.WaitForExit()}
         [pscustomobject]@{ExitCode=$process.ExitCode;TimedOut=$timedOut;Output=$stdout.GetAwaiter().GetResult();Error=$stderr.GetAwaiter().GetResult()}
     }finally{$process.Dispose()}
+}
+
+function Get-QuietTestCompletion {
+    <#
+    .SYNOPSIS
+    Returns the completion texts of a command line, computed by a child pwsh.
+    .DESCRIPTION
+    An argument completer imports its library into the scope that completes. In the test process that copy would stay
+    and shadow the library of every later test file, so completion never runs there.
+    .PARAMETER Line
+    Command line completed at its end.
+    .PARAMETER Directory
+    Existing directory that receives the child's script.
+    #>
+    param([Parameter(Mandatory)][string]$Line,[Parameter(Mandatory)][string]$Directory)
+    $script=New-QuietTestFile -Path ([IO.Path]::Combine($Directory,'complete-'+[guid]::NewGuid().ToString('N')+'.ps1')) -Text (@(
+        'param([string]$Line)'
+        'ConvertTo-Json -Compress -InputObject @((TabExpansion2 -inputScript $Line -cursorColumn $Line.Length).CompletionMatches.CompletionText)'
+    ) -join "`n")
+    $result=Invoke-QuietTestScript -ScriptPath $script -ArgumentList @($Line) -TimeoutSeconds 60
+    if($result.ExitCode -ne 0){throw ('QuietTestCompletionFailed: '+$result.Error)}
+    ConvertFrom-Json $result.Output
 }
 
 function Invoke-QuietTestAsPlatform {
@@ -217,4 +259,4 @@ function Use-QuietTestFunctionDouble {
     }
 }
 
-Export-ModuleMember -Function Get-QuietTestScriptsRoot,Get-QuietTestWorkspaceRoot,Import-QuietTestLibrary,New-QuietTestFile,Copy-QuietTestDirectory,Invoke-QuietTestScript,Invoke-QuietTestAsPlatform,Start-QuietTestHttpResponder,Stop-QuietTestHttpResponder,Use-QuietTestFunctionDouble
+Export-ModuleMember -Function Get-QuietTestScriptsRoot,Get-QuietTestWorkspaceRoot,Import-QuietTestLibrary,New-QuietTestFile,Copy-QuietTestDirectory,Invoke-QuietTestScript,Get-QuietTestCompletion,Invoke-QuietTestAsPlatform,Start-QuietTestHttpResponder,Stop-QuietTestHttpResponder,Use-QuietTestFunctionDouble

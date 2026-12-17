@@ -30,8 +30,8 @@ See the [historical RTK comparison and measurements](https://github.com/FrenchEx
 - Development identity: **0.2.0-preview** (`ModuleVersion = 0.2.0`, prerelease label `preview`).
 - Distribution targets: Windows and Linux glibc/musl, each x64 and ARM64. A target is not a qualification claim.
 - Default `Auto` hosting selects integrated `net10.0` on a .NET 10 PowerShell CLR, or `net11.0` on CLR 11+.
-- Optional `Process` hosting requires **.NET runtime 11.0.0-rc.3.26522.148**. A built module does not need an SDK.
-- Source builds require **.NET SDK 11.0.100-rc.3.26522.148**, pinned with roll-forward disabled in `global.json`.
+- Optional `Process` hosting requires a **.NET 11.0 runtime**, 11.0.0 or any later 11.0 patch. A built module does not need an SDK.
+- Source builds require **.NET SDK 11.0.100** or a later 11.0 feature band, as `global.json` selects.
 - Install the native executables you call separately. The quickstart assumes `pwsh` is available on `PATH`.
 
 ### From this checkout

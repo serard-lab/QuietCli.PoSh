@@ -1,7 +1,7 @@
 #requires -Version 7.6
 BeforeAll {
     Import-Module ([IO.Path]::Combine($PSScriptRoot, '..', '..', 'support', 'TestWorkspace.psm1')) -DisableNameChecking -ErrorAction Stop
-    $null = Import-QuietTestLibrary -Name 'ContainerConfiguration'
+    $script:configurationModule = Import-QuietTestLibrary -Name 'ContainerConfiguration'
     # The real checkout provides the pinned YamlDotNet; the configuration files are fixtures.
     $script:workspace = Get-QuietTestWorkspaceRoot
     # Untyped: a [string] parameter would turn a missing file ($null) into an empty one.
@@ -174,7 +174,6 @@ Describe 'Resolve-QuietContainerRuntime' {
 Describe 'Use-QuietContainerMachine' {
     BeforeAll {
         # The machine reader loads on first use: load it now so that it can be doubled.
-        $configurationModule = Get-Module ContainerConfiguration
         & $configurationModule { param($path) Import-Module $path -DisableNameChecking -ErrorAction Stop } ([IO.Path]::Combine([IO.Path]::GetDirectoryName($configurationModule.Path), 'Podman.psm1'))
     }
     BeforeEach {
