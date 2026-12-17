@@ -282,12 +282,11 @@ function Add-QuietCiPullRequestSelection {
     $Plan.Reasons=@($Plan.Reasons)+@(foreach($option in $Options){
         $target=switch -CaseSensitive ($option) {
             'mutation' {'Tooling'}
-            'script-mutation' {'Scripts'}
-            'script-mutation-no-input-cache' {'Scripts'}
             'mutation-serial' {'Mutations'}
             'readytorun' {'ReadyToRun'}
             'renew-images-caches' {'Linux images'}
             'preview' {'Core'}
+            # A companion's own campaign; the script tests and script mutation options belong to none.
             default {$companionByOption[$option] ?? 'Scripts'}
         }
         [pscustomobject]@{Input='pull_request.body';Package=$null;Project=$null;Companion=$target;Action=$option;Reason='RequestedByPullRequestChecklist'}
