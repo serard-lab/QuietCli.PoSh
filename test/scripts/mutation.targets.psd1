@@ -56,7 +56,7 @@
             Functions = @('Read-QuietCiCompanionProgress', 'Invoke-QuietCiCompanionWorkers')
             UnitTestFiles = @('unit/lib/CiCompanionWorkers.Tests.ps1')
             Break = 100
-            Minutes = 2
+            Minutes = 10
             Equivalent = @(
                 @{ Function = 'Invoke-QuietCiCompanionWorkers'; Mutator = 'EqualityOperator'; Original = '-gt'; Replacement = '-ge'; Reason = 'The deadline compares two clock readings; equality to the exact tick cannot be observed, so -ge and -gt behave alike.' }
             )
@@ -67,7 +67,7 @@
             Functions = @('Get-QuietTestExecutionPolicy', 'Get-QuietTestExecutionPlan', 'Invoke-QuietTestCaseWorkers')
             UnitTestFiles = @('unit/lib/TestCaseScheduling.Tests.ps1')
             Break = 100
-            Minutes = 13
+            Minutes = 10
             Equivalent = @(
                 @{ Function = 'Invoke-QuietTestCaseWorkers'; Mutator = 'EqualityOperator'; Original = '-le'; Replacement = '-lt'; Reason = 'The case deadline compares two clock readings; equality to the exact tick cannot be observed, so -lt and -le behave alike.' }
             )
@@ -88,7 +88,7 @@
             Functions = @('Split-QuietScriptsTestPath', 'Invoke-QuietScriptInvokeScriptsTests', 'Invoke-QuietScriptsTestWorker', 'Set-QuietScriptsTestTemporaryDirectory', 'Write-QuietScriptsTestFailures', 'Invoke-QuietScriptsParallelTestWorker', 'Measure-QuietScriptsTestCount', 'Invoke-QuietScriptsTestCountWorker', 'Resolve-QuietScriptsTestEngine', 'Invoke-QuietScriptsTestQuietLauncher', 'Resolve-QuietScriptsTestLocation', 'Get-QuietScriptsTestSkippedSelection', 'Invoke-QuietScriptsTestsInContainer')
             UnitTestFiles = @('unit/lib/Invoke-ScriptsTests.Tests.ps1')
             Break = 100
-            Minutes = 12
+            Minutes = 28
             Equivalent = @(
                 @{Function = 'Invoke-QuietScriptInvokeScriptsTests'; Mutator = 'StringLiteral'; Original = "'auto'"; Replacement = "''"; Reason = 'The QuietCli setting is only compared with on and off: an empty default resolves the engine and tolerates its absence exactly like auto.'}
                 @{Function = 'Get-QuietScriptsTestSkippedSelection'; Mutator = 'BlockStatement'; Original = '{$null}'; Replacement = '{}'; Reason = 'A catch block that outputs nothing assigns null to the report, exactly like one that outputs null.'}
@@ -101,6 +101,7 @@
             Functions = @('Get-QuietScriptsTestWorkerCount', 'ConvertTo-QuietScriptsTestKey', 'Read-QuietScriptsTestDurations', 'Get-QuietScriptsTestLines', 'Get-QuietScriptsTestShardPlan', 'Get-QuietScriptsCoverageGroups', 'New-QuietScriptsTestShardRequest', 'Read-QuietScriptsTestShard', 'Merge-QuietScriptsTestShardReports', 'Merge-QuietScriptsCoverageGroupReports', 'Format-QuietScriptsCoverageSummary', 'Merge-QuietScriptsJUnitDocuments', 'Invoke-QuietScriptsTestShards', 'New-QuietScriptsTestLiveShard', 'Add-QuietScriptsTestLiveLine', 'Read-QuietScriptsTestLiveShard')
             UnitTestFiles = @('unit/lib/ScriptsTestShards.Tests.ps1')
             Break = 100
+            Minutes = 6
             Equivalent = @(
                 @{Function = 'Read-QuietScriptsTestDurations'; Mutator = 'BooleanLiteral'; Original = '$false'; Replacement = '$true'; Reason = 'The first UTF8Encoding argument only decides whether a preamble is emitted when writing; this encoding is used only to read, so the decoded text and the strict invalid-byte rejection are unchanged.'}
                 @{Function = 'Read-QuietScriptsTestShard'; Mutator = 'BlockStatement'; Original = '{$junit=$null}'; Replacement = '{}'; Reason = 'The JUnit document starts as null; an unreadable one leaves it null whether or not the catch block assigns null again.'}
@@ -308,7 +309,7 @@
             Functions = @('Get-QuietCiImpact','Get-QuietCiDependentSmokes','Get-QuietCiDispatchImpact','Test-QuietDevelopReceipt','Add-QuietCiPullRequestSelection')
             UnitTestFiles = @('unit/lib/CiImpact.Tests.ps1')
             Break = 100
-            Minutes = 10
+            Minutes = 8
             Equivalent = @(
                 @{Function = 'Get-QuietCiImpact'; Mutator = 'StringLiteral'; Original = "'Stop'"; Replacement = "''"; Reason = 'Every failure in the function is a terminating throw or a -ErrorAction Stop call, so no non-terminating error reaches the preference.'}
                 @{Function = 'Get-QuietCiDispatchImpact'; Mutator = 'StringLiteral'; Original = "'Stop'"; Replacement = "''"; Reason = 'Every failure in the function is a terminating throw, so no non-terminating error reaches the preference.'}
@@ -538,7 +539,7 @@
             Functions = @('Assert-QuietDiagnosisRuntimeRoots','Start-QuietDiagnosisMonitor','Invoke-QuietScriptInvokeContainerRuntimeDiagnosis')
             UnitTestFiles = @('unit/lib/Invoke-ContainerRuntimeDiagnosis.Tests.ps1')
             Break = 100
-            Minutes = 4
+            Minutes = 2
             Equivalent = @(
                 @{Function = 'Invoke-QuietScriptInvokeContainerRuntimeDiagnosis'; Mutator = 'StringLiteral'; Original = "'Stop'"; Replacement = "''"; Reason = 'Every failure path is already terminating: named throws, Import-Module -ErrorAction Stop and .NET exceptions; the worker body runs in a try/catch that records any error as Crash.'}
                 @{Function = 'Invoke-QuietScriptInvokeContainerRuntimeDiagnosis'; Mutator = 'BooleanLiteral'; Original = '!$Headless'; Replacement = '($Headless)'; Reason = 'On Windows !$IsWindows is false, so the local-launch guard never throws whatever $Headless is.'; Platform = 'Windows'}
@@ -640,7 +641,7 @@
             Functions = @('Get-QuietReleaseCheckState', 'Get-QuietReleasePullRequestDecision', 'Wait-QuietReleaseInterval', 'Write-QuietReleaseFlowState', 'Read-QuietReleaseFlowState', 'Get-QuietReleaseFlowPhaseNames', 'Invoke-QuietReleaseFlow', 'Stop-QuietReleaseFlowRun')
             UnitTestFiles = @('unit/lib/ReleaseFlow.Tests.ps1')
             Break = 100
-            Minutes = 13
+            Minutes = 10
             Equivalent = @(
                 @{Function='Read-QuietReleaseFlowState';Mutator='BooleanLiteral';Original='$false';Replacement='$true';Reason='The first UTF8Encoding argument only controls whether a byte-order mark is emitted when writing; ReadAllText detects and strips a mark either way, so reading is unchanged.'}
                 @{Function='Invoke-QuietReleaseFlow';Mutator='ConditionalExpression';Original='$IsWindows';Replacement='$true';Platform='Windows';Reason='On Windows $IsWindows is already true, so forcing it selects the same case-insensitive path comparison.'}
@@ -851,7 +852,7 @@
             Functions = @('Copy-QuietGalleryCoreModule', 'Get-QuietGalleryModuleIdentity', 'Get-QuietGalleryModuleVersion', 'Get-QuietGalleryRemoteIdentity', 'Get-QuietGalleryVersion', 'New-QuietGalleryPreviewVersion', 'Read-QuietGalleryManifest', 'Read-QuietGalleryXml', 'Set-QuietGalleryStagedPrerelease', 'Test-QuietGalleryPackageSet', 'Read-QuietGalleryEntryBytes', 'Read-QuietGalleryEntryText', 'Get-QuietGalleryEntryHash', 'Read-QuietGalleryPackagePlan', 'Assert-QuietGalleryTargetSet', 'Get-QuietGalleryArchiveNames', 'ConvertTo-QuietGalleryDependency', 'Assert-QuietGalleryDependencies', 'Assert-QuietGalleryBuildOutputs', 'Assert-QuietGalleryReadyToRunImage', 'Assert-QuietGalleryReadyToRun', 'Assert-QuietGalleryCorePayload')
             UnitTestFiles = @('unit/lib/Gallery.Tests.ps1')
             Break = 100
-            Minutes = 8
+            Minutes = 5
             Equivalent = @(
                 @{Function = 'Read-QuietGalleryEntryBytes'; Mutator = 'BlockStatement'; Original = '{$stream.Dispose()}'; Replacement = '{}'; Reason = 'Disposing the read-only archive in the caller releases the file; an entry stream of a read-mode archive holds no other resource.'}
                 @{Function = 'Get-QuietGalleryEntryHash'; Mutator = 'BlockStatement'; Original = '{$stream.Dispose()}'; Replacement = '{}'; Reason = 'Disposing the read-only archive in the caller releases the file; an entry stream of a read-mode archive holds no other resource.'}
@@ -867,6 +868,7 @@
             Functions = @('Invoke-QuietScriptNewCorePerformanceReport', 'ConvertTo-QuietReportCell', 'Format-QuietReportRow', 'Format-QuietReportNumber', 'Get-QuietReportMedian', 'Format-QuietReportP95', 'Format-QuietReportRange', 'Get-QuietPerformanceManifestFiles', 'New-QuietPerformanceEvidence', 'Select-QuietPerformanceSummaryEntries', 'Add-QuietPerformanceManifest', 'Get-QuietPerformanceHostMode', 'New-QuietPerformanceRow', 'Add-QuietPerformanceScenarioLines', 'Add-QuietPerformanceProfiling', 'Add-QuietPerformanceWorkloads', 'Add-QuietPerformanceSummary', 'Add-QuietReportChart', 'Add-QuietReportWorkloadSections', 'New-QuietPerformanceReportDocument', 'Get-QuietPerformanceHtmlHead', 'Write-QuietPerformanceReportFiles', 'Write-QuietPerformanceReportManifest')
             UnitTestFiles = @('unit/lib/New-CorePerformanceReport.Tests.ps1')
             Break = 100
+            Minutes = 11
             Equivalent = @(
                 @{Function = 'Invoke-QuietScriptNewCorePerformanceReport'; Mutator = 'StringLiteral'; Original = "'All'"; Replacement = "''"; Reason = 'The suite is only ever compared with Git, so the All default and an empty default select the same rows, gaps and sections.'}
             )
