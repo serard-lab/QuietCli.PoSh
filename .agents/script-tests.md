@@ -53,7 +53,7 @@ A header sits on a line of its own near the top of the test file.
 
 - Every new export is covered by a test, or explicitly baselined in `coverage.inventory.json`. That list may only shrink (`ScriptsInventory` check).
 - A new or changed library becomes a target in `test/scripts/mutation.targets.psd1`. Every target uses `Break = 100`.
-- A new target goes at the end of that file. `tooling-ci.yml` runs the targets in batches dealt in catalogue order (`Get-QuietScriptMutationBatches`), one incremental cache per batch.
+- A new target goes at the end of that file. `tooling-ci.yml` runs the targets in batches balanced by the targets' `Minutes` (`Get-QuietScriptMutationBatches`), one incremental cache per batch. Declare `Minutes` only for a target measured at two minutes or more on GitHub.
 - Kill a surviving non-equivalent mutant with a test. Declare an equivalent mutant with its reason.
 - `ScriptAnalyzer` blocks new PSScriptAnalyzer findings and stale baseline entries.
 

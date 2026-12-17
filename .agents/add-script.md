@@ -27,7 +27,7 @@ Get-QuietReport -WorkspaceRoot $WorkspaceRoot
 
 3. Write the unit tests `test/scripts/unit/lib/<Name>.Tests.ps1`: examples with exact error codes, properties, fuzzing of every parser.
 4. Write the integration test `test/scripts/integration/entrypoints/<Name>.Tests.ps1`: the entry point in a child process, its failure, its `-WhatIf`, and proof that a read-only script writes nothing.
-5. Register the library in `test/scripts/mutation.targets.psd1` with `Break = 100`, and in `test/scripts/coverage.targets.psd1`. Append the mutation target at the end of the list: CI deals the targets into batches in catalogue order, and an inserted target moves the ones after it to a batch whose cache has no outcome for them.
+5. Register the library in `test/scripts/mutation.targets.psd1` with `Break = 100`, and in `test/scripts/coverage.targets.psd1`. Append the mutation target at the end of the list, without `Minutes`: CI balances its batches on the catalogue, and an inserted target can move others to a batch whose cache has no outcome for them.
 6. Write the docs `docs/scripts/<Verb>-<Noun>.md` and `docs/scripts/lib/<Name>.md`: purpose and usage, dependencies and side effects, critical review and verdict.
 7. Regenerate the derived documents:
 

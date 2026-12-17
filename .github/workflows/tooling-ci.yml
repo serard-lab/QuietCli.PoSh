@@ -99,8 +99,8 @@ jobs:
           SCRIPT_MUTATION_TARGETS: ${{ inputs.script_mutation_targets }}
         run: |
           Import-Module ./scripts/lib/ScriptsImpact.psm1 -DisableNameChecking -ErrorAction Stop
-          # CiImpact takes minutes where every other target takes seconds, so it owns a mutation batch.
-          $selection=Resolve-QuietScriptsCiSelection -WorkspaceRoot . -Scope $env:TOOLING_SCOPE -Tests $env:SCRIPT_TESTS -Targets $env:SCRIPT_MUTATION_TARGETS -MutationBatchCount 8 -MutationAlone CiImpact -Workers $env:SCRIPT_TEST_WORKERS
+          # The batches are balanced by the Minutes that the long targets declare in mutation.targets.psd1.
+          $selection=Resolve-QuietScriptsCiSelection -WorkspaceRoot . -Scope $env:TOOLING_SCOPE -Tests $env:SCRIPT_TESTS -Targets $env:SCRIPT_MUTATION_TARGETS -MutationBatchCount 12 -Workers $env:SCRIPT_TEST_WORKERS
           $tests=if($selection.AllTests){'all'}else{ConvertTo-Json -InputObject @($selection.TestFiles) -Compress}
           $batches=ConvertTo-Json -InputObject @($selection.MutationBatches|ForEach-Object {[ordered]@{name=$_.Name;targets=$_.Targets}}) -Compress -Depth 3
           $flag={param([bool]$Value)$Value.ToString().ToLowerInvariant()}
@@ -412,7 +412,7 @@ jobs:
     timeout-minutes: 150
     strategy:
       fail-fast: false
-      max-parallel: ${{ inputs.mutation_parallel && 8 || 1 }}
+      max-parallel: ${{ inputs.mutation_parallel && 12 || 1 }}
       matrix:
         batch: ${{ fromJson(needs.script-selection.outputs.batches) }}
     steps:

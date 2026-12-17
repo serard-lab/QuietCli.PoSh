@@ -25,25 +25,23 @@ $selection=Resolve-QuietScriptsCiSelection -WorkspaceRoot . -Scope scripts -Test
 | --- | --- |
 | `Get-QuietScriptsTestFiles -TestsRoot` | Every `*.Tests.ps1` under `unit/` and `integration/`, relative to the tests root, in ordinal order. |
 | `Get-QuietScriptsImpact -WorkspaceRoot -ChangedPaths [-PreviousMutationCatalogue]` | `{SchemaVersion=1; AllTests; AllTargets; TestFiles; MutationTargets; Reasons}`. Files and targets keep their catalogue order. Each reason is `{Selection; Name; Reason}`, where `Reason` reads `<path>: <code>`. |
-| `Get-QuietScriptMutationBatches -Catalogue -Selected [-Count] [-Alone]` | One `{Name; Targets}` per batch that holds a selected target, in batch order. `Name` reads `batch-01`, `batch-02` and so on; `Targets` keeps the catalogue order. |
+| `Get-QuietScriptMutationBatches -Catalogue -Selected [-Count]` | `Catalogue` takes the targets of `Read-QuietScriptMutationTargets`. One `{Name; Targets}` per batch that holds a selected target, in batch order. `Name` reads `batch-01`, `batch-02` and so on; `Targets` keeps the catalogue order. |
 | `Test-QuietScriptsTestsRequireBuild -TestsRoot [-Kind] [-Path]` | `$true` when the tests of the kind (`Unit`, `Integration` or `All`), narrowed to the given files or directories, include one that declares `#ScriptsImpact: RequiresBuild`. A path that names no test selects nothing. A local container run of [Invoke-ScriptsTests.psm1](Invoke-ScriptsTests.md) skips its build when this is `$false`. |
-| `Resolve-QuietScriptsCiSelection -WorkspaceRoot -Scope -Tests -Targets [-MutationBatchCount] [-MutationAlone] [-Workers]` | `{AllTests; TestFiles; MutationTargets; MutationBatches; RequiresBuild; TestWorkers}`. `TestWorkers` lists the requested worker counts, or 0 alone, the default of the test runner. Anything but distinct counts from 1 to 64 fails with `ScriptsCiWorkersInvalid`. `all` expands to every known test or target. `MutationBatches` is the result of `Get-QuietScriptMutationBatches` for the selected targets. |
+| `Resolve-QuietScriptsCiSelection -WorkspaceRoot -Scope -Tests -Targets [-MutationBatchCount] [-Workers]` | `{AllTests; TestFiles; MutationTargets; MutationBatches; RequiresBuild; TestWorkers}`. `TestWorkers` lists the requested worker counts, or 0 alone, the default of the test runner. Anything but distinct counts from 1 to 64 fails with `ScriptsCiWorkersInvalid`. `all` expands to every known test or target. `MutationBatches` is the result of `Get-QuietScriptMutationBatches` for the selected targets. |
 
 ### Mutation batches
 
 One batch is one `script-mutation` job of `tooling-ci.yml` with one incremental cache. A target must therefore keep its batch from one run to the next, or its saved outcomes are in the cache of another job.
 
-- The batch of a target depends on the catalogue, `Count` (8 by default, 1 to 99) and `Alone`. It never depends on the selection.
-- Each `Alone` target owns a batch. These batches come first, in catalogue order.
-- The other targets are dealt in catalogue order over the remaining batches, one after the other. Their batches differ by at most one target.
+- The batch of a target depends on the catalogue and `Count` (12 by default, 1 to 99). It never depends on the selection.
+- The targets are dealt from the longest to the shortest by their `Minutes`, in catalogue order when equal. Each goes to the batch with the fewest minutes so far, the first one when equal.
 - A batch without a selected target is left out, so a partial selection starts fewer jobs.
-- Appending a target to the catalogue moves no other target. Inserting or removing one moves the targets after it.
+- Appending a target without `Minutes`, which counts for one minute, moves no other target. Changing a `Minutes`, or inserting or removing a target, can move others.
 
 | Error | Cause |
 | --- | --- |
-| `ScriptMutationBatchTargetDuplicate` | A name is given twice in the catalogue, the selection or `Alone`. |
-| `ScriptMutationBatchTargetUnknown: <name>` | A selected or `Alone` name is not in the catalogue. Names are compared with exact case. |
-| `ScriptMutationBatchCountInvalid` | `Alone` names more targets than `Count`, or leaves no batch for the other targets. |
+| `ScriptMutationBatchTargetDuplicate` | A name is given twice in the catalogue or the selection. |
+| `ScriptMutationBatchTargetUnknown: <name>` | A selected name is not in the catalogue. Names are compared with exact case. |
 
 ### Selection rules
 

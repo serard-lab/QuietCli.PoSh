@@ -1,6 +1,6 @@
 # tooling-ci.yml
 
-<!-- workflow-source-sha256: 059080D4245A5625CCE101700520EDDF5F019CCF191C62576F57992FFAFAFCA8 -->
+<!-- workflow-source-sha256: FD9C09A6C5AF55F41B2F0E420FE73BA5654D0782CB7DC43520B57B18B848BFA7 -->
 
 ## Purpose
 
@@ -70,12 +70,12 @@ The `script-mutation` matrix has one job per batch of selected targets (`fromJso
 
 One job per target spent more time starting runners than mutating: with a warm cache a target takes about ten seconds, and a job about thirty more.
 
-`Get-QuietScriptMutationBatches` of [ScriptsImpact](../../scripts/lib/ScriptsImpact.md) deals the catalogue into eight batches, `batch-01` to `batch-08`:
+`Get-QuietScriptMutationBatches` of [ScriptsImpact](../../scripts/lib/ScriptsImpact.md) deals the catalogue into twelve batches, `batch-01` to `batch-12`:
 
-- `CiImpact`, the one target that takes minutes, owns a batch.
-- The other targets are dealt in catalogue order, one batch after the other.
+- Batches are balanced by duration. A target that lasts about two minutes or more without a saved outcome declares its `Minutes` in the catalogue, as measured on GitHub; the others count for one minute.
+- The longest target is dealt first. Each target goes to the batch with the fewest minutes so far.
 - The batch of a target depends on the catalogue alone, never on the selection. A run with a partial selection starts only the batches that hold a selected target.
-- Appending a target to the catalogue moves no other target. Inserting or removing one moves the targets after it to another batch, where their first run finds no saved outcome.
+- Appending a target without `Minutes` moves no other target. Changing a `Minutes`, or inserting or removing a target, can move others to another batch, where their first run finds no saved outcome. Update `Minutes` when one batch clearly outlasts the others, not at each run.
 
 Before the campaigns, each job restores the pinned YAML parser into the checkout with [Restore-CoreResources](../../scripts/Restore-CoreResources.md) `-IncludePackage yamldotnet`, from the resource archives that the `bootstrap` action restored. The workflow-map targets declare it, with the resource lock, as `Inputs`, and the campaign copies these files into every slot. Each job runs the targets of its batch one after the other. Each target is one [Invoke-ScriptsMutation](../../scripts/Invoke-ScriptsMutation.md) campaign in a fresh process: `-Offline -PruneCache -Target <name> -RunDirectory artifacts/script-mutation/<name> -CacheDirectory .cache/script-mutation/<name>`. A failed target does not stop the batch. The step records the outcome of each finished target as a step output named after it, then fails with `ScriptMutationTargetsFailed: <names>` when any target failed. The job uploads one artifact named for the SHA, batch and attempt, holding the report directory of every target.
 

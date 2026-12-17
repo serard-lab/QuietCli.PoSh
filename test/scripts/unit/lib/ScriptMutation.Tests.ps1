@@ -372,10 +372,19 @@ Describe 'Read-QuietScriptMutationTargets' {
         $targets[1].Functions|Should -Be @('Get-B','Get-C')
         $targets[1].Break|Should -Be 0
         $targets[0].Inputs.Count|Should -Be 0 -Because 'Inputs is optional'
+        $targets.Minutes|Should -Be @(1,1) -Because 'Minutes is optional'
     }
 
     It 'accepts the full break of 100' {
         (& $readTargets "@{Targets=@(@{Name='A';Module='lib/A.psm1';Functions=@('Get-A');UnitTestFiles=@('unit/lib/A.Tests.ps1');Break=100})}").Break|Should -Be 100
+    }
+
+    It 'returns the declared <Minutes> minutes' -ForEach @(@{Minutes=1},@{Minutes=18},@{Minutes=999}) {
+        (& $readTargets "@{Targets=@(@{Name='A';Module='lib/A.psm1';Functions=@('Get-A');UnitTestFiles=@('unit/lib/A.Tests.ps1');Break=80;Minutes=$Minutes})}").Minutes|Should -Be $Minutes
+    }
+
+    It 'rejects the minutes <Value>' -ForEach @(@{Value='0'},@{Value='-1'},@{Value='1000'},@{Value='1.5'},@{Value="'2'"},@{Value='$null'}) {
+        {& $readTargets "@{Targets=@(@{Name='A';Module='lib/A.psm1';Functions=@('Get-A');UnitTestFiles=@('unit/lib/A.Tests.ps1');Break=80;Minutes=$Value})}"}|Should -Throw -ExpectedMessage 'ScriptMutationTargetsInvalid: minutes'
     }
 
     It 'rejects an existing module that is not under lib/' {
@@ -462,7 +471,7 @@ Describe 'Read-QuietScriptMutationTargets' {
     It 'raises only typed errors on fuzzed documents' {
         $null=Invoke-QuietProperty -Name 'fuzzed targets' -Seed $seed -Count 150 -Generator {param($random)
             $values=@("'A'","'lib/A.psm1'","'../x'","@('Get-A')","@()",'80','101','-3','$null',"@('unit/lib/A.Tests.ps1')","@{}",'1.5',"'x y'","@('build/*.yml')","@('../x')","@('a','a')")
-            $keys=@('Name','Module','Functions','UnitTestFiles','Break','Inputs','Other')
+            $keys=@('Name','Module','Functions','UnitTestFiles','Break','Minutes','Inputs','Other')
             $targets=foreach($index in 1..$random.Next(1,3)){
                 $pairs=foreach($key in Get-QuietRandomSubset $random $keys 0.8){"$key=$(Get-QuietRandomItem $random $values)"}
                 '@{'+(@($pairs) -join ';')+'}'

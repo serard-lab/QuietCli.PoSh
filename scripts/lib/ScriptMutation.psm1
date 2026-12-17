@@ -220,15 +220,16 @@ function Read-QuietScriptMutationTargets {
     .SYNOPSIS
     Validates mutation.targets.psd1 and returns its targets with resolved paths.
     .DESCRIPTION
-    Each target is @{Name; Module; Functions; UnitTestFiles; Break; Inputs?; Equivalent?}. Module is relative to the
-    scripts root (lib/*.psm1), UnitTestFiles are relative to the tests root and must lie under unit/. Inputs (optional)
+    Each target is @{Name; Module; Functions; UnitTestFiles; Break; Minutes?; Inputs?; Equivalent?}. Module is relative to the
+    scripts root (lib/*.psm1), UnitTestFiles are relative to the tests root and must lie under unit/. Minutes (optional, 1
+    by default) is the measured duration of the target on GitHub without a saved outcome, which balances the CI batches. Inputs (optional)
     lists the repository files or globs (* within a segment, ** across segments) that the unit tests read, for the
     incremental cache key; the campaign copies those outside the scripts root into every slot. Equivalent (optional) declares mutants that no test can kill because the mutated code behaves
     the same: @{Function; Mutator; Original; Replacement; Reason; Platform?}, where Function is one of Functions, Mutator
     is a catalog mutator, Original is non-empty, Reason says why the behavior is unchanged (at least 20 characters) and
     Platform (Windows, Linux or MacOS) limits the entry to the runs on that platform. Errors:
     ScriptMutationTargetsMissing and
-    ScriptMutationTargetsInvalid: syntax|shape|name|duplicate|module|functions|tests|break|inputs|equivalent.
+    ScriptMutationTargetsInvalid: syntax|shape|name|duplicate|module|functions|tests|break|minutes|inputs|equivalent.
     .PARAMETER Path
     Targets file.
     .PARAMETER ScriptsRoot
@@ -243,7 +244,7 @@ function Read-QuietScriptMutationTargets {
     $names=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach($target in @($data.Targets)){
         if($target -isnot [hashtable]){throw 'ScriptMutationTargetsInvalid: shape'}
-        foreach($key in $target.Keys){if($key -cnotin @('Name','Module','Functions','UnitTestFiles','Break','Inputs','Equivalent')){throw 'ScriptMutationTargetsInvalid: shape'}}
+        foreach($key in $target.Keys){if($key -cnotin @('Name','Module','Functions','UnitTestFiles','Break','Minutes','Inputs','Equivalent')){throw 'ScriptMutationTargetsInvalid: shape'}}
         $name=[string]$target.Name
         if($name -cnotmatch '^[A-Za-z][A-Za-z0-9.-]{0,63}$'){throw 'ScriptMutationTargetsInvalid: name'}
         if(!$names.Add($name)){throw 'ScriptMutationTargetsInvalid: duplicate'}
@@ -260,6 +261,8 @@ function Read-QuietScriptMutationTargets {
         }
         $break=$target.Break
         if($break -isnot [int] -or $break -lt 0 -or $break -gt 100){throw 'ScriptMutationTargetsInvalid: break'}
+        $minutes=if($target.ContainsKey('Minutes')){$target.Minutes}else{1}
+        if($minutes -isnot [int] -or $minutes -lt 1 -or $minutes -gt 999){throw 'ScriptMutationTargetsInvalid: minutes'}
         $inputs=@(if($target.ContainsKey('Inputs')){$target.Inputs})
         if($target.ContainsKey('Inputs') -and ($inputs.Count -eq 0 -or @($inputs|Where-Object {$_ -isnot [string] -or $_ -cnotmatch '^[A-Za-z0-9._*-]+(/[A-Za-z0-9._*-]+)*$' -or $_ -cmatch '(^|/)\.\.?(/|$)'}).Count -or @($inputs|Sort-Object -Unique -CaseSensitive).Count -ne $inputs.Count)){throw 'ScriptMutationTargetsInvalid: inputs'}
         $declared=@(if($target.ContainsKey('Equivalent')){$target.Equivalent})
@@ -273,7 +276,7 @@ function Read-QuietScriptMutationTargets {
             if(!$identities.Add($entry.Function+[char]0x1F+$entry.Mutator+[char]0x1F+$entry.Original+[char]0x1F+$entry.Replacement+[char]0x1F+$platform)){throw 'ScriptMutationTargetsInvalid: equivalent'}
             [pscustomobject][ordered]@{Function=$entry.Function;Mutator=$entry.Mutator;Original=$entry.Original;Replacement=$entry.Replacement;Reason=$entry.Reason.Trim();Platform=$platform}
         }
-        [pscustomobject][ordered]@{Name=$name;Module=$module;ModulePath=$modulePath;Functions=[string[]]$functions;UnitTestFiles=[string[]]$tests;Break=[int]$break;Inputs=[string[]]$inputs;Equivalent=@($equivalent)}
+        [pscustomobject][ordered]@{Name=$name;Module=$module;ModulePath=$modulePath;Functions=[string[]]$functions;UnitTestFiles=[string[]]$tests;Break=[int]$break;Minutes=[int]$minutes;Inputs=[string[]]$inputs;Equivalent=@($equivalent)}
     }
 }
 

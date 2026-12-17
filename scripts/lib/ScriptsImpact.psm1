@@ -212,37 +212,35 @@ function Get-QuietScriptMutationBatches {
     Deals the mutation targets of the catalogue into a fixed number of batches and returns the selected targets of each.
     .DESCRIPTION
     One batch is one CI job with one incremental cache, so a target must keep its batch from one run to the next: the
-    batch of a target depends on the catalogue alone, never on the selection. Each Alone target owns a batch, in
-    catalogue order; the other targets are dealt in catalogue order over the remaining batches, one after the other,
-    so appending a target to the catalogue moves no other target. Batches are named batch-01, batch-02 and so on; a
-    batch without a selected target is left out. Errors: ScriptMutationBatchTargetDuplicate for a name given twice,
-    ScriptMutationBatchTargetUnknown for an Alone or Selected name outside the catalogue and
-    ScriptMutationBatchCountInvalid when Count leaves no batch for a target that is not alone.
+    batch of a target depends on the catalogue alone, never on the selection. The targets are dealt from the longest to
+    the shortest by their declared Minutes, in catalogue order when equal, each into the batch with the fewest minutes so
+    far, the first one when equal. Appending a target with the shortest duration, 1 minute, therefore moves no other
+    target. Batches are named batch-01, batch-02 and so on; a batch without a selected target is left out. Errors:
+    ScriptMutationBatchTargetDuplicate for a name given twice and ScriptMutationBatchTargetUnknown for a Selected name
+    outside the catalogue.
     .PARAMETER Catalogue
-    Every target name, in catalogue order.
+    Every target, in catalogue order: the Name and Minutes of Read-QuietScriptMutationTargets.
     .PARAMETER Selected
     Target names to run.
     .PARAMETER Count
     Number of batches of the whole catalogue.
-    .PARAMETER Alone
-    Heavy targets that each own a batch.
     #>
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string[]]$Catalogue,[Parameter(Mandatory)][AllowEmptyCollection()][string[]]$Selected,[ValidateRange(1,99)][int]$Count=8,[AllowEmptyCollection()][string[]]$Alone=@())
-    foreach($names in @(,$Catalogue)+@(,$Selected)+@(,$Alone)){
+    param([Parameter(Mandatory)][object[]]$Catalogue,[Parameter(Mandatory)][AllowEmptyCollection()][string[]]$Selected,[ValidateRange(1,99)][int]$Count=12)
+    $known=[string[]]@($Catalogue.Name)
+    foreach($names in @(,$known)+@(,$Selected)){
         if([Collections.Generic.HashSet[string]]::new([string[]]$names,[StringComparer]::Ordinal).Count -ne $names.Count){throw 'ScriptMutationBatchTargetDuplicate'}
     }
-    foreach($name in @($Alone)+@($Selected)){if($name -cnotin $Catalogue){throw ('ScriptMutationBatchTargetUnknown: '+$name)}}
-    $shared=$Count-$Alone.Count
-    if($shared -lt 0 -or ($shared -eq 0 -and $Catalogue.Count -gt $Alone.Count)){throw 'ScriptMutationBatchCountInvalid'}
+    foreach($name in $Selected){if($name -cnotin $known){throw ('ScriptMutationBatchTargetUnknown: '+$name)}}
     $batchOf=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
-    $own=0;$dealt=0
-    foreach($name in $Catalogue){
-        if($name -cin $Alone){$batchOf[$name]=$own;$own++}
-        else{$batchOf[$name]=$Alone.Count+($dealt % $shared);$dealt++}
+    $load=[int[]]::new($Count)
+    foreach($target in $Catalogue|Sort-Object -Property Minutes -Descending -Stable){
+        $lightest=[Array]::IndexOf($load,[Linq.Enumerable]::Min($load))
+        $batchOf[$target.Name]=$lightest
+        $load[$lightest]+=$target.Minutes
     }
     foreach($number in 1..$Count){
-        $targets=[string[]]@($Catalogue|Where-Object {$batchOf[$_] -eq $number-1 -and $_ -cin $Selected})
+        $targets=[string[]]@($known|Where-Object {$batchOf[$_] -eq $number-1 -and $_ -cin $Selected})
         if($targets.Count){[pscustomobject]@{Name='batch-{0:00}' -f $number;Targets=$targets}}
     }
 }
@@ -309,13 +307,11 @@ function Resolve-QuietScriptsCiSelection {
     'all' or a JSON array of mutation target names.
     .PARAMETER MutationBatchCount
     Number of mutation batches of the whole catalogue.
-    .PARAMETER MutationAlone
-    Heavy mutation targets that each own a batch.
     .PARAMETER Workers
     JSON array of worker counts; an empty one leaves the count to the test runner.
     #>
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$WorkspaceRoot,[Parameter(Mandatory)][string]$Scope,[Parameter(Mandatory)][string]$Tests,[Parameter(Mandatory)][string]$Targets,[ValidateRange(1,99)][int]$MutationBatchCount=8,[AllowEmptyCollection()][string[]]$MutationAlone=@(),[string]$Workers='[]')
+    param([Parameter(Mandatory)][string]$WorkspaceRoot,[Parameter(Mandatory)][string]$Scope,[Parameter(Mandatory)][string]$Tests,[Parameter(Mandatory)][string]$Targets,[ValidateRange(1,99)][int]$MutationBatchCount=12,[string]$Workers='[]')
     $ErrorActionPreference='Stop'
     if($Scope -cnotin @('full','scripts')){throw 'ToolingScopeInvalid'}
     if($Scope -ceq 'full' -and ($Tests -cne 'all' -or $Targets -cne 'all')){throw 'ToolingFullScopeSelectsAll'}
@@ -335,7 +331,8 @@ function Resolve-QuietScriptsCiSelection {
     $targetNames=& $read $Targets
     $knownTests=@(Get-QuietScriptsTestFiles $testsRoot)
     foreach($name in $testNames){if($name -cnotin $knownTests){throw ('ScriptsCiTestUnknown: '+$name)}}
-    $catalogue=@((Read-QuietScriptMutationTargets -Path ([IO.Path]::Combine($testsRoot,'mutation.targets.psd1')) -ScriptsRoot ([IO.Path]::Combine($root,'scripts')) -TestsRoot $testsRoot).Name)
+    $declared=@(Read-QuietScriptMutationTargets -Path ([IO.Path]::Combine($testsRoot,'mutation.targets.psd1')) -ScriptsRoot ([IO.Path]::Combine($root,'scripts')) -TestsRoot $testsRoot)
+    $catalogue=[string[]]@($declared.Name)
     foreach($name in $targetNames){if($name -cnotin $catalogue){throw ('ScriptsCiTargetUnknown: '+$name)}}
     $selectedTests=if($null -eq $testNames){$knownTests}else{@($knownTests|Where-Object {$_ -cin $testNames})}
     $selectedTargets=if($null -eq $targetNames){$catalogue}else{@($catalogue|Where-Object {$_ -cin $targetNames})}
@@ -344,7 +341,7 @@ function Resolve-QuietScriptsCiSelection {
         AllTests=$null -eq $testNames
         TestFiles=[string[]]@($selectedTests)
         MutationTargets=[string[]]@($selectedTargets)
-        MutationBatches=@(Get-QuietScriptMutationBatches -Catalogue $catalogue -Selected @($selectedTargets) -Count $MutationBatchCount -Alone $MutationAlone)
+        MutationBatches=@(Get-QuietScriptMutationBatches -Catalogue $declared -Selected @($selectedTargets) -Count $MutationBatchCount)
         RequiresBuild=$build
         TestWorkers=[int[]]$(if($counts.Count){$counts}else{0})
     }

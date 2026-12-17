@@ -42,7 +42,7 @@ Describe 'tooling-ci.yml selection' {
         [string]$step['env']['SCRIPT_TESTS']|Should -BeExactly '${{ inputs.script_tests }}'
         [string]$step['env']['SCRIPT_TEST_WORKERS']|Should -BeExactly '${{ inputs.script_test_workers }}'
         [string]$step['env']['SCRIPT_MUTATION_TARGETS']|Should -BeExactly '${{ inputs.script_mutation_targets }}'
-        [string]$step['run']|Should -Match ([regex]::Escape('Resolve-QuietScriptsCiSelection -WorkspaceRoot . -Scope $env:TOOLING_SCOPE -Tests $env:SCRIPT_TESTS -Targets $env:SCRIPT_MUTATION_TARGETS -MutationBatchCount 8 -MutationAlone CiImpact -Workers $env:SCRIPT_TEST_WORKERS'))
+        [string]$step['run']|Should -Match ([regex]::Escape('Resolve-QuietScriptsCiSelection -WorkspaceRoot . -Scope $env:TOOLING_SCOPE -Tests $env:SCRIPT_TESTS -Targets $env:SCRIPT_MUTATION_TARGETS -MutationBatchCount 12 -Workers $env:SCRIPT_TEST_WORKERS'))
         [string]$step['run']|Should -Match ([regex]::Escape('workers=(ConvertTo-Json -InputObject $selection.TestWorkers -Compress);')) -Because 'one count still serializes as a JSON array'
         [string]$step['run']|Should -Match ([regex]::Escape('ConvertTo-Json -InputObject @($selection.MutationBatches|ForEach-Object {[ordered]@{name=$_.Name;targets=$_.Targets}}) -Compress -Depth 3')) -Because 'the matrix reads lower-case name and targets'
         [string]$step['run']|Should -Match ([regex]::Escape('batches=$batches;'))
@@ -150,7 +150,7 @@ Describe 'tooling-ci.yml script mutation' {
         (@($job['strategy']['matrix'].Keys) -join ',')|Should -BeExactly 'batch'
         [string]$job['strategy']['matrix']['batch']|Should -BeExactly '${{ fromJson(needs.script-selection.outputs.batches) }}' -Because 'Resolve-QuietScriptsCiSelection deals the selected targets into batches'
         [string]$job['strategy']['fail-fast']|Should -BeExactly 'false'
-        [string]$job['strategy']['max-parallel']|Should -BeExactly '${{ inputs.mutation_parallel && 8 || 1 }}' -Because 'the eight batches of -MutationBatchCount 8 then run at once'
+        [string]$job['strategy']['max-parallel']|Should -BeExactly '${{ inputs.mutation_parallel && 12 || 1 }}' -Because 'the twelve batches of -MutationBatchCount 12 then run at once'
         [string]$job['name']|Should -BeExactly 'Script mutation (${{ matrix.batch.name }})'
         (& $runs $job)|Should -Not -Match '-NoCache' -Because 'the content-addressed cache is what makes a batch incremental'
         (& $runs $job)|Should -Not -Match '\$\{\{' -Because 'the batch reaches the script through env'
@@ -199,16 +199,14 @@ Describe 'tooling-ci.yml script mutation' {
         )
     }
 
-    It 'deals the real catalogue into at most eight batches, every target in exactly one, CiImpact alone' {
-        $names=[string[]]@($targets.Name)
-        $batches=@(Get-QuietScriptMutationBatches -Catalogue $names -Selected $names -Count 8 -Alone CiImpact)
-        $batches.Count|Should -Be 8
-        (@($batches.Targets) -join ',')|Should -Not -BeNullOrEmpty
-        (@($batches|ForEach-Object {$_.Targets}|Sort-Object -CaseSensitive) -join ',')|Should -BeExactly (@($names|Sort-Object -CaseSensitive) -join ',')
-        (@($batches|Where-Object {$_.Targets -ccontains 'CiImpact'})[0].Targets -join ',')|Should -BeExactly 'CiImpact'
-        $sizes=@($batches|Where-Object {$_.Targets -cnotcontains 'CiImpact'}|ForEach-Object {$_.Targets.Count})
-        (($sizes|Measure-Object -Maximum).Maximum-($sizes|Measure-Object -Minimum).Minimum)|Should -BeLessOrEqual 1
-        foreach($batch in $batches){$batch.Name|Should -MatchExactly '\Abatch-0[1-8]\z'}
+    It 'deals the real catalogue into twelve batches of balanced duration, every target in exactly one' {
+        $batches=@(Get-QuietScriptMutationBatches -Catalogue $targets -Selected $targets.Name -Count 12)
+        ($batches.Name -join ',')|Should -BeExactly (@(1..12|ForEach-Object {'batch-{0:00}' -f $_}) -join ',')
+        (@($batches|ForEach-Object {$_.Targets}|Sort-Object -CaseSensitive) -join ',')|Should -BeExactly (@($targets.Name|Sort-Object -CaseSensitive) -join ',')
+        $minutes=@{};foreach($target in $targets){$minutes[$target.Name]=$target.Minutes}
+        $loads=@($batches|ForEach-Object {($_.Targets|ForEach-Object {$minutes[$_]}|Measure-Object -Sum).Sum})
+        $longest=($targets.Minutes|Measure-Object -Maximum).Maximum
+        ($loads|Measure-Object -Maximum).Maximum|Should -BeLessOrEqual ([Math]::Max($longest,($loads|Measure-Object -Average).Average+1)) -Because 'no batch may wait for another one longer than a single target lasts'
     }
 
     It 'restores the newest cache of its own batch and saves it even after a failed campaign' {
