@@ -213,7 +213,7 @@ jobs:
         if: steps.reuse.outputs.reused != 'true'
         shell: pwsh
         run: ./scripts/Initialize-TestTools.ps1 -Confirm:$false
-      - name: Build Core
+      - name: Restore the workspace for the entry points that run quiet git
         # Start-QuietWorkBranch.ps1 drives git through quiet, which needs the built engine; its tests declare it.
         if: needs.script-selection.outputs.requires_build == 'true' && steps.reuse.outputs.reused != 'true'
         shell: pwsh
@@ -222,7 +222,7 @@ jobs:
         if: needs.script-selection.outputs.requires_build == 'true' && inputs.build_artifact != '' && steps.reuse.outputs.reused != 'true'
         with:
           artifact: ${{ inputs.build_artifact }}
-      - name: Build Core for standalone script tests
+      - name: Build Core and the Git module for standalone script tests
         if: needs.script-selection.outputs.requires_build == 'true' && inputs.build_artifact == '' && steps.reuse.outputs.reused != 'true'
         shell: pwsh
         run: ./scripts/Build-Workspace.ps1 -Suite Git
