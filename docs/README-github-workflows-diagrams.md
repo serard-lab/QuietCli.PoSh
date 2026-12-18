@@ -1376,7 +1376,7 @@ Condition · <code>inputs.scope == 'full'</code>
 | 4 | reuse | [./.github/actions/result-cache-use](#action-result-cache-use-8) | <code>inputs.reuse&#95;results</code> |
 | 5 |  | [./.github/actions/cache-nuget](#action-cache-nuget-2) | <code>steps.reuse.outputs.reused != 'true'</code> |
 | 6 | Verify sources and pinned resources | [scripts/Initialize-Workspace.ps1](scripts/Initialize-Workspace.md) | <code>steps.reuse.outputs.reused != 'true'</code> |
-| 7 | Build only Core and run its entire suite with Git source absent | [scripts/Test-CoreIndependence.ps1](scripts/Test-CoreIndependence.md) | <code>steps.reuse.outputs.reused != 'true'</code> |
+| 7 | Build only Core and run its entire suite | [scripts/Test-CoreIndependence.ps1](scripts/Test-CoreIndependence.md) | <code>steps.reuse.outputs.reused != 'true'</code> |
 | 8 |  | [./.github/actions/result-cache-save](#action-result-cache-save-7) | <code>success() &#38;&#38; inputs.reuse&#95;results &#38;&#38; steps.reuse.outputs.reused != 'true'</code> |
 | 9 |  | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 | <code>always() &#38;&#38; steps.reuse.outputs.reused != 'true'</code> |
 
@@ -1397,9 +1397,9 @@ Declared matrix · <code>{"os"&#58;&#91;"windows-2025","ubuntu-26.04"&#93;,"work
 | 5 |  | [./.github/actions/cache-nuget](#action-cache-nuget-2) | <code>&#36;{{ needs.script-selection.outputs.requires&#95;build == 'true' &#38;&#38; inputs.build&#95;artifact == '' &#38;&#38; steps.reuse.outputs.reused != 'true' }}</code> |
 | 6 |  | [./.github/actions/cache-test-tools](#action-cache-test-tools-4) | <code>steps.reuse.outputs.reused != 'true'</code> |
 | 7 | Initialize the checkout and the pinned test tools | [scripts/Initialize-TestTools.ps1](scripts/Initialize-TestTools.md) | <code>steps.reuse.outputs.reused != 'true'</code> |
-| 8 | Build Core and Git for the entry points that run quiet git | [scripts/Initialize-Workspace.ps1](scripts/Initialize-Workspace.md) | <code>needs.script-selection.outputs.requires&#95;build == 'true' &#38;&#38; steps.reuse.outputs.reused != 'true'</code> |
+| 8 | Restore the workspace for the entry points that run quiet git | [scripts/Initialize-Workspace.ps1](scripts/Initialize-Workspace.md) | <code>needs.script-selection.outputs.requires&#95;build == 'true' &#38;&#38; steps.reuse.outputs.reused != 'true'</code> |
 | 9 |  | [./.github/actions/load-ci-build](#action-load-ci-build-5) | <code>needs.script-selection.outputs.requires&#95;build == 'true' &#38;&#38; inputs.build&#95;artifact != '' &#38;&#38; steps.reuse.outputs.reused != 'true'</code> |
-| 10 | Build Core and Git for standalone script tests | [scripts/Build-Workspace.ps1](scripts/Build-Workspace.md) | <code>needs.script-selection.outputs.requires&#95;build == 'true' &#38;&#38; inputs.build&#95;artifact == '' &#38;&#38; steps.reuse.outputs.reused != 'true'</code> |
+| 10 | Build Core and the Git module for standalone script tests | [scripts/Build-Workspace.ps1](scripts/Build-Workspace.md) | <code>needs.script-selection.outputs.requires&#95;build == 'true' &#38;&#38; inputs.build&#95;artifact == '' &#38;&#38; steps.reuse.outputs.reused != 'true'</code> |
 | 11 | Run the selected script tests | [scripts/Invoke-ScriptsTests.ps1](scripts/Invoke-ScriptsTests.md) | <code>steps.reuse.outputs.reused != 'true'</code> |
 | 12 |  | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 | <code>always() &#38;&#38; steps.script&#95;tests.outcome != '' &#38;&#38; steps.script&#95;tests.outcome != 'skipped'</code> |
 | 13 |  | [./.github/actions/result-cache-save](#action-result-cache-save-7) | <code>always() &#38;&#38; inputs.reuse&#95;results &#38;&#38; steps.script&#95;tests.outcome != '' &#38;&#38; steps.script&#95;tests.outcome != 'skipped'</code> |
