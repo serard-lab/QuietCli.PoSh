@@ -1,6 +1,6 @@
 # companions-ci.yml
 
-<!-- workflow-source-sha256: 7AD27DF1860735C5D50B96101066AE12674DFE92869854591BB27EF53924736B -->
+<!-- workflow-source-sha256: 110B04C357E5F60DD54C7C07D2C03A75B60FD7386FB77FEEADE5B549C7D87054 -->
 
 ## Purpose
 
@@ -9,7 +9,7 @@ One automatic PR/develop entry point reads the complete diff and publishes the p
 ## Triggers
 
 Every pull request and develop push. The planner selects work from the complete diff. A change limited to repository scripts (`scripts/**`, `test/scripts/**`) runs only the script tests and the script mutation targets it reaches:
-- `tooling-only` calls `tooling-ci.yml` with `scope: scripts` and the planned `script_tests`, `script_test_workers` and `script_mutation_targets`;
+- `tooling-only`, shown as *Development & Infrastructural scripts* before each of its jobs, calls `tooling-ci.yml` with `scope: scripts` and the planned `script_tests`, `script_test_workers` and `script_mutation_targets`;
 - products, smokes and images are skipped;
 - `source-checks` still runs every workspace check, as `scripts-docs-check.yml` does.
 

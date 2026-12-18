@@ -487,6 +487,7 @@ Describe 'companions-ci.yml script-only plans' {
 
     It 'starts the tooling after the plan and the source checks' {
         $tooling=$companions['jobs']['tooling-only']
+        [string]$tooling['name']|Should -BeExactly 'Development & Infrastructural scripts' -Because 'GitHub shows it before each job of tooling-ci.yml'
         (@($tooling['needs'])|Sort-Object -CaseSensitive) -join ','|Should -BeExactly 'build,plan,source-checks'
         $guard=[string]$tooling['if']
         foreach($clause in @('always()','!cancelled()',"needs.plan.result == 'success'","needs.source-checks.result == 'success'","needs.plan.outputs.run_tooling == 'true'")){

@@ -225,6 +225,9 @@ jobs:
       build_artifact: ${{ needs.build.outputs.artifact }}
       prevalidated: true
   tooling-only:
+    # The tests and the mutation of scripts/ and test/scripts, the development and infrastructure automation; never
+    # a product. GitHub shows this name before each job of tooling-ci.yml.
+    name: Development & Infrastructural scripts
     needs: [plan, source-checks, build]
     if: ${{ always() && !cancelled() && needs.plan.result == 'success' && needs.source-checks.result == 'success' && needs.plan.outputs.run_tooling == 'true' && (github.event_name != 'pull_request' || needs.plan.outputs.tooling_requires_build == 'false' || needs.build.outputs.artifact != '') }}
     uses: ./.github/workflows/tooling-ci.yml
