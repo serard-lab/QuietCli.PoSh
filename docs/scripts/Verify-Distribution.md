@@ -16,11 +16,9 @@ session state, loaded modules, or variables with the build/test process that pro
 this script as a brand-new `pwsh -File` child process and parse its single JSON line of stdout. This
 is the shape used by `audit/Probe-Package.ps1`-style callers elsewhere in the repo (that pattern — a
 probe script launched via `quiet -FilePath pwsh -ArgumentList @('-File', 'Probe-X.ps1', ...)` whose
-JSON stdout is parsed back — recurs throughout `src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/audit`), though
-no test or caller was found inside `scripts/` or the `*.Tests.PoSh` projects invoking
-`Verify-Distribution.ps1` by its own file name specifically — it appears to be a general-purpose,
-externally-invocable CLI entry point for distribution verification (e.g. for a release/gallery
-workflow or manual operator use) rather than something wired into the current automated test suite.
+JSON stdout is parsed back — recurs throughout `src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/audit`).
+`test/scripts/integration/entrypoints/WorkspacePackage.Tests.ps1` runs it that way on the packages of the built
+checkout, with `-TestImport`, and reads its JSON line back.
 
 ## Usage
 
@@ -85,11 +83,9 @@ pwsh -NoProfile -File ./scripts/Verify-Distribution.ps1 -PackageDirectory ./arti
   single "the" distribution-verification entry point.
 - CONVENTION: no async-I/O violation — the script does no I/O of its own beyond the `&` call and
   `ConvertTo-Json`.
-- Testability gap: no Pester test references `Verify-Distribution.ps1` by name (searched both
-  `*.Tests.PoSh` projects — no hits). Since its only added logic over `Test-WorkspacePackage.ps1`
-  (which *is* well-tested, see that review) is the JSON serialization wrapper, the untested surface
-  area here is small, but it is still exactly the kind of "does the JSON actually round-trip the full
-  result object, including at the chosen `-Depth`" check that has zero coverage today.
+- Testability: `WorkspacePackage.Tests.ps1` checks the JSON round trip of the verification result:
+  `Verified`, the imported business modules and their handler count. `Test-WorkspacePackage.Tests.ps1`
+  covers the verification rules themselves.
 - No new security concerns beyond those already covered in `Test-WorkspacePackage.ps1`'s review — this
   script adds no new attack surface, since all validation logic is delegated.
 
