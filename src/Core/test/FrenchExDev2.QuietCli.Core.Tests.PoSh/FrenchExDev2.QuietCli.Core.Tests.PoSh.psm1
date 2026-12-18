@@ -178,6 +178,33 @@ Executes independent native byte and object invariants in a companion module.
         Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'event-collection/campaign.json')) $result
         if($result.Failed){throw 'ExplicitEventCollectionMutationFailed'}
     }
+    $cases['test source workspace resolves only the checkout module, never a source lookalike']={
+        $shadow=[IO.Path]::Combine($RunDirectory,'source-lookalike-'+[guid]::NewGuid().ToString('N')+'-é漢')
+        $helpers=[IO.Path]::Combine($shadow,'scripts/lib')
+        [void][IO.Directory]::CreateDirectory($helpers)
+        foreach($name in @('Common','TestCaseMetadata','TestCaseScheduling')){
+            [IO.File]::WriteAllText([IO.Path]::Combine($helpers,($name+'.psm1')),"throw 'PackagedRecallImportedSourceHelpers'`n",[Text.UTF8Encoding]::new($false))
+        }
+        # The hosted artifact depth, where four parents once selected the real checkout.
+        $packages=[IO.Path]::Combine($shadow,'artifacts/component/recall-packages')
+        $moduleName='FrenchExDev2.QuietCli.Core.Tests.PoSh'
+        foreach($index in 0..31){
+            $module=if($index -eq 0){[IO.Path]::Combine($packages,$moduleName)}else{[IO.Path]::Combine($shadow,('nested-'+$index),$moduleName)}
+            Assert-QuietEqual (Get-QuietTestSourceWorkspace -ModuleRoot $module) $null
+        }
+        Assert-QuietEqual (Get-QuietTestSourceWorkspace -ModuleRoot (Resolve-QuietWorkspacePath $WorkspaceRoot $moduleName)) ([IO.Path]::GetFullPath($WorkspaceRoot))
+        foreach($index in 0..31){
+            $resolved=$null
+            try{$resolved=Get-QuietTestSourceWorkspace -ModuleRoot ($shadow+[char]0+$index)}catch{$null=$_}
+            if($null -ne $resolved){throw 'MalformedRecallWorkspaceAccepted'}
+        }
+        $guard='if(![string]::Equals($module,$expected,$comparison)){return $null}'
+        $source=(Get-Command Get-QuietTestSourceWorkspace).ScriptBlock.Ast.Extent.Text
+        if(([regex]::Matches($source,[regex]::Escape($guard))).Count -ne 1){throw 'RecallWorkspaceGuardMutationAnchorInvalid'}
+        $mutant=New-Module -ScriptBlock ([scriptblock]::Create($source.Replace($guard,'')))
+        $observed=& $mutant {param($root) Get-QuietTestSourceWorkspace -ModuleRoot $root} ([IO.Path]::Combine($packages,$moduleName))
+        if($null -eq $observed){throw 'RecallWorkspaceGuardMutantSurvived'}
+    }
     $cases['compiled module identity mutations are detected without changing source projects']={
         . ([IO.Path]::Combine($PSScriptRoot,'ConfigurationDelivery.Mutation.ps1'))
         $directory=[IO.Path]::Combine($RunDirectory,'compiled-identity')
@@ -596,6 +623,7 @@ Register-QuietHandler -Id 'Sample.QuietStatus.PoSh' -Definition @{
         'business events measure Emit with listeners and explicit collection'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess','EngineState')}
         'explicit event collection compiled properties and targeted mutations'=@{TestKind='Integration';Dependencies=@('FileSystem','DotNetBuild','NativeProcess')}
         'compiled module identity mutations are detected without changing source projects'=@{TestKind='Integration';Dependencies=@('FileSystem','DotNetBuild','NativeProcess')}
+        'test source workspace resolves only the checkout module, never a source lookalike'=@{TestKind='Integration';Dependencies=@('FileSystem')}
         'invocation modes, stream routing and Recall argv detect targeted mutations'=@{TestKind='Integration';Dependencies=@('FileSystem','DotNetBuild','NativeProcess')}
         'cold engine and warm block-size measurements retain no business output'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess','EngineState')}
         'C# protocol and concurrent SQLite assertions'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess','EngineState')}

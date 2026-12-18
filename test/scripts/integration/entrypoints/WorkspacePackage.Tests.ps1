@@ -48,3 +48,70 @@ Describe 'Verify-Distribution.ps1' {
         $report.Handlers|Should -BeGreaterOrEqual 1
     }
 }
+
+Describe 'Packaged Core test companion' {
+    BeforeAll {
+        # A source lookalike at the hosted artifact depth: its helpers throw if a packaged module imports them.
+        $script:shadow=[IO.Path]::Combine($TestDrive,'source-lookalike-é漢')
+        foreach($name in @('Common','TestCaseMetadata','TestCaseScheduling')){
+            $null=New-QuietTestFile ([IO.Path]::Combine($script:shadow,'scripts','lib',$name+'.psm1')) "throw 'PackagedRecallImportedSourceHelpers'`n"
+        }
+        $script:worker=New-QuietTestFile ([IO.Path]::Combine($TestDrive,'package-recall.ps1')) @'
+param([string]$PackageRoot)
+$ErrorActionPreference='Stop'
+$utf8=[Text.UTF8Encoding]::new($false)
+[Console]::InputEncoding=$utf8;[Console]::OutputEncoding=$utf8;$OutputEncoding=$utf8
+try{
+    Import-Module ([IO.Path]::Combine($PackageRoot,'FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psd1'))
+    Import-Module ([IO.Path]::Combine($PackageRoot,'FrenchExDev2.QuietCli.Core.Tests.PoSh/FrenchExDev2.QuietCli.Core.Tests.PoSh.psd1')) -DisableNameChecking
+    $r=quiet -AsObject -Recall -Output {} -FilePath ([Environment]::ProcessPath) -ArgumentList @('-NoProfile','-Command',"'fixture'")
+    if($r.Outcome -ne 'Success'){throw 'PackagedCaptureFailed'}
+    $comparison=Compare-QuietRecallAnalysis $r -First @{Complete={1}} -Second @{Complete={1}}
+    $reduction=Reduce-QuietRecall $r -FailurePredicate {param($c)$c.RetainedBytes -gt 0} -MaxAttempts 5
+    if(!$comparison.Equal -or $reduction.Capture.RetainedBytes -lt 1){throw 'PackagedToolsFailed'}
+    [pscustomobject]@{State='Success';Equal=$comparison.Equal;RuntimeMajor=[Environment]::Version.Major;OutputEncoding=[Console]::OutputEncoding.WebName}|ConvertTo-Json -Compress
+}catch{
+    [pscustomobject]@{State='Failed';ErrorMessage=$_.Exception.Message;RuntimeMajor=[Environment]::Version.Major;OutputEncoding=[Console]::OutputEncoding.WebName}|ConvertTo-Json -Compress
+    exit 1
+}
+'@
+        $script:newPackageRoot={
+            $root=[IO.Path]::Combine($script:shadow,'artifacts','component','recall-'+[guid]::NewGuid().ToString('N'))
+            foreach($name in @('FrenchExDev2.QuietCli.Core.PoSh','FrenchExDev2.QuietCli.Core.Tests.PoSh')){
+                $null=Copy-QuietTestDirectory -Source ([IO.Path]::Combine($script:packages,$name)) -Destination ([IO.Path]::Combine($root,$name))
+            }
+            $root
+        }
+        $script:runWorker={
+            param([string]$PackageRoot)
+            $run=Invoke-QuietTestScript -ScriptPath $script:worker -ArgumentList @('-PackageRoot',$PackageRoot) -TimeoutSeconds 180
+            [pscustomobject]@{Run=$run;Report=(@($run.Output -split "`r?`n"|Where-Object {$_.StartsWith('{')})[-1]|ConvertFrom-Json)}
+        }
+        $script:framework=if([Environment]::Version.Major -ge 11){'net11.0'}else{'net10.0'}
+    }
+
+    It 'leaves the Recall tool sources out of the package' {
+        Test-Path -LiteralPath ([IO.Path]::Combine($script:packages,'FrenchExDev2.QuietCli.Core.Tests.PoSh','recall-tools'))|Should -BeFalse
+    }
+
+    It 'runs its Recall tools from the package, without source helpers, in UTF-8' {
+        $result=& $script:runWorker (& $script:newPackageRoot)
+        $result.Run.ExitCode|Should -Be 0 -Because ($result.Run.Output+$result.Run.Error)
+        $result.Report.State|Should -BeExactly 'Success'
+        $result.Report.Equal|Should -BeTrue
+        $result.Report.OutputEncoding|Should -BeExactly 'utf-8'
+        $result.Report.RuntimeMajor|Should -Be ([Environment]::Version.Major)
+    }
+
+    It 'refuses a damaged Recall tools binary with its exact error' {
+        $root=& $script:newPackageRoot
+        $binary=[IO.Path]::Combine($root,'FrenchExDev2.QuietCli.Core.Tests.PoSh','lib','recall-tools',$script:framework,'QuietCli.Recall.Tools.dll')
+        $bytes=[IO.File]::ReadAllBytes($binary);$bytes[-1]=$bytes[-1] -bxor 1
+        [IO.File]::WriteAllBytes($binary,$bytes)
+        $result=& $script:runWorker $root
+        $result.Run.ExitCode|Should -Be 1
+        $result.Report.State|Should -BeExactly 'Failed'
+        $result.Report.ErrorMessage|Should -BeExactly 'RecallToolsBinaryIntegrityFailed'
+        $result.Report.OutputEncoding|Should -BeExactly 'utf-8'
+    }
+}

@@ -105,6 +105,39 @@ Describe 'New-QuietGalleryPackage.ps1 -Module Git' {
     }
 }
 
+Describe 'New-QuietGalleryPackage.ps1 -Module Core' {
+    BeforeAll {
+        $script:releaseVersion=& ([IO.Path]::Combine($script:scripts,'Get-ModulePackageName.ps1')) -Path ([IO.Path]::Combine($script:root,'src','Core','src','FrenchExDev2.QuietCli.Core.PoSh','FrenchExDev2.QuietCli.Core.PoSh.psm1')) -AsObject -RequireManifest|ForEach-Object Version
+        $script:releaseTemplate=[IO.Path]::Combine($TestDrive,'release-template')
+        $script:released=& ([IO.Path]::Combine($script:scripts,'New-QuietGalleryPackage.ps1')) -WorkspaceRoot $script:root -OutputDirectory $script:releaseTemplate -Version $script:releaseVersion -Confirm:$false
+    }
+
+    It 'packages Core alone at its source version and refuses any other version' {
+        $script:released.Version|Should -BeExactly $script:releaseVersion
+        $plan=Test-QuietGalleryPackageSet $script:releaseTemplate -Version $script:releaseVersion
+        @($plan.Packages.Module)|Should -Be @('FrenchExDev2.QuietCli.Core.PoSh')
+        foreach($wrong in @('0.0.0-invalid','999.999.999-invalid','0.0.0')|Where-Object {$_ -cne $script:releaseVersion}){
+            {Test-QuietGalleryPackageSet $script:releaseTemplate -Version $wrong}|Should -Throw -ExpectedMessage 'GalleryReleaseVersionMismatch'
+        }
+    }
+
+    It 'validates and previews publication without a receipt' {
+        (& ([IO.Path]::Combine($script:scripts,'Publish-QuietGallery.ps1')) -PackageDirectory $script:releaseTemplate -Version $script:releaseVersion -ValidateOnly).State|Should -BeExactly 'Validated'
+        & ([IO.Path]::Combine($script:scripts,'Publish-QuietGallery.ps1')) -PackageDirectory $script:releaseTemplate -Version $script:releaseVersion -WhatIf|Should -BeNullOrEmpty
+        Test-Path -LiteralPath ([IO.Path]::Combine($script:releaseTemplate,'publication.json'))|Should -BeFalse
+    }
+
+    It 'installs outside the checkout and runs its engine without Git' {
+        $installed=& $script:install $script:releaseTemplate
+        $installed.Run.ExitCode|Should -Be 0 -Because ($installed.Run.Output+$installed.Run.Error)
+        $installed.Report.Installed|Should -BeTrue
+        $installed.Report.CoreLoadedFromPackage|Should -BeTrue
+        $installed.Report.GitModuleLoaded|Should -BeFalse
+        $installed.Report.NativeExecution|Should -BeExactly 'Success'
+        $installed.Report.PackageVersion|Should -BeExactly $script:releaseVersion
+    }
+}
+
 Describe 'Publish-QuietGallery.ps1' {
     BeforeEach {
         $env:QUIETCLI_TEST_PUBLICATIONS=[IO.Path]::Combine($TestDrive,'publications-'+[guid]::NewGuid().ToString('N')+'.txt')
