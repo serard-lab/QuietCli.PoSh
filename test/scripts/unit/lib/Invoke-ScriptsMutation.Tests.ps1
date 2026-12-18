@@ -68,6 +68,11 @@ Describe 'Get-QuietScriptsMutationTemporaryDirectory' {
     }
 }
 
+Describe 'Get-QuietScriptsMutationRandom' {
+    It 'draws from the minimum, included, to the maximum, excluded' {
+        & $script:mutationModule { Get-QuietScriptsMutationRandom -Minimum 5 -Maximum 6 } | Should -Be 5
+    }
+}
 Describe 'Resolve-QuietScriptsMutationWorkers' {
     It 'keeps a requested count of <Workers> on <Processors> processors' -ForEach @(
         @{ Workers = 7; Processors = 2 }
@@ -165,6 +170,7 @@ Describe 'Invoke-QuietScriptInvokeScriptsMutation' {
         $result.Report | Should -BeExactly ([IO.Path]::Combine($fixture.Run, 'report.json'))
         $result.Markdown | Should -BeExactly ([IO.Path]::Combine($fixture.Run, 'report.md'))
         [IO.File]::ReadAllText($result.Markdown) | Should -Match '\A# Script mutation \(PSMutant\)\n\nPassed: state Success'
+        [IO.File]::ReadAllBytes($result.Markdown)[0] | Should -Be ([byte][char]'#') -Because 'report.md has no byte order mark'
         @($result.Files.Name) | Should -Be @('Twin')
         $result.Result | Should -BeExactly ([IO.Path]::Combine($fixture.Run, 'result.json'))
         $judged = Get-Content -LiteralPath $result.Result -Raw | ConvertFrom-Json
@@ -214,7 +220,8 @@ Describe 'Invoke-QuietScriptInvokeScriptsMutation' {
         $script:seen.Previous | Should -BeNullOrEmpty
         $slot = @(& $script:slots)
         $slot.Count | Should -Be 1
-        [IO.Path]::GetFileName($slot[0]) | Should -Match '\A[0-9a-f]{16}\z'
+        $selection = [Text.Encoding]::UTF8.GetBytes("scripts/lib/Sign.psm1`nscripts/lib/Twin.psm1")
+        [IO.Path]::GetFileName($slot[0]) | Should -BeExactly ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($selection)).Substring(0, 16).ToLowerInvariant())
         [IO.File]::ReadAllText([IO.Path]::Combine($slot[0], 'report.json')) | Should -BeExactly ([IO.File]::ReadAllText($first.Report))
         $inputs = Get-Content -LiteralPath ([IO.Path]::Combine($slot[0], 'inputs.json')) -Raw | ConvertFrom-Json
         $inputs.Selection | Should -BeExactly "scripts/lib/Sign.psm1`nscripts/lib/Twin.psm1"
@@ -251,9 +258,19 @@ Describe 'Invoke-QuietScriptInvokeScriptsMutation' {
         $result.Cache | Should -BeExactly 'stale'
         $script:seen.Previous | Should -BeNullOrEmpty
         $script:seen.Request.Incremental | Should -BeTrue
-        $script:hostLines | Should -Contain 'Mutation cache: an _inputs file changed since the previous report; every mutant runs'
         $third = Invoke-QuietScriptInvokeScriptsMutation @common -RunDirectory ([IO.Path]::Combine($fixture.Root, 'run-3'))
         $third.Cache | Should -BeExactly 'restored' -Because 'the second run saved the report of the new inputs'
+        @($script:hostLines | Where-Object { $_ -ceq 'Mutation cache: an _inputs file changed since the previous report; every mutant runs' }).Count | Should -Be 1 -Because 'only the stale run says so'
+    }
+
+    It 'drops the previous report when a fingerprint differs only in case' {
+        $null = Invoke-QuietScriptInvokeScriptsMutation @common
+        $inputs = [IO.Path]::Combine(@(& $script:slots)[0], 'inputs.json')
+        $original = [IO.File]::ReadAllText($inputs)
+        [IO.File]::WriteAllText($inputs, ($original -creplace '"scripts/lib/Sign.psm1": "([0-9a-f]{64})"', { '"scripts/lib/Sign.psm1": "' + $_.Groups[1].Value.ToUpperInvariant() + '"' }))
+        [IO.File]::ReadAllText($inputs) | Should -Not -BeExactly $original
+        [string]::Equals([IO.File]::ReadAllText($inputs), $original, [StringComparison]::OrdinalIgnoreCase) | Should -BeTrue
+        (Invoke-QuietScriptInvokeScriptsMutation @common -RunDirectory ([IO.Path]::Combine($fixture.Root, 'run-2'))).Cache | Should -BeExactly 'stale'
     }
 
     It 'never judges the restored previous report of a run that wrote none' {
@@ -422,8 +439,12 @@ Describe 'Invoke-QuietScriptInvokeScriptsMutation' {
 
     It 'generates a seed and places the run and the cache under the workspace by default' {
         Mock Get-QuietReportRoot -ModuleName $script:moduleName { [IO.Path]::Combine($WorkspaceRoot, 'reports', $Category) }
-        $result = Invoke-QuietScriptInvokeScriptsMutation -WorkspaceRoot $fixture.Root -ConfigPath $fixture.Config -Headless
-        $result.Seed | Should -BeGreaterThan 0
+        Mock Get-QuietScriptsMutationRandom -ModuleName $script:moduleName { 777 }
+        # From the fixture, so a mutant that resolves a default path against the current location writes nothing here.
+        Push-Location -LiteralPath $fixture.Root
+        try { $result = Invoke-QuietScriptInvokeScriptsMutation -WorkspaceRoot $fixture.Root -ConfigPath $fixture.Config -Headless } finally { Pop-Location }
+        $result.Seed | Should -Be 777
+        Should -Invoke Get-QuietScriptsMutationRandom -ModuleName $script:moduleName -Times 1 -Exactly -ParameterFilter { $Minimum -eq 1 -and $Maximum -eq [int]::MaxValue }
         $script:seen.Request.Seed | Should -Be $result.Seed
         [IO.Path]::GetDirectoryName($result.RunDirectory) | Should -BeExactly ([IO.Path]::Combine($fixture.Root, 'reports', 'scripts-mutation'))
         [IO.Path]::GetFileName($result.RunDirectory) | Should -Match '\A\d{8}-\d{6}-[0-9a-f]{6}\z'
@@ -439,6 +460,7 @@ Describe 'Invoke-QuietScriptInvokeScriptsMutation' {
             $script:excluded.Path | Should -BeExactly ([IO.Path]::Combine($fixture.Run, 'tmp'))
             $script:excluded.StaleRoot | Should -BeExactly $fixture.Root
             $script:excluded.Prompt | Should -BeFalse
+            Should -Invoke Enter-QuietDefenderTemporaryExclusion -ModuleName $script:moduleName -Times 1 -Exactly -ParameterFilter { $PesterBoundParameters.ContainsKey('Confirm') -and !$PesterBoundParameters['Confirm'] }
             $script:existedAtExit | Should -BeFalse
             $script:hostLines | Should -Contain "Defender exclusion: $([IO.Path]::Combine($fixture.Run, 'tmp')) until the campaign ends (elevated guardian)"
             $script:hostLines | Should -Contain 'Defender exclusion: removed'
@@ -626,6 +648,7 @@ function Invoke-PSMutation {
         $script:snapshots = [Collections.Generic.List[object]]::new()
         $script:fake.Result = {
             $snapshot = { $script:snapshots.Add((Get-Content -LiteralPath ([IO.Path]::Combine($script:run, 'status.json')) -Raw | ConvertFrom-Json)) }
+            $script:initial = Get-Content -LiteralPath ([IO.Path]::Combine($script:run, 'status.json')) -Raw | ConvertFrom-Json
             Write-Host 'Baseline green'
             Write-Host '  [1/4] x A.psm1:4 removes a call'
             & $snapshot
@@ -643,6 +666,8 @@ function Invoke-PSMutation {
         $hostLines | Should -Contain '  [4/4] ? B.psm1:3 an unknown mark'
         @($records | Where-Object { $_.Tags -contains 'Other' }).MessageData | Should -BeExactly 'quiet information' -Because 'other information keeps its own tags'
         $hostLines | Should -Not -Contain 'quiet information'
+        $script:initial.Passed, $script:initial.Failed, $script:initial.Counters.Killed, $script:initial.Counters.Survived, $script:initial.Counters.Errors | Should -Be @(0, 0, 0, 0, 0)
+        $script:initial.State | Should -BeExactly 'Running'
         $first, $last = $script:snapshots
         $first.Counters.Killed, $first.Counters.Survived, $first.Counters.Errors | Should -Be @(1, 0, 0)
         $first.Passed, $first.Failed, $first.Expected, $first.ExpectedPartial | Should -Be @(1, 0, 4, $false)

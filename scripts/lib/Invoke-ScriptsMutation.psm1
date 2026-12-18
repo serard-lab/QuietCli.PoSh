@@ -36,6 +36,19 @@ function Get-QuietScriptsMutationTemporaryDirectory {
     '/tmp/quietcli-mutation-'+[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($RunDirectory))).Substring(0,16).ToLowerInvariant()
 }
 
+function Get-QuietScriptsMutationRandom {
+    <#
+    .SYNOPSIS
+    Returns a random integer from Minimum, included, to Maximum, excluded (adapter replaced by test doubles).
+    .PARAMETER Minimum
+    Smallest value.
+    .PARAMETER Maximum
+    Value above the largest one.
+    #>
+    param([Parameter(Mandatory)][int]$Minimum,[Parameter(Mandatory)][int]$Maximum)
+    [Random]::Shared.Next($Minimum,$Maximum)
+}
+
 function Resolve-QuietScriptsMutationWorkers {
     <#
     .SYNOPSIS
@@ -118,14 +131,14 @@ function Invoke-QuietScriptInvokeScriptsMutation {
         $previous=[IO.Path]::Combine($resumeRoot,'request.json')
         if($Seed -eq 0 -and [IO.File]::Exists($previous)){$Seed=[int](Get-Content -LiteralPath $previous -Raw -Encoding utf8|ConvertFrom-Json).Seed}
     }
-    if($Seed -eq 0){$Seed=[Random]::Shared.Next(1,[int]::MaxValue)}
+    if($Seed -eq 0){$Seed=Get-QuietScriptsMutationRandom -Minimum 1 -Maximum ([int]::MaxValue)}
     $Workers=Resolve-QuietScriptsMutationWorkers -Workers $Workers
     $windows=Test-QuietScriptsMutationWindowsHost
     if(!$Headless -and !$windows){throw 'Use the Windows host launcher for a visible local monitor; Headless is reserved for CI.'}
     $toolArguments=@{WorkspaceRoot=$WorkspaceRoot;Tool=@('pester','psmutant');Offline=$Offline}
     if(![string]::IsNullOrWhiteSpace($ToolsDirectory)){$toolArguments.OutputDirectory=[IO.Path]::GetFullPath($ToolsDirectory,$PWD.ProviderPath)}
     $tools=Initialize-QuietTestTools @toolArguments
-    if([string]::IsNullOrWhiteSpace($RunDirectory)){$RunDirectory=[IO.Path]::Combine((Get-QuietReportRoot $WorkspaceRoot 'scripts-mutation'),([DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss')+'-'+[guid]::NewGuid().ToString('N').Substring(0,6)))}
+    if([string]::IsNullOrWhiteSpace($RunDirectory)){$RunDirectory=[IO.Path]::Combine((Get-QuietReportRoot $WorkspaceRoot 'scripts-mutation'),([DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss')+'-'+[guid]::NewGuid().ToString().Remove(6)))}
     # Against the PowerShell location, not the process directory, as Invoke-ScriptsTests.psm1 does and for its reason.
     $RunDirectory=[IO.Path]::GetFullPath($RunDirectory,$PWD.ProviderPath)
     if([IO.Directory]::Exists($RunDirectory) -or [IO.File]::Exists($RunDirectory)){throw 'TestRunDirectoryExists'}
@@ -151,9 +164,10 @@ function Invoke-QuietScriptInvokeScriptsMutation {
         if([IO.File]::Exists($cachedReport) -and [IO.File]::Exists($cachedInputs)){
             # PSMutant's key covers the file, its tests and the scripts they run, not the files that _inputs names:
             # a change there drops the previous report of the selection.
-            $saved=ConvertTo-Json -InputObject (Get-Content -LiteralPath $cachedInputs -Raw -Encoding utf8|ConvertFrom-Json -AsHashtable) -Depth 5 -Compress
-            if($saved -ceq (ConvertTo-Json -InputObject $fingerprints -Depth 5 -Compress)){[IO.File]::Copy($cachedReport,$reportPath);$cacheState='restored';$restoredHash=(Get-FileHash -LiteralPath $reportPath -Algorithm SHA256).Hash}
-            else{$cacheState='stale'}
+            # Two levels, the default depth of ConvertTo-Json: the selection and the fingerprint of each module.
+            $saved=ConvertTo-Json -InputObject (Get-Content -LiteralPath $cachedInputs -Raw -Encoding utf8|ConvertFrom-Json -AsHashtable) -Compress
+            if($saved -ceq (ConvertTo-Json -InputObject $fingerprints -Compress)){[IO.File]::Copy($cachedReport,$reportPath);$cacheState='restored';$restoredHash=(Get-FileHash -LiteralPath $reportPath -Algorithm SHA256).Hash}
+            else{$cacheState='stale';Write-Host 'Mutation cache: an _inputs file changed since the previous report; every mutant runs'}
         }
     }
     $runConfigPath=[IO.Path]::Combine($RunDirectory,'psmutant.config.json')
@@ -165,7 +179,6 @@ function Invoke-QuietScriptInvokeScriptsMutation {
     $requestPath=[IO.Path]::Combine($RunDirectory,'request.json')
     Write-WorkspaceJson $requestPath $request
     Write-Host ("Scripts mutation: modules=$(@($modules.Name) -join ',') workers=$Workers seed=$Seed cache=$cacheState run=$RunDirectory")
-    if($cacheState -ceq 'stale'){Write-Host 'Mutation cache: an _inputs file changed since the previous report; every mutant runs'}
     $exclusion=$null
     if(!$NoDefenderExclusion -and $windows){
         $reason=if($Headless){'needs an elevated session'}else{'needs Microsoft Defender and its PowerShell cmdlets'}
