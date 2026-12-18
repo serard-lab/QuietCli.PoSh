@@ -246,7 +246,7 @@ function ConvertTo-QuietPerformanceMermaidOverview {
     param([AllowEmptyCollection()][object[]]$Coverage)
     $text=[Text.StringBuilder]::new()
     [void]$text.AppendLine('```mermaid')
-    [void]$text.AppendLine('flowchart LR')
+    [void]$text.AppendLine('flowchart TD')
     $lanes=@(@{Id='U';Instrumented=$false;Title='Uninstrumented timing (Core tests)'},@{Id='P';Instrumented=$true;Title='Diagnostics and profiling'})
     foreach($lane in $lanes){
         [void]$text.AppendLine('    subgraph '+$lane.Id+'["'+$lane.Title+'"]')

@@ -192,7 +192,7 @@ Describe 'Golden renderings' {
     It 'renders the Mermaid overview exactly' {
         ConvertTo-QuietPerformanceMermaidOverview $goldenCoverage|Should -BeExactly (@(
             '```mermaid'
-            'flowchart LR'
+            'flowchart TD'
             '    subgraph U["Uninstrumented timing (Core tests)"]'
             '        direction TB'
             '        U0["ImportFirstCall: 3 obs · 1 env · 1 series"]'
@@ -445,7 +445,7 @@ Describe 'Workload coverage and overview' {
     It 'renders a Mermaid flowchart with numbers and a dashed gap for missing data' {
         $text=ConvertTo-QuietPerformanceMermaidOverview $coverage
         $text.Contains("`r")|Should -BeFalse
-        $text|Should -Match 'flowchart LR'
+        $text|Should -Match 'flowchart TD'
         $text|Should -Match 'U0\["ImportFirstCall: 14 obs · 2 env · 1 series"\]'
         $text|Should -Match 'P0\["ImportFirstCall: not profiled \(collectors attach after import\)"\]'
         $text|Should -Match 'class U1 gap'
