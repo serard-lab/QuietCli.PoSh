@@ -101,76 +101,14 @@ jobs:
         if: always()
         with: {name: serard-lab-quietcli-ci-plan, path: artifacts/ci-plan, retention-days: 14}
   build:
-    name: Build shared PR distributions
+    name: Build shared distributions
     needs: [plan, source-checks]
-    # Each PR has its own GitHub cache scope; reuse it across runs until build inputs change.
-    if: github.event_name == 'pull_request' && needs.plan.outputs.run_shared_build == 'true'
-    runs-on: windows-2025
-    timeout-minutes: 35
-    outputs:
-      artifact: ${{ steps.upload.outputs.artifact-id }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {persist-credentials: false}
-      - uses: ./.github/actions/setup-powershell
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: build_cache
-        with:
-          path: artifacts/ci-build
-          # Content-addressed by hashFiles alone: the same compile inputs give the same key, on any commit, and the
-          # build is then restored instead of compiled. The first ten patterns cover the compile inputs the build
-          # manifests verify (CompanionsCi.Tests.ps1 checks that against the real closure); the last four are what
-          # the archive adds: this job, the archive format and the RID catalogue. The variants select its content.
-          key: serard-lab-quietcli-pr-build-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/**/*.cs', 'src/**/*.csproj', 'Directory.Build.props', 'Directory.Packages.props', 'global.json', 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/protocol.json', 'scripts/Build-Workspace.ps1', 'scripts/lib/SourceIdentity.psm1', 'scripts/lib/WorkspaceProjects.psm1', 'scripts/lib/WorkspacePublication.psm1', '.github/workflows/companions-ci.yml', 'scripts/Sync-CiBuildArtifact.ps1', 'scripts/lib/RuntimeTargets.psm1', 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/runtime-targets.json') }}-products-${{ needs.plan.outputs.run_products }}-baseline-${{ needs.plan.outputs.run_readytorun }}
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        if: steps.build_cache.outputs.cache-hit != 'true'
-        with:
-          global-json-file: global.json
-      - uses: ./.github/actions/cache-nuget
-        if: steps.build_cache.outputs.cache-hit != 'true'
-      - uses: ./.github/actions/cache-resources
-        if: steps.build_cache.outputs.cache-hit != 'true'
-      - name: Compile the solution and prepare the selected engine variants
-        if: steps.build_cache.outputs.cache-hit != 'true'
-        shell: pwsh
-        env:
-          PRODUCTS: ${{ needs.plan.outputs.run_products }}
-          BASELINE: ${{ needs.plan.outputs.run_readytorun }}
-        run: |
-          ./scripts/Initialize-CiEnvironment.ps1 -Target GitHub -ContainerRuntime docker -Confirm:$false
-          ./scripts/Initialize-Workspace.ps1 -Restore
-          $parameters=@{Configuration='Release'}
-          if($env:PRODUCTS -ceq 'true' -or $env:BASELINE -ceq 'true'){
-            Import-Module ./scripts/lib/RuntimeTargets.psm1 -DisableNameChecking -ErrorAction Stop
-            $parameters.ReadyToRun=$true
-            $parameters.ReadyToRunRuntimeIdentifier=@((Get-QuietRuntimeTargets $PWD.Path).Rid)
-          }
-          if($env:BASELINE -ceq 'true'){$parameters.ReadyToRunBaselineDirectory='artifacts/ci-build-baseline'}
-          ./scripts/Build-Workspace.ps1 @parameters
-          ./scripts/Sync-CiBuildArtifact.ps1 -Mode Export -Baseline:($env:BASELINE -ceq 'true')
-      - name: Rebind verified cache to this commit
-        if: steps.build_cache.outputs.cache-hit == 'true'
-        shell: pwsh
-        env:
-          BASELINE: ${{ needs.plan.outputs.run_readytorun }}
-        run: ./scripts/Sync-CiBuildArtifact.ps1 -Mode Rebind -Baseline:($env:BASELINE -ceq 'true')
-      - name: Verify the revision and archive checksum
-        shell: pwsh
-        run: ./scripts/Sync-CiBuildArtifact.ps1 -Mode Verify
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        id: upload
-        with:
-          name: serard-lab-quietcli-pr-build-${{ github.sha }}-attempt${{ github.run_attempt }}
-          path: artifacts/ci-build
-          if-no-files-found: error
-          retention-days: 7
-          compression-level: 0
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        # Save only in this PR's cache scope; a changed compile input creates a new cache key.
-        if: github.event_name == 'pull_request' && steps.build_cache.outputs.cache-hit != 'true'
-        with:
-          path: artifacts/ci-build
-          key: ${{ steps.build_cache.outputs.cache-primary-key }}
+    # Every event that selects a compiled consumer builds once: a pull request, develop and a manual run alike.
+    if: needs.plan.outputs.run_shared_build == 'true'
+    uses: ./.github/workflows/shared-build.yml
+    with:
+      products: ${{ needs.plan.outputs.run_products == 'true' }}
+      baseline: ${{ needs.plan.outputs.run_readytorun == 'true' }}
   images:
     name: Prepare shared Linux images
     needs: [plan, source-checks]
@@ -186,7 +124,7 @@ jobs:
   products:
     name: Qualify ${{ matrix.suite }}
     needs: [plan, source-checks, images, build]
-    if: ${{ always() && !cancelled() && needs.plan.result == 'success' && needs.source-checks.result == 'success' && needs.images.result == 'success' && needs.plan.outputs.run_products == 'true' && (github.event_name != 'pull_request' || needs.build.outputs.artifact != '') }}
+    if: ${{ always() && !cancelled() && needs.plan.result == 'success' && needs.source-checks.result == 'success' && needs.images.result == 'success' && needs.plan.outputs.run_products == 'true' && needs.build.outputs.artifact != '' }}
     strategy:
       fail-fast: false
       max-parallel: 4
@@ -211,7 +149,7 @@ jobs:
   smokes:
     name: Dependent smoke (${{ matrix.runner }})
     needs: [plan, source-checks, build]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.source-checks.result == 'success' && needs.plan.outputs.run_smokes == 'true' && (github.event_name != 'pull_request' || needs.build.outputs.artifact != '') }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.source-checks.result == 'success' && needs.plan.outputs.run_smokes == 'true' && needs.build.outputs.artifact != '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -229,7 +167,7 @@ jobs:
     # a product. GitHub shows this name before each job of tooling-ci.yml.
     name: Development & Infrastructural scripts
     needs: [plan, source-checks, build]
-    if: ${{ always() && !cancelled() && needs.plan.result == 'success' && needs.source-checks.result == 'success' && needs.plan.outputs.run_tooling == 'true' && (github.event_name != 'pull_request' || needs.plan.outputs.tooling_requires_build == 'false' || needs.build.outputs.artifact != '') }}
+    if: ${{ always() && !cancelled() && needs.plan.result == 'success' && needs.source-checks.result == 'success' && needs.plan.outputs.run_tooling == 'true' && (needs.plan.outputs.tooling_requires_build == 'false' || needs.build.outputs.artifact != '') }}
     uses: ./.github/workflows/tooling-ci.yml
     with:
       scope: ${{ needs.plan.outputs.tooling_scope }}
@@ -242,7 +180,7 @@ jobs:
       reuse_results: ${{ github.event_name == 'pull_request' }}
   companion-checks:
     needs: [plan, source-checks, build]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.source-checks.result == 'success' && needs.plan.outputs.run_companion_checks == 'true' && (github.event_name != 'pull_request' || needs.plan.outputs.run_shared_build == 'false' || needs.build.outputs.artifact != '') }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.source-checks.result == 'success' && needs.plan.outputs.run_companion_checks == 'true' && (needs.plan.outputs.run_shared_build == 'false' || needs.build.outputs.artifact != '') }}
     strategy:
       fail-fast: false
       max-parallel: ${{ needs.plan.outputs.mutation_parallel == 'true' && 6 || 1 }}
@@ -256,7 +194,7 @@ jobs:
       prevalidated: true
   readytorun:
     needs: [plan, source-checks, images, build]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.source-checks.result == 'success' && needs.images.result == 'success' && needs.plan.outputs.run_readytorun == 'true' && (github.event_name != 'pull_request' || needs.build.outputs.artifact != '') }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.source-checks.result == 'success' && needs.images.result == 'success' && needs.plan.outputs.run_readytorun == 'true' && needs.build.outputs.artifact != '' }}
     permissions: {contents: read, packages: read}
     uses: ./.github/workflows/quietcli2-readytorun.yml
     with:

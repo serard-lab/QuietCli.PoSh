@@ -3,7 +3,7 @@ on:
   workflow_call:
     inputs:
       build_artifact:
-        description: ID of the optional shared PR build artifact
+        description: ID of the optional shared build artifact
         type: string
         default: ''
       suite:
@@ -94,8 +94,10 @@ jobs:
           path: src/**/lib/
           key: ${{ steps.build_key.outputs.cache_key }}
           restore-keys: ${{ steps.build_key.outputs.cache_prefix }}
+      # Every campaign, mutation included, tests the shared build: -SkipBuild below compiles nothing, and the test worker
+      # verifies these distributions. A mutation compiles only its mutants, in their own staging tree.
       - uses: ./.github/actions/load-ci-build
-        if: inputs.build_artifact != '' && inputs.campaign != 'mutation' && inputs.campaign != 'profiled-mutation'
+        if: inputs.build_artifact != ''
         with:
           artifact: ${{ inputs.build_artifact }}
       - name: Run the selected component check

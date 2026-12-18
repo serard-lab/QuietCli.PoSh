@@ -7,7 +7,7 @@ on:
         value: ${{ jobs.qualification-gate.outputs.qualified_sha }}
     inputs:
       build_artifact:
-        description: ID of the shared build artifact produced by the PR workflow
+        description: ID of the shared build artifact produced by the caller (shared-build.yml)
         type: string
         default: ''
       build_projects_json:
@@ -201,8 +201,10 @@ jobs:
     with:
       build_artifact: ${{ inputs.build_artifact }}
   core-independence:
-    # Core must build and pass its whole suite without the Git companion: the copy it builds holds no Git product
-    # source. It belongs to the qualification of every suite that declares Core evidence, like performance-results.
+    # Core must build and pass its whole suite without the Git companion: the copy holds no Git product source. With
+    # the shared build of the caller, the copy installs Core's distributions and verifies them against its Git-free
+    # sources instead of compiling them again. It belongs to the qualification of every suite that declares Core
+    # evidence, like performance-results.
     name: Core builds and qualifies without the Git companion
     needs: linux-matrix
     if: ${{ !cancelled() && needs.linux-matrix.result == 'success' && needs.linux-matrix.outputs.has_core == 'true' && !inputs.images_only && (inputs.qualification_mode == '' || inputs.qualification_mode == 'full') }}
@@ -236,10 +238,19 @@ jobs:
         if: steps.reuse.outputs.reused != 'true'
         shell: pwsh
         run: ./scripts/Initialize-Workspace.ps1 -Restore
-      - name: Build only Core and run its entire suite
+      - uses: ./.github/actions/load-ci-build
+        if: inputs.build_artifact != '' && steps.reuse.outputs.reused != 'true'
+        with:
+          artifact: ${{ inputs.build_artifact }}
+      - name: Build only Core, or install its shared build, and run its entire suite
         if: steps.reuse.outputs.reused != 'true'
         shell: pwsh
-        run: ./scripts/Test-CoreIndependence.ps1
+        env:
+          BUILD_ARTIFACT: ${{ inputs.build_artifact }}
+        run: |
+          $options=@{}
+          if($env:BUILD_ARTIFACT){$options.BuildArtifactDirectory='./artifacts/ci-build'}
+          ./scripts/Test-CoreIndependence.ps1 @options
       - uses: ./.github/actions/result-cache-save
         if: success() && inputs.reuse_results && steps.reuse.outputs.reused != 'true'
         with:

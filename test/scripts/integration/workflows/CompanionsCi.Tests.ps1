@@ -559,7 +559,7 @@ Describe 'ci.yml per-suite producer' {
 
 }
 
-Describe 'Shared PR build artifact' {
+Describe 'Shared build artifact' {
     It 'uses the benchmark NuGet cache only when the job builds its own variants' {
         foreach($name in 'readytorun','readytorun-linux'){
             $step=@($ready['jobs'][$name]['steps'] | Where-Object {$_['uses'] -ceq './.github/actions/cache-nuget'})
@@ -575,8 +575,20 @@ Describe 'Shared PR build artifact' {
         $step[0]['if']|Should -BeExactly "`${{ inputs.build_artifact == '' || inputs.campaign == 'mutation' || inputs.campaign == 'profiled-mutation' }}"
     }
 
+    It 'loads the shared build for every component campaign, mutation included, before a run that skips the build' {
+        $workflow=& $load 'workspace-component-ci.yml'
+        $steps=@($workflow['jobs']['component']['steps'])
+        $loads=@($steps|Where-Object {$_['uses'] -ceq './.github/actions/load-ci-build'})
+        $loads.Count|Should -Be 1
+        $loads[0]['if']|Should -BeExactly "inputs.build_artifact != ''" -Because 'the test worker verifies the built distributions in every campaign'
+        $run=[array]::IndexOf($steps,@($steps|Where-Object {$_['id'] -ceq 'campaign'})[0])
+        [array]::IndexOf($steps,$loads[0])|Should -BeLessThan $run
+        [string]$steps[$run]['run']|Should -Match ([regex]::Escape('-SkipBuild:([bool]$env:BUILD_ARTIFACT)'))
+    }
+
     It 'compiles once on a cache miss and uploads an immutable artifact on either path' {
-        $job=$companions['jobs']['build']
+        $shared=& $load 'shared-build.yml'
+        $job=$shared['jobs']['build']
         $steps=@($job['steps'])
         $build=$steps|Where-Object {$_['run'] -match '\./scripts/Build-Workspace\.ps1'}
         @($build).Count|Should -Be 1
@@ -584,16 +596,17 @@ Describe 'Shared PR build artifact' {
         $cache=$steps|Where-Object {$_['id'] -ceq 'build_cache'}
         # Content-addressed key: reused across commits until compile inputs change, never per SHA or run.
         $key=[string]$cache['with']['key']
-        $key|Should -Match '^serard-lab-quietcli-pr-build-v\d+-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-\$\{\{ hashFiles\('
+        $key|Should -Match '^serard-lab-quietcli-shared-build-v\d+-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-\$\{\{ hashFiles\('
         $key|Should -Not -Match 'github\.(sha|run_id|run_number|run_attempt)'
         # hashFiles alone names the build: no step has to run, and nothing can differ, before the cache lookup.
         $key|Should -Not -Match 'steps\.'
         @($steps|Where-Object {$_['run'] -match 'Get-CompanionBuildKey'}).Count|Should -Be 0
         $hashed=@([regex]::Matches($key,"'([^']+)'")|ForEach-Object{$_.Groups[1].Value})
-        $hashed|Should -BeExactly @('src/**/*.cs','src/**/*.csproj','Directory.Build.props','Directory.Packages.props','global.json','src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/protocol.json','scripts/Build-Workspace.ps1','scripts/lib/SourceIdentity.psm1','scripts/lib/WorkspaceProjects.psm1','scripts/lib/WorkspacePublication.psm1','.github/workflows/companions-ci.yml','scripts/Sync-CiBuildArtifact.ps1','scripts/lib/RuntimeTargets.psm1','src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/runtime-targets.json')
+        $hashed|Should -BeExactly @('src/**/*.cs','src/**/*.csproj','Directory.Build.props','Directory.Packages.props','global.json','src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/protocol.json','scripts/Build-Workspace.ps1','scripts/lib/SourceIdentity.psm1','scripts/lib/WorkspaceProjects.psm1','scripts/lib/WorkspacePublication.psm1','.github/workflows/shared-build.yml','scripts/Sync-CiBuildArtifact.ps1','scripts/lib/RuntimeTargets.psm1','src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/runtime-targets.json')
         foreach($path in $hashed|Where-Object {$_ -cnotmatch '\*'}){[IO.File]::Exists([IO.Path]::Combine($root,$path))|Should -BeTrue -Because "$path is hashed into the build key"}
         (& $stepIndex $job {param($step)$step['uses'] -ceq './.github/actions/setup-powershell'})|Should -BeLessThan (& $stepIndex $job {param($step)$step['id'] -ceq 'build_cache'})
-        $key|Should -Match '-products-\$\{\{ needs\.plan\.outputs\.run_products \}\}-baseline-\$\{\{ needs\.plan\.outputs\.run_readytorun \}\}$'
+        $key|Should -Match '-products-\$\{\{ inputs\.products \}\}-baseline-\$\{\{ inputs\.baseline \}\}$'
+        $cache['if']|Should -BeExactly 'inputs.use_cache'
         $cache['with'].ContainsKey('restore-keys')|Should -BeFalse
         $job['outputs']['artifact']|Should -BeExactly '${{ steps.upload.outputs.artifact-id }}'
         $verify=& $stepIndex $job {param($step)$step['run'] -match 'Sync-CiBuildArtifact.ps1 -Mode Verify'}
@@ -601,7 +614,47 @@ Describe 'Shared PR build artifact' {
         $verify|Should -BeGreaterOrEqual 0
         $verify|Should -BeLessThan $upload
         $steps[$upload]['if']|Should -BeNullOrEmpty
+        $shared['on']['workflow_call']['outputs']['artifact']['value']|Should -BeExactly '${{ jobs.build.outputs.artifact }}'
+        # Saved in the scope of the run, pull request or develop: no event filter.
+        $save=@($steps|Where-Object {([string]$_['uses']) -clike 'actions/cache/save@*'})
+        $save.Count|Should -Be 1
+        $save[0]['if']|Should -BeExactly "inputs.use_cache && steps.build_cache.outputs.cache-hit != 'true'"
         $companions['jobs']['ci-status']['needs']|Should -Contain 'build'
+    }
+
+    It 'builds once for every event that selects a compiled consumer, develop and manual runs included' {
+        $call=$companions['jobs']['build']
+        $call['uses']|Should -BeExactly './.github/workflows/shared-build.yml'
+        $call['if']|Should -BeExactly "needs.plan.outputs.run_shared_build == 'true'"
+        [string]$call['with']['products']|Should -BeExactly "`${{ needs.plan.outputs.run_products == 'true' }}"
+        [string]$call['with']['baseline']|Should -BeExactly "`${{ needs.plan.outputs.run_readytorun == 'true' }}"
+        $call['with'].ContainsKey('use_cache')|Should -BeFalse
+        foreach($name in 'build','products','smokes','tooling-only','companion-checks','readytorun'){
+            [string]$companions['jobs'][$name]['if']|Should -Not -Match 'github\.event_name' -Because "$name waits for the shared build on every event"
+        }
+    }
+
+    It 'qualifies and packages a release from one fresh shared build' {
+        $gallery=& $load 'publish-psgallery.yml'
+        $call=$gallery['jobs']['build']
+        $call['uses']|Should -BeExactly './.github/workflows/shared-build.yml'
+        $call.ContainsKey('if')|Should -BeFalse
+        [string]$call['with']['products']|Should -BeExactly 'true'
+        [string]$call['with']['baseline']|Should -BeExactly 'false'
+        [string]$call['with']['use_cache']|Should -BeExactly 'false' -Because 'a release compiles its tagged sources itself'
+        $gallery['jobs']['qualification']['needs']|Should -BeExactly 'build'
+        $gallery['jobs']['qualification']['with']['build_artifact']|Should -BeExactly '${{ needs.build.outputs.artifact }}'
+        $package=$gallery['jobs']['package']
+        @($package['needs'])|Should -Contain 'build'
+        [string]$package['if']|Should -Match ([regex]::Escape("needs.build.outputs.artifact != ''"))
+        $steps=@($package['steps'])
+        $loads=@($steps|Where-Object {$_['uses'] -ceq './.github/actions/load-ci-build'})
+        $loads.Count|Should -Be 1
+        $loads[0]['with']['artifact']|Should -BeExactly '${{ needs.build.outputs.artifact }}'
+        $verified=@($steps|Where-Object {([string]$_['run']) -match 'Build-Workspace\.ps1'})
+        $verified.Count|Should -Be 1
+        [string]$verified[0]['run']|Should -Match 'Build-Workspace\.ps1 -RequireVerifiedBuild -Configuration Release -ReadyToRun -ReadyToRunRuntimeIdentifier'
+        [array]::IndexOf($steps,$loads[0])|Should -BeLessThan ([array]::IndexOf($steps,$verified[0]))
     }
 
     It 'passes the producer ID to each consumer instead of letting a PR fall back to compilation' {
@@ -698,7 +751,7 @@ Describe 'Cache keys and artifact names' {
         # would let a stale build be restored under an unchanged key.
         Import-Module ([IO.Path]::Combine($root,'scripts','lib','SourceIdentity.psm1')) -DisableNameChecking -ErrorAction Stop
         Import-Module ([IO.Path]::Combine($root,'scripts','lib','WorkspaceProjects.psm1')) -DisableNameChecking -ErrorAction Stop
-        $cache=@((& $load 'companions-ci.yml')['jobs']['build']['steps'])|Where-Object {$_['id'] -ceq 'build_cache'}
+        $cache=@((& $load 'shared-build.yml')['jobs']['build']['steps'])|Where-Object {$_['id'] -ceq 'build_cache'}
         $patterns=@([regex]::Matches([string]$cache['with']['key'],"'([^']+)'")|ForEach-Object{$_.Groups[1].Value})
         $expressions=@(foreach($pattern in $patterns){'\A'+(([regex]::Escape($pattern) -replace '\\\*\\\*/','(?:.+/)?') -replace '\\\*','[^/]*')+'\z'})
         $projects=@(Get-QuietWorkspaceBuildProjects $root|Select-Object -ExpandProperty Project -Unique)
@@ -723,7 +776,7 @@ Describe 'Cache keys and artifact names' {
         ($keys.Owner|Sort-Object) -join ','|Should -BeExactly 'actions/cache-nuget,ci.yml/linux-result'
         foreach($entry in $keys){[string]$entry.Step['with']['key']|Should -BeExactly $expected -Because "$($entry.Owner) shares the NuGet cache of its OS and architecture"}
         $users=@($allSteps|Where-Object {([string]$_.Step['uses']) -ceq './.github/actions/cache-nuget'}|ForEach-Object Owner)
-        foreach($job in 'ci.yml/core-independence','ci.yml/windows','companions-ci.yml/build','publish-psgallery.yml/package','quietcli2-readytorun.yml/readytorun','quietcli2-readytorun.yml/readytorun-linux','tooling-ci.yml/script-tests','workspace-component-ci.yml/component'){$users|Should -Contain $job}
+        foreach($job in 'ci.yml/core-independence','ci.yml/windows','shared-build.yml/build','publish-psgallery.yml/package','quietcli2-readytorun.yml/readytorun','quietcli2-readytorun.yml/readytorun-linux','tooling-ci.yml/script-tests','workspace-component-ci.yml/component'){$users|Should -Contain $job}
     }
 }
 

@@ -36,6 +36,7 @@ BeforeAll {
         $script:calls = [Collections.Generic.List[string]]::new()
         $script:hostLines = [Collections.Generic.List[string]]::new()
         $script:stageConfirm = $null
+        $script:stageBuild = $null
         $script:fail = @()
         # The guest status a test step reads while it runs, the status file at each engine call, the monitors opened.
         $script:guestStatus = '{"Passed":2,"Failed":0,"Expected":9,"ExpectedPartial":false,"Case":"2/9 test(s) run","Counters":{"Passed":2,"Failed":0,"Skipped":0,"Inconclusive":1,"Items":"0/5"}}'
@@ -52,12 +53,13 @@ BeforeAll {
                 & $script:snapshot
                 if ('identity' -in $script:fail) { throw 'ContainerScriptsTestsImageMissing: ' + $Image }
                 [pscustomobject]@{ Reference = $Image; Id = $script:imageId; Os = 'linux'; Architecture = 'amd64' } }
-            'New-QuietContainerScriptsTestsStage' = { param($WorkspaceRoot, $Destination, [switch]$Confirm)
+            'New-QuietContainerScriptsTestsStage' = { param($WorkspaceRoot, $Destination, $BuildArtifactDirectory, [switch]$Confirm)
                 $script:calls.Add('stage')
                 & $script:snapshot
                 $script:stageConfirm = $PSBoundParameters.ContainsKey('Confirm') -and !$Confirm.ToBool()
+                $script:stageBuild = if ($PSBoundParameters.ContainsKey('BuildArtifactDirectory')) { $BuildArtifactDirectory } else { 'unbound' }
                 [void][IO.Directory]::CreateDirectory($Destination)
-                [pscustomobject]@{ Head = 'h'; Snapshot = 's'; Dirty = $true; ToolArchives = 2 } }
+                [pscustomobject]@{ Head = 'h'; Snapshot = 's'; Dirty = $true; ToolArchives = 2; Revision = $(if ($BuildArtifactDirectory) { 'c' * 40 }) } }
             'Invoke-QuietContainerScriptsTestsProcess' = { param($FilePath, [string[]]$Arguments, $WorkingDirectory, $TimeoutSeconds, [switch]$Stream, [scriptblock]$OnLine)
                 $verb = $Arguments[0]
                 $label = if ($verb -eq 'exec') { $Arguments[$Arguments.Count - 1] } else { $verb }
@@ -291,6 +293,50 @@ Describe 'New-QuietContainerScriptsTestsStage' {
         Read-TarText ([IO.Path]::Combine($stage, 'source.tar')) 'tracked.txt' | Should -BeExactly "one`ntwo`n"
     }
 
+    It 'stages a shared build archive beside the snapshot and names the HEAD commit it must match' {
+        $root = New-GitFixture
+        $builds = [IO.Path]::Combine($TestDrive, 'ci-build-' + [guid]::NewGuid().ToString('N'))
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($builds, 'build.zip')) -Text 'zip'
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($builds, 'receipt.json')) -Text '{"Revision":"r"}'
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($builds, 'other.txt')) -Text 'left out'
+        $stage = [IO.Path]::Combine($TestDrive, 'stage-build')
+        $result = New-QuietContainerScriptsTestsStage -WorkspaceRoot $root -Destination $stage -BuildArtifactDirectory $builds -Confirm:$false
+        $result.Revision | Should -BeExactly (& git -C $root rev-parse HEAD).Trim()
+        $result.Snapshot | Should -BeExactly (& git -C $root rev-parse 'HEAD^{tree}').Trim() -Because 'the archive is not part of the snapshot'
+        $staged = [IO.Path]::Combine($stage, 'artifacts', 'ci-build')
+        @(Get-ChildItem -LiteralPath $staged -File -Name | Sort-Object) -join ',' | Should -BeExactly 'build.zip,receipt.json'
+        [IO.File]::ReadAllText([IO.Path]::Combine($staged, 'build.zip')) | Should -BeExactly 'zip'
+        [IO.File]::ReadAllText([IO.Path]::Combine($staged, 'receipt.json')) | Should -BeExactly '{"Revision":"r"}'
+        $plain = New-QuietContainerScriptsTestsStage -WorkspaceRoot $root -Destination ([IO.Path]::Combine($TestDrive, 'stage-plain')) -Confirm:$false
+        $plain.Revision | Should -BeNullOrEmpty
+        Test-Path -LiteralPath ([IO.Path]::Combine($TestDrive, 'stage-plain', 'artifacts')) | Should -BeFalse
+    }
+
+    It 'refuses a shared build without its <Missing> before writing the stage' -ForEach @(
+        @{ Missing = 'build.zip'; Present = 'receipt.json' }
+        @{ Missing = 'receipt.json'; Present = 'build.zip' }
+    ) {
+        $root = New-GitFixture
+        $builds = [IO.Path]::Combine($TestDrive, 'partial-' + [guid]::NewGuid().ToString('N'))
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($builds, $Present)) -Text 'present'
+        $stage = [IO.Path]::Combine($TestDrive, 'stage-partial-' + [guid]::NewGuid().ToString('N'))
+        { New-QuietContainerScriptsTestsStage -WorkspaceRoot $root -Destination $stage -BuildArtifactDirectory $builds -Confirm:$false } | Should -Throw ('ContainerScriptsTestsBuildArtifactMissing: ' + $Missing)
+        Test-Path -LiteralPath $stage | Should -BeFalse
+    }
+
+    It 'refuses a shared build when the HEAD commit cannot be read' {
+        $root = New-GitFixture
+        $builds = [IO.Path]::Combine($TestDrive, 'head-' + [guid]::NewGuid().ToString('N'))
+        foreach ($name in 'build.zip', 'receipt.json') { $null = New-QuietTestFile -Path ([IO.Path]::Combine($builds, $name)) -Text $name }
+        $script:realProcess = & $script:library { Get-Command Invoke-QuietContainerScriptsTestsProcess -CommandType Function }
+        $doubles = @{ 'Invoke-QuietContainerScriptsTestsProcess' = { param($FilePath, [string[]]$Arguments, $WorkingDirectory, $TimeoutSeconds)
+                if ($Arguments -ceq 'HEAD') { return [pscustomobject]@{ Outcome = 'Failed'; Lines = @() } }
+                & $script:realProcess -FilePath $FilePath -Arguments $Arguments -WorkingDirectory $WorkingDirectory -TimeoutSeconds $TimeoutSeconds } }
+        Use-QuietTestFunctionDouble -Module $script:library -Doubles $doubles -Action {
+            { New-QuietContainerScriptsTestsStage -WorkspaceRoot $root -Destination ([IO.Path]::Combine($TestDrive, 'stage-head')) -BuildArtifactDirectory $builds -Confirm:$false } | Should -Throw 'ContainerScriptsTestsSnapshotFailed'
+        }
+    }
+
     It 'keeps a tracked file that an ignore rule also matches, and builds the snapshot without a checkout index' {
         $root = New-GitFixture
         $null = New-QuietTestFile -Path ([IO.Path]::Combine($root, '.cache', 'kept.lock')) -Text "kept`n"
@@ -439,6 +485,8 @@ Describe 'Invoke-QuietContainerScriptsTests' {
         $result.Cleanup | Should -BeExactly 'RemovedOwnedContainer'
         $result.Partial | Should -BeFalse
         $result.Coverage | Should -BeTrue
+        $result.SharedBuild | Should -BeFalse
+        $script:stageBuild | Should -BeExactly 'unbound' -Because 'without a shared build the stage holds no build archive'
         $result.Container | Should -Match '\Aquietcli-scripts-[a-f0-9]{12}\z'
         @($result.Steps.Name) -join ',' | Should -BeExactly 'Create,Copy source,Start,Prepare,Test tools,Resources,Build,Tests,Export report,Copy report'
         $name = $result.Container
@@ -535,6 +583,50 @@ Describe 'Invoke-QuietContainerScriptsTests' {
         @($outcome.Result.Steps.Name) | Should -Not -Contain 'Build'
         @($outcome.Result.Steps.Name) | Should -Not -Contain 'Resources'
         @($outcome.Calls | Where-Object { $_ -like '*Invoke-ScriptsTests.ps1*' }) | Should -BeLike "*-Kind Unit * -TimeoutSeconds 100 -Path 'unit/lib/A.Tests.ps1' timeout=700 stream=True"
+    }
+
+    It 'installs and verifies a shared build in the guest instead of compiling it' {
+        $builds = [IO.Path]::Combine($TestDrive, 'shared-build')
+        Push-Location -LiteralPath $TestDrive
+        try { $outcome = Invoke-Run -Options @{ BuildArtifactDirectory = 'shared-build' } } finally { Pop-Location }
+        $result = $outcome.Result
+        $result.State | Should -BeExactly 'Success'
+        $result.SharedBuild | Should -BeTrue
+        $script:stageBuild | Should -BeExactly $builds -Because 'the stage receives the archive directory resolved from the current location'
+        @($result.Steps.Name) -join ',' | Should -BeExactly 'Create,Copy source,Start,Prepare,Test tools,Resources,Install build,Verify build,Tests,Export report,Copy report'
+        $name = $result.Container
+        $outcome.Calls[8] | Should -BeExactly ('podman exec --user runner --env HOME=/home/runner -w /workspace ' + $name + ' pwsh -NoProfile -File scripts/Sync-CiBuildArtifact.ps1 -Mode Import -Revision ' + ('c' * 40) + ' timeout=600 stream=False')
+        $outcome.Calls[9] | Should -BeExactly ('podman exec --user runner --env HOME=/home/runner -w /workspace ' + $name + ' pwsh -NoProfile -File scripts/Build-Workspace.ps1 -Suite Git -RequireVerifiedBuild timeout=1800 stream=True')
+        @($outcome.Calls | Where-Object { $_ -like '*Build-Workspace.ps1 -Suite Git timeout=*' }).Count | Should -Be 0 -Because 'the guest compiles nothing'
+        (Get-Content -LiteralPath ([IO.Path]::Combine($outcome.Run, 'summary.json')) -Raw | ConvertFrom-Json).SharedBuild | Should -BeTrue
+    }
+
+    It 'stops at <Name> of a shared build with <Expected> and still removes the container' -ForEach @(
+        @{ Name = 'the installation'; Fail = 'Import'; Expected = 'ContainerScriptsTestsBuildInstallFailed'; Steps = 'Create,Copy source,Start,Prepare,Test tools,Resources,Install build' }
+        @{ Name = 'the verification'; Fail = '-RequireVerifiedBuild'; Expected = 'ContainerScriptsTestsBuildFailed'; Steps = 'Create,Copy source,Start,Prepare,Test tools,Resources,Install build,Verify build' }
+    ) {
+        $workspace = [IO.Path]::Combine($TestDrive, 'workspace')
+        $null = New-QuietTestFile -Path ([IO.Path]::Combine($workspace, 'global.json')) -Text '{"sdk":{"version":"11.0.100"}}'
+        $run = [IO.Path]::Combine($TestDrive, 'run-' + [guid]::NewGuid().ToString('N'))
+        $doubles = New-EngineDouble
+        $script:fail = @($Fail)
+        $result = Use-QuietTestFunctionDouble -Module $script:library -Doubles $doubles -Action {
+            Invoke-QuietContainerScriptsTests -WorkspaceRoot $workspace -RunDirectory $run -BuildArtifactDirectory ([IO.Path]::Combine($TestDrive, 'shared-build')) -Confirm:$false
+        }
+        $result.State | Should -BeExactly 'Crash'
+        $result.Error | Should -BeExactly $Expected
+        @($result.Steps.Name) -join ',' | Should -BeExactly $Steps
+        $result.Cleanup | Should -BeExactly 'RemovedOwnedContainer'
+    }
+
+    It 'refuses a shared build with -SkipBuild before creating anything' {
+        $run = [IO.Path]::Combine($TestDrive, 'conflict-run')
+        $doubles = New-EngineDouble
+        Use-QuietTestFunctionDouble -Module $script:library -Doubles $doubles -Action {
+            { Invoke-QuietContainerScriptsTests -WorkspaceRoot $TestDrive -Image 'x' -RunDirectory $run -SkipBuild -BuildArtifactDirectory $TestDrive -Confirm:$false } | Should -Throw 'ContainerScriptsTestsSkipBuildWithSharedBuild'
+        }
+        Test-Path -LiteralPath $run | Should -BeFalse
+        $script:calls.Count | Should -Be 0
     }
 
     It 'stops at <Name> with <Expected> and still removes the container' -ForEach @(

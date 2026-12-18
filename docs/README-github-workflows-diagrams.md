@@ -20,10 +20,11 @@
   - [release-tags.yml](#workflow-release-tags-yml-19)
   - [scripts-docs-apply.yml](#workflow-scripts-docs-apply-yml-20)
   - [scripts-docs-check.yml](#workflow-scripts-docs-check-yml-21)
-  - [sync-credits-apply.yml](#workflow-sync-credits-apply-yml-22)
-  - [sync-credits-check.yml](#workflow-sync-credits-check-yml-23)
-  - [tooling-ci.yml](#workflow-tooling-ci-yml-24)
-  - [workspace-component-ci.yml](#workflow-workspace-component-ci-yml-25)
+  - [shared-build.yml](#workflow-shared-build-yml-22)
+  - [sync-credits-apply.yml](#workflow-sync-credits-apply-yml-23)
+  - [sync-credits-check.yml](#workflow-sync-credits-check-yml-24)
+  - [tooling-ci.yml](#workflow-tooling-ci-yml-25)
+  - [workspace-component-ci.yml](#workflow-workspace-component-ci-yml-26)
 - Local actions
   - [bootstrap](#action-bootstrap-0)
   - [cache-ci-layers](#action-cache-ci-layers-1)
@@ -51,8 +52,8 @@ flowchart LR
     e0(["workflow_dispatch"])
     click e0 href "#event-workflow-dispatch-e0" "Open section" _self
     e0 -->|triggers| n10
+    n10 -. calls .-> n26
     n10 -. calls .-> n25
-    n10 -. calls .-> n24
     n10 -. calls .-> n12
     n11["companions-ci.yml"]
     click n11 href "#workflow-companions-ci-yml-11" "Open section" _self
@@ -63,10 +64,11 @@ flowchart LR
     click e2 href "#event-push-e2" "Open section" _self
     e2 -->|triggers| n11
     e0 -->|triggers| n11
+    n11 -. calls .-> n22
     n11 -. calls .-> n12
     n11 -. calls .-> n10
+    n11 -. calls .-> n26
     n11 -. calls .-> n25
-    n11 -. calls .-> n24
     n11 -. calls .-> n18
     n12["linux-images.yml"]
     click n12 href "#workflow-linux-images-yml-12" "Open section" _self
@@ -83,6 +85,7 @@ flowchart LR
     n16["publish-psgallery.yml"]
     click n16 href "#workflow-publish-psgallery-yml-16" "Open section" _self
     e0 -->|triggers| n16
+    n16 -. calls .-> n22
     n16 -. calls .-> n10
     n17["qualification.yml"]
     click n17 href "#workflow-qualification-yml-17" "Open section" _self
@@ -103,18 +106,20 @@ flowchart LR
     e1 -->|triggers| n21
     e2 -->|triggers| n21
     e0 -->|triggers| n21
-    n22["sync-credits-apply.yml"]
-    click n22 href "#workflow-sync-credits-apply-yml-22" "Open section" _self
-    e0 -->|triggers| n22
-    n23["sync-credits-check.yml"]
-    click n23 href "#workflow-sync-credits-check-yml-23" "Open section" _self
-    e1 -->|triggers| n23
-    e2 -->|triggers| n23
+    n22["shared-build.yml"]
+    click n22 href "#workflow-shared-build-yml-22" "Open section" _self
+    n23["sync-credits-apply.yml"]
+    click n23 href "#workflow-sync-credits-apply-yml-23" "Open section" _self
     e0 -->|triggers| n23
-    n24["tooling-ci.yml"]
-    click n24 href "#workflow-tooling-ci-yml-24" "Open section" _self
-    n25["workspace-component-ci.yml"]
-    click n25 href "#workflow-workspace-component-ci-yml-25" "Open section" _self
+    n24["sync-credits-check.yml"]
+    click n24 href "#workflow-sync-credits-check-yml-24" "Open section" _self
+    e1 -->|triggers| n24
+    e2 -->|triggers| n24
+    e0 -->|triggers| n24
+    n25["tooling-ci.yml"]
+    click n25 href "#workflow-tooling-ci-yml-25" "Open section" _self
+    n26["workspace-component-ci.yml"]
+    click n26 href "#workflow-workspace-component-ci-yml-26" "Open section" _self
 ~~~
 
 Events · [workflow&#95;dispatch](#event-workflow-dispatch-e0) · [pull&#95;request](#event-pull-request-e1) · [push](#event-push-e2)
@@ -123,19 +128,19 @@ Events · [workflow&#95;dispatch](#event-workflow-dispatch-e0) · [pull&#95;requ
 
 ### workflow&#95;dispatch
 
-[ci.yml](#workflow-ci-yml-10) · [companions-ci.yml](#workflow-companions-ci-yml-11) · [packages-update.yml](#workflow-packages-update-yml-13) · [preview-psgallery.yml](#workflow-preview-psgallery-yml-15) · [publish-psgallery.yml](#workflow-publish-psgallery-yml-16) · [qualification.yml](#workflow-qualification-yml-17) · [quietcli2-readytorun.yml](#workflow-quietcli2-readytorun-yml-18) · [scripts-docs-apply.yml](#workflow-scripts-docs-apply-yml-20) · [scripts-docs-check.yml](#workflow-scripts-docs-check-yml-21) · [sync-credits-apply.yml](#workflow-sync-credits-apply-yml-22) · [sync-credits-check.yml](#workflow-sync-credits-check-yml-23)
+[ci.yml](#workflow-ci-yml-10) · [companions-ci.yml](#workflow-companions-ci-yml-11) · [packages-update.yml](#workflow-packages-update-yml-13) · [preview-psgallery.yml](#workflow-preview-psgallery-yml-15) · [publish-psgallery.yml](#workflow-publish-psgallery-yml-16) · [qualification.yml](#workflow-qualification-yml-17) · [quietcli2-readytorun.yml](#workflow-quietcli2-readytorun-yml-18) · [scripts-docs-apply.yml](#workflow-scripts-docs-apply-yml-20) · [scripts-docs-check.yml](#workflow-scripts-docs-check-yml-21) · [sync-credits-apply.yml](#workflow-sync-credits-apply-yml-23) · [sync-credits-check.yml](#workflow-sync-credits-check-yml-24)
 
 <a name="event-pull-request-e1"></a>
 
 ### pull&#95;request
 
-[companions-ci.yml](#workflow-companions-ci-yml-11) · [pr-cache-cleanup.yml](#workflow-pr-cache-cleanup-yml-14) · [scripts-docs-check.yml](#workflow-scripts-docs-check-yml-21) · [sync-credits-check.yml](#workflow-sync-credits-check-yml-23)
+[companions-ci.yml](#workflow-companions-ci-yml-11) · [pr-cache-cleanup.yml](#workflow-pr-cache-cleanup-yml-14) · [scripts-docs-check.yml](#workflow-scripts-docs-check-yml-21) · [sync-credits-check.yml](#workflow-sync-credits-check-yml-24)
 
 <a name="event-push-e2"></a>
 
 ### push
 
-[companions-ci.yml](#workflow-companions-ci-yml-11) · [release-tags.yml](#workflow-release-tags-yml-19) · [scripts-docs-check.yml](#workflow-scripts-docs-check-yml-21) · [sync-credits-check.yml](#workflow-sync-credits-check-yml-23)
+[companions-ci.yml](#workflow-companions-ci-yml-11) · [release-tags.yml](#workflow-release-tags-yml-19) · [scripts-docs-check.yml](#workflow-scripts-docs-check-yml-21) · [sync-credits-check.yml](#workflow-sync-credits-check-yml-24)
 
 <a name="workflow-ci-yml-10"></a>
 
@@ -187,7 +192,7 @@ flowchart TD
     j0 -. uses .-> n0
     j1 -. depends on .-> j0
     j1 -. calls .-> cj1["./.github/workflows/workspace-component-ci.yml"]
-    click cj1 href "#workflow-workspace-component-ci-yml-25" "Open section" _self
+    click cj1 href "#workflow-workspace-component-ci-yml-26" "Open section" _self
     j2 -. depends on .-> j6
     j2 -. depends on .-> j5
     j2 -. depends on .-> j8
@@ -195,7 +200,7 @@ flowchart TD
     j2 -. depends on .-> j4
     j2 -. depends on .-> j3
     j3 -. calls .-> cj3["./.github/workflows/tooling-ci.yml"]
-    click cj3 href "#workflow-tooling-ci-yml-24" "Open section" _self
+    click cj3 href "#workflow-tooling-ci-yml-25" "Open section" _self
     j4 -. depends on .-> j6
     j4 -. uses .-> n0
     n8["result-cache-use"]
@@ -204,6 +209,9 @@ flowchart TD
     n2["cache-nuget"]
     click n2 href "#action-cache-nuget-2" "Open section" _self
     j4 -. uses .-> n2
+    n5["load-ci-build"]
+    click n5 href "#action-load-ci-build-5" "Open section" _self
+    j4 -. uses .-> n5
     n7["result-cache-save"]
     click n7 href "#action-result-cache-save-7" "Open section" _self
     j4 -. uses .-> n7
@@ -213,8 +221,6 @@ flowchart TD
     j5 -. uses .-> n3
     j5 -. uses .-> n8
     j5 -. uses .-> n2
-    n5["load-ci-build"]
-    click n5 href "#action-load-ci-build-5" "Open section" _self
     j5 -. uses .-> n5
     j5 -. uses .-> n7
     j6 -. depends on .-> j0
@@ -256,7 +262,7 @@ Condition · <code>&#36;{{ !inputs.prevalidated }}</code>
 
 Condition · <code>&#36;{{ !cancelled() &#38;&#38; (needs.validate.result == 'success' &#124;&#124; (inputs.prevalidated &#38;&#38; needs.validate.result == 'skipped')) &#38;&#38; (inputs.qualification&#95;mode == 'smoke' &#124;&#124; inputs.qualification&#95;mode == 'build') }}</code>
 
-Calls [./.github/workflows/workspace-component-ci.yml](#workflow-workspace-component-ci-yml-25).
+Calls [./.github/workflows/workspace-component-ci.yml](#workflow-workspace-component-ci-yml-26).
 
 <a name="workflow-ci-yml-10-job-j2"></a>
 
@@ -278,7 +284,7 @@ Condition · <code>&#36;{{ always() &#38;&#38; !inputs.images&#95;only &#38;&#38
 
 Condition · <code>inputs.run&#95;tooling &#38;&#38; !inputs.images&#95;only &#38;&#38; (inputs.qualification&#95;mode == '' &#124;&#124; inputs.qualification&#95;mode == 'full')</code>
 
-Calls [./.github/workflows/tooling-ci.yml](#workflow-tooling-ci-yml-24).
+Calls [./.github/workflows/tooling-ci.yml](#workflow-tooling-ci-yml-25).
 
 <a name="workflow-ci-yml-10-job-j4"></a>
 
@@ -294,9 +300,10 @@ Condition · <code>&#36;{{ !cancelled() &#38;&#38; needs.linux-matrix.result == 
 | 4 | reuse | [./.github/actions/result-cache-use](#action-result-cache-use-8) | <code>inputs.reuse&#95;results</code> |
 | 5 |  | [./.github/actions/cache-nuget](#action-cache-nuget-2) | <code>steps.reuse.outputs.reused != 'true'</code> |
 | 6 | Verify sources and pinned resources | [scripts/Initialize-Workspace.ps1](scripts/Initialize-Workspace.md) | <code>steps.reuse.outputs.reused != 'true'</code> |
-| 7 | Build only Core and run its entire suite | [scripts/Test-CoreIndependence.ps1](scripts/Test-CoreIndependence.md) | <code>steps.reuse.outputs.reused != 'true'</code> |
-| 8 |  | [./.github/actions/result-cache-save](#action-result-cache-save-7) | <code>success() &#38;&#38; inputs.reuse&#95;results &#38;&#38; steps.reuse.outputs.reused != 'true'</code> |
-| 9 |  | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 | <code>always() &#38;&#38; steps.reuse.outputs.reused != 'true'</code> |
+| 7 |  | [./.github/actions/load-ci-build](#action-load-ci-build-5) | <code>inputs.build&#95;artifact != '' &#38;&#38; steps.reuse.outputs.reused != 'true'</code> |
+| 8 | Build only Core, or install its shared build, and run its entire suite | [scripts/Test-CoreIndependence.ps1](scripts/Test-CoreIndependence.md) | <code>steps.reuse.outputs.reused != 'true'</code> |
+| 9 |  | [./.github/actions/result-cache-save](#action-result-cache-save-7) | <code>success() &#38;&#38; inputs.reuse&#95;results &#38;&#38; steps.reuse.outputs.reused != 'true'</code> |
+| 10 |  | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 | <code>always() &#38;&#38; steps.reuse.outputs.reused != 'true'</code> |
 
 <a name="workflow-ci-yml-10-job-j5"></a>
 
@@ -456,11 +463,8 @@ flowchart TD
     j1 -. uses .-> n9
     j2 -. depends on .-> j1
     j2 -. depends on .-> j0
-    j2 -. uses .-> n9
-    n2["cache-nuget"]
-    click n2 href "#action-cache-nuget-2" "Open section" _self
-    j2 -. uses .-> n2
-    j2 -. uses .-> n3
+    j2 -. calls .-> cj2["./.github/workflows/shared-build.yml"]
+    click cj2 href "#workflow-shared-build-yml-22" "Open section" _self
     j3 -. depends on .-> j1
     j3 -. depends on .-> j0
     j3 -. calls .-> cj3["./.github/workflows/linux-images.yml"]
@@ -475,17 +479,17 @@ flowchart TD
     j5 -. depends on .-> j0
     j5 -. depends on .-> j2
     j5 -. calls .-> cj5["./.github/workflows/workspace-component-ci.yml"]
-    click cj5 href "#workflow-workspace-component-ci-yml-25" "Open section" _self
+    click cj5 href "#workflow-workspace-component-ci-yml-26" "Open section" _self
     j6 -. depends on .-> j1
     j6 -. depends on .-> j0
     j6 -. depends on .-> j2
     j6 -. calls .-> cj6["./.github/workflows/tooling-ci.yml"]
-    click cj6 href "#workflow-tooling-ci-yml-24" "Open section" _self
+    click cj6 href "#workflow-tooling-ci-yml-25" "Open section" _self
     j7 -. depends on .-> j1
     j7 -. depends on .-> j0
     j7 -. depends on .-> j2
     j7 -. calls .-> cj7["./.github/workflows/workspace-component-ci.yml"]
-    click cj7 href "#workflow-workspace-component-ci-yml-25" "Open section" _self
+    click cj7 href "#workflow-workspace-component-ci-yml-26" "Open section" _self
     j8 -. depends on .-> j1
     j8 -. depends on .-> j0
     j8 -. depends on .-> j3
@@ -540,21 +544,9 @@ Condition · <code>&#36;{{ !(github.event.action == 'edited' &#38;&#38; github.e
 
 ### build
 
-Condition · <code>github.event&#95;name == 'pull&#95;request' &#38;&#38; needs.plan.outputs.run&#95;shared&#95;build == 'true'</code>
+Condition · <code>needs.plan.outputs.run&#95;shared&#95;build == 'true'</code>
 
-| Order | Step | Action or script | Condition |
-| ---: | --- | --- | --- |
-| 1 |  | actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 |  |
-| 2 |  | [./.github/actions/setup-powershell](#action-setup-powershell-9) |  |
-| 3 | build&#95;cache | actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 |  |
-| 4 |  | actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 | <code>steps.build&#95;cache.outputs.cache-hit != 'true'</code> |
-| 5 |  | [./.github/actions/cache-nuget](#action-cache-nuget-2) | <code>steps.build&#95;cache.outputs.cache-hit != 'true'</code> |
-| 6 |  | [./.github/actions/cache-resources](#action-cache-resources-3) | <code>steps.build&#95;cache.outputs.cache-hit != 'true'</code> |
-| 7 | Compile the solution and prepare the selected engine variants | [scripts/Initialize-CiEnvironment.ps1](scripts/Initialize-CiEnvironment.md), [scripts/Initialize-Workspace.ps1](scripts/Initialize-Workspace.md), [scripts/lib/RuntimeTargets.psm1](scripts/lib/RuntimeTargets.md), [scripts/Build-Workspace.ps1](scripts/Build-Workspace.md), [scripts/Sync-CiBuildArtifact.ps1](scripts/Sync-CiBuildArtifact.md) | <code>steps.build&#95;cache.outputs.cache-hit != 'true'</code> |
-| 8 | Rebind verified cache to this commit | [scripts/Sync-CiBuildArtifact.ps1](scripts/Sync-CiBuildArtifact.md) | <code>steps.build&#95;cache.outputs.cache-hit == 'true'</code> |
-| 9 | Verify the revision and archive checksum | [scripts/Sync-CiBuildArtifact.ps1](scripts/Sync-CiBuildArtifact.md) |  |
-| 10 | upload | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 |  |
-| 11 |  | actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 | <code>github.event&#95;name == 'pull&#95;request' &#38;&#38; steps.build&#95;cache.outputs.cache-hit != 'true'</code> |
+Calls [./.github/workflows/shared-build.yml](#workflow-shared-build-yml-22).
 
 <a name="workflow-companions-ci-yml-11-job-j3"></a>
 
@@ -568,7 +560,7 @@ Calls [./.github/workflows/linux-images.yml](#workflow-linux-images-yml-12).
 
 ### products
 
-Condition · <code>&#36;{{ always() &#38;&#38; !cancelled() &#38;&#38; needs.plan.result == 'success' &#38;&#38; needs.source-checks.result == 'success' &#38;&#38; needs.images.result == 'success' &#38;&#38; needs.plan.outputs.run&#95;products == 'true' &#38;&#38; (github.event&#95;name != 'pull&#95;request' &#124;&#124; needs.build.outputs.artifact != '') }}</code>
+Condition · <code>&#36;{{ always() &#38;&#38; !cancelled() &#38;&#38; needs.plan.result == 'success' &#38;&#38; needs.source-checks.result == 'success' &#38;&#38; needs.images.result == 'success' &#38;&#38; needs.plan.outputs.run&#95;products == 'true' &#38;&#38; needs.build.outputs.artifact != '' }}</code>
 
 Declared matrix · <code>&#36;{{ fromJson(needs.plan.outputs.matrix) }}</code>
 
@@ -578,35 +570,35 @@ Calls [./.github/workflows/ci.yml](#workflow-ci-yml-10).
 
 ### smokes
 
-Condition · <code>&#36;{{ !cancelled() &#38;&#38; needs.plan.result == 'success' &#38;&#38; needs.source-checks.result == 'success' &#38;&#38; needs.plan.outputs.run&#95;smokes == 'true' &#38;&#38; (github.event&#95;name != 'pull&#95;request' &#124;&#124; needs.build.outputs.artifact != '') }}</code>
+Condition · <code>&#36;{{ !cancelled() &#38;&#38; needs.plan.result == 'success' &#38;&#38; needs.source-checks.result == 'success' &#38;&#38; needs.plan.outputs.run&#95;smokes == 'true' &#38;&#38; needs.build.outputs.artifact != '' }}</code>
 
 Declared matrix · <code>{"runner"&#58;&#91;"windows-2025","ubuntu-26.04"&#93;}</code>
 
-Calls [./.github/workflows/workspace-component-ci.yml](#workflow-workspace-component-ci-yml-25).
+Calls [./.github/workflows/workspace-component-ci.yml](#workflow-workspace-component-ci-yml-26).
 
 <a name="workflow-companions-ci-yml-11-job-j6"></a>
 
 ### tooling-only
 
-Condition · <code>&#36;{{ always() &#38;&#38; !cancelled() &#38;&#38; needs.plan.result == 'success' &#38;&#38; needs.source-checks.result == 'success' &#38;&#38; needs.plan.outputs.run&#95;tooling == 'true' &#38;&#38; (github.event&#95;name != 'pull&#95;request' &#124;&#124; needs.plan.outputs.tooling&#95;requires&#95;build == 'false' &#124;&#124; needs.build.outputs.artifact != '') }}</code>
+Condition · <code>&#36;{{ always() &#38;&#38; !cancelled() &#38;&#38; needs.plan.result == 'success' &#38;&#38; needs.source-checks.result == 'success' &#38;&#38; needs.plan.outputs.run&#95;tooling == 'true' &#38;&#38; (needs.plan.outputs.tooling&#95;requires&#95;build == 'false' &#124;&#124; needs.build.outputs.artifact != '') }}</code>
 
-Calls [./.github/workflows/tooling-ci.yml](#workflow-tooling-ci-yml-24).
+Calls [./.github/workflows/tooling-ci.yml](#workflow-tooling-ci-yml-25).
 
 <a name="workflow-companions-ci-yml-11-job-j7"></a>
 
 ### companion-checks
 
-Condition · <code>&#36;{{ !cancelled() &#38;&#38; needs.plan.result == 'success' &#38;&#38; needs.source-checks.result == 'success' &#38;&#38; needs.plan.outputs.run&#95;companion&#95;checks == 'true' &#38;&#38; (github.event&#95;name != 'pull&#95;request' &#124;&#124; needs.plan.outputs.run&#95;shared&#95;build == 'false' &#124;&#124; needs.build.outputs.artifact != '') }}</code>
+Condition · <code>&#36;{{ !cancelled() &#38;&#38; needs.plan.result == 'success' &#38;&#38; needs.source-checks.result == 'success' &#38;&#38; needs.plan.outputs.run&#95;companion&#95;checks == 'true' &#38;&#38; (needs.plan.outputs.run&#95;shared&#95;build == 'false' &#124;&#124; needs.build.outputs.artifact != '') }}</code>
 
 Declared matrix · <code>&#36;{{ fromJson(needs.plan.outputs.companion&#95;checks) }}</code>
 
-Calls [./.github/workflows/workspace-component-ci.yml](#workflow-workspace-component-ci-yml-25).
+Calls [./.github/workflows/workspace-component-ci.yml](#workflow-workspace-component-ci-yml-26).
 
 <a name="workflow-companions-ci-yml-11-job-j8"></a>
 
 ### readytorun
 
-Condition · <code>&#36;{{ !cancelled() &#38;&#38; needs.plan.result == 'success' &#38;&#38; needs.source-checks.result == 'success' &#38;&#38; needs.images.result == 'success' &#38;&#38; needs.plan.outputs.run&#95;readytorun == 'true' &#38;&#38; (github.event&#95;name != 'pull&#95;request' &#124;&#124; needs.build.outputs.artifact != '') }}</code>
+Condition · <code>&#36;{{ !cancelled() &#38;&#38; needs.plan.result == 'success' &#38;&#38; needs.source-checks.result == 'success' &#38;&#38; needs.images.result == 'success' &#38;&#38; needs.plan.outputs.run&#95;readytorun == 'true' &#38;&#38; needs.build.outputs.artifact != '' }}</code>
 
 Calls [./.github/workflows/quietcli2-readytorun.yml](#workflow-quietcli2-readytorun-yml-18).
 
@@ -803,40 +795,56 @@ Calls [./.github/workflows/publish-psgallery.yml](#workflow-publish-psgallery-ym
 flowchart TD
     entry(["publish-psgallery.yml"])
     click entry href "#workflow-publish-psgallery-yml-16" "Open section" _self
-    j0["qualification"]
+    j0["build"]
     click j0 href "#workflow-publish-psgallery-yml-16-job-j0" "Open section" _self
     entry -->|declares| j0
-    j1["reuse-qualification"]
+    j1["qualification"]
     click j1 href "#workflow-publish-psgallery-yml-16-job-j1" "Open section" _self
     entry -->|declares| j1
-    j2["checkpoint"]
+    j2["reuse-qualification"]
     click j2 href "#workflow-publish-psgallery-yml-16-job-j2" "Open section" _self
     entry -->|declares| j2
-    j3["package"]
+    j3["checkpoint"]
     click j3 href "#workflow-publish-psgallery-yml-16-job-j3" "Open section" _self
     entry -->|declares| j3
-    j4["publish"]
+    j4["package"]
     click j4 href "#workflow-publish-psgallery-yml-16-job-j4" "Open section" _self
     entry -->|declares| j4
-    j0 -. calls .-> cj0["./.github/workflows/ci.yml"]
-    click cj0 href "#workflow-ci-yml-10" "Open section" _self
-    j2 -. depends on .-> j0
-    j2 -. depends on .-> j1
+    j5["publish"]
+    click j5 href "#workflow-publish-psgallery-yml-16-job-j5" "Open section" _self
+    entry -->|declares| j5
+    j0 -. calls .-> cj0["./.github/workflows/shared-build.yml"]
+    click cj0 href "#workflow-shared-build-yml-22" "Open section" _self
+    j1 -. depends on .-> j0
+    j1 -. calls .-> cj1["./.github/workflows/ci.yml"]
+    click cj1 href "#workflow-ci-yml-10" "Open section" _self
+    j3 -. depends on .-> j1
     j3 -. depends on .-> j2
+    j4 -. depends on .-> j3
+    j4 -. depends on .-> j0
     n2["cache-nuget"]
     click n2 href "#action-cache-nuget-2" "Open section" _self
-    j3 -. uses .-> n2
+    j4 -. uses .-> n2
     n3["cache-resources"]
     click n3 href "#action-cache-resources-3" "Open section" _self
-    j3 -. uses .-> n3
-    j4 -. depends on .-> j2
-    j4 -. depends on .-> j3
     j4 -. uses .-> n3
+    n5["load-ci-build"]
+    click n5 href "#action-load-ci-build-5" "Open section" _self
+    j4 -. uses .-> n5
+    j5 -. depends on .-> j3
+    j5 -. depends on .-> j4
+    j5 -. uses .-> n3
 ~~~
 
-Jobs · [qualification](#workflow-publish-psgallery-yml-16-job-j0) · [reuse-qualification](#workflow-publish-psgallery-yml-16-job-j1) · [checkpoint](#workflow-publish-psgallery-yml-16-job-j2) · [package](#workflow-publish-psgallery-yml-16-job-j3) · [publish](#workflow-publish-psgallery-yml-16-job-j4)
+Jobs · [build](#workflow-publish-psgallery-yml-16-job-j0) · [qualification](#workflow-publish-psgallery-yml-16-job-j1) · [reuse-qualification](#workflow-publish-psgallery-yml-16-job-j2) · [checkpoint](#workflow-publish-psgallery-yml-16-job-j3) · [package](#workflow-publish-psgallery-yml-16-job-j4) · [publish](#workflow-publish-psgallery-yml-16-job-j5)
 
 <a name="workflow-publish-psgallery-yml-16-job-j0"></a>
+
+### build
+
+Calls [./.github/workflows/shared-build.yml](#workflow-shared-build-yml-22).
+
+<a name="workflow-publish-psgallery-yml-16-job-j1"></a>
 
 ### qualification
 
@@ -844,7 +852,7 @@ Condition · <code>inputs.qualified&#95;sha == ''</code>
 
 Calls [./.github/workflows/ci.yml](#workflow-ci-yml-10).
 
-<a name="workflow-publish-psgallery-yml-16-job-j1"></a>
+<a name="workflow-publish-psgallery-yml-16-job-j2"></a>
 
 ### reuse-qualification
 
@@ -857,7 +865,7 @@ Condition · <code>inputs.qualified&#95;sha != '' &#38;&#38; inputs.qualified&#9
 | 3 |  | actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 |  |
 | 4 | Require All qualification from this exact run, attempt and revision | [scripts/Assert-QualificationReceipt.ps1](scripts/Assert-QualificationReceipt.md) |  |
 
-<a name="workflow-publish-psgallery-yml-16-job-j2"></a>
+<a name="workflow-publish-psgallery-yml-16-job-j3"></a>
 
 ### checkpoint
 
@@ -867,11 +875,11 @@ Condition · <code>&#36;{{ !cancelled() &#38;&#38; (needs.qualification.result =
 | ---: | --- | --- | --- |
 | 1 | Accept the successful commit-bound qualification path | `run` |  |
 
-<a name="workflow-publish-psgallery-yml-16-job-j3"></a>
+<a name="workflow-publish-psgallery-yml-16-job-j4"></a>
 
 ### package
 
-Condition · <code>&#36;{{ !cancelled() &#38;&#38; needs.checkpoint.result == 'success' &#38;&#38; needs.checkpoint.outputs.qualified&#95;sha == github.sha }}</code>
+Condition · <code>&#36;{{ !cancelled() &#38;&#38; needs.checkpoint.result == 'success' &#38;&#38; needs.checkpoint.outputs.qualified&#95;sha == github.sha &#38;&#38; needs.build.outputs.artifact != '' }}</code>
 
 | Order | Step | Action or script | Condition |
 | ---: | --- | --- | --- |
@@ -881,15 +889,16 @@ Condition · <code>&#36;{{ !cancelled() &#38;&#38; needs.checkpoint.result == 's
 | 4 |  | [./.github/actions/cache-resources](#action-cache-resources-3) |  |
 | 5 | Verify the qualified workspace and external resources | [scripts/Initialize-Workspace.ps1](scripts/Initialize-Workspace.md) |  |
 | 6 | Select the checksum-pinned stable PowerShell host | [scripts/Initialize-PowerShellHost.ps1](scripts/Initialize-PowerShellHost.md) |  |
-| 7 | Build all embedded engine distributions | [scripts/lib/RuntimeTargets.psm1](scripts/lib/RuntimeTargets.md), [scripts/Build-Workspace.ps1](scripts/Build-Workspace.md) |  |
-| 8 | Verify the exact build being packaged | [scripts/Invoke-GitHubCi.ps1](scripts/Invoke-GitHubCi.md) |  |
-| 9 | Prepare and validate the unchanged publication artifacts | [scripts/Invoke-QuietGalleryRelease.ps1](scripts/Invoke-QuietGalleryRelease.md), [scripts/New-QuietPreviewPackage.ps1](scripts/New-QuietPreviewPackage.md), [scripts/New-QuietGalleryPackage.ps1](scripts/New-QuietGalleryPackage.md), [scripts/Publish-QuietGallery.ps1](scripts/Publish-QuietGallery.md) |  |
-| 10 |  | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 |  |
-| 11 | Install the prepared preview outside the checkout and run its engine | `run` | <code>inputs.preview&#95;build == true</code> |
-| 12 | Prepare bounded redacted package failure diagnostics | [scripts/Export-CiFailureDiagnostics.ps1](scripts/Export-CiFailureDiagnostics.md) | <code>failure()</code> |
-| 13 |  | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 | <code>failure()</code> |
+| 7 |  | [./.github/actions/load-ci-build](#action-load-ci-build-5) |  |
+| 8 | Install the shared build of every embedded engine distribution and restore its packages | [scripts/lib/RuntimeTargets.psm1](scripts/lib/RuntimeTargets.md), [scripts/Build-Workspace.ps1](scripts/Build-Workspace.md) |  |
+| 9 | Verify the exact build being packaged | [scripts/Invoke-GitHubCi.ps1](scripts/Invoke-GitHubCi.md) |  |
+| 10 | Prepare and validate the unchanged publication artifacts | [scripts/Invoke-QuietGalleryRelease.ps1](scripts/Invoke-QuietGalleryRelease.md), [scripts/New-QuietPreviewPackage.ps1](scripts/New-QuietPreviewPackage.md), [scripts/New-QuietGalleryPackage.ps1](scripts/New-QuietGalleryPackage.md), [scripts/Publish-QuietGallery.ps1](scripts/Publish-QuietGallery.md) |  |
+| 11 |  | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 |  |
+| 12 | Install the prepared preview outside the checkout and run its engine | `run` | <code>inputs.preview&#95;build == true</code> |
+| 13 | Prepare bounded redacted package failure diagnostics | [scripts/Export-CiFailureDiagnostics.ps1](scripts/Export-CiFailureDiagnostics.md) | <code>failure()</code> |
+| 14 |  | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 | <code>failure()</code> |
 
-<a name="workflow-publish-psgallery-yml-16-job-j4"></a>
+<a name="workflow-publish-psgallery-yml-16-job-j5"></a>
 
 ### publish
 
@@ -1221,7 +1230,55 @@ Jobs · [check](#workflow-scripts-docs-check-yml-21-job-j0) · [diagrams](#workf
 | 4 | Upload the generated workflow map | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 |  |
 | 5 | Check that the tracked workflow map is current | [scripts/Export-GitHubWorkflowMap.ps1](scripts/Export-GitHubWorkflowMap.md) | <code>steps.generate.outputs.matches != 'true'</code> |
 
-<a name="workflow-sync-credits-apply-yml-22"></a>
+<a name="workflow-shared-build-yml-22"></a>
+
+## shared-build.yml
+
+[YAML source](../.github/workflows/shared-build.yml) · [Table of contents](#table-of-contents) · [Workflow documentation](ci/github/script-shared-build.md)
+
+| Trigger | Declared filters |
+| --- | --- |
+| workflow_call |  |
+
+~~~mermaid
+flowchart TD
+    entry(["shared-build.yml"])
+    click entry href "#workflow-shared-build-yml-22" "Open section" _self
+    j0["build"]
+    click j0 href "#workflow-shared-build-yml-22-job-j0" "Open section" _self
+    entry -->|declares| j0
+    n9["setup-powershell"]
+    click n9 href "#action-setup-powershell-9" "Open section" _self
+    j0 -. uses .-> n9
+    n2["cache-nuget"]
+    click n2 href "#action-cache-nuget-2" "Open section" _self
+    j0 -. uses .-> n2
+    n3["cache-resources"]
+    click n3 href "#action-cache-resources-3" "Open section" _self
+    j0 -. uses .-> n3
+~~~
+
+Jobs · [build](#workflow-shared-build-yml-22-job-j0)
+
+<a name="workflow-shared-build-yml-22-job-j0"></a>
+
+### build
+
+| Order | Step | Action or script | Condition |
+| ---: | --- | --- | --- |
+| 1 |  | actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 |  |
+| 2 |  | [./.github/actions/setup-powershell](#action-setup-powershell-9) |  |
+| 3 | build&#95;cache | actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 | <code>inputs.use&#95;cache</code> |
+| 4 |  | actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 | <code>steps.build&#95;cache.outputs.cache-hit != 'true'</code> |
+| 5 |  | [./.github/actions/cache-nuget](#action-cache-nuget-2) | <code>steps.build&#95;cache.outputs.cache-hit != 'true'</code> |
+| 6 |  | [./.github/actions/cache-resources](#action-cache-resources-3) | <code>steps.build&#95;cache.outputs.cache-hit != 'true'</code> |
+| 7 | Compile the solution and prepare the selected engine variants | [scripts/Initialize-CiEnvironment.ps1](scripts/Initialize-CiEnvironment.md), [scripts/Initialize-Workspace.ps1](scripts/Initialize-Workspace.md), [scripts/lib/RuntimeTargets.psm1](scripts/lib/RuntimeTargets.md), [scripts/Build-Workspace.ps1](scripts/Build-Workspace.md), [scripts/Sync-CiBuildArtifact.ps1](scripts/Sync-CiBuildArtifact.md) | <code>steps.build&#95;cache.outputs.cache-hit != 'true'</code> |
+| 8 | Rebind verified cache to this commit | [scripts/Sync-CiBuildArtifact.ps1](scripts/Sync-CiBuildArtifact.md) | <code>steps.build&#95;cache.outputs.cache-hit == 'true'</code> |
+| 9 | Verify the revision and archive checksum | [scripts/Sync-CiBuildArtifact.ps1](scripts/Sync-CiBuildArtifact.md) |  |
+| 10 | upload | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 |  |
+| 11 |  | actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 | <code>inputs.use&#95;cache &#38;&#38; steps.build&#95;cache.outputs.cache-hit != 'true'</code> |
+
+<a name="workflow-sync-credits-apply-yml-23"></a>
 
 ## sync-credits-apply.yml
 
@@ -1234,15 +1291,15 @@ Jobs · [check](#workflow-scripts-docs-check-yml-21-job-j0) · [diagrams](#workf
 ~~~mermaid
 flowchart TD
     entry(["sync-credits-apply.yml"])
-    click entry href "#workflow-sync-credits-apply-yml-22" "Open section" _self
+    click entry href "#workflow-sync-credits-apply-yml-23" "Open section" _self
     j0["apply"]
-    click j0 href "#workflow-sync-credits-apply-yml-22-job-j0" "Open section" _self
+    click j0 href "#workflow-sync-credits-apply-yml-23-job-j0" "Open section" _self
     entry -->|declares| j0
 ~~~
 
-Jobs · [apply](#workflow-sync-credits-apply-yml-22-job-j0)
+Jobs · [apply](#workflow-sync-credits-apply-yml-23-job-j0)
 
-<a name="workflow-sync-credits-apply-yml-22-job-j0"></a>
+<a name="workflow-sync-credits-apply-yml-23-job-j0"></a>
 
 ### apply
 
@@ -1253,7 +1310,7 @@ Jobs · [apply](#workflow-sync-credits-apply-yml-22-job-j0)
 | 3 | Update docs and README credits footers | [scripts/Sync-DocsCredits.ps1](scripts/Sync-DocsCredits.md) |  |
 | 4 | Commit and push the result, if anything changed | `run` |  |
 
-<a name="workflow-sync-credits-check-yml-23"></a>
+<a name="workflow-sync-credits-check-yml-24"></a>
 
 ## sync-credits-check.yml
 
@@ -1268,15 +1325,15 @@ Jobs · [apply](#workflow-sync-credits-apply-yml-22-job-j0)
 ~~~mermaid
 flowchart TD
     entry(["sync-credits-check.yml"])
-    click entry href "#workflow-sync-credits-check-yml-23" "Open section" _self
+    click entry href "#workflow-sync-credits-check-yml-24" "Open section" _self
     j0["check"]
-    click j0 href "#workflow-sync-credits-check-yml-23-job-j0" "Open section" _self
+    click j0 href "#workflow-sync-credits-check-yml-24-job-j0" "Open section" _self
     entry -->|declares| j0
 ~~~
 
-Jobs · [check](#workflow-sync-credits-check-yml-23-job-j0)
+Jobs · [check](#workflow-sync-credits-check-yml-24-job-j0)
 
-<a name="workflow-sync-credits-check-yml-23-job-j0"></a>
+<a name="workflow-sync-credits-check-yml-24-job-j0"></a>
 
 ### check
 
@@ -1286,7 +1343,7 @@ Jobs · [check](#workflow-sync-credits-check-yml-23-job-j0)
 | 2 | Check module credits aggregation (CREDITS.md) | [scripts/Sync-Credits.ps1](scripts/Sync-Credits.md) |  |
 | 3 | Check docs and README credits footers | [scripts/Sync-DocsCredits.ps1](scripts/Sync-DocsCredits.md) |  |
 
-<a name="workflow-tooling-ci-yml-24"></a>
+<a name="workflow-tooling-ci-yml-25"></a>
 
 ## tooling-ci.yml
 
@@ -1299,24 +1356,24 @@ Jobs · [check](#workflow-sync-credits-check-yml-23-job-j0)
 ~~~mermaid
 flowchart TD
     entry(["tooling-ci.yml"])
-    click entry href "#workflow-tooling-ci-yml-24" "Open section" _self
+    click entry href "#workflow-tooling-ci-yml-25" "Open section" _self
     j0["results"]
-    click j0 href "#workflow-tooling-ci-yml-24-job-j0" "Open section" _self
+    click j0 href "#workflow-tooling-ci-yml-25-job-j0" "Open section" _self
     entry -->|declares| j0
     j1["script-selection"]
-    click j1 href "#workflow-tooling-ci-yml-24-job-j1" "Open section" _self
+    click j1 href "#workflow-tooling-ci-yml-25-job-j1" "Open section" _self
     entry -->|declares| j1
     j2["script-tests"]
-    click j2 href "#workflow-tooling-ci-yml-24-job-j2" "Open section" _self
+    click j2 href "#workflow-tooling-ci-yml-25-job-j2" "Open section" _self
     entry -->|declares| j2
     j3["script-tests-alpine"]
-    click j3 href "#workflow-tooling-ci-yml-24-job-j3" "Open section" _self
+    click j3 href "#workflow-tooling-ci-yml-25-job-j3" "Open section" _self
     entry -->|declares| j3
     j4["script-mutation"]
-    click j4 href "#workflow-tooling-ci-yml-24-job-j4" "Open section" _self
+    click j4 href "#workflow-tooling-ci-yml-25-job-j4" "Open section" _self
     entry -->|declares| j4
     j5["script-mutation-complete"]
-    click j5 href "#workflow-tooling-ci-yml-24-job-j5" "Open section" _self
+    click j5 href "#workflow-tooling-ci-yml-25-job-j5" "Open section" _self
     entry -->|declares| j5
     j0 -. depends on .-> j2
     j0 -. depends on .-> j3
@@ -1348,6 +1405,7 @@ flowchart TD
     j3 -. uses .-> n9
     j3 -. uses .-> n8
     j3 -. uses .-> n4
+    j3 -. uses .-> n5
     j3 -. uses .-> n7
     j4 -. depends on .-> j1
     j4 -. depends on .-> j2
@@ -1358,9 +1416,9 @@ flowchart TD
     j5 -. depends on .-> j4
 ~~~
 
-Jobs · [results](#workflow-tooling-ci-yml-24-job-j0) · [script-selection](#workflow-tooling-ci-yml-24-job-j1) · [script-tests](#workflow-tooling-ci-yml-24-job-j2) · [script-tests-alpine](#workflow-tooling-ci-yml-24-job-j3) · [script-mutation](#workflow-tooling-ci-yml-24-job-j4) · [script-mutation-complete](#workflow-tooling-ci-yml-24-job-j5)
+Jobs · [results](#workflow-tooling-ci-yml-25-job-j0) · [script-selection](#workflow-tooling-ci-yml-25-job-j1) · [script-tests](#workflow-tooling-ci-yml-25-job-j2) · [script-tests-alpine](#workflow-tooling-ci-yml-25-job-j3) · [script-mutation](#workflow-tooling-ci-yml-25-job-j4) · [script-mutation-complete](#workflow-tooling-ci-yml-25-job-j5)
 
-<a name="workflow-tooling-ci-yml-24-job-j0"></a>
+<a name="workflow-tooling-ci-yml-25-job-j0"></a>
 
 ### results
 
@@ -1371,7 +1429,7 @@ Condition · <code>&#36;{{ always() }}</code>
 | 1 |  | actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 |  |
 | 2 | Export authoritative prerequisite results even after failure | [scripts/Write-ToolingResults.ps1](scripts/Write-ToolingResults.md) |  |
 
-<a name="workflow-tooling-ci-yml-24-job-j1"></a>
+<a name="workflow-tooling-ci-yml-25-job-j1"></a>
 
 ### script-selection
 
@@ -1381,7 +1439,7 @@ Condition · <code>&#36;{{ always() }}</code>
 | 2 |  | [./.github/actions/setup-powershell](#action-setup-powershell-9) |  |
 | 3 | Expand and validate the selection | [scripts/lib/ScriptsImpact.psm1](scripts/lib/ScriptsImpact.md) |  |
 
-<a name="workflow-tooling-ci-yml-24-job-j2"></a>
+<a name="workflow-tooling-ci-yml-25-job-j2"></a>
 
 ### script-tests
 
@@ -1405,7 +1463,7 @@ Declared matrix · <code>{"os"&#58;&#91;"windows-2025","ubuntu-26.04"&#93;,"work
 | 12 |  | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 | <code>always() &#38;&#38; steps.script&#95;tests.outcome != '' &#38;&#38; steps.script&#95;tests.outcome != 'skipped'</code> |
 | 13 |  | [./.github/actions/result-cache-save](#action-result-cache-save-7) | <code>always() &#38;&#38; inputs.reuse&#95;results &#38;&#38; steps.script&#95;tests.outcome != '' &#38;&#38; steps.script&#95;tests.outcome != 'skipped'</code> |
 
-<a name="workflow-tooling-ci-yml-24-job-j3"></a>
+<a name="workflow-tooling-ci-yml-25-job-j3"></a>
 
 ### script-tests-alpine
 
@@ -1423,11 +1481,12 @@ Declared matrix · <code>{"workers"&#58;"&#36;{{ fromJson(needs.script-selection
 | 6 | reuse | [./.github/actions/result-cache-use](#action-result-cache-use-8) | <code>inputs.reuse&#95;results</code> |
 | 7 |  | [./.github/actions/cache-test-tools](#action-cache-test-tools-4) | <code>steps.reuse.outputs.reused != 'true'</code> |
 | 8 | Initialize the checkout and the pinned test tools | [scripts/Initialize-TestTools.ps1](scripts/Initialize-TestTools.md) | <code>steps.reuse.outputs.reused != 'true'</code> |
-| 9 | Run the selected script tests in the Alpine container | [scripts/Invoke-ContainerScriptsTests.ps1](scripts/Invoke-ContainerScriptsTests.md) | <code>steps.reuse.outputs.reused != 'true'</code> |
-| 10 |  | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 | <code>always() &#38;&#38; steps.script&#95;tests.outcome != '' &#38;&#38; steps.script&#95;tests.outcome != 'skipped'</code> |
-| 11 |  | [./.github/actions/result-cache-save](#action-result-cache-save-7) | <code>always() &#38;&#38; inputs.reuse&#95;results &#38;&#38; steps.script&#95;tests.outcome != '' &#38;&#38; steps.script&#95;tests.outcome != 'skipped'</code> |
+| 9 |  | [./.github/actions/load-ci-build](#action-load-ci-build-5) | <code>needs.script-selection.outputs.requires&#95;build == 'true' &#38;&#38; inputs.build&#95;artifact != '' &#38;&#38; steps.reuse.outputs.reused != 'true'</code> |
+| 10 | Run the selected script tests in the Alpine container | [scripts/Invoke-ContainerScriptsTests.ps1](scripts/Invoke-ContainerScriptsTests.md) | <code>steps.reuse.outputs.reused != 'true'</code> |
+| 11 |  | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 | <code>always() &#38;&#38; steps.script&#95;tests.outcome != '' &#38;&#38; steps.script&#95;tests.outcome != 'skipped'</code> |
+| 12 |  | [./.github/actions/result-cache-save](#action-result-cache-save-7) | <code>always() &#38;&#38; inputs.reuse&#95;results &#38;&#38; steps.script&#95;tests.outcome != '' &#38;&#38; steps.script&#95;tests.outcome != 'skipped'</code> |
 
-<a name="workflow-tooling-ci-yml-24-job-j4"></a>
+<a name="workflow-tooling-ci-yml-25-job-j4"></a>
 
 ### script-mutation
 
@@ -1449,7 +1508,7 @@ Declared matrix · <code>{"batch"&#58;"&#36;{{ fromJson(needs.script-selection.o
 | 10 | Save the batch's PSMutant report | actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 | <code>always() &#38;&#38; steps.script&#95;mutation.outcome != '' &#38;&#38; steps.script&#95;mutation.outcome != 'skipped'</code> |
 | 11 |  | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 | <code>always() &#38;&#38; steps.script&#95;mutation.outcome != '' &#38;&#38; steps.script&#95;mutation.outcome != 'skipped'</code> |
 
-<a name="workflow-tooling-ci-yml-24-job-j5"></a>
+<a name="workflow-tooling-ci-yml-25-job-j5"></a>
 
 ### script-mutation-complete
 
@@ -1462,7 +1521,7 @@ Condition · <code>&#36;{{ always() &#38;&#38; !cancelled() &#38;&#38; needs.scr
 | 3 | Verify every selected module from this revision and attempt | [scripts/Assert-ScriptMutationShards.ps1](scripts/Assert-ScriptMutationShards.md) |  |
 | 4 |  | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 |  |
 
-<a name="workflow-workspace-component-ci-yml-25"></a>
+<a name="workflow-workspace-component-ci-yml-26"></a>
 
 ## workspace-component-ci.yml
 
@@ -1475,12 +1534,12 @@ Condition · <code>&#36;{{ always() &#38;&#38; !cancelled() &#38;&#38; needs.scr
 ~~~mermaid
 flowchart TD
     entry(["workspace-component-ci.yml"])
-    click entry href "#workflow-workspace-component-ci-yml-25" "Open section" _self
+    click entry href "#workflow-workspace-component-ci-yml-26" "Open section" _self
     j0["validate"]
-    click j0 href "#workflow-workspace-component-ci-yml-25-job-j0" "Open section" _self
+    click j0 href "#workflow-workspace-component-ci-yml-26-job-j0" "Open section" _self
     entry -->|declares| j0
     j1["component"]
-    click j1 href "#workflow-workspace-component-ci-yml-25-job-j1" "Open section" _self
+    click j1 href "#workflow-workspace-component-ci-yml-26-job-j1" "Open section" _self
     entry -->|declares| j1
     n0["bootstrap"]
     click n0 href "#action-bootstrap-0" "Open section" _self
@@ -1495,9 +1554,9 @@ flowchart TD
     j1 -. uses .-> n5
 ~~~
 
-Jobs · [validate](#workflow-workspace-component-ci-yml-25-job-j0) · [component](#workflow-workspace-component-ci-yml-25-job-j1)
+Jobs · [validate](#workflow-workspace-component-ci-yml-26-job-j0) · [component](#workflow-workspace-component-ci-yml-26-job-j1)
 
-<a name="workflow-workspace-component-ci-yml-25-job-j0"></a>
+<a name="workflow-workspace-component-ci-yml-26-job-j0"></a>
 
 ### validate
 
@@ -1509,7 +1568,7 @@ Condition · <code>&#36;{{ !inputs.prevalidated }}</code>
 | 2 |  | [./.github/actions/bootstrap](#action-bootstrap-0) |  |
 | 3 | Validate declared scope and paths | [scripts/Invoke-ComponentCheck.ps1](scripts/Invoke-ComponentCheck.md) |  |
 
-<a name="workflow-workspace-component-ci-yml-25-job-j1"></a>
+<a name="workflow-workspace-component-ci-yml-26-job-j1"></a>
 
 ### component
 
@@ -1524,7 +1583,7 @@ Condition · <code>&#36;{{ !cancelled() &#38;&#38; (needs.validate.result == 'su
 | 5 | Initialize checkout and restore pinned resources | [scripts/Initialize-Workspace.ps1](scripts/Initialize-Workspace.md) |  |
 | 6 | Compute selected build cache key | [scripts/Get-CompanionBuildKey.ps1](scripts/Get-CompanionBuildKey.md) | <code>inputs.build&#95;artifact == ''</code> |
 | 7 |  | actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 | <code>inputs.build&#95;artifact == ''</code> |
-| 8 |  | [./.github/actions/load-ci-build](#action-load-ci-build-5) | <code>inputs.build&#95;artifact != '' &#38;&#38; inputs.campaign != 'mutation' &#38;&#38; inputs.campaign != 'profiled-mutation'</code> |
+| 8 |  | [./.github/actions/load-ci-build](#action-load-ci-build-5) | <code>inputs.build&#95;artifact != ''</code> |
 | 9 | Run the selected component check | [scripts/Invoke-ComponentCheck.ps1](scripts/Invoke-ComponentCheck.md) |  |
 | 10 | Render companion campaign results | [scripts/Export-CampaignReport.ps1](scripts/Export-CampaignReport.md) | <code>always() &#38;&#38; inputs.campaign != 'qualification' &#38;&#38; steps.campaign.outcome != '' &#38;&#38; steps.campaign.outcome != 'skipped'</code> |
 | 11 |  | actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 | <code>always()</code> |

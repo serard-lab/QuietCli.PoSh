@@ -68,9 +68,9 @@ Describe 'publish-psgallery.yml' {
         $text|Should -Match 'Get-QuietReleasePlan\.ps1'
     }
 
-    It 'packages only the checkpointed revision' {
-        $gallery['jobs']['package']['needs']|Should -BeExactly 'checkpoint'
-        $gallery['jobs']['package']['if']|Should -BeExactly '${{ !cancelled() && needs.checkpoint.result == ''success'' && needs.checkpoint.outputs.qualified_sha == github.sha }}'
+    It 'packages only the checkpointed revision, from the shared build of the run' {
+        (@($gallery['jobs']['package']['needs']) -join ',')|Should -BeExactly 'checkpoint,build'
+        $gallery['jobs']['package']['if']|Should -BeExactly '${{ !cancelled() && needs.checkpoint.result == ''success'' && needs.checkpoint.outputs.qualified_sha == github.sha && needs.build.outputs.artifact != '''' }}'
     }
 
     It 'publishes only a requested, non-preview tag push of the canonical repository at the checkpointed revision' {

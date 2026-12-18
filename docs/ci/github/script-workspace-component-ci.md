@@ -1,6 +1,6 @@
 # workspace-component-ci.yml
 
-<!-- workflow-source-sha256: 0E83D7ED0CB89C2243C4E57DD85F96FA2CD735A287D2636802F68B1977C1552E -->
+<!-- workflow-source-sha256: A835D4042CF4C0690803D606155DAB6B3F0B4A5F5F1009C4B116B2E06E0169D8 -->
 
 ## Purpose
 
@@ -12,7 +12,7 @@ Reusable workflow_call.
 
 ## Scripts and effects
 
-PR smokes and non-mutation companion campaigns consume the shared build artifact. The standalone path retains its scoped build cache. Mutation campaigns produce their own evidence from isolated source variants.
+PR smokes and every companion campaign, mutation included, consume the shared build artifact: `load-ci-build` installs it and `Invoke-ComponentCheck.ps1 -SkipBuild` compiles nothing, while the test worker verifies those distributions. The standalone path retains its scoped build cache. A mutation campaign still compiles each mutant, and the unmutated baseline of each catalogue, in its own isolated staging tree: that compilation is the measurement and cannot come from the shared build.
 
 The `validate` job stops after 10 minutes, like every other job with a runner: no job relies on the 6 hour default. A caller whose own plan job already ran the same validation passes `prevalidated: true`, and the job is skipped:
 - `companions-ci.yml` does for its smokes and companion checks ([New-CiImpactPlan](../../scripts/New-CiImpactPlan.md#validated-calls)); `ci.yml` hands on the value it received;

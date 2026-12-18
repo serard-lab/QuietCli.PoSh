@@ -134,13 +134,21 @@ function New-QuietContainerScriptsTestsStage {
     Source checkout.
     .PARAMETER Destination
     New staging directory.
+    .PARAMETER BuildArtifactDirectory
+    Directory of a shared CI build archive (build.zip and receipt.json). Both files go to artifacts/ci-build of the
+    stage, and the result names the checkout's HEAD commit, the revision the guest requires of that archive.
     #>
     [CmdletBinding(SupportsShouldProcess)]
-    param([Parameter(Mandatory)][string]$WorkspaceRoot,[Parameter(Mandatory)][string]$Destination)
+    param([Parameter(Mandatory)][string]$WorkspaceRoot,[Parameter(Mandatory)][string]$Destination,[string]$BuildArtifactDirectory)
     if(!$PSCmdlet.ShouldProcess($Destination)){return}
     $toolsRoot=[IO.Path]::Combine($WorkspaceRoot,'.cache','test-tools')
     $archives=@(if(Test-Path -LiteralPath $toolsRoot -PathType Container){Get-ChildItem -LiteralPath $toolsRoot -Recurse -File -Filter '*.nupkg'})
     if(!$archives.Count){throw 'ContainerScriptsTestToolsMissing'}
+    $buildFiles=@(if($BuildArtifactDirectory){foreach($name in 'build.zip','receipt.json'){
+        $file=[IO.Path]::Combine($BuildArtifactDirectory,$name)
+        if(![IO.File]::Exists($file)){throw ('ContainerScriptsTestsBuildArtifactMissing: '+$name)}
+        $file
+    }})
     [void][IO.Directory]::CreateDirectory($Destination)
     # Git also reports line-ending conversions on the same streams: only a line that is an object ID counts.
     $objectId={param($Record)
@@ -148,6 +156,7 @@ function New-QuietContainerScriptsTestsStage {
         if($Record.Outcome -ne 'Success' -or $ids.Count -ne 1){throw 'ContainerScriptsTestsSnapshotFailed'}
         $ids[0]}
     $headTree=& $objectId (Invoke-QuietContainerScriptsTestsProcess -FilePath git -Arguments @('rev-parse','HEAD^{tree}') -WorkingDirectory $WorkspaceRoot -TimeoutSeconds 30)
+    $revision=if($buildFiles.Count){& $objectId (Invoke-QuietContainerScriptsTestsProcess -FilePath git -Arguments @('rev-parse','HEAD') -WorkingDirectory $WorkspaceRoot -TimeoutSeconds 30)}
     $index=[IO.Path]::Combine([IO.Path]::GetFullPath($Destination,$PWD.Path),'snapshot.index')
     # Start from a copy of the checkout's index: a tracked file that an ignore rule also matches stays in the snapshot.
     $indexPath=Invoke-QuietContainerScriptsTestsProcess -FilePath git -Arguments @('rev-parse','--path-format=absolute','--git-path','index') -WorkingDirectory $WorkspaceRoot -TimeoutSeconds 30
@@ -172,7 +181,12 @@ function New-QuietContainerScriptsTestsStage {
         [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
         Copy-Item -LiteralPath $file.FullName -Destination $target
     }
-    [pscustomobject]@{HeadTree=$headTree;Snapshot=$tree;Dirty=($tree -cne $headTree);ToolArchives=$archives.Count}
+    if($buildFiles.Count){
+        $builds=[IO.Path]::Combine($Destination,'artifacts','ci-build')
+        [void][IO.Directory]::CreateDirectory($builds)
+        foreach($file in $buildFiles){Copy-Item -LiteralPath $file -Destination $builds}
+    }
+    [pscustomobject]@{HeadTree=$headTree;Snapshot=$tree;Dirty=($tree -cne $headTree);ToolArchives=$archives.Count;Revision=$revision}
 }
 
 function Read-QuietContainerScriptsTestsReport {
@@ -196,7 +210,9 @@ function Invoke-QuietContainerScriptsTests {
     .DESCRIPTION
     Stages the snapshot and the pinned test tool archives, creates one owned container, then runs one guest process
     per step: prepare, Initialize-TestTools -Offline, Build-Workspace -Suite Git, Invoke-ScriptsTests -Headless.
-    The guest has network access for the NuGet restore of the build. The guest run directory is copied back and the
+    With a shared CI build, the guest installs that archive (Sync-CiBuildArtifact -Mode Import) and verifies it
+    (Build-Workspace -Suite Git -RequireVerifiedBuild) instead of compiling. The guest has network access for the
+    NuGet restore of the build. The guest run directory is copied back and the
     container is removed in every case. Success requires the guest report to say Success.
     The run directory holds a status.json that Watch-Tests.ps1 reads: Case names the running step, then, while the
     tests run, the guest status (Passed, Failed, Expected, ExpectedPartial, Case, Counters) read again at most every two seconds
@@ -222,6 +238,9 @@ function Invoke-QuietContainerScriptsTests {
     Measures and enforces the coverage threshold.
     .PARAMETER SkipBuild
     Skips the resource restore and Build-Workspace; tests that drive the built engine then fail.
+    .PARAMETER BuildArtifactDirectory
+    Directory of the shared CI build archive of the checkout's HEAD commit (build.zip and receipt.json), staged for
+    the guest to install instead of compiling. Refused with SkipBuild.
     .PARAMETER TimeoutSeconds
     Deadline of the guest test worker; the test step gets ten more minutes.
     .PARAMETER ThrottleLimit
@@ -230,8 +249,10 @@ function Invoke-QuietContainerScriptsTests {
     Opens the visible Watch-Tests.ps1 monitor on the run directory once its status exists.
     #>
     [CmdletBinding(SupportsShouldProcess)]
-    param([Parameter(Mandatory)][string]$WorkspaceRoot,[string]$RunDirectory,[string]$Image,[AllowEmptyString()][ValidateSet('','podman','docker')][string]$ContainerRuntime,[switch]$Pull,[ValidateSet('Unit','Integration','All')][string]$Kind='All',[AllowEmptyCollection()][string[]]$Path=@(),[ValidateRange(0,2147483647)][int]$Seed=0,[switch]$Coverage,[switch]$SkipBuild,[ValidateRange(1,6600)][int]$TimeoutSeconds=3600,[switch]$Monitor,[ValidateRange(0,64)][int]$ThrottleLimit=0)
+    param([Parameter(Mandatory)][string]$WorkspaceRoot,[string]$RunDirectory,[string]$Image,[AllowEmptyString()][ValidateSet('','podman','docker')][string]$ContainerRuntime,[switch]$Pull,[ValidateSet('Unit','Integration','All')][string]$Kind='All',[AllowEmptyCollection()][string[]]$Path=@(),[ValidateRange(0,2147483647)][int]$Seed=0,[switch]$Coverage,[switch]$SkipBuild,[string]$BuildArtifactDirectory,[ValidateRange(1,6600)][int]$TimeoutSeconds=3600,[switch]$Monitor,[ValidateRange(0,64)][int]$ThrottleLimit=0)
     $WorkspaceRoot=[IO.Path]::GetFullPath($WorkspaceRoot,$PWD.Path)
+    if($BuildArtifactDirectory -and $SkipBuild){throw 'ContainerScriptsTestsSkipBuildWithSharedBuild'}
+    $sharedBuild=if($BuildArtifactDirectory){[IO.Path]::GetFullPath($BuildArtifactDirectory,$PWD.Path)}
     if(!$Image){$Image=Get-QuietContainerScriptsTestsImage -WorkspaceRoot $WorkspaceRoot}
     $guestRun='/workspace/artifacts/container-scripts-tests'
     $guestExport='/workspace/artifacts/container-scripts-export'
@@ -244,7 +265,7 @@ function Invoke-QuietContainerScriptsTests {
     $engine=Resolve-QuietVirtEngine -ContainerRuntime $ContainerRuntime -WorkspaceRoot $WorkspaceRoot
     $owner=[guid]::NewGuid().ToString('N');$name='quietcli-scripts-'+$owner.Substring(0,12)
     $steps=[Collections.Generic.List[object]]::new()
-    $summary=[ordered]@{State=$null;Error=$null;Engine=$engine;Container=$name;Image=$null;Source=$null;Kind=$Kind;Path=$Path;Partial=($Path.Count -gt 0);Coverage=[bool]$Coverage;Report=$null;Steps=$steps;Cleanup='NotCreated';StartedUtc=[DateTimeOffset]::UtcNow.ToString('o');FinishedUtc=$null;RunDirectory=$RunDirectory}
+    $summary=[ordered]@{State=$null;Error=$null;Engine=$engine;Container=$name;Image=$null;Source=$null;Kind=$Kind;Path=$Path;Partial=($Path.Count -gt 0);Coverage=[bool]$Coverage;SharedBuild=[bool]$sharedBuild;Report=$null;Steps=$steps;Cleanup='NotCreated';StartedUtc=[DateTimeOffset]::UtcNow.ToString('o');FinishedUtc=$null;RunDirectory=$RunDirectory}
     # The monitor's status: the container's steps, then the guest's counts; the streamed lines go to its log.
     $statusPath=[IO.Path]::Combine($RunDirectory,'status.json');$logPath=[IO.Path]::Combine($RunDirectory,'worker.stdout.log')
     $status=[ordered]@{
@@ -282,7 +303,9 @@ function Invoke-QuietContainerScriptsTests {
     try{
         $summary.Image=Get-QuietContainerScriptsTestsImageIdentity -Engine $engine -Image $Image -WorkingDirectory $WorkspaceRoot -Pull:$Pull
         $stage=[IO.Path]::Combine($RunDirectory,'stage')
-        $summary.Source=New-QuietContainerScriptsTestsStage -WorkspaceRoot $WorkspaceRoot -Destination $stage -Confirm:$false
+        $stageOptions=@{WorkspaceRoot=$WorkspaceRoot;Destination=$stage}
+        if($sharedBuild){$stageOptions.BuildArtifactDirectory=$sharedBuild}
+        $summary.Source=New-QuietContainerScriptsTestsStage @stageOptions -Confirm:$false
         if((& $step 'Create' @('create','--pull=never','--name',$name,'--label',('org.frenchexdev.quietcli2.owner='+$owner),'--init','--entrypoint','sleep',$summary.Image.Id,'infinity') 60).Outcome -ne 'Success'){throw 'ContainerScriptsTestsCreateFailed'}
         $created=$true
         if((& $step 'Copy source' @('cp',($stage.Replace([string][IO.Path]::DirectorySeparatorChar,'/')+'/.'),($name+':/workspace')) 600).Outcome -ne 'Success'){throw 'ContainerScriptsTestsCopyFailed'}
@@ -291,7 +314,10 @@ function Invoke-QuietContainerScriptsTests {
         if((& $step 'Test tools' @('exec','--user','runner','--env','HOME=/home/runner','-w','/workspace',$name,'pwsh','-NoProfile','-File','scripts/Initialize-TestTools.ps1','-Offline') 300).Outcome -ne 'Success'){throw 'ContainerScriptsTestsToolsFailed'}
         # As the hosted job, restore Core's pinned resources (native SQLite, tokenizers), which Git does not track, before the build.
         if(!$SkipBuild -and (& $step 'Resources' @('exec','--user','runner','--env','HOME=/home/runner','-w','/workspace',$name,'pwsh','-NoProfile','-File','scripts/Initialize-Workspace.ps1','-Restore') 900).Outcome -ne 'Success'){throw 'ContainerScriptsTestsResourcesFailed'}
-        if(!$SkipBuild -and (& $step 'Build' @('exec','--user','runner','--env','HOME=/home/runner','-w','/workspace',$name,'pwsh','-NoProfile','-File','scripts/Build-Workspace.ps1','-Suite','Git') 1800 -Stream -OnLine $append).Outcome -ne 'Success'){throw 'ContainerScriptsTestsBuildFailed'}
+        # A shared CI build is installed against the checkout revision, then verified against the snapshot's sources.
+        if($sharedBuild -and (& $step 'Install build' @('exec','--user','runner','--env','HOME=/home/runner','-w','/workspace',$name,'pwsh','-NoProfile','-File','scripts/Sync-CiBuildArtifact.ps1','-Mode','Import','-Revision',$summary.Source.Revision) 600).Outcome -ne 'Success'){throw 'ContainerScriptsTestsBuildInstallFailed'}
+        if($sharedBuild -and (& $step 'Verify build' @('exec','--user','runner','--env','HOME=/home/runner','-w','/workspace',$name,'pwsh','-NoProfile','-File','scripts/Build-Workspace.ps1','-Suite','Git','-RequireVerifiedBuild') 1800 -Stream -OnLine $append).Outcome -ne 'Success'){throw 'ContainerScriptsTestsBuildFailed'}
+        if(!$SkipBuild -and !$sharedBuild -and (& $step 'Build' @('exec','--user','runner','--env','HOME=/home/runner','-w','/workspace',$name,'pwsh','-NoProfile','-File','scripts/Build-Workspace.ps1','-Suite','Git') 1800 -Stream -OnLine $append).Outcome -ne 'Success'){throw 'ContainerScriptsTestsBuildFailed'}
         $null=& $step 'Tests' (@('exec','--user','runner','--env','HOME=/home/runner','-w','/workspace',$name,'pwsh')+$testArguments) ($TimeoutSeconds+600) -Stream -OnLine $follow
         # The run directory's tmp holds runtime pipes that an engine copy cannot create on the host: export regular files only.
         if((& $step 'Export report' @('exec',$name,'sh','-c',('set -eu; mkdir -p '+$guestExport+'; cd '+$guestRun+'; find . -path ./tmp -prune -o -type f -print | tar -cf - -T - | tar -C '+$guestExport+' -xf -')) 120).Outcome -ne 'Success'){throw 'ContainerScriptsTestsReportCopyFailed'}

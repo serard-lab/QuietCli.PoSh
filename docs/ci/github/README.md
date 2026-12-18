@@ -20,6 +20,7 @@ Run ./scripts/Sync-GitHubWorkflowsReadme.ps1 -Apply to regenerate graphs and thi
 | [release-tags.yml](../../../.github/workflows/release-tags.yml) | [documentation](script-release-tags.md) |
 | [scripts-docs-apply.yml](../../../.github/workflows/scripts-docs-apply.yml) | [documentation](script-scripts-docs-apply.md) |
 | [scripts-docs-check.yml](../../../.github/workflows/scripts-docs-check.yml) | [documentation](script-scripts-docs-check.md) |
+| [shared-build.yml](../../../.github/workflows/shared-build.yml) | [documentation](script-shared-build.md) |
 | [sync-credits-apply.yml](../../../.github/workflows/sync-credits-apply.yml) | [documentation](script-sync-credits-apply.md) |
 | [sync-credits-check.yml](../../../.github/workflows/sync-credits-check.yml) | [documentation](script-sync-credits-check.md) |
 | [tooling-ci.yml](../../../.github/workflows/tooling-ci.yml) | [documentation](script-tooling-ci.md) |

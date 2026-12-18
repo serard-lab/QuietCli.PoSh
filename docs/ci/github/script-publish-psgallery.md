@@ -1,6 +1,6 @@
 # publish-psgallery.yml
 
-<!-- workflow-source-sha256: 9151054969ED4E697D5A1ABFC5B36290BC407082DFEE2A987B2D9DE92D5CD42D -->
+<!-- workflow-source-sha256: 43932259D53A87C5094FD30A45CDBC502E9267B2273D80B706B992D77D26A851 -->
 
 ## Purpose
 
@@ -12,7 +12,7 @@ workflow_call accepts module (alias/full name), version, publication intent, qua
 
 ## Qualification, preparation and publication
 
-Current-run/current-attempt All evidence must match the exact source revision; otherwise the workflow runs All. Develop same-tree reuse cannot substitute for release evidence. Windows builds the required ReadyToRun RID/CLR distributions and validates packaging outputs before preparing the selected package or batch. The packaging job reuses NuGet packages through the `cache-nuget` action; `setup-dotnet` caches nothing.
+The `build` job calls [shared-build.yml](script-shared-build.md) with `products: true` and `use_cache: false`: Windows compiles the tagged sources once, with every ReadyToRun RID, and restores no archive from another run. Current-run/current-attempt All evidence must match the exact source revision; otherwise the workflow runs All on that artifact. Develop same-tree reuse cannot substitute for release evidence. The `package` job installs the same artifact, verifies its build manifests against the checkout with `Build-Workspace.ps1 -RequireVerifiedBuild` and validates packaging outputs before preparing the selected package or batch: the packages carry the exact distributions that were qualified. The packaging job restores NuGet packages through the `cache-nuget` action; `setup-dotnet` caches nothing.
 
 Workspace initialization validates discovered manifests and pinned external resources. Internal
 sources require no committed workspace lock. Package manifests and package-set.json retain
@@ -32,26 +32,30 @@ Generated from the workflow by Sync-GitHubWorkflowsReadme.ps1. Conditions can sk
 ~~~mermaid
 flowchart TD
     event["Triggers: workflow_call, workflow_dispatch"]
+    job_build["build"]
     job_checkpoint["checkpoint"]
     job_package["package"]
     job_publish["publish"]
     job_qualification["qualification"]
     job_reuse_qualification["reuse-qualification"]
+    event --> job_build
     job_qualification --> job_checkpoint
     job_reuse_qualification --> job_checkpoint
     job_checkpoint --> job_package
+    job_build --> job_package
     job_checkpoint --> job_publish
     job_package --> job_publish
-    event --> job_qualification
+    job_build --> job_qualification
     event --> job_reuse_qualification
 ~~~
 
 | Job | Execution | Needs | Condition | Script entry points |
 | --- | --- | --- | --- | --- |
+| build | reuses ./.github/workflows/shared-build.yml |  | default success condition |  |
 | checkpoint | runner ubuntu-26.04 | qualification, reuse-qualification | <code>&#36;{{ !cancelled() &#38;&#38; (needs.qualification.result == 'success' &#124;&#124; needs.reuse-qualification.result == 'success') }}</code> |  |
-| package | runner windows-2025 | checkpoint | <code>&#36;{{ !cancelled() &#38;&#38; needs.checkpoint.result == 'success' &#38;&#38; needs.checkpoint.outputs.qualified&#95;sha == github.sha }}</code> | [`./scripts/Initialize-Workspace.ps1`](../../scripts/Initialize-Workspace.md), [`./scripts/Initialize-PowerShellHost.ps1`](../../scripts/Initialize-PowerShellHost.md), [`./scripts/lib/RuntimeTargets.psm1`](../../scripts/lib/RuntimeTargets.md), [`./scripts/Build-Workspace.ps1`](../../scripts/Build-Workspace.md), [`./scripts/Invoke-GitHubCi.ps1`](../../scripts/Invoke-GitHubCi.md), [`./scripts/Invoke-QuietGalleryRelease.ps1`](../../scripts/Invoke-QuietGalleryRelease.md), [`./scripts/New-QuietPreviewPackage.ps1`](../../scripts/New-QuietPreviewPackage.md), [`./scripts/New-QuietGalleryPackage.ps1`](../../scripts/New-QuietGalleryPackage.md), [`./scripts/Publish-QuietGallery.ps1`](../../scripts/Publish-QuietGallery.md), [`./scripts/Export-CiFailureDiagnostics.ps1`](../../scripts/Export-CiFailureDiagnostics.md) |
+| package | runner windows-2025 | checkpoint, build | <code>&#36;{{ !cancelled() &#38;&#38; needs.checkpoint.result == 'success' &#38;&#38; needs.checkpoint.outputs.qualified&#95;sha == github.sha &#38;&#38; needs.build.outputs.artifact != '' }}</code> | [`./scripts/Initialize-Workspace.ps1`](../../scripts/Initialize-Workspace.md), [`./scripts/Initialize-PowerShellHost.ps1`](../../scripts/Initialize-PowerShellHost.md), [`./scripts/lib/RuntimeTargets.psm1`](../../scripts/lib/RuntimeTargets.md), [`./scripts/Build-Workspace.ps1`](../../scripts/Build-Workspace.md), [`./scripts/Invoke-GitHubCi.ps1`](../../scripts/Invoke-GitHubCi.md), [`./scripts/Invoke-QuietGalleryRelease.ps1`](../../scripts/Invoke-QuietGalleryRelease.md), [`./scripts/New-QuietPreviewPackage.ps1`](../../scripts/New-QuietPreviewPackage.md), [`./scripts/New-QuietGalleryPackage.ps1`](../../scripts/New-QuietGalleryPackage.md), [`./scripts/Publish-QuietGallery.ps1`](../../scripts/Publish-QuietGallery.md), [`./scripts/Export-CiFailureDiagnostics.ps1`](../../scripts/Export-CiFailureDiagnostics.md) |
 | publish | runner windows-2025 | checkpoint, package | <code>&#36;{{ !cancelled() &#38;&#38; inputs.publish == true &#38;&#38; inputs.preview&#95;build != true &#38;&#38; github.repository == 'FrenchExDev2/QuietCli.PoSh' &#38;&#38; github.event&#95;name == 'push' &#38;&#38; startsWith(github.ref, 'refs/tags/FrenchExDev2.QuietCli.') &#38;&#38; needs.checkpoint.result == 'success' &#38;&#38; needs.checkpoint.outputs.qualified&#95;sha == github.sha }}</code> | [`./scripts/Initialize-PowerShellHost.ps1`](../../scripts/Initialize-PowerShellHost.md), [`./scripts/Invoke-QuietGalleryRelease.ps1`](../../scripts/Invoke-QuietGalleryRelease.md), [`./scripts/Publish-QuietGallery.ps1`](../../scripts/Publish-QuietGallery.md), [`./scripts/Get-QuietReleasePlan.ps1`](../../scripts/Get-QuietReleasePlan.md) |
-| qualification | reuses ./.github/workflows/ci.yml |  | <code>inputs.qualified&#95;sha == ''</code> |  |
+| qualification | reuses ./.github/workflows/ci.yml | build | <code>inputs.qualified&#95;sha == ''</code> |  |
 | reuse-qualification | runner ubuntu-26.04 |  | <code>inputs.qualified&#95;sha != '' &#38;&#38; inputs.qualified&#95;sha == github.sha</code> | [`./scripts/Initialize-CiEnvironment.ps1`](../../scripts/Initialize-CiEnvironment.md), [`./scripts/Assert-QualificationReceipt.ps1`](../../scripts/Assert-QualificationReceipt.md) |
 
 <!-- workflow-generated:end -->

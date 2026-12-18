@@ -22,7 +22,7 @@ RID to publish ReadyToRun for; defaults to the actual host RID, including musl a
 Build configuration, Release by default.
 
 .PARAMETER SharedBuild
-Forms the same IL baseline and single-RID candidate from the PR build artifact. Requires a disposable CI checkout.
+Forms the same IL baseline and single-RID candidate from the shared build artifact. Requires a disposable CI checkout.
 
 .OUTPUTS
 The candidate module's .psd1 manifest path, to pass as -CandidateModule to Invoke-ColdStartGate.ps1.

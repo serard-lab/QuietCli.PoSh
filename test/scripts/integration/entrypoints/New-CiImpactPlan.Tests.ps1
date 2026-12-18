@@ -518,6 +518,21 @@ ConvertTo-Json -InputObject $plan -Depth 10 -Compress
         $observed.Values['script_mutation_targets']|Should -BeExactly '[]'
     }
 
+    It 'builds once for a mutation-only campaign, whose job tests the shared build and compiles only its mutants' {
+        $body=Get-Content -LiteralPath ([IO.Path]::Combine($repository,'.github','pull_request_template.md')) -Raw -Encoding utf8
+        $checkbox=[regex]::new('(?m)^- \[ \](?= [^\r\n]* <!-- ci:run-profile-mutation-vagrant -->\r?$)')
+        $checkbox.Matches($body).Count|Should -Be 1 -Because 'the PR template has one unchecked Vagrant mutation item'
+        $body=$checkbox.Replace($body,'- [x]')
+        $observed=& $plan (& $commit 'docs/README-ci-checklist.md') @('-PullRequestBody',$body) 'pull_request'
+        $observed.Run.ExitCode|Should -Be 0 -Because ($observed.Run.Output+$observed.Run.Error)
+        $checks=($observed.Values['companion_checks']|ConvertFrom-Json).include
+        $checks.suite|Should -BeExactly 'Vagrant'
+        $checks.campaign|Should -BeExactly 'mutation'
+        $observed.Values['run_companion_checks']|Should -BeExactly 'true'
+        $observed.Values['run_shared_build']|Should -BeExactly 'true' -Because 'the mutation job loads the shared build instead of compiling the workspace'
+        $observed.Values['run_products']|Should -BeExactly 'false'
+    }
+
     It 'validates every reusable call of the plan with the command of their validation job, and writes nothing when one is rejected' {
         # The planner beside its real libraries and a stand-in for Invoke-ComponentCheck.ps1 that records its arguments.
         $copy=[IO.Path]::Combine($TestDrive,'planner-'+[guid]::NewGuid().ToString('N'))

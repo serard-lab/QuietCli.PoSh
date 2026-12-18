@@ -158,7 +158,8 @@ $scriptSelection=if($scope -ceq 'scripts' -or (($localPreview -or $MarkdownPath)
     Resolve-QuietScriptsCiSelection -WorkspaceRoot $sourceTree -Scope $scope -Tests $outputs.script_tests -Targets $outputs.script_mutation_targets -Workers $outputs.script_test_workers
 }
 $outputs.tooling_requires_build=($scope -ceq 'full' -or $scriptSelection.RequiresBuild).ToString().ToLowerInvariant()
-$componentRequiresBuild=@($plan.CompanionChecks | Where-Object {$_ -and $_.campaign -cnotin @('mutation','profiled-mutation')}).Count -gt 0
+# Every campaign tests the built distributions, mutation included: only its mutants compile in the job itself.
+$componentRequiresBuild=@($plan.CompanionChecks | Where-Object {$_}).Count -gt 0
 $outputs.run_shared_build=($plan.RunProducts -or $plan.SmokeSuites.Count -or $plan.RunReadyToRun -or $componentRequiresBuild -or
     $outputs.tooling_requires_build -ceq 'true').ToString().ToLowerInvariant()
 $outputs.draft=([bool]$Draft).ToString().ToLowerInvariant()

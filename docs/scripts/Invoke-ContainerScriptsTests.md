@@ -21,6 +21,7 @@ pwsh -NoProfile -File scripts/Invoke-ContainerScriptsTests.ps1 -Path unit/lib/Ci
 | `-ContainerRuntime` | `podman` or `docker`; empty reads the checkout `.env`, then prefers Podman. |
 | `-Kind`, `-Path`, `-Seed`, `-Coverage` | Forwarded to the guest `Invoke-ScriptsTests.ps1`; `-Path` makes the run partial. |
 | `-SkipBuild` | Skips the guest `Initialize-Workspace.ps1 -Restore` and `Build-Workspace.ps1 -Suite Git`; tests that drive the built engine then fail. |
+| `-BuildArtifactDirectory` | Directory of the shared CI build archive (`build.zip`, `receipt.json`) of the checkout's `HEAD` commit, as `load-ci-build` leaves it in `artifacts/ci-build`. The guest installs and verifies it instead of compiling Core and Git. Refused with `-SkipBuild`. |
 | `-TimeoutSeconds` | Guest test worker deadline, 3600 by default. |
 | `-ThrottleLimit` | Guest worker processes run at once; 0 (default) uses every guest processor but two. |
 | `-RunDirectory` | New host run directory; defaults under the `container-scripts-tests` report root. |

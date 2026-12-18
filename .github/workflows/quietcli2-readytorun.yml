@@ -11,7 +11,7 @@ on:
   workflow_call:
     inputs:
       build_artifact:
-        description: ID of the optional shared PR build with both benchmark variants
+        description: ID of the optional shared build with both benchmark variants
         type: string
         default: ''
       aa_control:

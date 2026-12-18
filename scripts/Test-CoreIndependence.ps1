@@ -1,18 +1,24 @@
 #requires -Version 7.6
 <#
 .SYNOPSIS
-Builds Core in an owned source copy containing no real Git companion and runs its qualification.
+Builds Core, or installs the shared CI build of Core, in an owned source copy containing no real Git companion and runs its qualification.
 .PARAMETER WorkspaceRoot
 Checkout providing sources and pinned native resources.
 .PARAMETER Case
 Optional local development filter. Omitted runs the complete Core suite; CI never uses a filter.
+.PARAMETER BuildArtifactDirectory
+Directory holding the shared CI build archive (build.zip and its receipt.json) of the checkout revision. The copy
+installs it and verifies Core's distributions against its own Git-free sources instead of compiling them.
 #>
 [CmdletBinding(SupportsShouldProcess)]
-param([string]$WorkspaceRoot=(Split-Path $PSScriptRoot -Parent),[string]$Case)
+param([string]$WorkspaceRoot=(Split-Path $PSScriptRoot -Parent),[string]$Case,[string]$BuildArtifactDirectory)
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/WorkspaceLayout.psm1')) -DisableNameChecking -ErrorAction Stop
 
-if(!$PSCmdlet.ShouldProcess($WorkspaceRoot,'Copy sources without Git, build Core and run independent qualification')){return}
+$artifactDirectory=if($BuildArtifactDirectory){[IO.Path]::GetFullPath($BuildArtifactDirectory,$PWD.Path)}
+$action=if($artifactDirectory){'install the shared build of Core'}else{'build Core'}
+if(!$PSCmdlet.ShouldProcess($WorkspaceRoot,('Copy sources without Git, '+$action+' and run independent qualification'))){return}
 $ErrorActionPreference='Stop'
+if($artifactDirectory -and ![IO.Directory]::Exists($artifactDirectory)){throw ('CoreIndependenceBuildArtifactMissing: '+$artifactDirectory)}
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/Common.psm1')) -DisableNameChecking -ErrorAction Stop
 
 $owner=[guid]::NewGuid().ToString('N')
@@ -37,7 +43,17 @@ $previousPath=$env:PATH;$previousDotnetRoot=$env:DOTNET_ROOT
 try{
     $localSdk=Get-QuietWorkspaceDotNetHost $WorkspaceRoot
     if($localSdk){$env:PATH=$localSdk.Directory+[IO.Path]::PathSeparator+$env:PATH;$env:DOTNET_ROOT=$localSdk.Directory}
-& ([IO.Path]::Combine($directory,'scripts/Build-Workspace.ps1')) -WorkspaceRoot $directory -Suite Core -RuntimeIdentifier @([Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier)
+$sourceRevision=Read-QuietRepositoryValue $WorkspaceRoot @('rev-parse','--verify','HEAD')
+$hostRid=@([Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier)
+if($artifactDirectory){
+    # The shared build compiled Core from these same sources. The copy installs only the distributions its own catalogue
+    # declares, then verifies them against its Git-free closure and restores that closure's packages: a Core input taken
+    # from Git, or a reference to it, leaves the build stale and fails here instead of being compiled.
+    & ([IO.Path]::Combine($directory,'scripts/Sync-CiBuildArtifact.ps1')) -Mode Import -WorkspaceRoot $directory -Directory $artifactDirectory -Revision $sourceRevision
+    & ([IO.Path]::Combine($directory,'scripts/Build-Workspace.ps1')) -WorkspaceRoot $directory -Suite Core -RequireVerifiedBuild -RuntimeIdentifier $hostRid
+}else{
+    & ([IO.Path]::Combine($directory,'scripts/Build-Workspace.ps1')) -WorkspaceRoot $directory -Suite Core -RuntimeIdentifier $hostRid
+}
 if($env:GITHUB_ACTIONS -ceq 'true'){
     if($Case){throw 'CoreIndependenceCiMustBeComplete'}
     & ([IO.Path]::Combine($directory,'scripts/Invoke-GitHubCi.ps1')) -WorkspaceRoot $directory -Suite Core -SkipBuild -SkipTty -RunDirectory ([IO.Path]::Combine($directory,'artifacts/tests'))
@@ -46,8 +62,8 @@ if($env:GITHUB_ACTIONS -ceq 'true'){
     if($Case){$parameters.Case=$Case}
     & ([IO.Path]::Combine($directory,'scripts/Invoke-WorkspaceCi.ps1')) @parameters
 }
-Write-WorkspaceJson ([IO.Path]::Combine($evidenceDirectory,'independence.json')) @{GitModulePresent=$false;Suite='Core';ReusedBuild=$false;Partial=[bool]$Case;Workspace=$directory;SourceWorkspace=$WorkspaceRoot;SourceRevision=(Read-QuietRepositoryValue $WorkspaceRoot @('rev-parse','--verify','HEAD'))}
-[pscustomobject]@{State='Success';GitModulePresent=$false;Partial=[bool]$Case;Directory=$directory}
+Write-WorkspaceJson ([IO.Path]::Combine($evidenceDirectory,'independence.json')) @{GitModulePresent=$false;Suite='Core';ReusedBuild=[bool]$artifactDirectory;Partial=[bool]$Case;Workspace=$directory;SourceWorkspace=$WorkspaceRoot;SourceRevision=$sourceRevision}
+[pscustomobject]@{State='Success';GitModulePresent=$false;ReusedBuild=[bool]$artifactDirectory;Partial=[bool]$Case;Directory=$directory}
 }finally{
     $env:PATH=$previousPath;$env:DOTNET_ROOT=$previousDotnetRoot
     $reports=[IO.Path]::Combine($directory,'artifacts/tests')

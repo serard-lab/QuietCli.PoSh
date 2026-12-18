@@ -1,6 +1,6 @@
 # ci.yml
 
-<!-- workflow-source-sha256: 070E21FDE96AFD2A37D4078CFCAD1CCF592B5FCA381B1D23FC5CB64D63320EB6 -->
+<!-- workflow-source-sha256: E7650D50ADF2373E3E278DB5A823F08535CF1DD5DF0CC76397606F9626C0F38A -->
 
 ## Purpose
 
@@ -34,6 +34,12 @@ qualification of a suite that declares Core evidence (`has_core`), and is skippe
 sources without the real Git module into a short temporary path, which avoids Windows native-library path limits,
 builds only Core and Core.Tests, and runs the complete Core suite; Git remains an executable fixture dependency. Saved
 evidence records the isolated source and binary identity and the generated scripted companion regression.
+
+Called with `build_artifact`, the job compiles nothing: `load-ci-build` verifies the shared build against the checkout
+revision, and the script, given `-BuildArtifactDirectory ./artifacts/ci-build`, installs Core's distributions in the
+Git-free copy and verifies them there with `Build-Workspace.ps1 -Suite Core -RequireVerifiedBuild`. That check hashes
+the copy's own Core closure and restores its packages, so a Core input or reference that needs Git fails the job
+instead of being compiled. `independence.json` then records `ReusedBuild: true`.
 
 Its artifact, `serard-lab-quietcli-core-independence-<suite>`, keeps the top-level JSON reports, receipts and
 diagnostic logs and the isolated case-worker reports for fourteen days. It excludes nested fixture workspaces,

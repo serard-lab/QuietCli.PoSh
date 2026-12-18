@@ -1,6 +1,6 @@
 # tooling-ci.yml
 
-<!-- workflow-source-sha256: A99B7CF35F040958B846BB94CCE27E4D0CD36770CBA80A71E976442352873410 -->
+<!-- workflow-source-sha256: 28B45001D462C3AAB3A2A0FC2FE3289205E652C263BD99F7A0E2419AE6B058C3 -->
 
 ## Purpose
 
@@ -52,7 +52,7 @@ An invalid scope, an unknown name, an invalid worker count, or a `full` scope wi
 Two jobs run the script tests when `run_tests` is true, each with its own bound:
 
 - `script-tests` runs [Invoke-ScriptsTests](../../scripts/Invoke-ScriptsTests.md) on the runner itself, on `windows-2025` and `ubuntu-26.04`, within 120 minutes.
-- `script-tests-alpine` runs the same selection on Alpine musl x64, on `ubuntu-26.04` through [Invoke-ContainerScriptsTests](../../scripts/Invoke-ContainerScriptsTests.md) `-ContainerRuntime docker -Pull`, within 150 minutes. The guest is the official .NET SDK Alpine image of `SCRIPTS_TESTS_IMAGE`: its tag follows `global.json` and its index digest pins it, and `ContainerScriptsTests.Tests.ps1` fails when the tag and `global.json` part ways. The host only restores and verifies the pinned tool archives; the guest installs them offline, restores the workspace and builds Core and Git itself unless the selection needs no build (`-SkipBuild`). Its report lands under `artifacts/script-tests/guest`.
+- `script-tests-alpine` runs the same selection on Alpine musl x64, on `ubuntu-26.04` through [Invoke-ContainerScriptsTests](../../scripts/Invoke-ContainerScriptsTests.md) `-ContainerRuntime docker -Pull`, within 150 minutes. The guest is the official .NET SDK Alpine image of `SCRIPTS_TESTS_IMAGE`: its tag follows `global.json` and its index digest pins it, and `ContainerScriptsTests.Tests.ps1` fails when the tag and `global.json` part ways. The host only restores and verifies the pinned tool archives; the guest installs them offline and restores the workspace. When the selection needs the engine and the caller passes `build_artifact`, the host verifies the shared build with `load-ci-build`, and the guest receives its archive (`-BuildArtifactDirectory ./artifacts/ci-build`), installs it and verifies it with `Build-Workspace.ps1 -Suite Git -RequireVerifiedBuild`: its six engine publications include `linux-musl-x64`. Without one, the guest builds Core and Git itself; a selection that needs no build skips both (`-SkipBuild`). Its report lands under `artifacts/script-tests/guest`.
 
 Both are matrices with one row per worker count (`fromJson` of the `script-selection` workers, `fail-fast: false`), passed as `-ThrottleLimit`. The default, 0, becomes every processor of the runner but one, at least one; names and artifacts show it as `auto`. Outside GitHub, on a workstation or in a container on it, `Invoke-ScriptsTests.ps1` leaves two processors free. The [script test checkboxes](../../README-pull-request-ci.md#script-test-workers) of a pull request request other counts. The deadlines leave room for one worker, which runs every file in a row.
 

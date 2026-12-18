@@ -52,7 +52,16 @@ concurrency:
   group: quietcli2-psgallery-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  build:
+    # A release compiles the tagged sources once, never from a cache, and both its qualification and its packages
+    # use these exact distributions.
+    uses: ./.github/workflows/shared-build.yml
+    with:
+      products: true
+      baseline: false
+      use_cache: false
   qualification:
+    needs: build
     if: inputs.qualified_sha == ''
     permissions:
       contents: read
@@ -61,6 +70,7 @@ jobs:
     with:
       suite: All
       collect_performance: true
+      build_artifact: ${{ needs.build.outputs.artifact }}
   reuse-qualification:
     if: inputs.qualified_sha != '' && inputs.qualified_sha == github.sha
     runs-on: ubuntu-26.04
@@ -99,8 +109,8 @@ jobs:
           if($env:QUALIFIED_REVISION -cne $env:GITHUB_SHA){throw 'QualificationRevisionMismatch'}
           [IO.File]::AppendAllText($env:GITHUB_OUTPUT,"qualified_sha=$env:QUALIFIED_REVISION`n",[Text.UTF8Encoding]::new($false))
   package:
-    needs: checkpoint
-    if: ${{ !cancelled() && needs.checkpoint.result == 'success' && needs.checkpoint.outputs.qualified_sha == github.sha }}
+    needs: [checkpoint, build]
+    if: ${{ !cancelled() && needs.checkpoint.result == 'success' && needs.checkpoint.outputs.qualified_sha == github.sha && needs.build.outputs.artifact != '' }}
     runs-on: windows-2025
     timeout-minutes: 30
     outputs:
@@ -126,11 +136,14 @@ jobs:
         run: |
           $selected=./scripts/Initialize-PowerShellHost.ps1 -Channel stable -RuntimeIdentifier win-x64 -OutputDirectory (Join-Path $env:RUNNER_TEMP 'quietcli-package-host')
           [void][IO.File]::AppendAllTextAsync($env:GITHUB_PATH,($selected.Directory+"`n"),[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
-      - name: Build all embedded engine distributions
+      - uses: ./.github/actions/load-ci-build
+        with:
+          artifact: ${{ needs.build.outputs.artifact }}
+      - name: Install the shared build of every embedded engine distribution and restore its packages
         shell: pwsh
         run: |
           Import-Module ./scripts/lib/RuntimeTargets.psm1 -DisableNameChecking -ErrorAction Stop
-          ./scripts/Build-Workspace.ps1 -Configuration Release -ReadyToRun -ReadyToRunRuntimeIdentifier @((Get-QuietRuntimeTargets $PWD.Path).Rid)
+          ./scripts/Build-Workspace.ps1 -RequireVerifiedBuild -Configuration Release -ReadyToRun -ReadyToRunRuntimeIdentifier @((Get-QuietRuntimeTargets $PWD.Path).Rid)
       - name: Verify the exact build being packaged
         shell: pwsh
         run: ./scripts/Invoke-GitHubCi.ps1 -Suite All -SkipBuild -SkipTty -ExpectedRuntimeIdentifier win-x64

@@ -8,7 +8,7 @@ One `companions-ci.yml` caller plans the complete diff. Companion paths select d
 
 The shared `ci.yml` selects four native GA Windows host/mode rows and four Linux targets; run_preview=true explicitly adds two next-version Preview rows. Tooling runs once outside this product matrix. All executes complete Core before bounded independent companions on the same prepared image/build.
 
-When a PR plan requires compiled outputs, a single Windows x64 job prepares the shared Release build or restores the exact revision's build cache. Selected consumers download the run's artifact by ID, verify the archive and use the distributions for their configured targets. Standalone calls keep their own build path. [Companions workflow](github/script-companions-ci.md)
+When a plan requires compiled outputs, on a pull request, develop or a manual run, a single Windows x64 job ([shared-build.yml](github/script-shared-build.md)) prepares the shared Release build or restores it from the content-addressed cache. A release builds the same way, without the cache, and qualifies and packages that one build. Selected consumers download the run's artifact by ID, verify the archive and use the distributions for their configured targets: product rows, smokes, companion campaigns including mutation, native and Alpine script tests, ReadyToRun, and the Git-free copy of `core-independence`, which verifies Core's distributions against its own sources. Standalone calls keep their own build path. [Companions workflow](github/script-companions-ci.md)
 
 ```mermaid
 flowchart TD
@@ -17,7 +17,7 @@ flowchart TD
     LW --> REPORT[External reports]
     LOCAL --> MON[Visible read-only monitor]
     REPORT --> MON
-    PR[PR build producer] --> PA[Verified build artifact]
+    PR[Shared build producer] --> PA[Verified build artifact]
     GH[GitHub product job] --> GB[Load shared artifact or prepare standalone build]
     PA --> GB
     GB --> ENTRY[Invoke-GitHubCi.ps1 with SkipBuild]
