@@ -36,7 +36,6 @@ The static metadata check validates `TestKind` and `Dependencies` before case fi
 | `Vagrant` | Deterministic parser/handler fixtures and 200 seeded fragmented-stream cases; no Vagrant installation or real provider. Set `QUIETCLI_VAGRANT_PARSER_MUTATION=1` for the targeted parser catalogue. |
 | `AgentInstructions`, `Script` | Distributed agent instructions and examples; reusable scripts, factories, generated inputs and targeted mutations. |
 | `Tooling` | Repository automation, packaging and source checks, independently of product All. |
-| `GalleryPreview` | Preview-version properties, malformed inputs, staged manifests, offline package installation and targeted mutations. |
 
 For example, `./scripts/Invoke-WorkspaceCi.ps1 -Suite RecallMutation -SkipBuild` selects one campaign. Use `-TimeoutSeconds 1800` for `RecallLarge`. The profiling tools are `scripts/` modules: run their tests with [Invoke-ScriptsTests.ps1](scripts/Invoke-ScriptsTests.md) and their mutation with [Invoke-ScriptsMutation.ps1](scripts/Invoke-ScriptsMutation.md). `-Case <wildcard>` and `-StopOnFirstFailure` are development controls. Treat their results as scoped to the selected and completed cases.
 

@@ -111,14 +111,6 @@ try{
             if($env:GITHUB_ACTIONS -ceq 'true'){Write-Host ("CI case [$caseState] $name | passed=$passed failed=$failed")}
         }
         $state.Passed=$summary.Passed;$state.Failed=$summary.Failed;$summaries.Add($summary)
-    }elseif($Suite -eq 'GalleryPreview'){
-        . ([IO.Path]::Combine($WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/GalleryPreview.Tests.ps1'))
-        $galleryWorkerState=$state
-        $state.Project='FrenchExDev2.QuietCli.Core.Tests.PoSh';$state.ProjectDirectory=(Resolve-QuietWorkspacePath -WorkspaceRoot $WorkspaceRoot -RelativePath $state.Project);$state.Task='Preview packages, properties, fuzz corpus and mutations'
-        $summary=Invoke-QuietGalleryPreviewTests -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory -Mutation -OnProgress {param($name,$caseState,$passed,$failed)
-    $null = $caseState
-    $galleryWorkerState.Case=$name;$galleryWorkerState.Passed=$passed;$galleryWorkerState.Failed=$failed;Write-WorkspaceJson $statusPath $galleryWorkerState}
-        $state.Passed=$summary.Passed;$state.Failed=$summary.Failed;$summaries.Add($summary)
     }elseif($Suite -eq 'Script'){
         . ([IO.Path]::Combine($WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/Script.Tests.ps1'))
         $state.Task='Reusable scripts, factories, property corpus and mutations'

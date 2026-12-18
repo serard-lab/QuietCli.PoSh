@@ -172,10 +172,15 @@ jobs:
             artifacts/gallery/*/package-set.json
           if-no-files-found: error
           retention-days: 30
-      - name: Require preview properties, offline installation and targeted mutations
+      - name: Install the prepared preview outside the checkout and run its engine
         if: inputs.preview_build == true
         shell: pwsh
-        run: ./scripts/Invoke-GitHubCi.ps1 -Suite GalleryPreview -SkipBuild -RunDirectory ./artifacts/preview-qualification -TimeoutSeconds 600
+        run: |
+          $report=@(pwsh -NoProfile -File ./src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/audit/Probe-GalleryInstall.ps1 -PackageDirectory ./artifacts/gallery -InstallationDirectory ./artifacts/preview-installation)
+          if($LASTEXITCODE){throw 'PreviewInstallationFailed'}
+          $plan=Get-Content ./artifacts/gallery/package-set.json -Raw -Encoding utf8|ConvertFrom-Json
+          $result=$report[-1]|ConvertFrom-Json
+          if(!$result.Installed -or $result.PackageVersion -cne $plan.Version -or $result.NativeExecution -cne 'Success' -or $result.GitModuleLoaded){throw 'PreviewInstallationFailed'}
       - name: Prepare bounded redacted package failure diagnostics
         if: failure()
         shell: pwsh

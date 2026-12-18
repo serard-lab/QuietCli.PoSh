@@ -1,6 +1,6 @@
 # publish-psgallery.yml
 
-<!-- workflow-source-sha256: 5F49781403D3139254ED23487DC0F100CFBCA701BDB35FAF5D9E1BACEE08154A -->
+<!-- workflow-source-sha256: 9151054969ED4E697D5A1ABFC5B36290BC407082DFEE2A987B2D9DE92D5CD42D -->
 
 ## Purpose
 
@@ -62,7 +62,7 @@ Qualification requests All with collect_performance=true, or validates a downloa
 
 Both Windows jobs prepare the stable PowerShell host themselves and ask `cache-resources` for its archive (`host-channel: stable`). The qualification receipt check reads the revision, run and attempt from the runner environment, not from expressions pasted into the script.
 
-The Windows packaging job follows global.json, builds verified Release ReadyToRun distributions, tests the exact packaging build and calls New-QuietGalleryPackage with the selected module. Package artifacts include module/version/SHA/attempt in their identity. Git includes its parser outputs and Core dependency; Core includes its RID/CLR payloads. Generated run/attempt preview artifacts remain Core-only and cannot publish.
+The Windows packaging job follows global.json, builds verified Release ReadyToRun distributions, tests the exact packaging build and calls New-QuietGalleryPackage with the selected module. Package artifacts include module/version/SHA/attempt in their identity. Git includes its parser outputs and Core dependency; Core includes its RID/CLR payloads. Generated run/attempt preview artifacts remain Core-only and cannot publish. A generated preview is then installed outside the checkout with `audit/Probe-GalleryInstall.ps1`, which must load the packaged Core at the planned version, without Git, and run its engine.
 
 The publish job requires original-repository push/tag context, explicit publication intent, no generated-preview mode and successful exact-revision qualification. It downloads the exact artifact, validates module/version/GUID/dependencies/binaries, re-resolves the tag against its owning source manifest and requires tag module/version to match the prepared plan. Only then does Publish-QuietGallery publish through the psgallery environment. Pull requests, branches, forks and manual dispatch cannot publish. No current develop HEAD lookup or automatic retry occurs.
 
@@ -72,7 +72,7 @@ Existing releases/drafts are refused without replacement. Interrupted uploads le
 
 ## Validation and limits
 
-Local policy tests cover event boundaries and discovered targets; GalleryPreview checks independent Core/Git packages and isolated imports/handlers. The validated release_tags input routes one annotated batch through one All qualification and packaging build. Invoke-QuietGalleryRelease validates every package before publishing any, in dependency order; followers stop after planning. Standalone tags retain their own runs. Git requires a publicly visible compatible Core dependency; indexing delay remains a boundary without retry or bypass. New targets require declarations and qualification. Environment rules/keys remain external. ValidateOnly and preparation do not publish.
+Local policy tests cover event boundaries and discovered targets; `test/scripts/integration/entrypoints/GalleryPackaging.Tests.ps1` checks independent Core/Git packages, isolated imports/handlers and dependency-ordered publication with doubles. The validated release_tags input routes one annotated batch through one All qualification and packaging build. Invoke-QuietGalleryRelease validates every package before publishing any, in dependency order; followers stop after planning. Standalone tags retain their own runs. Git requires a publicly visible compatible Core dependency; indexing delay remains a boundary without retry or bypass. New targets require declarations and qualification. Environment rules/keys remain external. ValidateOnly and preparation do not publish.
 
 <!-- credits:begin -->
 ## Credits

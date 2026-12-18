@@ -62,6 +62,12 @@ Describe 'publish-psgallery.yml' {
         [string]$reuse['steps'][-1]['run']|Should -Match '\A\./scripts/Assert-QualificationReceipt\.ps1 .*-Revision \$env:GITHUB_SHA -RunId \$env:GITHUB_RUN_ID -RunAttempt \$env:GITHUB_RUN_ATTEMPT -OutputPath \$env:GITHUB_OUTPUT'
     }
 
+    It 'never asks for the current branch head, so a qualified checkpoint stays publishable when develop advances' {
+        $text=[IO.File]::ReadAllText([IO.Path]::Combine($root,'.github','workflows','publish-psgallery.yml'),[Text.Encoding]::UTF8)
+        $text|Should -Not -Match '/git/ref/heads/develop|steps\.current\.outputs\.allowed'
+        $text|Should -Match 'Get-QuietReleasePlan\.ps1'
+    }
+
     It 'packages only the checkpointed revision' {
         $gallery['jobs']['package']['needs']|Should -BeExactly 'checkpoint'
         $gallery['jobs']['package']['if']|Should -BeExactly '${{ !cancelled() && needs.checkpoint.result == ''success'' && needs.checkpoint.outputs.qualified_sha == github.sha }}'

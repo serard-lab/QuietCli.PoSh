@@ -20,7 +20,7 @@ Uses Common.ps1, lib/Gallery.psm1, New-QuietGalleryPackage.ps1 and Publish-Quiet
 
 ## Critical review
 
-- `scripts/New-QuietPreviewPackage.ps1:48` propagates RequireReadyToRun. Preview qualification includes deterministic version properties, malformed counters, installation/publication fixtures and targeted mutations.
+- `scripts/New-QuietPreviewPackage.ps1:48` propagates RequireReadyToRun. `test/scripts/unit/lib/Gallery.Tests.ps1` covers version examples and malformed counters; `test/scripts/integration/entrypoints/GalleryPackaging.Tests.ps1` covers refusals before packaging, unchanged source manifests, installation and publication against doubles.
 - The version suffix is `preview{run:D8}a{attempt:D4}`, with an alphanumeric Gallery prerelease label. Each qualified checkpoint may publish even after develop advances.
 - A dirty developer checkout must omit QualifiedRevision for local fixtures; it cannot claim clean hosted qualification.
 

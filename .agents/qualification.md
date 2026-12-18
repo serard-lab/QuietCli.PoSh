@@ -55,7 +55,6 @@ Focused suites give development evidence for one component. They keep the shared
 | Suite | Scope |
 | --- | --- |
 | `Recall`, `RecallMutation`, `ConfigurationDelivery` | see [engine](engine.md) |
-| `GalleryPreview` | see [publication](publication.md) |
 | `DotNet` | see [dotnet](dotnet.md) |
 | `Integration -Profiler` | see [performance](performance.md) |
 

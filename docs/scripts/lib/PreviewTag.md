@@ -33,7 +33,7 @@ None. The function is pure: given the same `Version` and `Timestamp`, it always 
 ## Findings
 
 - Genuine scrutiny found no bug, no convention violation, and no missing input validation: the version regex is anchored at both ends (`^...\z`), correctly rejects leading zeros (e.g. `'01.2.3'` would fail since `[1-9][0-9]*` disallows a leading `0` except for the literal `0` alternative), and the timestamp formatting explicitly uses `InvariantCulture` (line 16), matching the repository's culture-safety expectations for machine-readable text. No native process, no file I/O, no network — nothing async to "prefer" per AGENTS.md's async guidance, since there is nothing blocking to make async.
-- Testability: `PreviewTag.Tests.ps1` exists under `FrenchExDev2.QuietCli.Core.Tests.PoSh/` and directly targets this function; being pure logic with a narrow contract, it is also trivially amenable to property-based testing (e.g. "for any valid three-component version and any UTC instant, the output always starts with `v<version>-preview` and parses back to the same instant") — whether that specific property is actually implemented in the existing test file was not verified line-by-line here, but the shape of the function makes such a property easy to add if missing.
+- Testability: `test/scripts/unit/lib/PreviewTag.Tests.ps1` targets this function: UTC stamping to seven fractional digits, chronological string order, culture independence and malformed versions. `test/scripts/integration/entrypoints/New-QuietPreviewTag.Tests.ps1` creates the tags in owned repositories.
 - DESIGN: No design smell found — this is exactly the kind of small, single-responsibility, pure function the repository's SOLID/DRY/modular guidance asks for.
 
 ## Verdict

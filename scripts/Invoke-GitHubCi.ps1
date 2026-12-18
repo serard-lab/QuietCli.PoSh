@@ -51,7 +51,7 @@ if($Suite -ceq 'All' -or $Suite -cin @(Get-QuietWorkspaceProjects $WorkspaceRoot
 if(!$SkipBuild){
     $buildRid=if($ExpectedRuntimeIdentifier){$ExpectedRuntimeIdentifier}else{[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier}
     $build=@{WorkspaceRoot=$WorkspaceRoot;Suite=$Suite;Configuration='Release';ReadyToRun=$true;ReadyToRunRuntimeIdentifier=@($buildRid)}
-    if($Suite -notin @('Tooling','Distribution','GalleryPreview')){$build.RuntimeIdentifier=@($buildRid)}
+    if($Suite -notin @('Tooling','Distribution')){$build.RuntimeIdentifier=@($buildRid)}
     & ([IO.Path]::Combine($PSScriptRoot,'Build-Workspace.ps1')) @build
 }
 if(!$RunDirectory){$RunDirectory=[IO.Path]::Combine($WorkspaceRoot,('artifacts/tests/github-'+[guid]::NewGuid().ToString('N').Substring(0,8)))}

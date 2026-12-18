@@ -23,11 +23,6 @@ function Invoke-QuietToolingTests {
         $integration=[Collections.Generic.List[object]]::new()
         $testScope=@{TtyExcluded=0}
         $cases=[ordered]@{}
-        $cases['Gallery previews preserve source identities, Core-only packages and offline publication boundaries']={
-        . ([IO.Path]::Combine($coreTestsRoot,'GalleryPreview.Tests.ps1'))
-        $previewSummary=Invoke-QuietGalleryPreviewTests -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory
-        if($previewSummary.Failed){throw ($previewSummary.Cases|Where-Object State -EQ Failed|ConvertTo-Json -Depth 5 -Compress)}
-    }
         $cases['packaged modules verify and import outside source checkouts']={
         $packageRoot=[IO.Path]::Combine($WorkspaceRoot,'artifacts/package-tests/'+[guid]::NewGuid().ToString('N'))
         $source=Get-QuietWorkspaceIdentity $WorkspaceRoot
@@ -74,7 +69,6 @@ if (!$invalidCompanionRejected) { throw 'LauncherInvalidCompanionAccepted' }
     }
     $caseMetadata=@{
         'local launcher imports exact business companions and restores their lifecycle'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess')}
-        'Gallery previews preserve source identities, Core-only packages and offline publication boundaries'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess')}
         'packaged modules verify and import outside source checkouts'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess')}
     }
 

@@ -53,10 +53,11 @@ The shared ModulePackage helper checks the literal sibling manifest, its `RootMo
 ## Qualifying the packaging
 
 ```powershell
-pwsh -File scripts/Invoke-WorkspaceCi.ps1 -Suite GalleryPreview -SkipBuild
+pwsh -NoProfile -Command "& ./scripts/Invoke-ScriptsTests.ps1 -Headless -Path 'integration/entrypoints/GalleryPackaging.Tests.ps1','integration/entrypoints/New-QuietPreviewTag.Tests.ps1'"
 ```
 
-- The suite covers version examples and properties, malformed counters, staged-manifest checks, real offline nupkg preparation and installation, publication-boundary fixtures and targeted version mutations.
+- These Pester tests need the built checkout. They prepare real offline nupkgs, install them outside the checkout, and drive publication against doubles. `unit/lib/Gallery.Tests.ps1` covers versions, counters and staged manifests; PSMutant judges it.
+- A generated preview in `publish-psgallery.yml` is installed with `audit/Probe-GalleryInstall.ps1` before its artifact can be used.
 - Tooling includes the functional packaging baseline. Product Core and All keep their Core-only installation regression.
 - Publication fixtures use aliases and a non-secret placeholder. Never substitute a real Gallery key or send a real publication as a test.
 

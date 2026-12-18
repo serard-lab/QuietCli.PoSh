@@ -178,6 +178,13 @@ Executes independent native byte and object invariants in a companion module.
         Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'event-collection/campaign.json')) $result
         if($result.Failed){throw 'ExplicitEventCollectionMutationFailed'}
     }
+    $cases['compiled module identity mutations are detected without changing source projects']={
+        . ([IO.Path]::Combine($PSScriptRoot,'ConfigurationDelivery.Mutation.ps1'))
+        $directory=[IO.Path]::Combine($RunDirectory,'compiled-identity')
+        $result=Invoke-QuietConfigurationDeliveryEngine -WorkspaceRoot $WorkspaceRoot -RunDirectory $directory -Mutation -MutationName @('module-session-identity','module-session-validation','script-module-identity','scaffold-module-identity')
+        Write-WorkspaceJson ([IO.Path]::Combine($directory,'campaign.json')) $result
+        if($result.Failed -or $result.Mutations.Count -ne 4 -or @($result.Mutations|Where-Object State -CNE Killed).Count){throw 'CompiledModuleIdentityMutationFailed'}
+    }
     $cases['invocation modes, stream routing and Recall argv detect targeted mutations']={
         . ([IO.Path]::Combine($PSScriptRoot,'ConfigurationDelivery.Mutation.ps1'))
         . ([IO.Path]::Combine($PSScriptRoot,'Recall.Mutation.ps1'))
@@ -588,6 +595,7 @@ Register-QuietHandler -Id 'Sample.QuietStatus.PoSh' -Definition @{
         'compiled framing and direct engine measure local overhead independently'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess','EngineState')}
         'business events measure Emit with listeners and explicit collection'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess','EngineState')}
         'explicit event collection compiled properties and targeted mutations'=@{TestKind='Integration';Dependencies=@('FileSystem','DotNetBuild','NativeProcess')}
+        'compiled module identity mutations are detected without changing source projects'=@{TestKind='Integration';Dependencies=@('FileSystem','DotNetBuild','NativeProcess')}
         'invocation modes, stream routing and Recall argv detect targeted mutations'=@{TestKind='Integration';Dependencies=@('FileSystem','DotNetBuild','NativeProcess')}
         'cold engine and warm block-size measurements retain no business output'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess','EngineState')}
         'C# protocol and concurrent SQLite assertions'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess','EngineState')}

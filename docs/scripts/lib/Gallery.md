@@ -48,7 +48,7 @@ Fixed findings of the 2026-12 review:
 
 Unit tests ([Gallery.Tests.ps1](../../../test/scripts/unit/lib/Gallery.Tests.ps1)) cover every private function, including exact size limits, a real ReadyToRun image (the runtime's CoreLib) and patched copies of it for the header-size and signature checks. Mutation target `GalleryPackaging` covers all functions except the HTTP adapter, which tests replace with a double; it records equivalent mutants for disposal of in-memory readers and read-mode entry streams. `Set-QuietGalleryStagedPrerelease` uses `Update-ModuleManifest`, so the tests need a PowerShell whose PowerShellGet/PSResourceGet modules load.
 
-GalleryPreview tests validate malformed manifests, unchanged identities/bytes, selected staging mutations, Core/Git preparation, isolated installation and a real Git handler call. Publication fixtures use aliases and a non-secret placeholder. Local results do not establish hosted qualification or public availability of a compatible dependency version. Source, generated resource inventory and mirrored workflow contracts are checked together.
+`test/scripts/unit/lib/Gallery.Tests.ps1` validates malformed manifests and unchanged identities/bytes; PSMutant judges it. `test/scripts/integration/entrypoints/GalleryPackaging.Tests.ps1` covers Core/Git preparation, isolated installation and a real Git handler call. Publication fixtures use Pester doubles and a non-secret placeholder. Local results do not establish hosted qualification or public availability of a compatible dependency version. Source, generated resource inventory and mirrored workflow contracts are checked together.
 
 ## Line endings
 

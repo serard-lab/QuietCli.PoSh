@@ -23,7 +23,7 @@ Uses [ModulePackage](lib/ModulePackage.md) and PowerShell's parser. No product m
 
 ## Critical review and verdict
 
-`scripts/Get-ModulePackageName.ps1` guards its operation with ShouldProcess. The shared helper parses UTF-8 source and reads only a literal manifest hashtable. Contradictory names, malformed source, invalid UTF-8 and executable manifests fail explicitly. The Gallery identity tests cover Core/Git/Vagrant and an unrelated module name, standalone reads, full metadata, dependency preservation, no-write preview and a module-body execution sentinel. This validates identity inference, not module qualification or remote Gallery availability.
+`scripts/Get-ModulePackageName.ps1` guards its operation with ShouldProcess. The shared helper parses UTF-8 source and reads only a literal manifest hashtable. Contradictory names, malformed source, invalid UTF-8 and executable manifests fail explicitly. `test/scripts/integration/entrypoints/Get-ModulePackageName.Tests.ps1` covers a companion and an unrelated module name, standalone reads, full metadata, contradictory manifests, no-write preview and a module-body execution sentinel; `test/scripts/unit/lib/ModulePackage.Tests.ps1` covers the manifest rules. This validates identity inference, not module qualification or remote Gallery availability.
 
 <!-- script-library-boundary:begin -->
 ## Automation library boundary
