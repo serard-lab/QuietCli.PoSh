@@ -12,7 +12,6 @@ foreach($library in @('TestCaseMetadata','TestCaseScheduling')){
 . ([IO.Path]::Combine($PSScriptRoot,'Parser.Mutation.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot,'GitMutationScheduling.Tests.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot,'Migration.Tests.ps1'))
-. ([IO.Path]::Combine($PSScriptRoot,'CiImages.Tests.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot, 'GitCommandReference.Tests.ps1'))
 #requires -Version 7.6
 . ([IO.Path]::Combine($PSScriptRoot,'Semantic.Tests.ps1'))
@@ -155,8 +154,6 @@ Tests independently prepared repositories, hook counts and local bare push targe
     if($env:QUIETCLI_GIT_STATUS_MUTATION -eq '1'){$cases['status parser C# mutants are detected']={$null=Invoke-QuietGitParserMutation -WorkspaceRoot $WorkspaceRoot -Catalogue Status}}
     $statusCases=Get-QuietGitStatusCases -RootDirectory $root -Environment $environment
     foreach($entry in $statusCases.GetEnumerator()){$cases[$entry.Key]=$entry.Value}
-    $ciImageCases=Get-QuietGitCiImageCases -WorkspaceRoot $WorkspaceRoot
-    foreach($entry in $ciImageCases.GetEnumerator()){$cases[$entry.Key]=$entry.Value}
     $cases['Git audit preserves reference case and private artifact cleanup']={
         $git=Get-Module FrenchExDev2.QuietCli.Git.PoSh
         function Add-AuditEvidence {
@@ -301,7 +298,6 @@ Tests independently prepared repositories, hook counts and local bare push targe
         'fetch and pull use a local remote and one business execution each'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess','GitProcess','EngineState')}
         'worktree mutation executes once and exposes independent before-after lists'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess','GitProcess','EngineState')}
         'gain filters select the business module without serializing its objects'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess','GitProcess','EngineState')}
-        'Git module CI image plan derives from its own files and from Core, never the reverse'=@{TestKind='Integration';Dependencies=@('FileSystem')}
     }
     # Independent compiler catalogues use no shared repository prerequisites.
     # Group them after ordinary scenarios so the bounded scheduler can batch them.

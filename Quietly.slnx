@@ -119,7 +119,6 @@
   <Folder Name="/Git/test/" />
   <Folder Name="/Git/test/FrenchExDev2.QuietCli.Git.Tests.PoSh/">
     <File Path="src/Git/test/FrenchExDev2.QuietCli.Git.Tests.PoSh/Attribution.Tests.ps1" />
-    <File Path="src/Git/test/FrenchExDev2.QuietCli.Git.Tests.PoSh/CiImages.Tests.ps1" />
     <File Path="src/Git/test/FrenchExDev2.QuietCli.Git.Tests.PoSh/FrenchExDev2.QuietCli.Git.Tests.PoSh.psd1" />
     <File Path="src/Git/test/FrenchExDev2.QuietCli.Git.Tests.PoSh/FrenchExDev2.QuietCli.Git.Tests.PoSh.psm1" />
     <File Path="src/Git/test/FrenchExDev2.QuietCli.Git.Tests.PoSh/GitCommandReference.Tests.ps1" />

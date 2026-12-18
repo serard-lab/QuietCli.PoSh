@@ -20,6 +20,9 @@ by the same `Get-QuietModuleContainerfile` generator a module's image goes throu
 `test/scripts/integration/entrypoints/CoreCiImageArguments.Tests.ps1` checks Core's script on a copy of the
 committed locks: the final stage of each RID, the Alpine PowerShell package taken from both locks, and
 each refused source or package lock.
+`test/scripts/integration/lib/GitCiImagePlan.Tests.ps1` checks Git's plan on a copy of the workspace: it derives
+from Git's files and from Core, never the reverse, and a change to Git's arguments, locks, declared fragment or
+Core's recipe renews Git's image cache.
 
 Core's own final stage also conditionally adds the native mutation/ASan/UBSan toolchain (`gcc`/`clang`/etc.)
 only when `MUTATION_TESTING` is set in the environment that resolves the plan -- the ordinary CI matrix

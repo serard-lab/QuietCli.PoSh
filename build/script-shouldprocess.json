@@ -123,7 +123,6 @@
     "src/Git/src/FrenchExDev2.QuietCli.Git.PoSh/src/Semantics.ps1",
     "src/Git/src/FrenchExDev2.QuietCli.Git.PoSh/src/StatusRecords.ps1",
     "src/Git/test/FrenchExDev2.QuietCli.Git.Tests.PoSh/Attribution.Tests.ps1",
-    "src/Git/test/FrenchExDev2.QuietCli.Git.Tests.PoSh/CiImages.Tests.ps1",
     "src/Git/test/FrenchExDev2.QuietCli.Git.Tests.PoSh/FrenchExDev2.QuietCli.Git.Tests.PoSh.psm1",
     "src/Git/test/FrenchExDev2.QuietCli.Git.Tests.PoSh/IndexOperations.Tests.ps1",
     "src/Git/test/FrenchExDev2.QuietCli.Git.Tests.PoSh/Migration.Baseline.ps1",
