@@ -8,7 +8,8 @@ context is the flat ContextJson object plus the runner image (ImageOS, ImageVers
 from the environment, so a new runner image never reuses a result of the previous one.
 Use reads entry.json from CacheDirectory and splits the subjects into those an earlier green result covers and those
 that must run: a result is reused only when the change from its tree to this tree selects nothing it depends on, by
-the pull request selection rules (CiResultReuse.psm1). It restores the evidence of a reused product or
+the pull request selection rules (CiResultReuse.psm1). A run of every script test (Subject all) measures the
+coverage and reuses nothing. It restores the evidence of a reused product or
 core-independence result into EvidenceDirectory, writes a reuse receipt <Job>.json into ReuseDirectory and writes
 reused, tests, run, run_count and reused_count to OutputPath.
 Save records the subjects that ran green in this run, with the results it reused, into CacheDirectory, and writes saved
@@ -102,7 +103,10 @@ $tree=Get-QuietCiTreeListing -WorkspaceRoot $WorkspaceRoot
 $receiptPath=[IO.Path]::Combine($ReuseDirectory,$Job+'.json')
 $cachedEvidence=[IO.Path]::Combine($CacheDirectory,'evidence')
 if($Action -ceq 'Use'){
-    $decision=Get-QuietCiResultReuse -WorkspaceRoot $WorkspaceRoot -Entry $entry -Kind $Kind -Digest $identity.Digest -Subject $subjects -CurrentTree $tree
+    # A run of every script test measures the coverage, which a run of some files cannot: it reuses nothing, so a coverage
+    # failure never turns green on a later run.
+    $decision=if($Kind -ceq 'script-tests' -and $Subject -ceq 'all'){[pscustomobject]@{Reason='CoverageRun';Reused=@();Run=$subjects}}
+    else{Get-QuietCiResultReuse -WorkspaceRoot $WorkspaceRoot -Entry $entry -Kind $Kind -Digest $identity.Digest -Subject $subjects -CurrentTree $tree}
     $reused=@($decision.Reused);$run=[string[]]@($decision.Run);$reason=$decision.Reason
     if($reused.Count -and $Kind -cne 'script-tests'){
         if([IO.Directory]::Exists($cachedEvidence)){
@@ -114,7 +118,7 @@ if($Action -ceq 'Use'){
         Write-WorkspaceJson $receiptPath ([ordered]@{SchemaVersion=1;Kind=$Kind;Job=$Job;Digest=$identity.Digest;Revision=$Revision;Results=@(foreach($result in $reused){[ordered]@{Subject=$result.Subject;Revision=$result.Revision;RunId=[string]$result.RunId;RunAttempt=[string]$result.RunAttempt}})})
     }
     $all=$subjects.Count -gt 0 -and $run.Count -eq 0
-    # Nothing reused keeps the selection as it came, so a run of every script test keeps its coverage.
+    # Nothing reused keeps the selection as it came.
     $tests=if($reused.Count){ConvertTo-Json -InputObject $run -Compress}else{$Subject}
     [IO.File]::AppendAllText($OutputPath,"reused=$($all.ToString().ToLowerInvariant())`ntests=$tests`nrun=$(ConvertTo-Json -InputObject $run -Compress)`nrun_count=$($run.Count)`nreused_count=$($reused.Count)`n",$utf8)
     Write-Host ("Result reuse ($Job): $($reused.Count) of $($subjects.Count) reused, $($run.Count) to run ($reason)")

@@ -43,6 +43,31 @@ BeforeAll {
     }
 }
 
+Describe 'Test-QuietScriptsMutationWindowsHost' {
+    It 'tells whether this process runs on Windows' {
+        & $script:mutationModule { Test-QuietScriptsMutationWindowsHost } | Should -Be $IsWindows
+    }
+}
+
+Describe 'Get-QuietScriptsMutationTemporaryDirectory' {
+    # One separator and 'tmp' follow the run directory: 52 letters after the root give a 57-byte directory.
+    It 'keeps <Case>' -ForEach @(
+        @{ Case = 'the run''s own directory on Windows, however long'; Run = '/' + ('a' * 200); Windows = $true }
+        @{ Case = 'a Unix directory of 57 bytes, the longest that leaves room for a pipe socket'; Run = '/' + ('a' * 52); Windows = $false }
+    ) {
+        & $script:mutationModule { param($Run, $Windows) Get-QuietScriptsMutationTemporaryDirectory -RunDirectory $Run -Windows $Windows } $Run $Windows |
+            Should -BeExactly ([IO.Path]::Combine($Run, 'tmp'))
+    }
+
+    It 'moves <Case> to a short directory named after the run' -ForEach @(
+        @{ Case = 'a Unix directory of 58 bytes'; Run = '/' + ('a' * 53); Expected = '/tmp/quietcli-mutation-756ccc4bfe6af954' }
+        @{ Case = 'a Unix directory of 32 characters but 59 bytes'; Run = '/' + ([string][char]0xE9 * 27); Expected = '/tmp/quietcli-mutation-dec9ce3b65457f45' }
+    ) {
+        & $script:mutationModule { param($Run) Get-QuietScriptsMutationTemporaryDirectory -RunDirectory $Run -Windows $false } $Run |
+            Should -BeExactly $Expected
+    }
+}
+
 Describe 'Resolve-QuietScriptsMutationWorkers' {
     It 'keeps a requested count of <Workers> on <Processors> processors' -ForEach @(
         @{ Workers = 7; Processors = 2 }
@@ -89,6 +114,8 @@ Describe 'Invoke-QuietScriptInvokeScriptsMutation' {
                 Config = Get-Content -LiteralPath ([IO.Path]::Combine($RunDirectory, 'psmutant.config.json')) -Raw | ConvertFrom-Json -AsHashtable
                 Previous = if ([IO.File]::Exists($report)) { [IO.File]::ReadAllText($report) } else { $null }
                 TempExists = [IO.Directory]::Exists([IO.Path]::Combine($RunDirectory, 'tmp'))
+                RequestTempExists = [IO.Directory]::Exists((Get-Content -LiteralPath $RequestPath -Raw | ConvertFrom-Json).TempDirectory)
+                Environment = @('TEMP', 'TMP', 'TMPDIR' | ForEach-Object { [Environment]::GetEnvironmentVariable($_) })
                 ModulePath = $ModulePath; WorkerFunction = $WorkerFunction; WorkspaceRoot = $WorkspaceRoot; Headless = [bool]$Headless; TimeoutSeconds = $TimeoutSeconds
             }
             if ($null -ne $script:workerReport) { [IO.File]::WriteAllText($report, ($script:workerReport | ConvertTo-Json -Depth 6)) }
@@ -340,6 +367,38 @@ Describe 'Invoke-QuietScriptInvokeScriptsMutation' {
         { Invoke-QuietScriptInvokeScriptsMutation @options } | Should -Throw -ExpectedMessage $Expected
         Should -Invoke Initialize-QuietTestTools -ModuleName $script:moduleName -Times 0 -Exactly
         [IO.Directory]::Exists($fixture.Run) | Should -BeFalse
+    }
+
+    It 'gives PSMutant the temporary directory that its pipe sockets can live in, then deletes it' {
+        Mock Test-QuietScriptsMutationWindowsHost -ModuleName $script:moduleName { $false }
+        $short = [IO.Path]::Combine($TestDrive, 'short-' + [guid]::NewGuid().ToString('N'))
+        Mock Get-QuietScriptsMutationTemporaryDirectory -ModuleName $script:moduleName { $short }.GetNewClosure()
+        $result = Invoke-QuietScriptInvokeScriptsMutation @common
+        $result.State | Should -BeExactly 'Success'
+        Should -Invoke Get-QuietScriptsMutationTemporaryDirectory -ModuleName $script:moduleName -Times 1 -Exactly -ParameterFilter { $RunDirectory -ceq $script:fixture.Run -and $Windows -eq $false }
+        $script:seen.Request.TempDirectory | Should -BeExactly $short
+        $script:seen.RequestTempExists | Should -BeTrue
+        $script:seen.TempExists | Should -BeFalse -Because 'the run directory holds no tmp of its own then'
+        [IO.Directory]::Exists($short) | Should -BeFalse
+    }
+
+    It 'starts the worker with the temporary directory of the run, then restores its own: <Case>' -ForEach @(
+        @{ Case = 'variables that were set'; Set = $true }
+        @{ Case = 'variables that were not'; Set = $false }
+    ) {
+        $names = 'TEMP', 'TMP', 'TMPDIR'
+        $Before = @($names | ForEach-Object { if ($Set) { [IO.Path]::Combine($TestDrive, "before-$_") } else { $null } })
+        $saved = @($names | ForEach-Object { [Environment]::GetEnvironmentVariable($_) })
+        try {
+            for ($index = 0; $index -lt 3; $index++) { [Environment]::SetEnvironmentVariable($names[$index], $(if ($Set) { $Before[$index] } else { [NullString]::Value })) }
+            $null = Invoke-QuietScriptInvokeScriptsMutation @common
+            $after = @($names | ForEach-Object { [Environment]::GetEnvironmentVariable($_) })
+        } finally {
+            for ($index = 0; $index -lt 3; $index++) { [Environment]::SetEnvironmentVariable($names[$index], $(if ($null -eq $saved[$index]) { [NullString]::Value } else { $saved[$index] })) }
+        }
+        $temporary = [IO.Path]::Combine($fixture.Run, 'tmp')
+        $script:seen.Environment | Should -Be @($temporary, $temporary, $temporary) -Because 'on Unix the pipe directory is read when the process starts'
+        $after | Should -Be $Before
     }
 
     It 'refuses a visible monitor outside Windows before preparing any tool' {

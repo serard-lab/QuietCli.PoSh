@@ -36,12 +36,13 @@ the environment: `ImageOS`, `ImageVersion`, `RUNNER_OS`, `RUNNER_ARCH`. A nested
 - reads `entry.json` from the restored cache directory. An unreadable entry counts as invalid and reuses nothing;
 - splits the subjects with `Get-QuietCiResultReuse` and prints the reason (`NoPreviousResult`, `PreviousResultInvalid`,
   `Reused`, `Affected`, `ImpactUnavailable: …`, or `EvidenceMissing` when a product or core-independence entry has no
-  evidence);
+  evidence). A script-tests `Subject` of `all` measures the coverage, which needs every file: it reuses nothing, with
+  the reason `CoverageRun`;
 - copies the cached evidence of a reused result into `EvidenceDirectory`;
 - writes `ReuseDirectory/<Job>.json` (`SchemaVersion`, `Kind`, `Job`, `Digest`, `Revision`, `Results`) only when it
   reused something;
-- `reused` is `true` only when every subject is reused. `tests` is the `Subject` as received when nothing was reused,
-  so a run of every script test keeps its coverage; otherwise the JSON array of the subjects left to run.
+- `reused` is `true` only when every subject is reused. `tests` is the `Subject` as received when nothing was reused;
+  otherwise the JSON array of the subjects left to run.
 
 `Save` records nothing when nothing ran green. Otherwise it writes `entry.json` with the fresh results of this run and
 the results the reuse receipt carried, and replaces `evidence/` with `EvidenceDirectory` for products and

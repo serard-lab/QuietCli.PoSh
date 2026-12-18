@@ -132,6 +132,18 @@ Describe 'Start-QuietScriptsWorkerProcess' {
     }
 }
 
+Describe 'Start-QuietScriptsProcess' {
+    It 'starts the process its options describe and returns it' {
+        $options=@{FilePath=(& $script:module {Get-QuietScriptsRunnerPath});ArgumentList=@('-NoProfile','-NonInteractive','-Command','exit 7');PassThru=$true;NoNewWindow=$true}
+        $process=& $script:module {param($Options) Start-QuietScriptsProcess -Options $Options} $options
+        try{
+            $process|Should -BeOfType [Diagnostics.Process]
+            $process.WaitForExit(60000)|Should -BeTrue
+            $process.ExitCode|Should -Be 7
+        }finally{$process.Dispose()}
+    }
+}
+
 Describe 'Remove-QuietScriptsTemporaryDirectory' {
     It 'deletes a tree holding read-only files and ignores a missing directory' {
         $root = [IO.Path]::Combine($TestDrive, 'tree')

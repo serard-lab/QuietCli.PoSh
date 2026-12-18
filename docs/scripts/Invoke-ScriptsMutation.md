@@ -83,9 +83,9 @@ Side effects:
 
 - prepares or downloads the pinned Pester 6.3.0 and PSMutant 0.9.2 into the tools cache, each checked against its SHA-256;
 - creates the run directory with `psmutant.config.json` (the configuration of this run: the selected modules, `workers`, `reportPath`, `runTimeoutSeconds`, without the `_` keys), `request.json`, `status.json`, `summary.json`, PSMutant's `report.json`, the judged `result.json` and `report.md`, and the worker's `worker.stdout.log` and `worker.stderr.log`;
-- creates `<run>/tmp`, the `TEMP`, `TMP` and `TMPDIR` of the worker, of PSMutant's worker processes and of every test run, so PSMutant's sandboxes and Pester's `TestDrive` stay there;
+- creates `<run>/tmp`, the `TEMP`, `TMP` and `TMPDIR` of the worker, of PSMutant's worker processes and of every test run, so PSMutant's sandboxes and Pester's `TestDrive` stay there. On Unix, when that path is over 57 bytes, it uses `/tmp/quietcli-mutation-<16 hex digits of the run directory>` instead: PSMutant's pipes are socket files there, and a longer directory would exceed the socket path limit. The worker starts with these variables already set, since .NET on Unix reads the socket directory once, when a process starts;
 - on Windows, unless `-NoDefenderExclusion` is set, excludes `<run>/tmp` from Defender for the campaign;
-- deletes `<run>/tmp` in a `finally` block, then removes the exclusion, whatever the outcome. A refused exclusion or a failed deletion or removal is reported and the campaign goes on;
+- deletes the temporary directory in a `finally` block, then removes the exclusion, whatever the outcome. A refused exclusion or a failed deletion or removal is reported and the campaign goes on;
 - starts the hidden worker, the visible monitor unless `-Headless` is set, and PSMutant's own worker processes;
 - reads and writes the cache slot of the selection, unless `-NoCache` or `-Resume` is set.
 

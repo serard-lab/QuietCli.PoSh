@@ -25,6 +25,16 @@ Describe 'New-RunLogger' {
         $logger.Get('never')|Should -Be 0
     }
 
+    It 'writes an event at the level it is given' {
+        $logger=New-RunLogger -Level Info -Component 'bench' -NoConsole -ExtraSinks $sink
+        $logger.Write('Debug','hidden')
+        $logger.Write('Warn','direct')
+        @($sink.Lines)|Should -HaveCount 1
+        $sink.Lines[0]|Should -MatchExactly '\[WARN \] bench: direct$'
+        $logger.Get('log.warn')|Should -Be 1
+        $logger.Get('log.suppressed')|Should -Be 1
+    }
+
     It 'shares sinks and counters with child loggers' {
         $logger=New-RunLogger -Level Trace -NoConsole -ExtraSinks $sink
         $child=$logger.Child('cache')

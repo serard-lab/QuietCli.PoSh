@@ -16,6 +16,26 @@ function Test-QuietScriptsMutationWindowsHost {
     $IsWindows
 }
 
+function Get-QuietScriptsMutationTemporaryDirectory {
+    <#
+    .SYNOPSIS
+    Returns the temporary directory of a mutation run: <run>/tmp, or a short one under /tmp on Unix when that is too long.
+    .DESCRIPTION
+    PSMutant talks to its workers over named pipes. On Unix a pipe is a socket file, <temp>/CoreFxPipe_psmut-worker-
+    <pid>-<worker>-<random>, at most 46 bytes after the directory, and a socket path holds at most 104 bytes with its
+    terminating zero on macOS (108 on Linux). A directory over 57 bytes leaves every worker unreachable, so it is
+    replaced by /tmp/quietcli-mutation-<16 hex digits of the run directory's SHA-256>.
+    .PARAMETER RunDirectory
+    Full path of the run directory.
+    .PARAMETER Windows
+    Whether the host is Windows, where a pipe is no file.
+    #>
+    param([Parameter(Mandatory)][string]$RunDirectory,[Parameter(Mandatory)][bool]$Windows)
+    $inside=[IO.Path]::Combine($RunDirectory,'tmp')
+    if($Windows -or [Text.Encoding]::UTF8.GetByteCount($inside) -le 57){return $inside}
+    '/tmp/quietcli-mutation-'+[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($RunDirectory))).Substring(0,16).ToLowerInvariant()
+}
+
 function Resolve-QuietScriptsMutationWorkers {
     <#
     .SYNOPSIS
@@ -110,7 +130,7 @@ function Invoke-QuietScriptInvokeScriptsMutation {
     $RunDirectory=[IO.Path]::GetFullPath($RunDirectory,$PWD.ProviderPath)
     if([IO.Directory]::Exists($RunDirectory) -or [IO.File]::Exists($RunDirectory)){throw 'TestRunDirectoryExists'}
     [void][IO.Directory]::CreateDirectory($RunDirectory)
-    $temporary=[IO.Path]::Combine($RunDirectory,'tmp')
+    $temporary=Get-QuietScriptsMutationTemporaryDirectory -RunDirectory $RunDirectory -Windows $windows
     [void][IO.Directory]::CreateDirectory($temporary)
     $reportPath=[IO.Path]::Combine($RunDirectory,'report.json')
     $selection=(@($modules.Path) -join "`n")
@@ -154,9 +174,16 @@ function Invoke-QuietScriptInvokeScriptsMutation {
         Write-Host $(if($exclusion){"Defender exclusion: $temporary until the campaign ends (elevated guardian)"}else{"Defender exclusion: not applied ($reason)"})
     }
     # Whatever the outcome, the temporary directory is deleted while still excluded, then the exclusion is removed.
+    # The worker starts with it as its temporary directory: on Unix, .NET reads the directory of its pipe sockets from
+    # TMPDIR once, when the process starts, so a TMPDIR changed later sends PSMutant's runspaces to another directory
+    # than the one its workers listen in.
+    $inherited=[ordered]@{}
+    foreach($name in 'TEMP','TMP','TMPDIR'){$inherited[$name]=[Environment]::GetEnvironmentVariable($name);[Environment]::SetEnvironmentVariable($name,$temporary)}
     try{
         $summary=Invoke-QuietScriptsSupervisedWorker -ModulePath ([IO.Path]::Combine($PSScriptRoot,'Invoke-ScriptsMutation.psm1')) -WorkerFunction Invoke-QuietScriptsMutationWorker -RequestPath $requestPath -RunDirectory $RunDirectory -WorkspaceRoot $WorkspaceRoot -Headless:$Headless -TimeoutSeconds ($TimeoutSeconds+600)
     }finally{
+        # PowerShell passes $null to a string argument as an empty string, which would leave an empty variable behind.
+        foreach($name in @($inherited.Keys)){[Environment]::SetEnvironmentVariable($name,$(if($null -eq $inherited[$name]){[NullString]::Value}else{$inherited[$name]}))}
         try{Remove-QuietScriptsTemporaryDirectory -Path $temporary}catch{Write-Host ('Temporary directory: removal failed ('+$_.Exception.Message+'); delete '+$temporary)}
         if($exclusion){
             try{Exit-QuietDefenderTemporaryExclusion -Exclusion $exclusion -Confirm:$false;Write-Host 'Defender exclusion: removed'}
@@ -261,7 +288,8 @@ function Invoke-QuietScriptsMutationWorker {
         $result=@(Invoke-PSMutation @arguments 6>&1|ForEach-Object {
             if($_ -is [Management.Automation.InformationRecord]){
                 if($_.Tags -notcontains 'PSHOST'){Write-Information -MessageData $_.MessageData -Tags $_.Tags;return}
-                $message=if($_.MessageData -is [Management.Automation.HostInformationMessage]){$_.MessageData.Message}else{[string]$_.MessageData}
+                # PowerShell reserves the PS tags: only Write-Host tags a record PSHOST, always with a HostInformationMessage.
+                $message=$_.MessageData.Message
                 Write-Host $message -NoNewline:([bool]$_.MessageData.NoNewLine)
                 if(Add-QuietScriptsMutationProgress -Status $status -Text $message){Write-WorkspaceJson $statusPath $status}
             }elseif($_ -is [pscustomobject] -and $_.PSObject.Properties['ExitCode']){$_}

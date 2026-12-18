@@ -181,7 +181,7 @@ Describe 'Invoke-CiResultCache.ps1' {
         $invalid.Text|Should -BeLike '*(PreviousResultInvalid)*'
     }
 
-    It 'records the script test files that ran green and runs only the others, without coverage, once one is reused' {
+    It 'records the script test files that ran green and runs only the others of a selection, never of a coverage run' {
         $root=[IO.Path]::Combine($TestDrive,'scripts')
         $cache=[IO.Path]::Combine($root,'cache');$reuse=[IO.Path]::Combine($root,'reuse')
         $head=& $git @('rev-parse','HEAD')
@@ -204,14 +204,18 @@ Describe 'Invoke-CiResultCache.ps1' {
         $saved.Outputs['saved']|Should -BeExactly 'true'
         @(([IO.File]::ReadAllText([IO.Path]::Combine($cache,'entry.json'))|ConvertFrom-Json).Results|ForEach-Object Subject)|Should -BeExactly @('unit/lib/CiResultReuse.Tests.ps1')
         [IO.Directory]::Exists([IO.Path]::Combine($cache,'evidence'))|Should -BeFalse
-        $again=& $invoke (& $tests 'Use' 'all')
+        $coverage=& $invoke (& $tests 'Use' 'all')
+        $coverage.ExitCode|Should -Be 0 -Because $coverage.Text
+        $coverage.Outputs['reused_count']|Should -BeExactly '0' -Because 'only a run of every file measures the coverage'
+        $coverage.Outputs['tests']|Should -BeExactly 'all'
+        $coverage.Outputs['run_count']|Should -BeExactly $first.Outputs['run_count']
+        $coverage.Text|Should -BeLike '*(CoverageRun)*'
+        [IO.File]::Exists([IO.Path]::Combine($reuse,'script-tests-ubuntu.json'))|Should -BeFalse
+        $again=& $invoke (& $tests 'Use' '["unit/lib/CiResultReuse.Tests.ps1","unit/lib/CiImpact.Tests.ps1"]')
         $again.ExitCode|Should -Be 0 -Because $again.Text
         $again.Outputs['reused']|Should -BeExactly 'false'
         $again.Outputs['reused_count']|Should -BeExactly '1'
-        $run=@($again.Outputs['tests']|ConvertFrom-Json)
-        $run|Should -Not -Contain 'unit/lib/CiResultReuse.Tests.ps1'
-        $run|Should -Contain 'unit/lib/CiImpact.Tests.ps1'
-        $run.Count|Should -Be ([int]$first.Outputs['run_count']-1)
-        $again.Outputs['run_count']|Should -BeExactly ([string]$run.Count)
+        $again.Outputs['tests']|Should -BeExactly '["unit/lib/CiImpact.Tests.ps1"]'
+        $again.Outputs['run_count']|Should -BeExactly '1'
     }
 }

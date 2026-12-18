@@ -60,7 +60,7 @@ A draft is planned, not qualified. Its run publishes the usual plan, with the ca
 
 A pull request reuses a green result of an earlier run of the same job when no change since that run reaches it, by
 the rules that select the jobs of the pull request. It covers the Windows and Linux product rows, Core independence
-and each script test file. A product row that collects Core performance never reuses. The job summary lists what was
+and each script test file. A product row that collects Core performance never reuses, nor does a run of every script test, which measures the coverage. The job summary lists what was
 reused, with the run that produced it. The qualification gate of such a run withholds `qualified_sha`, and develop
 qualifies everything again after the merge: a reused result never qualifies a delivery.
 [Invoke-CiResultCache](scripts/Invoke-CiResultCache.md)

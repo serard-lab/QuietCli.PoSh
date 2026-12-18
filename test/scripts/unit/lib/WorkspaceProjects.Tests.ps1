@@ -571,3 +571,13 @@ Describe 'Workspace selections without a catalogue' {
         $package.Reason | Should -BeExactly 'TestProject'
     }
 }
+
+Describe 'Get-QuietWorkspaceProjects order' {
+    It 'lists a project after its dependencies even when its directory comes first' {
+        $root = New-TestRoot
+        New-TestWorkspaceProjects $root
+        New-TestProjectManifest $root 'Alpha' 'FrenchExDev2.QuietCli.Alpha.PoSh' -Required @('FrenchExDev2.QuietCli.Git.PoSh')
+        $names = @(& $projectsModule { param($r) Get-QuietWorkspaceProjects $r } $root).Name
+        $names | Should -Be @('FrenchExDev2.QuietCli.Core.PoSh','FrenchExDev2.QuietCli.Core.Tests.PoSh','FrenchExDev2.QuietCli.Git.PoSh','FrenchExDev2.QuietCli.Git.Tests.PoSh','FrenchExDev2.QuietCli.Alpha.PoSh')
+    }
+}

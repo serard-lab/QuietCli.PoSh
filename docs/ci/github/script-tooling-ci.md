@@ -26,9 +26,10 @@ Optional `workflow_call` inputs choose what runs and how the mutation jobs execu
 
 With `reuse_results`, `core-independence` and each script test row run the `result-cache-use` action before the NuGet
 cache ([Invoke-CiResultCache](../../scripts/Invoke-CiResultCache.md)). Core independence is reused unless the change
-selects Core or the full tooling. A script test file is reused unless the change selects that file or the full
-tooling; the files left run as an explicit list, a partial run without coverage, and a row with none left skips its
-run. The Alpine row restores the pinned YAML parser first, since the decision reads the companion catalogue on the
+selects Core or the full tooling. A script test file of a selection is reused unless the change selects that file or
+the full tooling; the files left run as an explicit list, a partial run without coverage, and a row with none left
+skips its run. A run of every script test (`all`) reuses nothing: only it measures the coverage, so a coverage failure
+never turns green on a later run. The Alpine row restores the pinned YAML parser first, since the decision reads the companion catalogue on the
 host, and its context names the SDK image. Each row records what ran green with `result-cache-save`: Core
 independence after success, script tests after every completed run, from `report.json` of the host or the guest, so a
 failed file runs again next time while the green ones are kept. A reuse uploads its receipt as

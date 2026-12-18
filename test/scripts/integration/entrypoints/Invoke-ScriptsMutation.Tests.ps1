@@ -165,7 +165,8 @@ Describe 'Invoke-ScriptsMutation.ps1' {
         $workspace=& $newWorkspace @('Strong') $Edit
         $outcome=& $run $workspace $Arguments
         $outcome.ExitCode|Should -Be 1
-        ($outcome.Output+$outcome.Error)|Should -Match ([regex]::Escape($Expected))
+        # The error view wraps a long message at the console width, at a space or after a colon (seen on Linux).
+        (($outcome.Output+$outcome.Error) -replace '\s+',' ')|Should -Match ([regex]::Escape($Expected))
         [IO.Directory]::Exists($outcome.RunDirectory)|Should -BeFalse
     }
 
