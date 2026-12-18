@@ -100,6 +100,31 @@ Describe 'TestWorkspace' {
             [object]::ReferenceEquals($visible.Module,(Get-Module Shadow))|Should -BeTrue -Because 'doubles bound to the imported library must reach what the tests run'
         }finally{$env:QUIETCLI_SCRIPTS_ROOT=$saved;Get-Module Shadow -All|Remove-Module -Force}
     }
+    It 'puts the library ahead of another library that re-exports its functions in the scope of the caller' {
+        # A script that a test runs in this process imports Common into the scope all test files share, and Common
+        # re-exports Start-CiProcess from its own copy of Ci.Process: doubles bound to Ci.Process would miss it.
+        $scripts=[IO.Path]::Combine($TestDrive,'relayed')
+        $null=New-QuietTestFile ([IO.Path]::Combine($scripts,'lib','Origin.psm1')) "function Get-Origin{1}`nfunction Get-Kept{2}`nExport-ModuleMember -Function Get-Origin,Get-Kept"
+        $relay=New-QuietTestFile ([IO.Path]::Combine($scripts,'lib','Relay.psm1')) "Import-Module ([IO.Path]::Combine(`$PSScriptRoot,'Origin.psm1')) -ErrorAction Stop`nExport-ModuleMember -Function Get-Origin"
+        $saved=$env:QUIETCLI_SCRIPTS_ROOT
+        $import={param($command)& $command -Name 'Origin'}
+        $command=Get-Command Import-QuietTestLibrary
+        try{
+            $env:QUIETCLI_SCRIPTS_ROOT=$scripts
+            $shared=New-Module -ScriptBlock {function Get-Kept{3}}
+            & $shared {param($path)Import-Module $path -ErrorAction Stop} $relay
+            (& $shared {Get-Command Get-Origin}).Module.Name|Should -BeExactly 'Relay' -Because 'the scope sees the function as one of the re-exporting library'
+            $library=& $shared $import $command
+            [object]::ReferenceEquals((& $shared {Get-Command Get-Origin}).Module,$library)|Should -BeTrue -Because 'doubles bound to the imported library must reach what the tests run'
+            & $shared {Get-Kept}|Should -Be 3 -Because 'a function of the tests themselves is no copy of the library'
+            # When that import cannot put the library first, the stale function is reported instead of run.
+            Get-Module Origin,Relay -All|Remove-Module -Force
+            $blocked=New-Module -ScriptBlock {}
+            & $blocked {param($path)Import-Module $path -ErrorAction Stop} $relay
+            & $blocked {function script:Import-Module{}}
+            {& $blocked $import $command}|Should -Throw -ExpectedMessage 'QuietTestLibraryShadowed: Origin: Get-Origin'
+        }finally{$env:QUIETCLI_SCRIPTS_ROOT=$saved;Get-Module Origin,Relay -All|Remove-Module -Force}
+    }
     It 'unloads the copy of the workspace when the scripts under test are another copy' {
         $workspace=[IO.Path]::Combine($TestDrive,'workspace-copy')
         $sandbox=[IO.Path]::Combine($TestDrive,'sandbox-copy')

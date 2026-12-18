@@ -165,8 +165,9 @@ Describe 'Invoke-ScriptsMutation.ps1' {
         $workspace=& $newWorkspace @('Strong') $Edit
         $outcome=& $run $workspace $Arguments
         $outcome.ExitCode|Should -Be 1
-        # The error view wraps a long message at the console width, at a space or after a colon (seen on Linux).
-        (($outcome.Output+$outcome.Error) -replace '\s+',' ')|Should -Match ([regex]::Escape($Expected))
+        # The error view colours the message and wraps it at the console width, at a space or after a colon, with the
+        # colour codes around the line break (seen on Linux).
+        (($outcome.Output+$outcome.Error) -replace '\x1b\[[0-9;]*m','' -replace '\s+',' ')|Should -Match ([regex]::Escape($Expected))
         [IO.Directory]::Exists($outcome.RunDirectory)|Should -BeFalse
     }
 

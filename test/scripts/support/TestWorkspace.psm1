@@ -26,7 +26,10 @@ function Import-QuietTestLibrary {
     .DESCRIPTION
     Also removes every other copy of the library from the scope of the caller, such as one that an earlier test file
     imported into the scope all test files share. Doubles bound to the imported library would miss such a
-    copy, so the tests could reach the real host. Throws QuietTestLibraryShadowed when a copy remains. When the scripts
+    copy, so the tests could reach the real host. When another module provides some of its functions in that scope,
+    such as Common, which re-exports those of Ci.Process from its own copy and which a script that a test runs in
+    this process imports there, it imports the library into that scope too, so the library comes first. Throws
+    QuietTestLibraryShadowed when a function of the library still resolves elsewhere. When the scripts
     under test are a copy, such as a mutation sandbox, it also unloads the workspace's own copy of the library, which a
     checkout script that a test runs may have imported: Pester refuses to bind a double by module name to two copies.
     .PARAMETER Name
@@ -47,10 +50,19 @@ function Import-QuietTestLibrary {
     } ([IO.Path]::GetFullPath($path)) $caller}
     $library=Import-Module $path -Force -DisableNameChecking -Global -ErrorAction Stop -PassThru
     if($caller -and $library.ExportedFunctions.Count){
-        # The caller's own lookup decides what its tests run, so it has the last word.
-        $stale=@(& $caller {param($names,$library)
-            Get-Command -Name $names -CommandType Function|Where-Object {$_.Module.Path -ceq $library.Path -and ![object]::ReferenceEquals($_.Module,$library)}|ForEach-Object Name
-        } ([string[]]$library.ExportedFunctions.Keys) $library)
+        # The caller's own lookup decides what its tests run, so it has the last word. A function that the tests
+        # define themselves stays theirs; one that another module provides there is stale.
+        $find={param($names,$library,$caller)
+            Get-Command -Name $names -CommandType Function -ErrorAction Ignore|
+                Where-Object {$_.Module -and ![object]::ReferenceEquals($_.Module,$library) -and ![object]::ReferenceEquals($_.Module,$caller)}|ForEach-Object Name
+        }
+        $names=[string[]]$library.ExportedFunctions.Keys
+        # A script that a test runs in this process imports its libraries into that scope, and one may re-export
+        # functions of this library from its own copy, as Common does for Ci.Process: importing the library there
+        # too, for those functions only, puts it first.
+        $relayed=@(& $caller $find $names $library $caller)
+        if($relayed.Count){& $caller {param($library,$relayed)Import-Module -ModuleInfo $library -Function $relayed -DisableNameChecking -ErrorAction Stop} $library $relayed}
+        $stale=@(& $caller $find $names $library $caller)
         if($stale.Count){throw ('QuietTestLibraryShadowed: '+$library.Name+': '+($stale -join ', '))}
     }
     $library
