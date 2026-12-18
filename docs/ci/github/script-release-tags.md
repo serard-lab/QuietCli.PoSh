@@ -1,6 +1,6 @@
 # release-tags.yml
 
-<!-- workflow-source-sha256: 67FA2739B941C9516694E26E38F87F19D3975B3E8A7A6CBAF6E4B5EAB710951A -->
+<!-- workflow-source-sha256: 4F3E45C7B05483B728D2975AE01A5B3FFB6A9135B4B7FEDE39030FD50A60F298 -->
 
 ## Purpose
 
@@ -38,8 +38,8 @@ flowchart TD
 
 | Job | Execution | Needs | Condition | Script entry points |
 | --- | --- | --- | --- | --- |
-| github-release | runner ubuntu-latest | plan, release | <code>needs.release.result == 'success' &#38;&#38; needs.plan.outputs.is&#95;leader == 'true'</code> | [`./scripts/Initialize-CiEnvironment.ps1`](../../scripts/Initialize-CiEnvironment.md), [`./scripts/Publish-QuietGitHubRelease.ps1`](../../scripts/Publish-QuietGitHubRelease.md) |
-| plan | runner ubuntu-latest |  | <code>github.repository == 'FrenchExDev2/QuietCli.PoSh'</code> | [`./scripts/Get-QuietReleasePlan.ps1`](../../scripts/Get-QuietReleasePlan.md) |
+| github-release | runner ubuntu-26.04 | plan, release | <code>needs.release.result == 'success' &#38;&#38; needs.plan.outputs.is&#95;leader == 'true'</code> | [`./scripts/Initialize-CiEnvironment.ps1`](../../scripts/Initialize-CiEnvironment.md), [`./scripts/Publish-QuietGitHubRelease.ps1`](../../scripts/Publish-QuietGitHubRelease.md) |
+| plan | runner ubuntu-26.04 |  | <code>github.repository == 'FrenchExDev2/QuietCli.PoSh'</code> | [`./scripts/Get-QuietReleasePlan.ps1`](../../scripts/Get-QuietReleasePlan.md) |
 | release | reuses ./.github/workflows/publish-psgallery.yml | plan | <code>needs.plan.outputs.is&#95;leader == 'true'</code> |  |
 
 <!-- workflow-generated:end -->
@@ -56,7 +56,7 @@ Existing drafts/releases are refused without deletion or replacement. Interrupte
 
 ## Validation and limits
 
-Local tests cover dynamic targets, numeric previews, exact versions, disabled targets, local/remote collisions, no-write previews and private bare-remote pushes. GalleryPreview validates Core/Git packages and isolated imports. Hosted execution and actual Gallery availability remain separate evidence. Configure the psgallery environment to allow release tags for both enabled package namespaces (or the reviewed common FrenchExDev2.QuietCli.*.PoSh/v* pattern). Existing approval protections and PSGALLERY_API_KEY stay in that environment.
+Local tests cover dynamic targets, numeric previews, exact versions, disabled targets, local/remote collisions, no-write previews and private bare-remote pushes. `GalleryPackaging.Tests.ps1` validates Core/Git packages and isolated imports. Hosted execution and actual Gallery availability remain separate evidence. Configure the psgallery environment to allow release tags for both enabled package namespaces (or the reviewed common FrenchExDev2.QuietCli.*.PoSh/v* pattern). Existing approval protections and PSGALLERY_API_KEY stay in that environment.
 
 <!-- credits:begin -->
 ## Credits

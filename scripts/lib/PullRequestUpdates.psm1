@@ -1,3 +1,4 @@
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'TextLines.psm1')) -DisableNameChecking -ErrorAction Stop
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'Ci.Process.psm1')) -DisableNameChecking -ErrorAction Stop
 function Invoke-QuietPullRequestTool {
     <#
@@ -57,7 +58,7 @@ function Send-QuietPullRequestUpdate {
         if([string]::IsNullOrWhiteSpace($Description) -or $Description.Length -gt 60000){throw 'PullRequestDescriptionInvalid'}
         $descriptionPath=[IO.Path]::Combine(([IO.Path]::GetTempPath()),('quietcli-pr-description-'+[guid]::NewGuid().ToString('N')+'.md'))
         try{
-            [IO.File]::WriteAllText($descriptionPath,$Description.Replace("`r`n","`n").Replace("`r","`n")+"`n",[Text.UTF8Encoding]::new($false))
+            [IO.File]::WriteAllText($descriptionPath,(ConvertTo-QuietLfText $Description)+"`n",[Text.UTF8Encoding]::new($false))
             $edited=Invoke-QuietPullRequestTool $WorkspaceRoot gh @('pr','edit',$number,'--repo',$repository,'--body-file',$descriptionPath)
             Write-Host ('PR description updated: '+$edited)
         }finally{if([IO.File]::Exists($descriptionPath)){[IO.File]::Delete($descriptionPath)}}
@@ -66,12 +67,12 @@ function Send-QuietPullRequestUpdate {
     $comments=(Invoke-QuietPullRequestTool $WorkspaceRoot gh @('pr','view',$number,'--repo',$repository,'--json','comments'))|ConvertFrom-Json
     if(@($comments.comments|Where-Object {$_.body.Contains($marker)}).Count){Write-Host ('PR update already exists for '+$pr.headRefOid);return}
     if(!$Body){
-        $lines=@('Pushed checkpoint `'+$pr.headRefOid+'` on `'+$Branch+'`.','','Current PR commits:','')
+        $lines=@(('Pushed checkpoint `'+$pr.headRefOid+'` on `'+$Branch+'`.'),'','Current PR commits:','')
         $lines+=@($pr.commits|ForEach-Object {'- `'+$_.oid.Substring(0,7)+'` '+$_.messageHeadline})
         $lines+=@('','Validation: no local suite was launched by this push. GitHub checks determine qualification; this comment does not assert success.')
         $Body=$lines -join "`n"
     }
-    $text=$marker+"`n"+$Body.Replace("`r`n","`n").Replace("`r","`n")+"`n"
+    $text=$marker+"`n"+(ConvertTo-QuietLfText $Body)+"`n"
     if($text.Length -gt 65000){throw 'PullRequestUpdateBodyTooLarge'}
     $temporary=[IO.Path]::Combine(([IO.Path]::GetTempPath()),('quietcli-pr-update-'+[guid]::NewGuid().ToString('N')+'.md'))
     try{

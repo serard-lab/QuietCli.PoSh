@@ -39,6 +39,10 @@ The key leaves out line and column, so code that moves keeps its entry, while a 
 
 It also fuzzes 300 baseline documents, where only typed errors may occur, and covers every settings rejection.
 
+## Line endings
+
+Line endings are normalized through [`ConvertTo-QuietLfText`](TextLines.md) from [TextLines](TextLines.md), the repository's shared line-ending rule, instead of a local copy of the same CRLF and lone-CR replacement.
+
 <!-- script-contract:begin -->
 ## Execution contract
 

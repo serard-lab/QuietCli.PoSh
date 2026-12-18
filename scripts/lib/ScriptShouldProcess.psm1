@@ -1,4 +1,5 @@
 #requires -Version 7.6
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'Ci.Process.psm1')) -DisableNameChecking -ErrorAction Stop
 function Get-QuietScriptShouldProcess {
     <#
     .SYNOPSIS
@@ -9,7 +10,7 @@ function Get-QuietScriptShouldProcess {
     param([Parameter(Mandatory)][string]$Path)
     $tokens=$null;$errors=$null
     $ast=[Management.Automation.Language.Parser]::ParseFile($Path,[ref]$tokens,[ref]$errors)
-    if($errors.Count){throw ('ScriptSafetyParseFailed: '+$Path)}
+    if($errors.Count){$details=@($errors|ForEach-Object { '{0}:{1}: {2}' -f $_.Extent.StartLineNumber,$_.Extent.StartColumnNumber,$_.Message });throw ('ScriptSafetyParseFailed: '+$Path+'; '+($details -join ' | '))}
     $statements=@(foreach($block in @($ast.BeginBlock,$ast.ProcessBlock,$ast.EndBlock)){if($block){$block.Statements}})
     if(!$ast.ParamBlock -and @($statements|Where-Object {$_ -isnot [Management.Automation.Language.FunctionDefinitionAst]}).Count -eq 0){return 'Library'}
     # A Pester container whose top level only declares Pester blocks has no load-time effect; its
@@ -57,7 +58,9 @@ function Get-QuietScriptShouldProcess {
         $node.Expression.VariablePath.UserPath -ieq 'PSCmdlet'
     },$false).Count -gt 0
     if($supported -and $guard){return 'ShouldProcess'}
-    # A thin entry point forwards its standard parameters to one statically selected local command.
+    # A thin entry point forwards its standard parameters to one statically selected local command,
+    # optionally after making every error terminating.
+    if($statements.Count -eq 3 -and $statements[0] -is [Management.Automation.Language.AssignmentStatementAst] -and $statements[0].Extent.Text -cmatch '\A\$ErrorActionPreference\s*=\s*''Stop''\z'){$statements=@($statements[1],$statements[2])}
     if($supported -and $statements.Count -eq 2 -and [IO.Path]::GetExtension($Path) -eq '.ps1'){
         $imports=@($statements[0].FindAll({param($n)$n -is [Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Import-Module'},$false))
         $calls=@($statements[1].FindAll({param($n)$n -is [Management.Automation.Language.CommandAst]},$false))
@@ -105,16 +108,25 @@ function Test-QuietScriptShouldProcessPolicy {
         $exceptions[$exception.Path]=$exception
     }
     $directory=[IO.Path]::GetFullPath($WorkspaceRoot)
+    # Git never commits an ignored path, so a checkout leaves ignored scratch scripts and directories out of the walk.
+    # The repository is named explicitly, so a .git that is not one is never resolved to an enclosing repository. Every
+    # listed line is an ignored path: a failed or partial listing only checks more, so its outcome needs no test.
+    $ignored=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $gitDirectory=[IO.Path]::Combine($directory,'.git')
+    if(Test-Path -LiteralPath $gitDirectory){
+        $null=Invoke-CiProcess -FilePath git -ArgumentList @('-c',('safe.directory='+$directory),'-c','core.quotepath=false',('--git-dir='+$gitDirectory),('--work-tree='+$directory),'ls-files','--others','--ignored','--exclude-standard','--directory') -WorkingDirectory $directory -State $ignored -OnOutput {param($e,$s)if($e.Stream -eq 'stdout'){[void]$s.Add($e.Text.TrimEnd('/'))}}
+    }
     $pending=[Collections.Generic.Stack[string]]::new();$pending.Push($directory)
     $checked=0;$grandfathered=0;$readOnly=0;$libraries=0;$testContainers=0
     while($pending.TryPop([ref]$directory)){
         foreach($item in [IO.DirectoryInfo]::new($directory).EnumerateFileSystemInfos()){
             if($item.Name -in @('.git','bin','obj','artifacts','.profilers','.cache','.vs')){continue}
             if($item -is [IO.DirectoryInfo] -and $item.Name -eq 'lib' -and $item.FullName -ne [IO.Path]::GetFullPath([IO.Path]::Combine($WorkspaceRoot,'scripts/lib'))){continue}
+            $relative=[IO.Path]::GetRelativePath($WorkspaceRoot,$item.FullName).Replace('\','/')
+            if($ignored.Contains($relative)){continue}
             if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'ScriptSafetyLinkRejected'}
             if($item -is [IO.DirectoryInfo]){$pending.Push($item.FullName);continue}
             if($item.Extension -notin @('.ps1','.psm1')){continue}
-            $relative=[IO.Path]::GetRelativePath($WorkspaceRoot,$item.FullName).Replace('\','/')
             if($item.Extension -eq '.psm1' -and $relative -like 'scripts/*' -and $relative -notlike 'scripts/lib/*'){
                 throw ('ScriptLibraryLocationRequired: '+$relative+'; place dependent script modules under scripts/lib/.')
             }

@@ -19,16 +19,16 @@ Internal background worker mode used by this launcher.
     [switch]$Worker
 )
 $ErrorActionPreference='Stop'
-Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/Common.psm1') -DisableNameChecking -ErrorAction Stop
+Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/Common.psm1')) -DisableNameChecking -ErrorAction Stop
 if(!$Worker){
     if(!$IsWindows){throw 'Launch from Windows for the required visible monitor.'}
-    $RunDirectory=Join-Path $WorkspaceRoot ('artifacts/pty-tests/'+[guid]::NewGuid().ToString('N'))
+    $RunDirectory=[IO.Path]::Combine($WorkspaceRoot,'artifacts/pty-tests/'+[guid]::NewGuid().ToString('N'))
     [void][IO.Directory]::CreateDirectory($RunDirectory)
     $runner=(Get-Command pwsh -CommandType Application|Select-Object -First 1).Source
-    $process=Start-Process $runner -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $RunDirectory 'worker.stdout.log') -RedirectStandardError (Join-Path $RunDirectory 'worker.stderr.log') -ArgumentList @('-File',(ConvertTo-CiArgument ($PSCommandPath)),'-WorkspaceRoot',(ConvertTo-CiArgument ($WorkspaceRoot)),'-Image',$Image,'-RunDirectory',(ConvertTo-CiArgument ($RunDirectory)),'-Worker')
-    $monitorPath=Join-Path $WorkspaceRoot 'scripts/Watch-Tests.ps1'
-    $monitor=Start-Process $runner -WindowStyle Normal -PassThru -ArgumentList @('-File',(ConvertTo-CiArgument ($monitorPath)),'-RunDirectory',(ConvertTo-CiArgument ($RunDirectory)))
-    "Monitor: pwsh -File `"$monitorPath`" -RunDirectory `"$RunDirectory`""
+    $process=Start-Process $runner -WindowStyle Hidden -PassThru -RedirectStandardOutput ([IO.Path]::Combine($RunDirectory,'worker.stdout.log')) -RedirectStandardError ([IO.Path]::Combine($RunDirectory,'worker.stderr.log')) -ArgumentList @('-NoProfile','-File',(ConvertTo-CiArgument ($PSCommandPath)),'-WorkspaceRoot',(ConvertTo-CiArgument ($WorkspaceRoot)),'-Image',$Image,'-RunDirectory',(ConvertTo-CiArgument ($RunDirectory)),'-Worker')
+    $monitorPath=[IO.Path]::Combine($WorkspaceRoot,'scripts/Watch-Tests.ps1')
+    $monitor=Start-Process $runner -WindowStyle Normal -PassThru -ArgumentList @('-NoProfile','-File',(ConvertTo-CiArgument ($monitorPath)),'-RunDirectory',(ConvertTo-CiArgument ($RunDirectory)))
+    "Monitor: pwsh -NoProfile -File `"$monitorPath`" -RunDirectory `"$RunDirectory`""
     $summary=Wait-WorkspaceWorker -Worker $process -Monitor $monitor -Runner $runner -RunDirectory $RunDirectory -WorkspaceRoot $WorkspaceRoot -TimeoutSeconds 900
     $summary.State
     if($summary.State.State -ne 'Success'){throw "PTY tests failed: $RunDirectory"}
@@ -36,23 +36,23 @@ if(!$Worker){
 }
 $containerAttempted=$false
 $container='quietcli-pty-tests-'+[guid]::NewGuid().ToString('N')
-$state=@{Project='FrenchExDev2.QuietCli.Core.PoSh';Task='Native PTY unit tests';Workspace=$WorkspaceRoot;ProjectDirectory=(Join-Path $WorkspaceRoot 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh');Platform='linux-x64';State='Running';StartedUtc=[DateTimeOffset]::UtcNow.ToString('o');ProcessId=$PID;ContainerId=$container;Passed=0;Failed=0;Case='Compiling';Error=$null}
-$status=Join-Path $RunDirectory 'status.json'
+$state=@{Project='FrenchExDev2.QuietCli.Core.PoSh';Task='Native PTY unit tests';Workspace=$WorkspaceRoot;ProjectDirectory=[IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh');Platform='linux-x64';State='Running';StartedUtc=[DateTimeOffset]::UtcNow.ToString('o');ProcessId=$PID;ContainerId=$container;Passed=0;Failed=0;Case='Compiling';Error=$null}
+$status=[IO.Path]::Combine($RunDirectory,'status.json')
 Write-WorkspaceJson $status $state
 try{
-    . (Join-Path $PSScriptRoot 'Hardening.ps1')
+    . ([IO.Path]::Combine($PSScriptRoot,'Hardening.ps1'))
     $hardening=@(Assert-PtyHardening -WorkspaceRoot $WorkspaceRoot)
-    Write-WorkspaceJson (Join-Path $RunDirectory 'hardening.json') $hardening
-    $compiler=@(Get-ChildItem (Join-Path $WorkspaceRoot 'artifacts/toolchains') -Filter zig.exe -Recurse)
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'hardening.json')) $hardening
+    $compiler=@(Get-ChildItem ([IO.Path]::Combine($WorkspaceRoot,'artifacts/toolchains')) -Filter zig.exe -Recurse)
     if($compiler.Count -ne 1){throw 'Pinned compiler must already be available.'}
-    $lock=Get-Content (Join-Path $WorkspaceRoot 'build/zig.lock.json') -Raw -Encoding utf8|ConvertFrom-Json
+    $lock=Get-Content ([IO.Path]::Combine($WorkspaceRoot,'build/zig.lock.json')) -Raw -Encoding utf8|ConvertFrom-Json
     $version=@{Text=''}
     $r=Invoke-CiProcess -FilePath $compiler[0].FullName -ArgumentList @('version') -State $version -OnOutput {param($e,$s)if($e.Stream -eq 'stdout'){$s.Text=$e.Text.Trim()}}
     if($r.Outcome -ne 'Success' -or $version.Text -cne $lock.Version){throw 'CompilerVersionMismatch'}
-    $binary=Join-Path $RunDirectory 'pty-tests'
+    $binary=[IO.Path]::Combine($RunDirectory,'pty-tests')
     $buildState=@{Lines=[Collections.Generic.List[string]]::new()}
-    $build=Invoke-CiProcess -FilePath $compiler[0].FullName -ArgumentList @('cc','-target','x86_64-linux-musl','-std=c11','-O2','-Wall','-Wextra','-Werror','-fstack-protector-strong','-D_FORTIFY_SOURCE=2','-fPIE','-static','-pie','-Wl,-z,relro,-z,now','-pthread','-lutil',(Join-Path $PSScriptRoot 'pty-tests.c'),'-o',$binary) -TimeoutSeconds 600 -State $buildState -OnOutput {param($e,$s)if($s.Lines.Count -lt 30){$s.Lines.Add($e.Text)}}
-    Write-WorkspaceJson (Join-Path $RunDirectory 'compiler.json') @{Outcome=$build.Outcome;Diagnostics=@($buildState.Lines)}
+    $build=Invoke-CiProcess -FilePath $compiler[0].FullName -ArgumentList @('cc','-target','x86_64-linux-musl','-std=c11','-O2','-Wall','-Wextra','-Werror','-fstack-protector-strong','-D_FORTIFY_SOURCE=2','-fPIE','-static','-pie','-Wl,-z,relro,-z,now','-pthread','-lutil',([IO.Path]::Combine($PSScriptRoot,'pty-tests.c')),'-o',$binary) -TimeoutSeconds 600 -State $buildState -OnOutput {param($e,$s)if($s.Lines.Count -lt 30){$s.Lines.Add($e.Text)}}
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'compiler.json')) @{Outcome=$build.Outcome;Diagnostics=@($buildState.Lines)}
     if($build.Outcome -ne 'Success'){throw 'Native test compilation failed; see compiler.json'}
     $state.Case='Running native assertions';Write-WorkspaceJson $status $state
     $evidence=@{Cases=[Collections.Generic.List[string]]::new();State=$state;Status=$status}
@@ -66,7 +66,7 @@ try{
         $s.State.Case=$e.Text;Write-WorkspaceJson $s.Status $s.State
     }
     if($r.Outcome -eq 'Success'){$containerAttempted=$false} # Successful --rm already removed the owned container.
-    Write-WorkspaceJson (Join-Path $RunDirectory 'assertions.json') @{Outcome=$r.Outcome;Cases=@($evidence.Cases)}
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'assertions.json')) @{Outcome=$r.Outcome;Cases=@($evidence.Cases)}
     if($r.Outcome -ne 'Success' -or $state.Failed -or $state.Passed -lt 43){throw 'Native PTY assertions failed or suite incomplete.'}
     $state.State='Success'
 }catch{$state.State='Failed';$state.Failed++;$state.Error=$_.ToString()}
@@ -77,7 +77,7 @@ finally{
     if($cleanup.Outcome -ne 'Success'){$state.State='Failed';$state.Failed++;$state.Error+='; Owned container cleanup failed'}
     }
     $state.FinishedUtc=[DateTimeOffset]::UtcNow.ToString('o')
-    Write-WorkspaceJson (Join-Path $RunDirectory 'summary.json') @{State=$state}
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'summary.json')) @{State=$state}
     Write-WorkspaceJson $status $state
 }
 if($state.State -ne 'Success'){exit 1}

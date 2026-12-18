@@ -1,4 +1,5 @@
 #requires -Version 7.6
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'TextLines.psm1')) -DisableNameChecking -ErrorAction Stop
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'WorkBranch.psm1')) -DisableNameChecking -ErrorAction Stop
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'WorkspaceSolutions.psm1')) -DisableNameChecking -ErrorAction Stop
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'CompanionWorkflows.psm1')) -DisableNameChecking -ErrorAction Stop
@@ -66,7 +67,7 @@ function Write-NewCompanionText {
     #>
     param([string]$Path, [string]$Text)
     $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Path))
-    [void][IO.File]::WriteAllTextAsync($Path, $Text.Replace("`r`n", "`n").TrimEnd("`n") + "`n", [Text.UTF8Encoding]::new($false, $true)).GetAwaiter().GetResult()
+    [void][IO.File]::WriteAllTextAsync($Path, (ConvertTo-QuietLfText $Text).TrimEnd("`n") + "`n", [Text.UTF8Encoding]::new($false, $true)).GetAwaiter().GetResult()
 }
 
 function Copy-NewCompanionInput {
@@ -258,7 +259,7 @@ function Add-QuietCompanionRegistration {
     Adds one companion and suite while preserving the catalogue's existing text.
     #>
     param([string]$Text, [string]$Name)
-    $text = $Text.Replace("`r`n", "`n")
+    $text = ConvertTo-QuietLfText $Text
     $sections = [regex]::Matches($text, '(?m)^suites:[ \t]*(?:#[^\n]*)?$')
     if ($sections.Count -ne 1) { throw 'CompanionCatalogueSuitesSectionInvalid' }
     $companion = "  $($Name):`n    src: src/$Name/src/FrenchExDev2.QuietCli.$Name.PoSh`n    test: src/$Name/test/FrenchExDev2.QuietCli.$Name.Tests.PoSh`n    requires: [Core]`n    image: none`n"
@@ -456,7 +457,7 @@ function Invoke-QuietScriptNewQuietCompanion {
 
     $root = $plan.Root
     $branch = $plan.Branch
-    $scriptRoot = [IO.Path]::GetDirectoryName($PSScriptRoot)
+    $scriptRoot = Get-QuietCompanionScriptRoot
     $lockKey = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($root.ToUpperInvariant())))
     $lockPath = [IO.Path]::Combine([IO.Path]::GetTempPath(), "quiet-companion-$lockKey.lock")
     $lock = [IO.FileStream]::new($lockPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None, 4096, [IO.FileOptions]::DeleteOnClose)
@@ -497,6 +498,14 @@ function Invoke-QuietScriptNewQuietCompanion {
             $lock.Dispose()
         }
     }
+}
+
+function Get-QuietCompanionScriptRoot {
+    <#
+    .SYNOPSIS
+    Returns the folder of the entry scripts the generator runs; a function so a test can run fixtures instead.
+    #>
+    [IO.Path]::GetDirectoryName($PSScriptRoot)
 }
 
 Export-ModuleMember -Function 'Get-QuietCompanionScaffoldPlan','Invoke-QuietScriptNewQuietCompanion'

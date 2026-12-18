@@ -21,7 +21,8 @@ six RIDs.
    - `net11.0` / each `-RuntimeIdentifier` (every `lib/engine/<rid>` publication)
 
 Each check degrades independently to `Unknown` on failure (missing `dotnet`, no network, unlisted channel) rather
-than failing the whole run.
+than failing the whole run. An unverified Crossgen2 row is still reported as a gap and keeps ReadyToRun
+unconfirmed: feasibility requires positive evidence for every target.
 
 ## Output
 
@@ -34,8 +35,8 @@ A single `[pscustomobject]` (`SchemaVersion = 1`), always written to the pipelin
 | `Sdk.EffectiveVersion` / `EffectiveMatchesPinned` | What `dotnet --version` actually resolves to here, and whether it matches the pin exactly |
 | `Sdk.Channel` / `IsPinnedLatestInChannel` | Latest SDK published for the pinned channel, and whether the pin is already that version |
 | `ReadyToRun` | One row per framework/RID pair: `LocalRuntimeVersion`, `Crossgen2PackageId`, `Status` (`Published`, `NotPublished`, `RuntimeNotInstalled`, `Unknown`) |
-| `Gaps` | Flat list of coded gap strings, e.g. `Crossgen2NotPublished: net11.0/linux-arm64 runtime 11.0.0-rc.3.26522.1` |
-| `ReadyToRunFeasible` | `true` only when no row is `NotPublished` or `RuntimeNotInstalled` |
+| `Gaps` | Flat list of coded gap strings, e.g. `Crossgen2NotPublished: net11.0/linux-arm64 runtime 11.0.0-rc.3.26522.1`; an `Unknown` row adds `Crossgen2Unverified: <framework>/<rid> (offline)` or `(nuget.org unreachable)` |
+| `ReadyToRunFeasible` | `true` only when every row is `Published`: an `Unknown` row (offline, unreachable NuGet) is never counted as publishable |
 
 Downstream scripts branch on this object (`$report.Gaps.Count`, `$report.ReadyToRunFeasible`) instead of
 re-parsing console text.
@@ -52,7 +53,8 @@ $report = ./scripts/Test-SdkReadiness.ps1
 # Also prints the exact command proposed for each gap. Never installs or publishes anything itself.
 ./scripts/Test-SdkReadiness.ps1 -Update
 
-# Skip every network call (channel lookup, NuGet Crossgen2 listing); those fields come back Unknown.
+# Skip every network call (channel lookup, NuGet Crossgen2 listing); those fields come back Unknown,
+# each Crossgen2 row is listed as a Crossgen2Unverified gap and ReadyToRunFeasible is false.
 ./scripts/Test-SdkReadiness.ps1 -Offline
 ```
 

@@ -1,7 +1,23 @@
-
-Import-Module ([IO.Path]::Combine($PSScriptRoot,'WorkspaceLayout.psm1')) -DisableNameChecking -ErrorAction Stop
-function Invoke-QuietScriptNewQuietPreviewTag {
 #requires -Version 7.6
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'WorkspaceLayout.psm1')) -DisableNameChecking -ErrorAction Stop
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'ReleaseGit.psm1')) -DisableNameChecking -ErrorAction Stop
+function Invoke-QuietPreviewCommitWorkspace {
+    <#
+    .SYNOPSIS
+    Commits the prepared index through the checked Commit-Workspace.ps1 pipeline, without staging anything else.
+    .DESCRIPTION
+    The only external script the release commit runs; kept apart so the orchestration is testable without a repository.
+    .PARAMETER ScriptDirectory
+    Directory holding Commit-Workspace.ps1.
+    .PARAMETER WorkspaceRoot
+    Checkout to commit in.
+    .PARAMETER Message
+    Commit message.
+    #>
+    param([string]$ScriptDirectory,[string]$WorkspaceRoot,[string]$Message)
+    & ([IO.Path]::Combine($ScriptDirectory,'Commit-Workspace.ps1')) -WorkspaceRoot $WorkspaceRoot -NoAll -Message $Message -Confirm:$false | Out-Null
+}
+function Invoke-QuietScriptNewQuietPreviewTag {
 <#
 .SYNOPSIS
 Creates a local annotated timestamp preview tag or an exact module release tag.
@@ -95,35 +111,16 @@ $WorkspaceRoot = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath(
 function Invoke-QuietPreviewGit {
     <#
     .SYNOPSIS
-    Runs one explicit Git operation, retaining bounded metadata lines, first value and output presence.
+    Runs one explicit Git operation of the tag operator through the shared bounded release Git runner.
     .PARAMETER Arguments
     Exact native arguments; no shell expansion or implicit retries.
     #>
     param([string[]]$Arguments)
-    $result = quiet -AsObject -C preview-tag -WorkingDirectory $WorkspaceRoot -RecordDelimiter "`n" `
-        -Data @{ Value = ''; HasOutput = $false; Lines=[Collections.Generic.List[string]]::new(); Bytes=0L } -Output {
-            param($processEvent, $runtime)
-            if ($processEvent.Stream -ne 'stdout') { return }
-            $line = $processEvent.Text.TrimEnd([char[]]"`r`n")
-            if (!$line.Length) { return }
-            $runtime.Data.Bytes+=[Text.Encoding]::UTF8.GetByteCount($line)
-            if($runtime.Data.Lines.Count -ge 50000 -or $runtime.Data.Bytes -gt 4MB){throw 'ReleaseGitMetadataLimitExceeded'}
-            $runtime.Data.Lines.Add($line)
-            if (!$runtime.Data.HasOutput) {
-                if ($line.Length -gt 4096) { throw 'PreviewTagValueTooLong' }
-                $runtime.Data.Value = $line
-            }
-            $runtime.Data.HasOutput = $true
-        } -Complete { param($runtime) $runtime.Data } -FilePath git -ArgumentList $Arguments
-    if ($result.Outcome -ne 'Success' -or $result.Execution.Native.ExitCode -ne 0 -or
-        !$result.Completeness.Source -or !$result.Completeness.Analysis -or @($result.Error).Count) {
-        throw "PreviewTagGitFailed: $($Arguments[0]); $($result.Outcome). No retry was attempted."
-    }
-    return $result.Data
+    Invoke-QuietReleaseGitOperation -WorkspaceRoot $WorkspaceRoot -Label 'preview-tag' -FailureCode 'PreviewTagGitFailed' -Arguments $Arguments
 }
 
 $repository = (Invoke-QuietPreviewGit @('rev-parse', '--show-toplevel')).Value
-$comparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+$comparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal } # coverage: windows-only
 if (!$WorkspaceRoot.Equals([IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($repository)), $comparison)) {
     throw 'PreviewTagWorkspaceMustBeRepositoryRoot'
 }
@@ -140,11 +137,8 @@ if($PSCmdlet.ParameterSetName -ceq 'Publish'){
     $invokeGit={param($arguments) Invoke-QuietPreviewGit -Arguments $arguments}
     $commit={
         param($root,$message,$paths)
-        $allowed=@($paths)
-        $changed=@((Invoke-QuietPreviewGit @('diff','--name-only','HEAD')).Lines)
-        if(@($changed|Where-Object {$_ -cnotin $allowed}).Count){throw 'ReleaseUnrelatedChangesBeforeCommit'}
-        $null=Invoke-QuietPreviewGit (@('add','--')+$allowed)
-        & ([IO.Path]::Combine($scriptDirectory,'Commit-Workspace.ps1')) -WorkspaceRoot $root -NoAll -Message $message -Confirm:$false | Out-Null
+        Add-QuietReleaseCommitPaths -GitCommand $invokeGit -Paths $paths
+        Invoke-QuietPreviewCommitWorkspace -ScriptDirectory $scriptDirectory -WorkspaceRoot $root -Message $message
     }
     $options=@{WorkspaceRoot=$WorkspaceRoot;Module=$Module;Version=$Version;Preview=$Preview;PreviewSpecified=$PSBoundParameters.ContainsKey('Preview');NextPreview=$NextPreview;NoCommit=$NoCommit;NoPush=$NoPush;Remote=$Remote;DeliveryBranch=$DeliveryBranch;Message=$Message;GitCommand=$invokeGit;CommitCommand=$commit;WhatIf=$WhatIfPreference}
     if($PSBoundParameters.ContainsKey('Confirm')){$options.Confirm=$PSBoundParameters['Confirm']}
@@ -154,12 +148,12 @@ if($PSCmdlet.ParameterSetName -ceq 'Publish'){
 $Module=$Module[0]
 if(!$Release -and $Module -cne 'Core'){throw 'CompanionTagRequiresReleaseMode'}
 $project="FrenchExDev2.QuietCli.$Module.PoSh"
-$manifestPath = [IO.Path]::Combine($WorkspaceRoot,"$project/$project.psd1")
+$manifestPath = Resolve-QuietWorkspacePath -WorkspaceRoot $WorkspaceRoot -RelativePath "$project/$project.psd1"
 $manifest=Import-PowerShellDataFile -LiteralPath $manifestPath
 $version = [string]$manifest.ModuleVersion
 if($Release){
     Import-Module ([IO.Path]::Combine($PSScriptRoot,'ModulePackage.psm1')) -DisableNameChecking -ErrorAction Stop
-    $identity=Get-QuietModulePackageIdentity -Path ([IO.Path]::Combine($WorkspaceRoot,"$project/$project.psm1")) -RequireManifest
+    $identity=Get-QuietModulePackageIdentity -Path ([IO.Path]::ChangeExtension($manifestPath,'.psm1')) -RequireManifest
     $version=$identity.Version
     $publicName=$identity.Name
     Import-Module ([IO.Path]::Combine($PSScriptRoot,'GalleryRelease.psm1')) -DisableNameChecking -ErrorAction Stop

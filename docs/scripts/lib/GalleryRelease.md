@@ -22,7 +22,7 @@ Imports the pure ModulePackage reader and privately loads WorkspaceProjects insi
 
 ## Review and validation
 
-CI optimization and release-tag tests cover malformed names, independent versions, disabled flags, dynamically added fixture modules and plan outputs. GalleryPreview separately verifies Core/Git package contents, dependencies and isolated imports. Discovery and a true publication flag do not establish remote Gallery availability or qualification of unexecuted commands/providers.
+CI optimization and release-tag tests cover malformed names, independent versions, disabled flags, dynamically added fixture modules and plan outputs. `GalleryPackaging.Tests.ps1` separately verifies Core/Git package contents, dependencies and isolated imports. Discovery and a true publication flag do not establish remote Gallery availability or qualification of unexecuted commands/providers.
 
 <!-- script-contract:begin -->
 ## Execution contract

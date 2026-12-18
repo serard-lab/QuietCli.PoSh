@@ -30,7 +30,7 @@ Portable distributions are supplied by `Get-QuietWorkspaceBuildProjects`, includ
 
 ## Dependencies and side effects
 
-Depends on WorkspaceProjects.ps1, RuntimeTargets.ps1 and Write-WorkspaceJson from Common.ps1. Reads source/compiled files; read-only Git metadata calls use Ci.Process.ps1. Only Write-QuietBuildManifest writes its output manifest. Source enumeration prunes generated output and rejects links. No publication, repository mutation or build is implicit.
+Depends on WorkspaceProjects.ps1, RuntimeTargets.ps1 and Write-WorkspaceJson from Common.ps1. Reads source/compiled files; read-only Git metadata calls use Ci.Process.ps1. Only Write-QuietBuildManifest writes its output manifest. Source enumeration prunes generated output and rejects links. `Get-QuietSourceFiles -Directory <dir>,…` enumerates only those directories of the root, with paths still relative to the root and the same pruning; a missing one adds nothing, the root itself or a directory outside it fails with `SourceDirectoryOutsideRoot`, and a link fails with `SourceLinkNotAllowed`. No publication, repository mutation or build is implicit.
 The `.profilers` tool cache is generated input, excluded from source enumeration and repository LF
 checks. Pinned third-party profiler files retain their original bytes and are not normalized as source.
 
@@ -39,6 +39,7 @@ checks. Pinned third-party profiler files retain their original bytes and are no
 - `scripts/lib/SourceIdentity.psm1:84` compares source snapshots before recording a build. ReadyToRun format verification precedes the receipt; a flag alone cannot qualify IL as precompiled output.
 - `scripts/lib/SourceIdentity.psm1:115` rechecks hashes and RID architecture, including Linux R2R machine encoding. Older manifests without R2R fields remain portable-compatible.
 - `scripts/lib/SourceIdentity.psm1:158` includes selected net10.0 RID slots as well as portable builds and embedded net11.0 publications. Inactive stale net10.0 slots are not treated as current qualification evidence.
+- `scripts/lib/SourceIdentity.psm1:88` and `:96` read a backslash in an `Import`, `ProjectReference` or `Compile` path as a separator on every host, as MSBuild does. Fixed defect: on Linux the backslash stayed part of a file name, so a reference that left the workspace was read as a missing file inside it instead of being refused.
 - Hashes bind observed bytes to source inputs; they are not signatures or evidence that an unexecuted platform passed tests. The final Gallery package is rebuilt on Windows after source-revision matrix qualification.
 
 ## Verdict

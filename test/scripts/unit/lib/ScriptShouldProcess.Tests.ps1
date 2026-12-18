@@ -47,6 +47,21 @@ Export-ModuleMember -Function Get-Fixture -Alias Ensure-Fixture
         Get-QuietScriptShouldProcess (& $write 'c/Declaration.psm1' $text)|Should -BeExactly 'Library'
     }
 
+    It 'reports every parser diagnostic with its exact location and separators' {
+        $path=& $write 'd/MultipleErrors.ps1' 'param( ; }'
+        $tokens=$null;$parseErrors=$null
+        [void][Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$parseErrors)
+        $parseErrors.Count|Should -BeGreaterThan 1
+        $details=@($parseErrors|ForEach-Object { '{0}:{1}: {2}' -f $_.Extent.StartLineNumber,$_.Extent.StartColumnNumber,$_.Message })
+        $expected='ScriptSafetyParseFailed: '+$path+'; '+($details -join ' | ')
+        try {
+            Get-QuietScriptShouldProcess $path
+            throw 'Expected ScriptSafetyParseFailed'
+        } catch {
+            $_.Exception.Message|Should -BeExactly $expected
+        }
+    }
+
     It 'rejects malformed or executable sources before classifying them' {
         $bad=& $write 'd/Broken.ps1' 'param('
         {Get-QuietScriptShouldProcess $bad}|Should -Throw -ExpectedMessage 'ScriptSafetyParseFailed:*'
@@ -103,6 +118,34 @@ Export-ModuleMember -Function Get-Fixture -Alias Ensure-Fixture
         [IO.File]::WriteAllText($wrapper,"[CmdletBinding(SupportsShouldProcess)]param()`nImport-Module ([IO.Path]::Combine(`$PSScriptRoot,'lib/Fixture.psm1')) -DisableNameChecking -ErrorAction Stop`nInvoke-QuietScriptFixture @PSBoundParameters`n",[Text.UTF8Encoding]::new($false))
         Get-QuietScriptShouldProcess $wrapper|Should -BeExactly 'ShouldProcess'
         [IO.File]::WriteAllText($library,"function Invoke-QuietScriptFixture { [CmdletBinding(SupportsShouldProcess)]param(); 'no guard' }`n",[Text.UTF8Encoding]::new($false))
+        Get-QuietScriptShouldProcess $wrapper|Should -BeExactly 'Unclassified'
+    }
+    It 'accepts a thin wrapper that first sets the error preference to <Assignment>' -ForEach @(@{ Assignment = "`$ErrorActionPreference='Stop'" }, @{ Assignment = "`$ErrorActionPreference = 'Stop'" }) {
+        $scripts=[IO.Path]::Combine($TestDrive,'thin-stop',[guid]::NewGuid().ToString('N'),'scripts')
+        $null=New-Item -ItemType Directory -Path ([IO.Path]::Combine($scripts,'lib')) -Force
+        $wrapper=[IO.Path]::Combine($scripts,'Invoke-Fixture.ps1')
+        [IO.File]::WriteAllText([IO.Path]::Combine($scripts,'lib','Fixture.psm1'),"function Invoke-QuietScriptFixture { [CmdletBinding(SupportsShouldProcess)]param(); if(!`$PSCmdlet.ShouldProcess('fixture','write')){return} }`n",[Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllText($wrapper,"[CmdletBinding(SupportsShouldProcess)]param()`n$Assignment`nImport-Module ([IO.Path]::Combine(`$PSScriptRoot,'lib/Fixture.psm1')) -DisableNameChecking -ErrorAction Stop`nInvoke-QuietScriptFixture @PSBoundParameters`n",[Text.UTF8Encoding]::new($false))
+        Get-QuietScriptShouldProcess $wrapper|Should -BeExactly 'ShouldProcess'
+    }
+    It 'rejects a thin wrapper whose extra first statement is <Case>' -ForEach @(
+        @{ Case = 'another preference'; Body = "`$ErrorActionPreference='Continue'`n{0}" }
+        @{ Case = 'a lower-case value'; Body = "`$ErrorActionPreference='stop'`n{0}" }
+        @{ Case = 'another variable'; Body = "`$WarningPreference='Stop'`n{0}" }
+        @{ Case = 'a command'; Body = "Write-Output x`n{0}" }
+        @{ Case = 'the preference after the import'; Body = "{1}`n`$ErrorActionPreference='Stop'`n{2}" }
+        @{ Case = 'the preference set twice'; Body = "`$ErrorActionPreference='Stop'`n`$ErrorActionPreference='Stop'`n{0}" }
+        @{ Case = 'the preference with a trailing command'; Body = "`$ErrorActionPreference='Stop'; Write-Output x`n{0}" }
+        @{ Case = 'the preference before three statements'; Body = "`$ErrorActionPreference='Stop'`n{0}`nWrite-Output x" }
+    ) {
+        $scripts=[IO.Path]::Combine($TestDrive,'thin-stop-invalid',[guid]::NewGuid().ToString('N'),'scripts')
+        $null=New-Item -ItemType Directory -Path ([IO.Path]::Combine($scripts,'lib')) -Force
+        $wrapper=[IO.Path]::Combine($scripts,'Invoke-Fixture.ps1')
+        [IO.File]::WriteAllText([IO.Path]::Combine($scripts,'lib','Fixture.psm1'),"function Invoke-QuietScriptFixture { [CmdletBinding(SupportsShouldProcess)]param(); if(!`$PSCmdlet.ShouldProcess('fixture','write')){return} }`n",[Text.UTF8Encoding]::new($false))
+        $import="Import-Module ([IO.Path]::Combine(`$PSScriptRoot,'lib/Fixture.psm1')) -DisableNameChecking -ErrorAction Stop"
+        $call='Invoke-QuietScriptFixture @PSBoundParameters'
+        $body=$Body -f ($import+"`n"+$call),$import,$call
+        [IO.File]::WriteAllText($wrapper,"[CmdletBinding(SupportsShouldProcess)]param()`n$body`n",[Text.UTF8Encoding]::new($false))
         Get-QuietScriptShouldProcess $wrapper|Should -BeExactly 'Unclassified'
     }
     It 'rejects thin wrappers with extra commands, malformed imports, wrong target names, or unguarded target declarations' {
@@ -188,6 +231,50 @@ Describe 'Test-QuietScriptShouldProcessPolicy test containers' {
         $root=[IO.Path]::Combine($TestDrive,'outside');$null=New-QuietTestFile ([IO.Path]::Combine($root,'build','script-shouldprocess.json')) '{"SchemaVersion":1,"ReadOnlyExceptions":[],"LegacyPaths":[]}'
         $null=New-QuietTestFile ([IO.Path]::Combine($root,'tools','Elsewhere.Tests.ps1')) 'Describe d { It i { } }'
         {Test-QuietScriptShouldProcessPolicy -WorkspaceRoot $root}|Should -Throw -ExpectedMessage 'ScriptShouldProcessRequired: tools/Elsewhere.Tests.ps1; implement SupportsShouldProcess and a real $PSCmdlet.ShouldProcess guard, or document a reviewed read-only exception.'
+    }
+
+    It 'skips the scripts and directories git ignores and still checks an untracked script' {
+        $root=[IO.Path]::Combine($TestDrive,('git-ignored-'+[guid]::NewGuid().ToString('N')))
+        $null=New-QuietTestFile ([IO.Path]::Combine($root,'build','script-shouldprocess.json')) '{"SchemaVersion":1,"ReadOnlyExceptions":[],"LegacyPaths":[]}'
+        $null=& git -C $root init -q 2>&1
+        $LASTEXITCODE|Should -Be 0
+        $null=New-QuietTestFile ([IO.Path]::Combine($root,'.gitignore')) "scratch/`n*.local.ps1`n"
+        $null=New-QuietTestFile ([IO.Path]::Combine($root,'scratch','deep','Unsafe.ps1')) 'Remove-Item x'
+        $null=New-QuietTestFile ([IO.Path]::Combine($root,'tools','Mine.local.ps1')) 'Remove-Item x'
+        (Test-QuietScriptShouldProcessPolicy -WorkspaceRoot $root).Check|Should -BeExactly 'ScriptShouldProcess'
+        $null=New-QuietTestFile ([IO.Path]::Combine($root,'tools','New.ps1')) 'Remove-Item x'
+        {Test-QuietScriptShouldProcessPolicy -WorkspaceRoot $root}|Should -Throw -ExpectedMessage 'ScriptShouldProcessRequired: tools/New.ps1; *'
+    }
+
+    It 'reads the ignored list from git stdout only, and only for a root with .git (<Case>)' -ForEach @(
+        @{Case='stdout in a checkout';Git=$true;Stream='stdout';Skipped=$true}
+        @{Case='stderr in a checkout';Git=$true;Stream='stderr';Skipped=$false}
+        @{Case='stdout without .git';Git=$false;Stream='stdout';Skipped=$false}
+    ) {
+        $root=[IO.Path]::Combine($TestDrive,('git-double-'+[guid]::NewGuid().ToString('N')))
+        $null=New-QuietTestFile ([IO.Path]::Combine($root,'build','script-shouldprocess.json')) '{"SchemaVersion":1,"ReadOnlyExceptions":[],"LegacyPaths":[]}'
+        $null=New-QuietTestFile ([IO.Path]::Combine($root,'tools','Unsafe.ps1')) 'Remove-Item x'
+        if($Git){$null=New-Item -ItemType Directory -Path ([IO.Path]::Combine($root,'.git')) -Force}
+        $script:gitStream=$Stream
+        Mock Invoke-CiProcess -ModuleName 'ScriptShouldProcess' {
+            $null=& $OnOutput ([pscustomobject]@{Stream=$script:gitStream;Text='tools/'}) $State
+            [pscustomobject]@{Outcome='Success';ExitCode=0}
+        }
+        if($Skipped){(Test-QuietScriptShouldProcessPolicy -WorkspaceRoot $root).Check|Should -BeExactly 'ScriptShouldProcess'}
+        else{{Test-QuietScriptShouldProcessPolicy -WorkspaceRoot $root}|Should -Throw -ExpectedMessage 'ScriptShouldProcessRequired: tools/Unsafe.ps1; *'}
+        Should -Invoke Invoke-CiProcess -ModuleName 'ScriptShouldProcess' -Times ([int]$Git) -Exactly
+    }
+
+    It 'never borrows the ignore rules of an enclosing repository for a .git that is not one' {
+        $outer=[IO.Path]::Combine($TestDrive,('git-outer-'+[guid]::NewGuid().ToString('N')))
+        $root=[IO.Path]::Combine($outer,'inner')
+        $null=New-QuietTestFile ([IO.Path]::Combine($root,'build','script-shouldprocess.json')) '{"SchemaVersion":1,"ReadOnlyExceptions":[],"LegacyPaths":[]}'
+        $null=& git -C $outer init -q 2>&1
+        $LASTEXITCODE|Should -Be 0
+        $null=New-QuietTestFile ([IO.Path]::Combine($outer,'.gitignore')) "*.ps1`n"
+        $null=New-Item -ItemType Directory -Path ([IO.Path]::Combine($root,'.git')) -Force
+        $null=New-QuietTestFile ([IO.Path]::Combine($root,'Unsafe.ps1')) 'Remove-Item x'
+        {Test-QuietScriptShouldProcessPolicy -WorkspaceRoot $root}|Should -Throw -ExpectedMessage 'ScriptShouldProcessRequired: Unsafe.ps1; *'
     }
 
     It 'rejects malformed frozen legacy entries and reviewed exceptions' -ForEach @(
@@ -287,6 +374,13 @@ Describe 'Test-QuietScriptShouldProcessPolicy test containers' {
             return
         }
         {Test-QuietScriptShouldProcessPolicy -WorkspaceRoot $root}|Should -Throw -ExpectedMessage 'ScriptSafetyLinkRejected'
+    }
+
+    It 'rejects a scripts/lib module whose top level has an effect' {
+        $root=[IO.Path]::Combine($TestDrive,'policy-library-'+[guid]::NewGuid().ToString('N'))
+        $null=New-QuietTestFile ([IO.Path]::Combine($root,'build','script-shouldprocess.json')) '{"SchemaVersion":1,"ReadOnlyExceptions":[],"LegacyPaths":[]}'
+        $null=New-QuietTestFile ([IO.Path]::Combine($root,'scripts','lib','Unsafe.psm1')) 'Set-Content forbidden unsafe'
+        {Test-QuietScriptShouldProcessPolicy -WorkspaceRoot $root}|Should -Throw -ExpectedMessage 'ScriptShouldProcessRequired: scripts/lib/Unsafe.psm1*'
     }
 
     It 'rejects unguarded sources inside the scan and accepts a test container only below test/scripts' {

@@ -23,13 +23,20 @@ no native execution, network access or automatic business-output capture. Its JS
 
 ## Validation and limits
 
-The Tooling companion checks missing parents, Unicode, relative paths and a blocked-parent
-counterexample. Atomic replacement does not promise durable storage after a machine crash.
+[`unit/lib/WorkspaceJson.Tests.ps1`](../../../test/scripts/unit/lib/WorkspaceJson.Tests.ps1) checks
+missing parents, BOM-free UTF-8 with LF, relative paths, the 32-level depth, single-move
+replacement, temporary-file cleanup on failure, and on Windows the bounded retry while the
+destination is locked, giving up after the retries and not retrying for an absent destination. The 20 ms wait between attempts is the private `Wait-QuietWorkspaceJsonRetry`, so the tests count the retries with a double instead of timing them on a busy machine.
+Atomic replacement does not promise durable storage after a machine crash.
+
+## Line endings
+
+Its JSON output is normalized to LF through [`ConvertTo-QuietLfText`](TextLines.md) from [TextLines](TextLines.md), the repository's shared line-ending rule, instead of a local `Replace` chain. `ConvertTo-Json` escapes CR inside strings, so the written bytes are unchanged.
 
 <!-- script-contract:begin -->
 ## Execution contract
 
-Purpose: Publishes UTF-8 JSON atomically, creating missing destination directories for reports and monitors.
+Purpose: Waits 20 ms before the next attempt to replace a locked destination.
 
 Boundary: **Library**. Preview API: **Library**. Guarded functions: 0.
 

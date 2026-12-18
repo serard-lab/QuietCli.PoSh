@@ -17,6 +17,6 @@ Requested test quota.
 [CmdletBinding()]param([string]$WorkspaceRoot,[string]$PackageDirectory,[string]$ExtractionDirectory,[int]$MaxFiles=10000,[long]$MaxTotalBytes=536870912)
 $ErrorActionPreference='Stop'
 try{
-    $result=& (Join-Path $WorkspaceRoot 'scripts/Test-WorkspacePackage.ps1') -PackageDirectory $PackageDirectory -ExtractionDirectory $ExtractionDirectory -MaxFiles $MaxFiles -MaxTotalBytes $MaxTotalBytes
+    $result=& ([IO.Path]::Combine($WorkspaceRoot,'scripts/Test-WorkspacePackage.ps1')) -PackageDirectory $PackageDirectory -ExtractionDirectory $ExtractionDirectory -MaxFiles $MaxFiles -MaxTotalBytes $MaxTotalBytes
     @{Rejected=$false;Verified=$result.Verified;ImportTested=$result.ImportTested}|ConvertTo-Json -Compress
 }catch{@{Rejected=$true;Reason=$_.Exception.Message}|ConvertTo-Json -Compress}

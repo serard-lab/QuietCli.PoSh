@@ -6,31 +6,37 @@ BeforeAll {
     $null=Import-QuietTestLibrary -Name CiPlanResults
     $seed=Get-QuietTestSeed
     $prerequisites=@('plan','source-checks')
-    $scoped=[ordered]@{'layout-tests'='run_layout';products='run_products';smokes='run_smokes';'tooling-only'='run_tooling';'companion-checks'='run_companion_checks';distribution='run_distribution';readytorun='run_readytorun'}
+    $scoped=[ordered]@{products='run_products';smokes='run_smokes';'tooling-only'='run_tooling';'companion-checks'='run_companion_checks';readytorun='run_readytorun'}
     $results=@('success','skipped','failure','cancelled','Success',$null)
     $flags=@('true','false','True','',$null,'<absent>')
-    # Builds a needs object; '<absent>' removes the job or the flag.
+    $draftOf={param([hashtable]$Flag)if($Flag.ContainsKey('draft')){$Flag['draft']}else{'false'}}
+    # Builds a needs object; '<absent>' removes the job or the flag. The draft output is 'false' unless Flag names it.
     $newNeeds={param([hashtable]$Prerequisite,[hashtable]$Flag,[hashtable]$Result,[hashtable]$Extra=@{})
         $needs=[ordered]@{}
         foreach($name in $prerequisites){if($Prerequisite[$name] -cne '<absent>'){$needs[$name]=[pscustomobject]@{result=$Prerequisite[$name]}}}
         if($needs.Contains('plan')){
             $outputs=[ordered]@{};foreach($name in $scoped.Keys){if($Flag[$name] -cne '<absent>'){$outputs[$scoped[$name]]=$Flag[$name]}}
+            if((& $draftOf $Flag) -cne '<absent>'){$outputs['draft']=& $draftOf $Flag}
             $needs['plan']=[pscustomobject]@{result=$Prerequisite['plan'];outputs=$outputs}
         }
         foreach($name in $scoped.Keys){if($Result[$name] -cne '<absent>'){$needs[$name]=[pscustomobject]@{result=$Result[$name]}}}
         foreach($name in $Extra.Keys){$needs[$name]=[pscustomobject]@{result=$Extra[$name]}}
         $needs
     }
-    # Independent oracle written from the contract: prerequisites succeed, each scoped job matches its flag, others never fail.
+    # Independent oracle written from the contract: prerequisites succeed, the draft state is known, each scoped job
+    # matches its flag, a draft starts nothing, others never fail.
     $expectedIssues={param([hashtable]$Prerequisite,[hashtable]$Flag,[hashtable]$Result,[hashtable]$Extra=@{})
         $issues=[Collections.Generic.List[string]]::new()
         foreach($name in $prerequisites){if($Prerequisite[$name] -ceq '<absent>' -or $Prerequisite[$name] -cne 'success'){$issues.Add("CiPlanPrerequisiteRequired: $name")}}
+        $draft=if($Prerequisite['plan'] -ceq '<absent>'){$null}else{& $draftOf $Flag}
+        if($draft -cne 'true' -and $draft -cne 'false'){$issues.Add('CiPlanOutputMissing: draft')}
         foreach($name in $scoped.Keys){
             $declared=if($Prerequisite['plan'] -ceq '<absent>'){$null}else{$Flag[$name]}
             $known=$declared -ceq 'true' -or $declared -ceq 'false'
             if(!$known){$issues.Add("CiPlanOutputMissing: $($scoped[$name])")}
             if($Result[$name] -ceq '<absent>'){$issues.Add("CiPlanJobMissing: $name");continue}
             if(!$known){continue}
+            if($draft -ceq 'true' -and $declared -ceq 'true'){$issues.Add("CiPlanDraftStartsCampaign: $name")}
             $expected=if($declared -ceq 'true'){'success'}else{'skipped'}
             if($Result[$name] -cne $expected){$issues.Add("CiPlanScopeResultMismatch: $name expected $expected; observed $($Result[$name])")}
         }
@@ -38,7 +44,12 @@ BeforeAll {
         ,$issues.ToArray()
     }
     $observedIssues={param($Needs)
-        try{$receipt=Assert-QuietCiPlanResults -Needs $Needs;if(!$receipt.Ready -or $receipt.SchemaVersion -ne 2 -or $receipt.QualificationMode -cne 'selected'){throw 'receipt'};return ,@()}
+        try{
+            $receipt=Assert-QuietCiPlanResults -Needs $Needs
+            $mode=if($Needs.plan.outputs['draft'] -ceq 'true'){'draft'}else{'selected'}
+            if($receipt.Ready -ne ($mode -ceq 'selected') -or $receipt.SchemaVersion -ne 2 -or $receipt.QualificationMode -cne $mode){throw 'receipt'}
+            return ,@()
+        }
         catch{return ,[string[]]$_.Exception.Message.Split("`n")}
     }
 }
@@ -54,6 +65,46 @@ Describe 'Assert-QuietCiPlanResults' {
         (Assert-QuietCiPlanResults -Needs $needs).Ready|Should -BeTrue
     }
 
+    It 'accepts the plan of a draft that runs nothing, with a receipt that is never ready' {
+        $flag=@{draft='true'};$result=@{}
+        foreach($name in $scoped.Keys){$flag[$name]='false';$result[$name]='skipped'}
+        $receipt=Assert-QuietCiPlanResults -Needs (& $newNeeds @{plan='success';'source-checks'='success'} $flag $result @{images='skipped';build='skipped'})
+        $receipt.Ready|Should -BeFalse
+        $receipt.Ready|Should -BeOfType [bool]
+        $receipt.QualificationMode|Should -BeExactly 'draft'
+        $receipt.SchemaVersion|Should -Be 2
+    }
+
+    It 'rejects a draft plan that starts <Job>' -ForEach @(
+        foreach($job in 'products','smokes','tooling-only','companion-checks','readytorun'){@{Job=$job}}
+    ) {
+        $flag=@{draft='true'};$result=@{}
+        foreach($name in $scoped.Keys){$flag[$name]='false';$result[$name]='skipped'}
+        $flag[$Job]='true';$result[$Job]='success'
+        {Assert-QuietCiPlanResults -Needs (& $newNeeds @{plan='success';'source-checks'='success'} $flag $result)}|Should -Throw -ExpectedMessage "CiPlanDraftStartsCampaign: $Job"
+    }
+
+    It 'rejects a draft plan that renews the image caches, even when the images succeeded' {
+        $flag=@{draft='true'};$result=@{}
+        foreach($name in $scoped.Keys){$flag[$name]='false';$result[$name]='skipped'}
+        $needs=& $newNeeds @{plan='success';'source-checks'='success'} $flag $result @{images='success'}
+        $needs.plan.outputs['renew_image_caches']='true'
+        {Assert-QuietCiPlanResults -Needs $needs}|Should -Throw -ExpectedMessage 'CiPlanDraftStartsCampaign: images'
+        $needs.plan.outputs['draft']='false'
+        (Assert-QuietCiPlanResults -Needs $needs).QualificationMode|Should -BeExactly 'selected'
+    }
+
+    It 'requires the draft state: <Label>' -ForEach @(
+        @{Label='absent';Draft='<absent>'}
+        @{Label='empty';Draft=''}
+        @{Label='null';Draft=$null}
+        @{Label='True with a capital';Draft='True'}
+    ) {
+        $flag=@{draft=$Draft};$result=@{}
+        foreach($name in $scoped.Keys){$flag[$name]='false';$result[$name]='skipped'}
+        {Assert-QuietCiPlanResults -Needs (& $newNeeds @{plan='success';'source-checks'='success'} $flag $result)}|Should -Throw -ExpectedMessage 'CiPlanOutputMissing: draft'
+    }
+
     It 'accepts every consistent selective plan' -ForEach @(
         foreach($mask in 0..31){@{Mask=$mask}}
     ) {
@@ -66,7 +117,7 @@ Describe 'Assert-QuietCiPlanResults' {
     }
 
     It 'reports exactly the issues of <Job> with flag <FlagValue> and result <ResultValue>' -ForEach @(
-        foreach($job in 'layout-tests','products','smokes','tooling-only','companion-checks','distribution','readytorun'){foreach($f in 'true','false','True','',$null,'<absent>'){foreach($r in 'success','skipped','failure','cancelled','<absent>'){@{Job=$job;FlagValue=$f;ResultValue=$r}}}}
+        foreach($job in 'products','smokes','tooling-only','companion-checks','readytorun'){foreach($f in 'true','false','True','',$null,'<absent>'){foreach($r in 'success','skipped','failure','cancelled','<absent>'){@{Job=$job;FlagValue=$f;ResultValue=$r}}}}
     ) {
         $prerequisite=@{plan='success';'source-checks'='success'}
         $flag=@{};$result=@{};foreach($name in $scoped.Keys){$flag[$name]='false';$result[$name]='skipped'}
@@ -80,6 +131,7 @@ Describe 'Assert-QuietCiPlanResults' {
         $null=Invoke-QuietProperty -Name 'plan-results' -Seed $seed -Count 400 -Generator {param($random)
             $prerequisite=@{};foreach($name in $prerequisites){$prerequisite[$name]=Get-QuietRandomItem $random @('success','success','success','failure','skipped','cancelled','<absent>')}
             $flag=@{};$result=@{};foreach($name in $scoped.Keys){$flag[$name]=Get-QuietRandomItem $random $flags;$result[$name]=Get-QuietRandomItem $random (@($results)+'<absent>')}
+            $flag['draft']=Get-QuietRandomItem $random @('false','false','false','true','true','True','',$null,'<absent>')
             $extra=@{};foreach($index in 1..$random.Next(0,4)){$extra['job-'+(New-QuietRandomString $random 'abc' 1 3)]=Get-QuietRandomItem $random $results}
             [pscustomobject]@{Prerequisite=$prerequisite;Flag=$flag;Result=$result;Extra=$extra}
         } -Property {param($case)
@@ -88,6 +140,36 @@ Describe 'Assert-QuietCiPlanResults' {
             if(($observed -join "`n") -cne ($expected -join "`n")){throw "observed [$($observed -join ' | ')] expected [$($expected -join ' | ')]"}
             $true
         }
+    }
+
+    It 'reads <Label> written with another case as <Reading>' -ForEach @(
+        @{Label='a successful prerequisite';Reading='a failure';Edit={param($n)$n['plan'].result='Success'};Expected='CiPlanPrerequisiteRequired: plan'}
+        @{Label='a draft';Reading='an unknown state, never a draft';Edit={param($n)$n.plan.outputs['draft']='True';$n.plan.outputs['run_products']='true';$n['products'].result='success'};Expected='CiPlanOutputMissing: draft'}
+        @{Label='a cache renewal';Reading='no renewal';Edit={param($n)$n.plan.outputs['renew_image_caches']='True';$n.Remove('images')};Expected=''}
+        @{Label='a draft that renews the caches';Reading='no draft and no renewal';Edit={param($n)$n.plan.outputs['draft']='True';$n.plan.outputs['renew_image_caches']='True'};Expected='CiPlanOutputMissing: draft'}
+        @{Label='a successful image preparation';Reading='a failed one';Edit={param($n)$n.plan.outputs['renew_image_caches']='true';$n['images'].result='Success'};Expected="CiPlanImageCacheRenewalRequired`nCiPlanJobFailed: images"}
+        @{Label='a successful extra job';Reading='a failed one';Edit={param($n)$n['extra']=[pscustomobject]@{result='Success'}};Expected='CiPlanJobFailed: extra'}
+    ) {
+        $flag=@{};$result=@{}
+        foreach($name in $scoped.Keys){$flag[$name]='false';$result[$name]='skipped'}
+        $needs=& $newNeeds @{plan='success';'source-checks'='success'} $flag $result @{images='success'}
+        & $Edit $needs
+        $observed=& $observedIssues $needs
+        ($observed -join "`n")|Should -BeExactly $Expected
+    }
+
+    It 'judges a failed job named <Name> with another case as an ordinary job' -ForEach @(
+        @{Name='Plan'}
+        @{Name='Source-Checks'}
+    ) {
+        $flag=@{};$result=@{}
+        foreach($job in $scoped.Keys){$flag[$job]='false';$result[$job]='skipped'}
+        $ordered=& $newNeeds @{plan='success';'source-checks'='success'} $flag $result
+        # Job identifiers are case-sensitive, so the prerequisite and its look-alike can both be present.
+        $needs=[Collections.Specialized.OrderedDictionary]::new([StringComparer]::Ordinal)
+        foreach($entry in $ordered.GetEnumerator()){$needs[$entry.Key]=$entry.Value}
+        $needs[$Name]=[pscustomobject]@{result='failure'}
+        (& $observedIssues $needs)|Should -BeExactly @("CiPlanJobFailed: $Name")
     }
 
     It 'never crashes on malformed needs entries' -ForEach @(
@@ -100,5 +182,6 @@ Describe 'Assert-QuietCiPlanResults' {
         $message=try{$null=Assert-QuietCiPlanResults -Needs $Needs;'<accepted>'}catch{$_.Exception.Message}
         $message|Should -Not -BeExactly '<accepted>'
         foreach($line in $message.Split("`n")){$line|Should -Match '\ACiPlan(PrerequisiteRequired|OutputMissing|JobMissing|ScopeResultMismatch|JobFailed): '}
+        $message.Split("`n")|Should -Contain 'CiPlanOutputMissing: draft'
     }
 }

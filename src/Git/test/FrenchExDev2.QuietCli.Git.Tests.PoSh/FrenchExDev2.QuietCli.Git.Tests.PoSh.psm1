@@ -1,20 +1,20 @@
 foreach($library in @('TestCaseMetadata','TestCaseScheduling')){
-    $path=Join-Path ([IO.Path]::GetFullPath('../../../..',$PSScriptRoot)) ('scripts/lib/'+$library+'.psm1')
+    $path=[IO.Path]::Combine([IO.Path]::GetFullPath('../../../..',$PSScriptRoot),'scripts/lib/'+$library+'.psm1')
     if(Test-Path -LiteralPath $path){Import-Module $path -ErrorAction Stop}
 }
-. (Join-Path $PSScriptRoot 'IndexOperations.Tests.ps1')
-. (Join-Path $PSScriptRoot 'Revisions.Tests.ps1')
-. (Join-Path $PSScriptRoot 'PathQueries.Tests.ps1')
-. (Join-Path $PSScriptRoot 'Attribution.Tests.ps1')
-. (Join-Path $PSScriptRoot 'Queries.Tests.ps1')
-. (Join-Path $PSScriptRoot 'RepositoryCommands.Tests.ps1')
-. (Join-Path $PSScriptRoot 'Status.Tests.ps1')
-. (Join-Path $PSScriptRoot 'Parser.Mutation.ps1')
-. (Join-Path $PSScriptRoot 'Migration.Tests.ps1')
-. (Join-Path $PSScriptRoot 'CiImages.Tests.ps1')
+. ([IO.Path]::Combine($PSScriptRoot,'IndexOperations.Tests.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'Revisions.Tests.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'PathQueries.Tests.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'Attribution.Tests.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'Queries.Tests.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'RepositoryCommands.Tests.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'Status.Tests.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'Parser.Mutation.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'GitMutationScheduling.Tests.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'Migration.Tests.ps1'))
 . ([IO.Path]::Combine($PSScriptRoot, 'GitCommandReference.Tests.ps1'))
 #requires -Version 7.6
-. (Join-Path $PSScriptRoot 'Semantic.Tests.ps1')
+. ([IO.Path]::Combine($PSScriptRoot,'Semantic.Tests.ps1'))
 function Invoke-GitFixture {
     <#
 .SYNOPSIS
@@ -42,12 +42,12 @@ Tests independently prepared repositories, hook counts and local bare push targe
     Owned evidence directory; defaults to the shared temporary report root.
     #>
     [CmdletBinding()]param([Parameter(Mandatory)][string]$WorkspaceRoot,[scriptblock]$OnProgress,[string]$RunDirectory)
-    Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/Common.psm1') -DisableNameChecking -ErrorAction Stop
-    if(!$RunDirectory){$RunDirectory=Join-Path (Get-QuietReportRoot $WorkspaceRoot 'tests') ([guid]::NewGuid().ToString('N'))}
-    $root=Join-Path $RunDirectory 'git-fixtures'
-    $repo=Join-Path $root 'working';$bare=Join-Path $root 'remote.git'
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/Common.psm1')) -DisableNameChecking -ErrorAction Stop
+    if(!$RunDirectory){$RunDirectory=[IO.Path]::Combine((Get-QuietReportRoot $WorkspaceRoot 'tests'),[guid]::NewGuid().ToString('N'))}
+    $root=[IO.Path]::Combine($RunDirectory,'git-fixtures')
+    $repo=[IO.Path]::Combine($root,'working');$bare=[IO.Path]::Combine($root,'remote.git')
     [void][IO.Directory]::CreateDirectory($repo)
-    $environment=@{GIT_CONFIG_NOSYSTEM='1';GIT_CONFIG_GLOBAL=(Join-Path $root 'empty.gitconfig');GIT_AUTHOR_NAME='QuietCli2 Test';GIT_AUTHOR_EMAIL='quietcli2@example.invalid';GIT_COMMITTER_NAME='QuietCli2 Test';GIT_COMMITTER_EMAIL='quietcli2@example.invalid';GIT_TERMINAL_PROMPT='0';GIT_EDITOR='false';GIT_SEQUENCE_EDITOR='false'}
+    $environment=@{GIT_CONFIG_NOSYSTEM='1';GIT_CONFIG_GLOBAL=[IO.Path]::Combine($root,'empty.gitconfig');GIT_AUTHOR_NAME='QuietCli2 Test';GIT_AUTHOR_EMAIL='quietcli2@example.invalid';GIT_COMMITTER_NAME='QuietCli2 Test';GIT_COMMITTER_EMAIL='quietcli2@example.invalid';GIT_TERMINAL_PROMPT='0';GIT_EDITOR='false';GIT_SEQUENCE_EDITOR='false'}
     Invoke-GitFixture $repo @('init','--initial-branch=main') $environment
     Invoke-GitFixture $repo @('config','commit.gpgsign','false') $environment
     $performance=[Collections.Generic.List[object]]::new()
@@ -55,15 +55,15 @@ Tests independently prepared repositories, hook counts and local bare push targe
     $cases['compiled Git parsers preserve migration vectors and measure local costs']={foreach($sample in Measure-QuietGitMigration){$performance.Add($sample)}}
     $cases['compiled Git formats and argument bindings satisfy independent assertions']={
         $dotnet=(Get-Command dotnet -CommandType Application -ErrorAction Stop|Select-Object -First 1).Source
-        $assembly=Join-Path $PSScriptRoot 'lib/parser-tests/QuietCli.Git.Parser.Tests.dll'
-        $schema=Join-Path $WorkspaceRoot 'src/Git/src/FrenchExDev2.QuietCli.Git.PoSh/metadata/Git.ArgumentSchema.json'
+        $assembly=[IO.Path]::Combine($PSScriptRoot,'lib/parser-tests/QuietCli.Git.Parser.Tests.dll')
+        $schema=[IO.Path]::Combine($WorkspaceRoot,'src/Git/src/FrenchExDev2.QuietCli.Git.PoSh/metadata/Git.ArgumentSchema.json')
         $r=quiet -AsObject -Data ([Text.StringBuilder]::new()) -Output {param($event,$runtime)if($event.Stream -eq 'stdout'){[void]$runtime.Data.Append($event.Text)}} -Complete {param($runtime)$runtime.Data.ToString()|ConvertFrom-Json} $dotnet $assembly $schema
         Assert-QuietEqual $r.Outcome Success 'Compiled Git suite process'
         Assert-QuietEqual $r.Data.Passed 67 'Compiled Git independent cases'
         Assert-QuietEqual $r.Data.Failed 0 'Compiled Git independent failures'
     }
     $cases['status distinguishes unborn state and Unicode untracked paths']={
-        [void][IO.File]::WriteAllTextAsync((Join-Path $repo 'é test.txt'),'first',[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+        [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($repo,'é test.txt'),'first',[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
         $r=quiet -AsObject -C git-status -WorkingDirectory $repo -Environment $environment git status
         Assert-QuietEqual $r.Outcome Success ('Git handler: '+($r.Error|ConvertTo-Json -Depth 6 -Compress))
         Assert-QuietEqual $r.Data.Unborn $true
@@ -73,18 +73,18 @@ Tests independently prepared repositories, hook counts and local bare push targe
     }
     $cases['commit mutates once and exposes independently observed HEAD']={
         Invoke-GitFixture $repo @('add','--','é test.txt') $environment
-        $hook=Join-Path $repo '.git/hooks/pre-commit'
+        $hook=[IO.Path]::Combine($repo,'.git/hooks/pre-commit')
         [void][IO.File]::WriteAllTextAsync($hook,"#!/bin/sh`nprintf x >> hook-count.txt`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
         if(!$IsWindows){[IO.File]::SetUnixFileMode($hook,[IO.UnixFileMode]::UserRead -bor [IO.UnixFileMode]::UserWrite -bor [IO.UnixFileMode]::UserExecute)}
         $r=quiet -AsObject -WorkingDirectory $repo -Environment $environment git commit -m 'Independent first commit'
         Assert-QuietEqual $r.Outcome Success ('Git handler: '+($r.Error|ConvertTo-Json -Depth 6 -Compress))
         Assert-QuietEqual $r.Data.Before $null
         Assert-QuietEqual $r.Data.Changed $true
-        Assert-QuietEqual ([IO.File]::ReadAllTextAsync((Join-Path $repo 'hook-count.txt'),[Text.Encoding]::UTF8).GetAwaiter().GetResult()) 'x'
+        Assert-QuietEqual ([IO.File]::ReadAllTextAsync([IO.Path]::Combine($repo,'hook-count.txt'),[Text.Encoding]::UTF8).GetAwaiter().GetResult()) 'x'
         if($r.Data.After -notmatch '^[0-9a-f]{40}$'){throw 'Missing observed commit identity'}
     }
     $cases['status preserves staged and unstaged observation scope']={
-        [void][IO.File]::WriteAllTextAsync((Join-Path $repo 'é test.txt'),'second',[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+        [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($repo,'é test.txt'),'second',[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
         $r=quiet -AsObject -WorkingDirectory $repo -Environment $environment -- git status -- 'é test.txt'
         Assert-QuietEqual $r.Outcome Success ('Git handler: '+($r.Error|ConvertTo-Json -Depth 6 -Compress))
         Assert-QuietEqual $r.Data.Counts.Unstaged 1
@@ -113,6 +113,7 @@ Tests independently prepared repositories, hook counts and local bare push targe
         Assert-QuietEqual $r.Outcome Success ('Git handler: '+($r.Error|ConvertTo-Json -Depth 6 -Compress))
         Assert-QuietEqual $r.Context project-context
     }
+    $cases['parser mutation catalogues build in isolation, two at a time, after every other case']={Test-QuietGitMutationScheduling -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory}
     $cases['official inventory is not certified by enumeration']={
         $coverage=@(Get-QuietGitCoverage)
         Assert-QuietEqual $coverage.Count 183
@@ -153,8 +154,6 @@ Tests independently prepared repositories, hook counts and local bare push targe
     if($env:QUIETCLI_GIT_STATUS_MUTATION -eq '1'){$cases['status parser C# mutants are detected']={$null=Invoke-QuietGitParserMutation -WorkspaceRoot $WorkspaceRoot -Catalogue Status}}
     $statusCases=Get-QuietGitStatusCases -RootDirectory $root -Environment $environment
     foreach($entry in $statusCases.GetEnumerator()){$cases[$entry.Key]=$entry.Value}
-    $ciImageCases=Get-QuietGitCiImageCases -WorkspaceRoot $WorkspaceRoot
-    foreach($entry in $ciImageCases.GetEnumerator()){$cases[$entry.Key]=$entry.Value}
     $cases['Git audit preserves reference case and private artifact cleanup']={
         $git=Get-Module FrenchExDev2.QuietCli.Git.PoSh
         function Add-AuditEvidence {
@@ -173,7 +172,7 @@ Tests independently prepared repositories, hook counts and local bare push targe
     $changes=& $git {$before=@(@{Name='refs/heads/Feature';ObjectId=('1'*40)},@{Name='refs/heads/feature';ObjectId=('2'*40)});$after=@(@{Name='refs/heads/Feature';ObjectId=('3'*40)},@{Name='refs/heads/feature';ObjectId=('2'*40)});@(Get-QuietGitRefChanges $before $after).Count}
     Add-AuditEvidence REL-03 ($changes -eq 1) @{ExpectedChanges=1;ObservedChanges=$changes}
 
-    $temporary=Join-Path $RunDirectory 'owned-temp';[void][IO.Directory]::CreateDirectory($temporary)
+    $temporary=[IO.Path]::Combine($RunDirectory,'owned-temp');[void][IO.Directory]::CreateDirectory($temporary)
     $saved=@{TEMP=$env:TEMP;TMP=$env:TMP;TMPDIR=$env:TMPDIR}
     $id='git-audit-blob-fixture'
     $execute=& $git { {param($runtime) Invoke-QuietGitBlobOutput $runtime $runtime.Request.ArgumentList 'synthetic'} }
@@ -184,7 +183,7 @@ Tests independently prepared repositories, hook counts and local bare push targe
     }
     try{
         $env:TEMP=$temporary;$env:TMP=$temporary;$env:TMPDIR=$temporary
-        $failure=quiet -AsObject -HandlerId $id -WorkingDirectory (Join-Path $RunDirectory 'nonexistent-directory') -TimeoutSeconds 1 git --version
+        $failure=quiet -AsObject -HandlerId $id -WorkingDirectory ([IO.Path]::Combine($RunDirectory,'nonexistent-directory')) -TimeoutSeconds 1 git --version
         $failed=$failure.Data
         $left=@(Get-ChildItem -LiteralPath $temporary -Recurse -File).Count
         Add-AuditEvidence REL-04 ($failure.Outcome -eq 'Failed' -and $failed -is [hashtable] -and !$failed.ContainsKey('File') -and $null -eq $failed.Artifact -and $left -eq 0) @{Outcome=$failure.Outcome;RemainingFiles=$left}
@@ -216,6 +215,7 @@ Tests independently prepared repositories, hook counts and local bare push targe
         'push observes porcelain references against a local bare target'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess','GitProcess','EngineState')}
         'probe cache avoids repeated version subprocesses'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess','GitProcess','EngineState')}
         'generic context flag and native Git -C remain distinct'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess','GitProcess','EngineState')}
+        'parser mutation catalogues build in isolation, two at a time, after every other case'=@{TestKind='Integration';Dependencies=@('FileSystem')}
         'official inventory is not certified by enumeration'=@{TestKind='Integration';Dependencies=@('FileSystem','EngineState')}
         'Git reference generator checks coverage freshness and preview'=@{TestKind='Integration';Dependencies=@('FileSystem','EngineState')}
         'Git reference renderer is deterministic and rejects mutated guidance'=@{TestKind='Integration';Dependencies=@('FileSystem')}
@@ -298,7 +298,6 @@ Tests independently prepared repositories, hook counts and local bare push targe
         'fetch and pull use a local remote and one business execution each'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess','GitProcess','EngineState')}
         'worktree mutation executes once and exposes independent before-after lists'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess','GitProcess','EngineState')}
         'gain filters select the business module without serializing its objects'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess','GitProcess','EngineState')}
-        'Git module CI image plan derives from its own files and from Core, never the reverse'=@{TestKind='Integration';Dependencies=@('FileSystem')}
     }
     # Independent compiler catalogues use no shared repository prerequisites.
     # Group them after ordinary scenarios so the bounded scheduler can batch them.
@@ -309,7 +308,7 @@ Tests independently prepared repositories, hook counts and local bare push targe
         }
     }
     foreach($name in $deferred.Keys){$cases.Add($name,$deferred[$name])}
-    $inventory=Get-QuietCompanionTestInventory -ManifestPath (Join-Path $PSScriptRoot 'FrenchExDev2.QuietCli.Git.Tests.PoSh.psd1')
+    $inventory=Get-QuietCompanionTestInventory -ManifestPath ([IO.Path]::Combine($PSScriptRoot,'FrenchExDev2.QuietCli.Git.Tests.PoSh.psd1'))
     Assert-QuietTestCaseMetadata -CaseNames $inventory.CaseNames -Metadata $caseMetadata
     $passed=0;$failed=0;$ttyExcluded=0;$skipped=0;$stoppedAt=$null;$results=[Collections.Generic.List[object]]::new()
     $selected=[Collections.Generic.List[string]]::new()
@@ -325,7 +324,7 @@ Tests independently prepared repositories, hook counts and local bare push targe
     $budget=1
     if($env:QUIETCLI_TEST_MAX_CONCURRENCY -and (![int]::TryParse($env:QUIETCLI_TEST_MAX_CONCURRENCY,[ref]$budget) -or $budget -lt 1 -or $budget -gt 32)){throw 'TestMaxConcurrencyInvalid'}
     $plan=Get-QuietTestExecutionPlan -CaseNames $selected.ToArray() -Policy $policy -MaxConcurrency $budget
-    Write-WorkspaceJson (Join-Path $RunDirectory 'git-execution-plan.json') $plan
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'git-execution-plan.json')) $plan
     $batches=[Collections.Generic.List[object]]::new()
     foreach($stage in $plan.Stages){
         if($stoppedAt){$skipped+=$stage.Cases.Count;continue}

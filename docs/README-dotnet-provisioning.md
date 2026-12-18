@@ -19,7 +19,7 @@ replacement is atomic per file, not across a batch. Formatting/comments may be n
 A complete existing version is reused; an incomplete one is not implicitly repaired/deleted.
 
 See [installer](scripts/Install-DotNet.md), [pin updater](scripts/Update-DotNetGlobalJson.md),
-[provisioning library](scripts/lib/DotNetProvisioning.md) and [focused test runner](scripts/Invoke-DotNetTests.md).
+[provisioning library](scripts/lib/DotNetProvisioning.md) and [script tests](../test/scripts/README.md).
 
 <!-- credits:begin -->
 ## Credits

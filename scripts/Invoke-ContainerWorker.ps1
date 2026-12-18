@@ -63,7 +63,7 @@ try{
     Copy-QuietContainerInputs -WorkspaceRoot $WorkspaceRoot -Destination $stage -NativeOnly:($Suite -eq 'Mutation') -ContainerRuntime $ContainerRuntime -Confirm:$false
     if($Suite -eq 'Mutation'){
         [void][IO.Directory]::CreateDirectory(([IO.Path]::Combine($stage,'scripts')))
-        foreach($file in @('lib/ReportPaths.psm1','lib/Ci.Process.psm1','lib/Common.psm1','lib/EnvFile.psm1','lib/SourceIdentity.psm1','lib/WorkspaceProjects.psm1','lib/RuntimeTargets.psm1','lib/Assert-PtyQualification.psm1','Watch-Tests.ps1','lib/Monitor.Time.psm1','lib/ReportStreaming.psm1')){Copy-Item -LiteralPath ([IO.Path]::Combine($PSScriptRoot,$file)) -Destination ([IO.Path]::Combine($stage,('scripts/'+$file)))}
+        foreach($file in @('lib/ReportPaths.psm1','lib/Ci.Process.psm1','lib/Common.psm1','lib/EnvFile.psm1','lib/TextLines.psm1','lib/SourceIdentity.psm1','lib/WorkspaceProjects.psm1','lib/RuntimeTargets.psm1','lib/Assert-PtyQualification.psm1','Watch-Tests.ps1','lib/Monitor.Time.psm1','lib/ReportStreaming.psm1')){Copy-Item -LiteralPath ([IO.Path]::Combine($PSScriptRoot,$file)) -Destination ([IO.Path]::Combine($stage,('scripts/'+$file)))}
         $productFiles=@(Get-ChildItem $stage -Recurse -File|Where-Object Extension -In @('.dll','.csproj','.psd1','.psm1'))
         if($productFiles.Count){throw 'NativeStageMustNotContainProductBuildsOrModules'}
         Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'bootstrap.json')) @{Mode='Direct CI processes';ProductBuildFiles=0;NativeSourceSHA256=(Get-FileHash ([IO.Path]::Combine($stage,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/native/quietcli-pty.c')) -Algorithm SHA256).Hash}
@@ -77,9 +77,9 @@ try{
     $state.ImageId=$imageState.Id
     Write-Host ('CI container image: '+(@{Requested=$Image;ImageId=$imageState.Id;ExpectedRuntimeIdentifier=$ExpectedRuntimeIdentifier;Container=$name}|ConvertTo-Json -Compress))
     $guestArguments=if($Suite -eq 'Mutation'){
-        @('-File','/workspace/src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/native-tests/Probe-Independent.ps1','-WorkspaceRoot','/workspace','-RunDirectory','/workspace/artifacts/tests/container-run')
-    }else{@('-File','/workspace/scripts/Invoke-WorkspaceCi.ps1','-WorkspaceRoot','/workspace','-Headless','-SkipBuild','-RunDirectory','/workspace/artifacts/tests/container-run')}
-    if($GitHubActions){$guestArguments=@('-File','/workspace/scripts/Invoke-GitHubCi.ps1','-WorkspaceRoot','/workspace','-SkipBuild','-RunDirectory','/workspace/artifacts/tests/container-run')}
+        @('-NoProfile','-File','/workspace/src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/native-tests/Probe-Independent.ps1','-WorkspaceRoot','/workspace','-RunDirectory','/workspace/artifacts/tests/container-run')
+    }else{@('-NoProfile','-File','/workspace/scripts/Invoke-WorkspaceCi.ps1','-WorkspaceRoot','/workspace','-Headless','-SkipBuild','-RunDirectory','/workspace/artifacts/tests/container-run')}
+    if($GitHubActions){$guestArguments=@('-NoProfile','-File','/workspace/scripts/Invoke-GitHubCi.ps1','-WorkspaceRoot','/workspace','-SkipBuild','-RunDirectory','/workspace/artifacts/tests/container-run')}
     if($ExpectedRuntimeIdentifier){$guestArguments+=@('-ExpectedRuntimeIdentifier',$ExpectedRuntimeIdentifier)}
     if($Suite -ne 'Mutation'){$guestArguments+=@('-MaxConcurrency',$MaxConcurrency)}
     if($SkipTty){if($Suite -eq 'Mutation'){throw 'TtyMutationCannotRunWithSkipTty'};$guestArguments+='-SkipTty'}

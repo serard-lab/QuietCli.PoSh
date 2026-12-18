@@ -14,12 +14,12 @@ Verifies actual jobs against the selective execution plan and saves a scoped rec
 
 ## Dependencies and side effects
 
-Requires planning, source checks and layout tests. Each selected product/smoke/tooling/distribution job must succeed; unselected jobs must be skipped. Missing, failed or cancelled results reject the decision. The receipt explicitly has PublicationQualified=false.
+Requires planning and source checks. Each selected product/smoke/tooling/companion-check/ReadyToRun job must succeed; unselected jobs must be skipped. Missing, failed or cancelled results reject the decision. The receipt explicitly has PublicationQualified=false. For a draft pull request the gate still checks the planned jobs, then saves a receipt with `QualificationMode: draft` and `Ready: false`; the workflow names that job `QuietCli draft CI`, so the required check is not reported.
 
 ## Critical review
 
 - The implementation in scripts/Assert-CiPlanResults.ps1 keeps executable orchestration in entry points and helper functions in libraries; imports do not start business operations.
-- WorkspaceLayout.Tests.psm1 covers generated membership, preview behavior, selective package consumption, 120-companion isolation, malformed XML and a targeted selection mutant. CompanionSmoke.Tests.psm1 exercises actual imports and native integration.
+- The `test/scripts` Pester tests cover generated membership, preview behavior, selective package consumption, malformed XML and selection; PSMutant judges the libraries. CompanionSmoke.Tests.psm1 exercises actual imports and native integration.
 - Hosted Windows/Linux matrix and cache-transfer evidence must be read from the revision's CI artifacts; local checks do not establish unexecuted targets.
 
 ## Verdict

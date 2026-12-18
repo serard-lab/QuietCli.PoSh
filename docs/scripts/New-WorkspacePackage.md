@@ -29,6 +29,7 @@ Uses Common, AgentDocuments and runtime/build manifests. Captures current source
 ## Verdict
 
 GitHub release preparation uses RequireReadyToRun; a local ordinary package does not imply full release qualification.
+`test/scripts/integration/entrypoints/WorkspacePackage.Tests.ps1` packages the built checkout and compares each manifest with the source identity.
 
 <!-- script-library-boundary:begin -->
 ## Automation library boundary

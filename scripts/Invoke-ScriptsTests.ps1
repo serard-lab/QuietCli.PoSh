@@ -30,13 +30,40 @@ Tests root; defaults to <workspace>/test/scripts.
 Scripts root exported as QUIETCLI_SCRIPTS_ROOT (a mutated copy for mutation testing); defaults to this directory.
 .PARAMETER Offline
 Requires the pinned test tools to be cached already.
+.PARAMETER ThrottleLimit
+Worker processes run at once, one per test file; 0 (default) uses every logical processor but two, at least one. A -Coverage run gives each worker a group of files and merges their coverage.
+.PARAMETER NoDefenderExclusion
+Keeps Microsoft Defender scanning the run's temporary directory. By default Windows excludes it until the run ends,
+and removes it on success, failure or interruption, through an elevated guardian outside the run's process tree:
+started directly in an elevated session, through one elevation prompt in an interactive run, and not at all in an
+unelevated -Headless run.
+.PARAMETER Location
+host, container or auto; overrides scriptsTests.location of .container.yaml and .container.local.yaml. In a
+container, a snapshot of the checkout runs in the scriptsTests image; on Windows, the tests it skipped then run here.
+.PARAMETER QuietCli
+auto, on or off; overrides scriptsTests.quietCli: on fails without a current Core engine, off never uses Invoke-QuietCli.
 #>
 [CmdletBinding(SupportsShouldProcess)]
-param([ValidateSet('Unit','Integration','All')][string]$Kind='All',[string[]]$Path=@(),[string[]]$FullNameFilter=@(),[string[]]$Tag=@(),[string[]]$ExcludeTag=@(),[ValidateRange(0,2147483647)][int]$Seed=0,[switch]$Coverage,[switch]$Headless,[string]$RunDirectory,[ValidateRange(1,7200)][int]$TimeoutSeconds=1800,[string]$WorkspaceRoot=([IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot,'..'))),[string]$TestsRoot,[string]$ScriptsRoot=$PSScriptRoot,[switch]$Offline)
+param([ValidateSet('Unit','Integration','All')][string]$Kind='All',[string[]]$Path=@(),[string[]]$FullNameFilter=@(),[string[]]$Tag=@(),[string[]]$ExcludeTag=@(),[ValidateRange(0,2147483647)][int]$Seed=0,[switch]$Coverage,[switch]$Headless,[string]$RunDirectory,[ValidateRange(1,7200)][int]$TimeoutSeconds=1800,[string]$WorkspaceRoot=([IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot,'..'))),[string]$TestsRoot,[string]$ScriptsRoot=$PSScriptRoot,[switch]$Offline,[ValidateRange(0,64)][int]$ThrottleLimit=0,[switch]$NoDefenderExclusion,[ValidateSet('','auto','host','container')][string]$Location='',[ValidateSet('','auto','on','off')][string]$QuietCli='')
 if(!$PSCmdlet.ShouldProcess($PSCommandPath,'Execute automation: Invoke-ScriptsTests')){return}
 $ErrorActionPreference='Stop'
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/Invoke-ScriptsTests.psm1')) -DisableNameChecking -ErrorAction Stop
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/Ci.Process.psm1')) -DisableNameChecking -ErrorAction Stop
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/ContainerConfiguration.psm1')) -DisableNameChecking -ErrorAction Stop
+# The worker's live lines carry Unicode marks; an OEM console code page would print them as look-alike letters.
+Initialize-CiConsoleEncoding
 if([string]::IsNullOrWhiteSpace($TestsRoot)){$TestsRoot=[IO.Path]::Combine($WorkspaceRoot,'test','scripts')}
-$outcome=Invoke-QuietScriptInvokeScriptsTests -WorkspaceRoot $WorkspaceRoot -TestsRoot $TestsRoot -ScriptsRoot $ScriptsRoot -Kind $Kind -Path $Path -FullNameFilter $FullNameFilter -Tag $Tag -ExcludeTag $ExcludeTag -Seed $Seed -Coverage:$Coverage -Headless:$Headless -RunDirectory $RunDirectory -TimeoutSeconds $TimeoutSeconds -Offline:$Offline
+# .container.yaml, then .container.local.yaml, then the explicit parameters decide where the tests run.
+$configuration=Get-QuietContainerConfiguration -WorkspaceRoot $WorkspaceRoot
+if(!$QuietCli){$QuietCli=$configuration.ScriptsTestsQuietCli}
+# The container runs the checkout's own scripts and selects by path only.
+$hostOnly=if(@($FullNameFilter)+@($Tag)+@($ExcludeTag)|Where-Object {$_}){'a name or tag selection runs on the host'}elseif([IO.Path]::GetFullPath($ScriptsRoot).TrimEnd('\','/') -ne $PSScriptRoot.TrimEnd('\','/')){'another scripts root runs on the host'}else{''}
+$placement=Resolve-QuietScriptsTestLocation -Configuration $configuration -Location $Location -WorkspaceRoot $WorkspaceRoot -Headless:$Headless -HostOnly $hostOnly
+$outcome=if($placement.Engine){
+    Invoke-QuietScriptsTestsInContainer -WorkspaceRoot $WorkspaceRoot -TestsRoot $TestsRoot -ScriptsRoot $ScriptsRoot -Placement $placement -Kind $Kind -Path $Path -Seed $Seed -Coverage:$Coverage -Headless:$Headless -RunDirectory $RunDirectory -TimeoutSeconds $TimeoutSeconds -Offline:$Offline -ThrottleLimit $ThrottleLimit -NoDefenderExclusion:$NoDefenderExclusion -QuietCli $QuietCli
+}else{
+    Write-Host ('Location: host ({0})' -f $placement.Reason)
+    Invoke-QuietScriptInvokeScriptsTests -WorkspaceRoot $WorkspaceRoot -TestsRoot $TestsRoot -ScriptsRoot $ScriptsRoot -Kind $Kind -Path $Path -FullNameFilter $FullNameFilter -Tag $Tag -ExcludeTag $ExcludeTag -Seed $Seed -Coverage:$Coverage -Headless:$Headless -RunDirectory $RunDirectory -TimeoutSeconds $TimeoutSeconds -Offline:$Offline -ThrottleLimit $ThrottleLimit -NoDefenderExclusion:$NoDefenderExclusion -QuietCli $QuietCli
+}
 $outcome
 if($outcome.ExitCode -ne 0){throw "Scripts tests $($outcome.State). See $($outcome.RunDirectory)"}

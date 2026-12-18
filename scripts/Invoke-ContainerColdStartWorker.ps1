@@ -91,7 +91,7 @@ try {
     $state.ImageId = $imageState.Id
 
     $guestArguments = @(
-        '-File', '/workspace/scripts/Invoke-ColdStartGate.ps1',
+        '-NoProfile', '-File', '/workspace/scripts/Invoke-ColdStartGate.ps1',
         '-CandidateModule', "/workspace/candidate/$candidateRelative",
         '-CandidateLabel', $CandidateLabel,
         '-BaselineModule', "/workspace/$baselineRelative/$moduleName.psd1",

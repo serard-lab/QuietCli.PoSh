@@ -7,7 +7,7 @@ function New-QuietCiProject {
     .SYNOPSIS
     Returns one workspace project record shaped like Get-QuietWorkspaceProjects output.
     .PARAMETER Group
-    Solution group (companion, Tooling or Distribution).
+    Solution group, named after its companion.
     .PARAMETER Test
     Returns the test project of the group instead of its product project.
     #>
@@ -22,8 +22,8 @@ function New-QuietCiCatalogue {
     Returns {Configuration, Modules}: a configuration shaped like Read-QuietCiCompanions output and its projects.
     .DESCRIPTION
     Nodes come from New-QuietRandomDag, so Core is the unique base and every other companion requires it.
-    Each companion has one suite (named after it or <Name>Suite), a product and a test project; Tooling
-    and Distribution test projects are always present. Only Core carries core evidence.
+    Each companion has one suite (named after it or <Name>Suite), a product and a test project. Only Core
+    carries core evidence.
     .PARAMETER Random
     Seeded generator.
     .PARAMETER MaxCompanions
@@ -40,7 +40,6 @@ function New-QuietCiCatalogue {
         $suites.Add($suite,[pscustomobject]@{Name=$suite;Group=$node.Name;Requires=@($node.Name);CoreEvidence=($node.Name -ceq 'Core');Qualification=@();TestsModule=$tests.Name;TestsManifest=$null;Command='Invoke-QuietXTests'})
         $modules.Add((New-QuietCiProject $node.Name));$modules.Add($tests)
     }
-    $modules.Add((New-QuietCiProject Tooling -Test));$modules.Add((New-QuietCiProject Distribution -Test))
     [pscustomobject]@{Configuration=[pscustomobject]@{Path='companions.yml';SHA256=('0'*64);Companions=$companions;Suites=$suites;Base='Core'};Modules=$modules.ToArray()}
 }
 

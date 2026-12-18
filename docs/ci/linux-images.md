@@ -1,11 +1,11 @@
 # Linux CI images
 
-Four native targets use Ubuntu runners matching their CPU. Debian and Alpine are the operating systems of the test containers. [GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+Four native targets use Ubuntu runners matching their CPU. `Get-GitHubCiLinuxMatrix` in [GitHubCi](../scripts/lib/GitHubCi.md) names them once; workflows read them through `Select-GitHubCiMatrix.ps1 -TargetsOnly`. Debian and Alpine are the operating systems of the test containers. [GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
 
 | Container / RID | GitHub-hosted runner |
 | --- | --- |
-| Debian / `linux-x64` | `ubuntu-latest` |
-| Alpine / `linux-musl-x64` | `ubuntu-latest` |
+| Debian / `linux-x64` | `ubuntu-26.04` |
+| Alpine / `linux-musl-x64` | `ubuntu-26.04` |
 | Debian / `linux-arm64` | `ubuntu-24.04-arm` |
 | Alpine / `linux-musl-arm64` | `ubuntu-24.04-arm` |
 

@@ -122,7 +122,7 @@ function Get-QuietWorkspaceDotNetHost {
     $sdk=(Get-Content -LiteralPath $pin -Raw -Encoding utf8|ConvertFrom-Json).sdk.version
     if($sdk -cnotmatch '\A[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?\z'){throw 'WorkspaceSdkVersionInvalid'}
     $directory=[IO.Path]::Combine($WorkspaceRoot,('.dotnet/'+$sdk))
-    $hostPath=[IO.Path]::Combine($directory,$(if($IsWindows){'dotnet.exe'}else{'dotnet'}))
+    $hostPath=[IO.Path]::Combine($directory,$(if($IsWindows){'dotnet.exe'}else{'dotnet'})) # coverage: windows-only
     $receiptPath=[IO.Path]::Combine($directory,'frenchexdev-install.json')
     if(!(Test-Path -LiteralPath $hostPath) -or !(Test-Path -LiteralPath $receiptPath)){return}
     $receipt=Get-Content -LiteralPath $receiptPath -Raw -Encoding utf8|ConvertFrom-Json
@@ -148,7 +148,7 @@ function Get-QuietWorkspaceBuildSelection {
     .PARAMETER WorkspaceRoot
     Selected checkout.
     .PARAMETER Suite
-    Product suite or focused orchestration mode. All and Tooling retain the complete build.
+    Product suite or focused orchestration mode. All retains the complete build.
     .PARAMETER Module
     Exact project roots for packaging validation; includes their transitive manifest dependencies.
     #>
@@ -157,8 +157,8 @@ function Get-QuietWorkspaceBuildSelection {
         [Parameter(ParameterSetName='Suite',Position=1)][string]$Suite='All',
         [Parameter(Mandatory,ParameterSetName='Module',Position=1)][ValidateNotNullOrEmpty()][string[]]$Module)
     $projects=@(Get-QuietWorkspaceProjects $WorkspaceRoot)
-    if($PSCmdlet.ParameterSetName -ceq 'Suite' -and $Suite -in @('All','Tooling','GalleryPreview','DotNet')){return $projects.Name}
-    $roots=if($PSCmdlet.ParameterSetName -ceq 'Module'){@($Module)}elseif($Suite -in @('Import','Integration','RealStatus','Recall','RecallMutation','RecallLarge','ConfigurationDelivery','AgentInstructions','Script','Mutation','RunProfiles','RunProfilesMutation')){@('FrenchExDev2.QuietCli.Core.Tests.PoSh')}else{@('FrenchExDev2.QuietCli.'+$Suite+'.Tests.PoSh')}
+    if($PSCmdlet.ParameterSetName -ceq 'Suite' -and $Suite -eq 'All'){return $projects.Name}
+    $roots=if($PSCmdlet.ParameterSetName -ceq 'Module'){@($Module)}elseif($Suite -in @('Import','Integration','RealStatus','Recall','RecallMutation','RecallLarge','ConfigurationDelivery','AgentInstructions','Script','Mutation')){@('FrenchExDev2.QuietCli.Core.Tests.PoSh')}else{@('FrenchExDev2.QuietCli.'+$Suite+'.Tests.PoSh')}
     if($PSCmdlet.ParameterSetName -ceq 'Suite' -and (Get-QuietCiCompanionCataloguePath $WorkspaceRoot)){
         $configuration=Read-QuietCiCompanions $WorkspaceRoot
         if($configuration.Companions.Contains($Suite) -or $configuration.Suites.Contains($Suite)){
@@ -246,7 +246,7 @@ function Get-QuietWorkspaceSuiteNames {
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$WorkspaceRoot,[ValidateSet('Host','Container')][string]$Scope='Host')
-    $special=if($Scope -eq 'Container'){@('All','Import','Integration','Mutation','Tooling')}else{@('All','Import','Integration','RealStatus','Recall','RecallMutation','RecallLarge','ConfigurationDelivery','AgentInstructions','Script','RunProfiles','RunProfilesMutation','GalleryPreview','DotNet','Tooling','Distribution','WorkspaceLayout','CompanionSmoke')}
+    $special=if($Scope -eq 'Container'){@('All','Import','Integration','Mutation')}else{@('All','Import','Integration','RealStatus','Recall','RecallMutation','RecallLarge','ConfigurationDelivery','AgentInstructions','Script','CompanionSmoke')}
     $configuration=$null
     $suites=@(if(Get-QuietCiCompanionCataloguePath $WorkspaceRoot){
         $configuration=Read-QuietCiCompanions $WorkspaceRoot

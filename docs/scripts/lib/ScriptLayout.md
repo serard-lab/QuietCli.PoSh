@@ -23,8 +23,9 @@ and are outside the executable naming rule, while remaining documented by the sc
 Returns `{ Check = 'ScriptLayout'; Files; State = 'Success' }`, or throws for a missing scripts
 directory, parse failure or any violation. Reads only the supplied tree; does not execute it.
 The convention is syntactic and cannot establish the meaning of an arbitrary verb, resolve
-dynamic aliases or validate runtime side effects. The Tooling companion owns regression,
-generated valid-name, malformed-source and mutation assertions.
+dynamic aliases or validate runtime side effects. `test/scripts/unit/lib/ScriptLayout.Tests.ps1` covers
+valid names, malformed sources, nested functions, filters, import variants, inert comments and strings, and links.
+The library is not a PSMutant target.
 
 <!-- script-contract:begin -->
 ## Execution contract

@@ -1,11 +1,11 @@
 foreach($library in @('TestCaseMetadata','TestCaseScheduling')){
-    $path=Join-Path ([IO.Path]::GetFullPath('../../../..',$PSScriptRoot)) ('scripts/lib/'+$library+'.psm1')
+    $path=[IO.Path]::Combine([IO.Path]::GetFullPath('../../../..',$PSScriptRoot),'scripts/lib/'+$library+'.psm1')
     if(Test-Path -LiteralPath $path){Import-Module $path -ErrorAction Stop}
 }
-. (Join-Path $PSScriptRoot 'VagrantLine.Tests.ps1')
-. (Join-Path $PSScriptRoot 'VagrantFuzz.Tests.ps1')
-. (Join-Path $PSScriptRoot 'VagrantParser.Mutation.ps1')
-. (Join-Path $PSScriptRoot '../../src/FrenchExDev2.QuietCli.Vagrant.PoSh/src/Commands.ps1')
+. ([IO.Path]::Combine($PSScriptRoot,'VagrantLine.Tests.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'VagrantFuzz.Tests.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'VagrantParser.Mutation.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'../../src/FrenchExDev2.QuietCli.Vagrant.PoSh/src/Commands.ps1'))
 function Invoke-QuietVagrantTests {
     <#
     .SYNOPSIS
@@ -17,13 +17,13 @@ function Invoke-QuietVagrantTests {
     Receives name, state, passed and failed counters.
     #>
     [CmdletBinding()]param([Parameter(Mandatory)][string]$WorkspaceRoot,[scriptblock]$OnProgress,[string]$RunDirectory)
-    Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/Common.psm1') -DisableNameChecking -ErrorAction Stop
-    if (!$RunDirectory) { $RunDirectory = Join-Path (Get-QuietReportRoot $WorkspaceRoot 'tests') ([guid]::NewGuid().ToString('N')) }
-    $root = Join-Path $RunDirectory 'vagrant-fixtures'
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/Common.psm1')) -DisableNameChecking -ErrorAction Stop
+    if (!$RunDirectory) { $RunDirectory = [IO.Path]::Combine((Get-QuietReportRoot $WorkspaceRoot 'tests'),[guid]::NewGuid().ToString('N')) }
+    $root = [IO.Path]::Combine($RunDirectory,'vagrant-fixtures')
     [void][IO.Directory]::CreateDirectory($root)
     $RootDirectory = $root
     $dotnet = (Get-Command dotnet -CommandType Application | Select-Object -First 1).Source
-    $fixture = Join-Path $WorkspaceRoot 'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/lib/fixture/QuietCli.Fixture.dll'
+    $fixture = [IO.Path]::Combine($WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/lib/fixture/QuietCli.Fixture.dll')
     $cases = [ordered]@{}
     $lineCases = Get-QuietVagrantLineCases -RootDirectory $root -WorkspaceRoot $WorkspaceRoot
     foreach ($entry in $lineCases.GetEnumerator()) { $cases[$entry.Key] = $entry.Value }
@@ -31,10 +31,10 @@ function Invoke-QuietVagrantTests {
     foreach ($entry in $fuzzCases.GetEnumerator()) { $cases[$entry.Key] = $entry.Value }
     if ($env:QUIETCLI_VAGRANT_PARSER_MUTATION -eq '1') {
         $cases['Vagrant parser PowerShell-source mutants are detected'] = {
-            $mutationRoot = Join-Path $root 'mutation-run'
+            $mutationRoot = [IO.Path]::Combine($root,'mutation-run')
             [void][IO.Directory]::CreateDirectory($mutationRoot)
             $summary = Invoke-QuietVagrantParserMutation -WorkspaceRoot $WorkspaceRoot -RunDirectory $mutationRoot
-            Write-WorkspaceJson (Join-Path $mutationRoot 'summary.json') $summary
+            Write-WorkspaceJson ([IO.Path]::Combine($mutationRoot,'summary.json')) $summary
             if($env:QUIETCLI_CAMPAIGN_REPORT_ROOT){
                 [void][IO.Directory]::CreateDirectory($env:QUIETCLI_CAMPAIGN_REPORT_ROOT)
                 [IO.File]::Copy([IO.Path]::Combine($mutationRoot,'summary.json'),[IO.Path]::Combine($env:QUIETCLI_CAMPAIGN_REPORT_ROOT,'vagrant-parser.json'))
@@ -61,7 +61,7 @@ function Invoke-QuietVagrantTests {
         'bounded fuzz: random multi-machine --machine-readable transcripts survive arbitrary chunk fragmentation'=@{TestKind='Integration';Dependencies=@('FileSystem','NativeProcess','EngineState')}
         'bounded malformed timestamps and missing fields are rejected without partial events'=@{TestKind='Unit';Dependencies=@()}
     }
-    $inventory=Get-QuietCompanionTestInventory -ManifestPath (Join-Path $PSScriptRoot 'FrenchExDev2.QuietCli.Vagrant.Tests.PoSh.psd1')
+    $inventory=Get-QuietCompanionTestInventory -ManifestPath ([IO.Path]::Combine($PSScriptRoot,'FrenchExDev2.QuietCli.Vagrant.Tests.PoSh.psd1'))
     Assert-QuietTestCaseMetadata -CaseNames $inventory.CaseNames -Metadata $caseMetadata
     $passed=0;$failed=0;$ttyExcluded=0;$skipped=0;$stoppedAt=$null;$results=[Collections.Generic.List[object]]::new()
     $selected=[Collections.Generic.List[string]]::new()
@@ -77,7 +77,7 @@ function Invoke-QuietVagrantTests {
     $budget=1
     if($env:QUIETCLI_TEST_MAX_CONCURRENCY -and (![int]::TryParse($env:QUIETCLI_TEST_MAX_CONCURRENCY,[ref]$budget) -or $budget -lt 1 -or $budget -gt 32)){throw 'TestMaxConcurrencyInvalid'}
     $plan=Get-QuietTestExecutionPlan -CaseNames $selected.ToArray() -Policy $policy -MaxConcurrency $budget
-    Write-WorkspaceJson (Join-Path $RunDirectory 'vagrant-execution-plan.json') $plan
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'vagrant-execution-plan.json')) $plan
     $batches=[Collections.Generic.List[object]]::new()
     foreach($stage in $plan.Stages){
         if($stoppedAt){$skipped+=$stage.Cases.Count;continue}

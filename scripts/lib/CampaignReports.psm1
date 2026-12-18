@@ -24,10 +24,11 @@ function Get-QuietCampaignCharts {
     #>
     param([string]$Directory,[string]$Kind)
     if($Kind -eq 'ScriptMutation'){
-        $evidence=Read-QuietCampaignEvidence ([IO.Path]::Combine($Directory,'report.json'))
-        foreach($target in $evidence.Targets){
-            $counts=[ordered]@{Killed=$target.Killed;Survived=$target.Survived;Timeout=$target.Timeout;'Compile error'=$target.CompileError;Equivalent=$target.Equivalent}
-            [pscustomobject]@{Heading=$target.Name;Unit='Mutants';Rows=@(foreach($key in $counts.Keys){[pscustomobject]@{Label=$key;Value=$counts[$key]}})}
+        # The judged result.json of Invoke-ScriptsMutation; PSMutant counts a timed-out mutant as killed.
+        $evidence=Read-QuietCampaignEvidence ([IO.Path]::Combine($Directory,'result.json'))
+        foreach($file in $evidence.Files){
+            $counts=[ordered]@{'Killed by a test'=[int]$file.Killed-[int]$file.TimedOut;'Timed out'=$file.TimedOut;Survived=$file.Survived}
+            [pscustomobject]@{Heading=$file.Name;Unit='Mutants';Rows=@(foreach($key in $counts.Keys){[pscustomobject]@{Label=$key;Value=$counts[$key]}})}
         }
         return
     }
@@ -38,11 +39,6 @@ function Get-QuietCampaignCharts {
             Unit='Milliseconds'
             Rows=@([pscustomobject]@{Label='Test run elapsed time';Value=$performance.TestRunElapsedMs})
         }
-    }
-    $profiles=Read-QuietCampaignEvidence ([IO.Path]::Combine($Directory,'run-profiles-mutation.json'))
-    if($profiles){
-        $label=if($profiles.Partial){"Run profiles (shard $($profiles.ShardIndex + 1)/$($profiles.ShardCount))"}else{'Run profiles'}
-        [pscustomobject]@{Heading=$label;Unit='Mutants';Rows=@($profiles.Results|Group-Object Outcome|ForEach-Object {[pscustomobject]@{Label=$_.Name;Value=$_.Count}})}
     }
     foreach($file in Get-ChildItem -LiteralPath ([IO.Path]::Combine($Directory,'mutation-evidence')) -Filter '*.json' -File -ErrorAction SilentlyContinue){
         $evidence=Read-QuietCampaignEvidence $file.FullName
@@ -78,7 +74,7 @@ function Write-QuietCampaignReport {
     Optional GitHub Markdown summary file to append to.
     #>
     [CmdletBinding(SupportsShouldProcess)]
-    param([Parameter(Mandatory)][string]$Directory,[Parameter(Mandatory)][ValidateSet('ScriptMutation','RunProfilesMutation','Component')][string]$Kind,[Parameter(Mandatory)][string]$Title,[Parameter(Mandatory)][ValidateSet('success','failure','cancelled')][string]$Outcome,[string]$SummaryPath)
+    param([Parameter(Mandatory)][string]$Directory,[Parameter(Mandatory)][ValidateSet('ScriptMutation','Component')][string]$Kind,[Parameter(Mandatory)][string]$Title,[Parameter(Mandatory)][ValidateSet('success','failure','cancelled')][string]$Outcome,[string]$SummaryPath)
     if(!$PSCmdlet.ShouldProcess($Directory,'Write campaign reports')){return}
     $directoryPath=[IO.Path]::GetFullPath($Directory,(Get-Location).ProviderPath)
     $charts=@(Get-QuietCampaignCharts -Directory $directoryPath -Kind $Kind)
@@ -109,9 +105,10 @@ function Write-QuietCampaignReport {
     $html.Add('</html>')
     $short=($markdown -join "`n")+"`n"
     $details=''
-    if($Kind -eq 'ScriptMutation' -and ($evidence=Read-QuietCampaignEvidence ([IO.Path]::Combine($directoryPath,'report.json')))){
-        Import-Module ([IO.Path]::Combine($PSScriptRoot,'ScriptMutation.psm1')) -DisableNameChecking -ErrorAction Stop
-        $details="`n"+(ConvertTo-QuietScriptMutationMarkdown $evidence)
+    if($Kind -eq 'ScriptMutation' -and ($evidence=Read-QuietCampaignEvidence ([IO.Path]::Combine($directoryPath,'result.json')))){
+        Import-Module ([IO.Path]::Combine($PSScriptRoot,'ScriptMutationReport.psm1')) -DisableNameChecking -ErrorAction Stop
+        $state=if([string]::IsNullOrWhiteSpace([string]$evidence.State)){'Unknown'}else{[string]$evidence.State}
+        $details="`n"+(ConvertTo-QuietScriptsMutationMarkdown -Outcome $evidence -State $state)
     }
     $encoding=[Text.UTF8Encoding]::new($false)
     [void][IO.Directory]::CreateDirectory($directoryPath)

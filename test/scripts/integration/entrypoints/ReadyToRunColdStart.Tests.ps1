@@ -9,7 +9,7 @@ BeforeAll {
     foreach ($script in 'New-ReadyToRunCandidate.ps1','Invoke-ContainerColdStartWorker.ps1') {
         Copy-Item -LiteralPath ([IO.Path]::Combine($scriptsRoot,$script)) -Destination $fixtureScripts
     }
-    Copy-Item -LiteralPath ([IO.Path]::Combine($scriptsRoot,'lib','WorkspaceLayout.psm1')) -Destination $fixtureLib
+    foreach ($name in 'TextLines','WorkspaceLayout') { Copy-Item -LiteralPath ([IO.Path]::Combine($scriptsRoot,'lib',$name+'.psm1')) -Destination $fixtureLib }
     $candidateScript = [IO.Path]::Combine($fixtureScripts,'New-ReadyToRunCandidate.ps1')
     $workerScript = [IO.Path]::Combine($fixtureScripts,'Invoke-ContainerColdStartWorker.ps1')
     $moduleName = 'FrenchExDev2.QuietCli.Core.PoSh'

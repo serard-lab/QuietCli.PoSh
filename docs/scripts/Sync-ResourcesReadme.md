@@ -6,7 +6,7 @@ Source file: [`Sync-ResourcesReadme.ps1`](../../scripts/Sync-ResourcesReadme.ps1
 
 ## Usage
 
-`./scripts/Sync-ResourcesReadme.ps1` checks; `-Apply -WhatIf` previews; `-Apply -Confirm` regenerates.
+`./scripts/Sync-ResourcesReadme.ps1` checks; `-Apply -WhatIf` previews; `-Apply -Confirm` regenerates. `-SourceDirectory <dir>,…` names the directories, relative to the workspace root, whose PowerShell and C# sources are searched for resource references; it defaults to `scripts`, `src` and `test`, so scratch trees such as `.claude_tmp` (copies left by mutation slots, for instance) never reach the inventory.
 
 ## Dependencies and effects
 
@@ -27,6 +27,10 @@ Direct library contracts [ResourceDocumentation.psm1](lib/ResourceDocumentation.
 
 See [the library index](README.md) and [RAC-PS-003 / RAC-PS-004](../README-automation-contracts.md) for dependency, preview and source-layout obligations.
 <!-- script-library-boundary:end -->
+
+## Line endings
+
+Fixed finding: line endings were normalized by replacing CRLF only, so a lone CR survived in LF-only output. They now go through [`ConvertTo-QuietLfText`](lib/TextLines.md) from [TextLines](lib/TextLines.md), the repository's shared line-ending rule, which also converts a lone CR and keeps every other character.
 
 <!-- script-contract:begin -->
 ## Execution contract

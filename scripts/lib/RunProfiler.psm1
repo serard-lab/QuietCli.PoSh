@@ -12,6 +12,8 @@ PowerShell code only; native child processes appear as the PowerShell line that 
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'RunEncoding.psm1')) -DisableNameChecking -ErrorAction Stop
 
 $script:PinnedVersion = '4.3.0'
+# Entry point that installs the pinned tools; a module variable so a test can run a fixture instead.
+$script:ProfilerInitializer = [IO.Path]::Combine($PSScriptRoot,'../Initialize-Profilers.ps1')
 
 function Resolve-RunProfilerModule {
     <#
@@ -25,11 +27,10 @@ function Resolve-RunProfilerModule {
     if ($Path) { $candidates += $Path }
     elseif ($env:QUIETCLI_PROFILER_MODULE) { $candidates += $env:QUIETCLI_PROFILER_MODULE }
     else {
+        # A missing cache lists nothing: SilentlyContinue drops the not-found error.
         $cache = [IO.Path]::Combine(([IO.Path]::GetTempPath()),'QuietCli2')
-        if (Test-Path -LiteralPath $cache) {
-            $candidates += @(Get-ChildItem -LiteralPath $cache -Recurse -Filter Profiler.psd1 -File -ErrorAction SilentlyContinue |
-                    Where-Object { $_.FullName -match '[\\/]profilers[\\/]pinned[\\/]Profiler[\\/]' } | Sort-Object LastWriteTimeUtc -Descending | ForEach-Object {$_.FullName})
-        }
+        $candidates += @(Get-ChildItem -LiteralPath $cache -Recurse -Filter Profiler.psd1 -File -ErrorAction SilentlyContinue |
+                Where-Object { $_.FullName -match '[\\/]profilers[\\/]pinned[\\/]Profiler[\\/]' } | Sort-Object LastWriteTimeUtc -Descending | ForEach-Object {$_.FullName})
     }
     foreach ($candidate in $candidates) {
         if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) { continue }
@@ -121,7 +122,7 @@ function Invoke-QuietProfiledTestCommand {
     Selected suite and profile report label.
     #>
     param([scriptblock]$TestCommand,[string]$WorkspaceRoot,[string]$RunDirectory,[string]$Suite)
-    $tools=& ([IO.Path]::Combine($PSScriptRoot,'../Initialize-Profilers.ps1')) -OutputDirectory ([IO.Path]::Combine($WorkspaceRoot,'.cache','profilers')) -Module profiler -Confirm:$false
+    $tools=& $script:ProfilerInitializer -OutputDirectory ([IO.Path]::Combine($WorkspaceRoot,'.cache','profilers')) -Module profiler -Confirm:$false
     $captured=[Collections.Generic.List[object]]::new()
     $boundTest=$TestCommand
     $invoke={foreach($item in (& $boundTest)){$captured.Add($item)}}.GetNewClosure()

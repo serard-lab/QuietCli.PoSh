@@ -14,7 +14,7 @@ Suite is dynamically discovered, default All. WorkspaceRoot and RunDirectory are
 
 ## Catalogue and scheduling
 
-Owning .psm1/manifest declarations supply cases, classification and execution policy for Core, Git, Vagrant, Tooling and Distribution. The worker imports Core.Tests explicitly with DisableNameChecking before consumers whose RequiredModules need it, then imports the owning runner. This avoids repeated verb warnings without globally suppressing other warnings.
+Owning .psm1/manifest declarations supply cases, classification and execution policy for Core, Git and Vagrant. The worker imports Core.Tests explicitly with DisableNameChecking before consumers whose RequiredModules need it, then imports the owning runner. This avoids repeated verb warnings without globally suppressing other warnings.
 
 All requires complete successful Core and integration evidence before at most two independent companion suite workers share the prepared checkout/image. WorkerBudget divides the caller's concurrency across admitted suites; their own manifest caps still apply. Core timing finishes before fan-out. Ordered/Exclusive barriers and adjacent IsolatedProcess batches remain the owner's responsibility.
 
@@ -27,17 +27,13 @@ flowchart TD
     S -- All --> CORE[Complete Core and integration evidence]
     CORE --> FAN[Bounded companion suite processes]
     S -- Ordinary suite --> OWN[Owning declared runner and case scheduler]
-    S -- Tooling or Distribution --> TOOLS[Independent private catalogue]
-    S -- RunProfilesMutation --> RP[Engine-independent mutation helper]
     FAN --> FIN[Source-drift checks and saved terminal summary]
     OWN --> FIN
-    TOOLS --> FIN
-    RP --> FIN
 ```
 
 ## Focused tooling and evidence
 
-Tooling and Distribution load independent catalogues outside product All. Distribution reuses the complete tooling build for its three cases. RunProfilesMutation builds/imports no product engine and skips engine cleanup as well; its concurrency is capped at two. Shard controls are forwarded as a validated index/count pair, retaining Partial on intermediate summaries. The [GitHub entry boundary](Invoke-GitHubCi.md#shard-execution-and-completion) validates each shard report and keeps it partial; the dependent aggregator alone establishes full coverage.
+The repository automation is no longer a suite of this worker: the assertions of the former Tooling, Distribution and WorkspaceLayout catalogues, like those of the run-profile tooling, are Pester tests under `test/scripts`, run by [Invoke-ScriptsTests.ps1](Invoke-ScriptsTests.md) and judged by [Invoke-ScriptsMutation.ps1](Invoke-ScriptsMutation.md).
 
 DotNet delegates to its selected readiness/provisioning/layout/locks scope without a product engine. Other focused suites keep their own helper contracts. Profiler supports Core/All/Integration and runs an instrumented pass separately from ordinary timing samples.
 
@@ -49,9 +45,6 @@ Uses Common, WorkspaceProjects, TestConfiguration, the owning test modules and s
 
 
 
-## .NET tooling review
-
-The DotNet branch in scripts/Invoke-TestWorker.ps1 dispatches Invoke-DotNetQualification before importing the product module. Its initial/final source identities omit binaries, and terminal handling does not query the engine. Offline fixtures retain independent property/fuzz/mutation counts and source hashes in dotnet-summary.json. The existing shared terminal report and crash handling remain authoritative.
 
 <!-- script-library-boundary:begin -->
 ## Automation library boundary
@@ -74,8 +67,8 @@ See [the complete review](preview-support.md) for orchestration guards, delegate
 <!-- script-contract:end -->
 
 <!-- grouped-layout-review:begin -->
-Core test preloading resolves the selected manifest through the layout catalogue, including isolated legacy fixtures, before importing Tooling or Distribution.
-WorkspaceLayout verifies source identity without importing, querying or stopping a product engine, including at the final boundary. It runs in a source-only checkout with no compiled lib directories.
+Core test preloading resolves the selected manifest through the layout catalogue, including isolated legacy fixtures.
+CompanionSmoke verifies source identity without importing the Core module first; it runs over the companions the caller names.
 ## Grouped workspace contract
 
 Reviewed source: scripts/Invoke-TestWorker.ps1:1. Module identities are resolved through the catalogue while physical source/test paths live below src/<group>/. Dependencies remain explicit and imports do not execute business operations.

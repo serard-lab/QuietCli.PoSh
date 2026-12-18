@@ -1,4 +1,33 @@
 #requires -Version 7.6
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'Ci.Process.psm1')) -DisableNameChecking -ErrorAction Stop
+function Start-QuietTestCaseProcess {
+    <#
+    .SYNOPSIS
+    Starts one case worker process with inherited streams (adapter replaced by test doubles).
+    .PARAMETER Runner
+    PowerShell executable.
+    .PARAMETER Arguments
+    Complete argument vector.
+    .PARAMETER WorkingDirectory
+    Checkout the worker runs from.
+    #>
+    param([string]$Runner,[string[]]$Arguments,[string]$WorkingDirectory)
+    Start-CiProcess -FilePath $Runner -ArgumentList $Arguments -WorkingDirectory $WorkingDirectory -Confirm:$false
+}
+function Get-QuietTestCaseRunner {
+    <#
+    .SYNOPSIS
+    Returns the PowerShell executable of this host (adapter: each platform has its own name).
+    #>
+    [IO.Path]::Combine($PSHOME,$(if($IsWindows){'pwsh.exe'}else{'pwsh'}))
+}
+function Wait-QuietTestCasePoll {
+    <#
+    .SYNOPSIS
+    Pauses between two scheduler passes (adapter replaced by test doubles).
+    #>
+    [void][Threading.Tasks.Task]::Delay(50).GetAwaiter().GetResult()
+}
 function Get-QuietTestExecutionPolicy {
     <#
     .SYNOPSIS
@@ -9,7 +38,8 @@ function Get-QuietTestExecutionPolicy {
     Complete reviewed case catalogue used to reject orphan overrides.
     #>
     param([Parameter(Mandatory)][string]$ManifestPath,[Parameter(Mandatory)][string[]]$CaseNames)
-    $null=[IO.File]::ReadAllText($ManifestPath,[Text.UTF8Encoding]::new($false,$true))
+    # Strict UTF-8: an invalid byte sequence throws instead of being replaced.
+    $null=[IO.File]::ReadAllText($ManifestPath,[Text.Encoding]::GetEncoding(65001,[Text.EncoderFallback]::ExceptionFallback,[Text.DecoderFallback]::ExceptionFallback))
     $manifest=Import-PowerShellDataFile -LiteralPath $ManifestPath -ErrorAction Stop
     $declared=$false;$policy=$null
     if($manifest.ContainsKey('PrivateData')){
@@ -18,11 +48,11 @@ function Get-QuietTestExecutionPolicy {
         if($private.ContainsKey('QuietCli')){
             if($private.QuietCli -isnot [hashtable]){throw 'TestExecutionPolicyPrivateDataInvalid'}
             $declared=$private.QuietCli.ContainsKey('TestExecution')
-            if($declared){$policy=$private.QuietCli.TestExecution}
+            $policy=$private.QuietCli.TestExecution
         }
     }
     if(!$declared){return @{SchemaVersion=1;DefaultMode='Ordered';DefaultReason='No scheduling declaration: preserve case order.';MaxParallelCases=1;Cases=@{}}}
-    if($policy -isnot [hashtable] -or $policy.Count -ne 5){throw 'TestExecutionPolicyInvalid'}
+    # A missing field or a non-hashtable policy fails the field checks below with TestExecutionPolicyInvalid.
     foreach($key in $policy.Keys){if($key -cnotin @('SchemaVersion','DefaultMode','DefaultReason','MaxParallelCases','Cases')){throw 'TestExecutionPolicyFieldInvalid'}}
     if($policy.SchemaVersion -isnot [int] -or $policy.SchemaVersion -ne 1 -or $policy.DefaultMode -cne 'Ordered' -or $policy.DefaultReason -isnot [string] -or $policy.DefaultReason.Trim().Length -lt 10 -or $policy.MaxParallelCases -isnot [int] -or $policy.MaxParallelCases -lt 1 -or $policy.MaxParallelCases -gt 32 -or $policy.Cases -isnot [hashtable]){throw 'TestExecutionPolicyInvalid'}
     foreach($name in $policy.Cases.Keys){
@@ -96,16 +126,15 @@ function Invoke-QuietTestCaseWorkers {
         [scriptblock]$OnCase,[Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None,
         [string]$WorkerPath=([IO.Path]::Combine($PSScriptRoot,'../Invoke-TestWorker.ps1')),[ValidatePattern('\A[A-Z][A-Za-z0-9]*\z')][string]$SuiteName='Core')
     if(!$PSCmdlet.ShouldProcess($RunDirectory,'Run explicitly isolated test cases with bounded child workers')){return}
-Import-Module ([IO.Path]::Combine($PSScriptRoot,'Ci.Process.psm1')) -DisableNameChecking -ErrorAction Stop
     $pending=[Collections.Generic.Queue[object]]::new();$names=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach($case in $Cases){
         if($case.Mode -cne 'IsolatedProcess' -or !$names.Add($case.Name) -or $case.TimeoutSeconds -lt 1 -or $case.TimeoutSeconds -gt 7200 -or $case.Index -lt 0){throw 'TestCaseWorkerSelectionInvalid'}
         $pending.Enqueue($case)
     }
     $active=[Collections.Generic.List[object]]::new();$completed=@{};$stop=$false;$peak=0
-    $runner=[IO.Path]::Combine($PSHOME,$(if($IsWindows){'pwsh.exe'}else{'pwsh'}))
+    $runner=Get-QuietTestCaseRunner
     try{
-        while($pending.Count -or $active.Count){
+        while($true){
             $CancellationToken.ThrowIfCancellationRequested()
             # Reap before admitting replacements so an observed failure closes admission immediately.
             foreach($worker in @($active.ToArray())){
@@ -143,20 +172,22 @@ Import-Module ([IO.Path]::Combine($PSScriptRoot,'Ci.Process.psm1')) -DisableName
                 $directory=[IO.Path]::Combine($RunDirectory,('core-cases/{0:D4}-{1}' -f $case.Index,$digest))
                 if(Test-Path -LiteralPath $directory){throw 'TestCaseWorkerDirectoryExists'}
                 [void][IO.Directory]::CreateDirectory($directory)
-                $arguments=@('-File',$WorkerPath,'-WorkspaceRoot',$WorkspaceRoot,'-RunDirectory',$directory,'-Suite',$SuiteName,'-Case',([Management.Automation.WildcardPattern]::Escape($case.Name)),'-CaseWorker','-MaxConcurrency','1')
+                $arguments=@('-NoProfile','-File',$WorkerPath,'-WorkspaceRoot',$WorkspaceRoot,'-RunDirectory',$directory,'-Suite',$SuiteName,'-Case',([Management.Automation.WildcardPattern]::Escape($case.Name)),'-CaseWorker','-MaxConcurrency','1')
                 if($SkipTty){$arguments+='-SkipTty'}
                 if($ExpectedRuntimeIdentifier){$arguments+=@('-ExpectedRuntimeIdentifier',$ExpectedRuntimeIdentifier)}
-                $process=Start-CiProcess -FilePath $runner -ArgumentList $arguments -WorkingDirectory $WorkspaceRoot -Confirm:$false
+                $process=Start-QuietTestCaseProcess -Runner $runner -Arguments $arguments -WorkingDirectory $WorkspaceRoot
                 $active.Add([pscustomobject]@{Case=$case;Directory=$directory;Process=$process;Clock=[Diagnostics.Stopwatch]::StartNew();StartedUtc=[DateTimeOffset]::UtcNow.ToString('o')})
                 $peak=[Math]::Max($peak,$active.Count)
                 if($OnCase){$null=& $OnCase $case.Name 'Running' ([pscustomobject]@{WorkerProcessId=$process.Id;RunDirectory=$directory;InternalConcurrency=1})}
             }
-            if($stop -and !$active.Count){break}
-            if($active.Count){[void][Threading.Tasks.Task]::Delay(50).GetAwaiter().GetResult()}
+            # Ends once nothing runs and nothing more may start.
+            if(!$active.Count -and ($stop -or !$pending.Count)){break}
+            Wait-QuietTestCasePoll
         }
         [pscustomobject]@{Cases=@(foreach($case in $Cases){if($completed.ContainsKey($case.Name)){$completed[$case.Name]}});NotStarted=@($pending.ToArray()|ForEach-Object {$_.Name});MaxActive=$peak;MaxConcurrency=$MaxConcurrency;InternalConcurrency=1}
     }finally{
-        foreach($worker in $active){try{if(!$worker.Process.HasExited){$worker.Process.Kill($true);$worker.Process.WaitForExit()}}finally{$worker.Process.Dispose()}}
+        # Kill does nothing for a worker that already exited.
+        foreach($worker in $active){try{$worker.Process.Kill($true);$worker.Process.WaitForExit()}finally{$worker.Process.Dispose()}}
     }
 }
 Export-ModuleMember -Function Get-QuietTestExecutionPolicy,Get-QuietTestExecutionPlan,Invoke-QuietTestCaseWorkers

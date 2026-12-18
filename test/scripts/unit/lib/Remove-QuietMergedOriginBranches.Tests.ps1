@@ -108,6 +108,13 @@ Describe 'Merged origin orchestration' {
         Should -Invoke Invoke-QuietOriginBranchTool -ModuleName $module.Name -Times 0 -Exactly -ParameterFilter { 'push' -in $ArgumentList }
     }
 
+    It 'warns when the merged pull request listing reaches its limit' {
+        $result = Invoke-QuietScriptRemoveQuietMergedOriginBranches -WorkspaceRoot $TestDrive -Limit 1 -WarningVariable warnings -WarningAction SilentlyContinue
+        ($result | Where-Object Branch -eq 'fix/old').State | Should -BeExactly 'Eligible'
+        @($warnings) | Should -HaveCount 1
+        [string]$warnings[0] | Should -BeExactly 'MergedOriginLimitReached: older pull requests might be missing from this plan.'
+    }
+
     It 'does not invoke Git or GitHub with WhatIf' {
         Invoke-QuietScriptRemoveQuietMergedOriginBranches -WorkspaceRoot $TestDrive -Apply -WhatIf
         Should -Invoke Invoke-QuietOriginBranchTool -ModuleName $module.Name -Times 0 -Exactly
@@ -134,5 +141,32 @@ Describe 'Merged origin orchestration' {
         Mock Invoke-QuietOriginBranchTool -ModuleName $module.Name { throw 'stale lease' } -ParameterFilter { 'push' -in $ArgumentList }
         { Invoke-QuietScriptRemoveQuietMergedOriginBranches -WorkspaceRoot $TestDrive -Apply -Confirm:$false } | Should -Throw -ExpectedMessage 'MergedOriginDeletionUnconfirmed*stale lease*'
         Should -Invoke Invoke-QuietOriginBranchTool -ModuleName $module.Name -Times 1 -Exactly -ParameterFilter { 'push' -in $ArgumentList }
+    }
+}
+
+Describe 'Invoke-QuietOriginBranchTool' {
+    BeforeEach {
+        $script:toolRecords = @()
+        $script:toolResult = [pscustomobject]@{ Outcome = 'Success'; ExitCode = 0 }
+        Mock Invoke-CiProcess -ModuleName $module.Name {
+            foreach ($record in $script:toolRecords) { & $OnOutput $record $State }
+            $script:toolResult
+        }
+        $script:invokeTool = { & $module { Invoke-QuietOriginBranchTool git @('ls-remote', 'origin') $TestDrive } }
+    }
+
+    It 'returns standard output only, without the trailing line break' {
+        $script:toolRecords = @([pscustomobject]@{ Stream = 'stdout'; Text = 'one' }, [pscustomobject]@{ Stream = 'stderr'; Text = 'noise' }, [pscustomobject]@{ Stream = 'stdout'; Text = 'two' })
+        (& $invokeTool) -replace "`r", '' | Should -BeExactly "one`ntwo"
+    }
+
+    It 'stops before standard output reaches 1 MiB' {
+        $script:toolRecords = @([pscustomobject]@{ Stream = 'stdout'; Text = ('x' * 1048000) }, [pscustomobject]@{ Stream = 'stdout'; Text = ('y' * 576) })
+        { & $invokeTool } | Should -Throw -ExpectedMessage 'MergedOriginOutputTooLarge'
+    }
+
+    It 'reports a failed tool with its first argument' {
+        $script:toolResult = [pscustomobject]@{ Outcome = 'Success'; ExitCode = 2 }
+        { & $invokeTool } | Should -Throw -ExpectedMessage 'MergedOriginToolFailed: git ls-remote (Success, exit 2)'
     }
 }

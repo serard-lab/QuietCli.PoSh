@@ -79,5 +79,5 @@ function Measure-QuietGitMigration {
                 }
             }
         }
-    } (Join-Path $PSScriptRoot 'Migration.Baseline.ps1') $canonical
+    } ([IO.Path]::Combine($PSScriptRoot,'Migration.Baseline.ps1')) $canonical
 }

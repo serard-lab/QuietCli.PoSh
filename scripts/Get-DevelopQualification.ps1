@@ -30,7 +30,7 @@ try{
             if($run.event -cne 'pull_request' -or $run.conclusion -cne 'success' -or $run.head_sha -cne $pr.head.sha -or $run.path -cne '.github/workflows/companions-ci.yml'){continue}
             $artifacts=Invoke-RestMethod -Uri ($api+'/actions/runs/'+$run.id+'/artifacts?per_page=100') -Headers $headers -TimeoutSec 30
             foreach($artifact in $artifacts.artifacts){
-                if($artifact.name -cne 'quietcli2-qualification-gate' -or $artifact.expired -or $artifact.size_in_bytes -gt 1048576){continue}
+                if($artifact.name -cne 'serard-lab-quietcli-qualification-gate' -or $artifact.expired -or $artifact.size_in_bytes -gt 1048576){continue}
                 $response=Invoke-WebRequest -Uri ($api+'/actions/artifacts/'+$artifact.id+'/zip') -Headers $headers -TimeoutSec 30
                 $stream=[IO.MemoryStream]::new([byte[]]$response.Content)
                 $archive=[IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Read)

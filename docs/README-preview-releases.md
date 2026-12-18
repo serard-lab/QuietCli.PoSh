@@ -89,8 +89,8 @@ checkout and returns `Clean=false`. Existing tags are rejected without replaceme
 or published, and manifests are unchanged. These local Git tags are independent of the CI package counter below;
 creating or pushing a tag does not trigger the develop-branch publication workflow.
 
-The monitored `GalleryPreview` suite includes owned-repository lifecycle tests, seeded timestamp properties,
-malformed version inputs and targeted tag identity mutations.
+`test/scripts/integration/entrypoints/New-QuietPreviewTag.Tests.ps1` creates these tags in owned repositories;
+`test/scripts/unit/lib/PreviewTag.Tests.ps1` covers the tag name and malformed versions.
 
 ## Prepare and validate without publication
 
@@ -108,10 +108,10 @@ to match a qualification receipt. Source manifests are unchanged: only copied pa
 label. Their numeric versions and GUIDs are preserved. Git's existing Gallery entry is independent; this Core packager never includes the Git companion in the Core nupkg.
 Package preparation does not mark a release as published.
 
-Use the dedicated offline qualification suite, with the shared visible monitor:
+The offline packaging tests prepare, install and publish against doubles, from a built checkout:
 
 ```powershell
-./scripts/Invoke-WorkspaceCi.ps1 -Suite GalleryPreview -SkipBuild
+./scripts/Invoke-ScriptsTests.ps1 -Path 'integration/entrypoints/GalleryPackaging.Tests.ps1'
 ```
 
 Microsoft recommends a local/private repository for testing the publication process. Public previews are actual

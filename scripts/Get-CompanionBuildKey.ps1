@@ -11,7 +11,7 @@ Actual target RID.
 .PARAMETER ReadyToRun
 Requests precompiled publications.
 .PARAMETER OutputPath
-Optional GitHub output file; writes are explicit and previewable.
+Optional GitHub output file receiving cache_key and cache_prefix; writes are explicit and previewable.
 .PARAMETER SuitesJson
 Explicit companion array when Suite is SmokeBatch.
 #>
@@ -22,7 +22,7 @@ $selected=if($Suite -ceq 'SmokeBatch'){@(ConvertFrom-Json $SuitesJson)}else{@($S
 if(!$selected.Count){throw 'ComponentBuildKeyRequiresSuites'}
 $keys=@(foreach($name in $selected|Sort-Object -Unique){Get-QuietCompanionBuildKey -WorkspaceRoot $WorkspaceRoot -Suite $name -RuntimeIdentifier $RuntimeIdentifier -ReadyToRun:$ReadyToRun})
 $digest=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes(($keys -join [char]10))))
-$prefix='quietcli-component-v3-'+$RuntimeIdentifier+'-'+$Suite+'-'+$ReadyToRun.ToString().ToLowerInvariant()+'-'
+$prefix='serard-lab-quietcli-component-v3-'+$RuntimeIdentifier+'-'+$Suite+'-'+$ReadyToRun.ToString().ToLowerInvariant()+'-'
 $key=$prefix+$digest
 if($OutputPath -and $PSCmdlet.ShouldProcess($OutputPath,'Append selected build cache key')){[IO.File]::AppendAllText($OutputPath,('cache_key='+$key+[char]10+'cache_prefix='+$prefix+[char]10),[Text.UTF8Encoding]::new($false))}
 $key

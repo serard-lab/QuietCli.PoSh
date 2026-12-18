@@ -1,5 +1,5 @@
-. (Join-Path $PSScriptRoot 'Status.Aggregation.ps1')
-. (Join-Path $PSScriptRoot 'Import.Tests.ps1')
+. ([IO.Path]::Combine($PSScriptRoot,'Status.Aggregation.ps1'))
+. ([IO.Path]::Combine($PSScriptRoot,'Import.Tests.ps1'))
 
 function Invoke-QuietRealStatusIntegration {
     <#
@@ -17,14 +17,14 @@ function Invoke-QuietRealStatusIntegration {
     param([string]$WorkspaceRoot,[string]$RunDirectory,[Parameter(Mandatory)][string]$RepositoryConfig,[scriptblock]$OnProgress)
     $targets=@(Get-Content -LiteralPath $RepositoryConfig -Encoding utf8 -Raw|ConvertFrom-Json)
     if(!$targets.Count -or $targets.Count -gt 16){throw 'RealStatusTargetCount'}
-    foreach($target in $targets){if($target -isnot [string] -or ![IO.Path]::IsPathFullyQualified($target) -or !(Test-Path -LiteralPath $target -PathType Container) -or !(Test-Path -LiteralPath (Join-Path $target '.git'))){throw 'RealStatusRequiresExplicitRepositoryRoot'}}
+    foreach($target in $targets){if($target -isnot [string] -or ![IO.Path]::IsPathFullyQualified($target) -or !(Test-Path -LiteralPath $target -PathType Container) -or !(Test-Path -LiteralPath ([IO.Path]::Combine($target,'.git')))){throw 'RealStatusRequiresExplicitRepositoryRoot'}}
     $validation=Test-QuietStatusAggregation
     $protocolValidation=& (Get-Module FrenchExDev2.QuietCli.Core.PoSh) {
         param($tests,$workspace)
         . $tests
         Test-QuietProtocolSpecification -WorkspaceRoot $workspace
-    } (Join-Path $PSScriptRoot 'ProtocolSpecification.Tests.ps1') $WorkspaceRoot
-    $runner=Join-Path $PSHOME $(if($IsWindows){'pwsh.exe'}else{'pwsh'})
+    } ([IO.Path]::Combine($PSScriptRoot,'ProtocolSpecification.Tests.ps1')) $WorkspaceRoot
+    $runner=[IO.Path]::Combine($PSHOME,$(if($IsWindows){'pwsh.exe'}else{'pwsh'}))
     $diagnostics=[Collections.Generic.List[object]]::new()
     $repositories=[Collections.Generic.List[object]]::new()
     $passed=0
@@ -32,7 +32,7 @@ function Invoke-QuietRealStatusIntegration {
     foreach($sample in $diagnosticEvidence.Samples){$diagnostics.Add($sample)}
     foreach($target in $targets){
         if($OnProgress){& $OnProgress "Core-only git status: $target" Running $passed 0}
-        $directory=Join-Path $RunDirectory ('repo-'+$repositories.Count)
+        $directory=[IO.Path]::Combine($RunDirectory,'repo-'+$repositories.Count)
         [void][IO.Directory]::CreateDirectory($directory)
         $result=quiet -AsObject -Role Infrastructure -TimeoutSeconds 600 -Data ([Text.StringBuilder]::new()) -Output {
             param($event,$runtime)
@@ -43,7 +43,7 @@ function Invoke-QuietRealStatusIntegration {
                 if(!$runtime.State.ContainsKey('Diagnostic')){$runtime.State.Diagnostic=''}
                 if($runtime.State.Diagnostic.Length -lt 4096){$runtime.State.Diagnostic+=$event.Text}
             }
-        } -Complete {param($runtime)if($runtime.State.ContainsKey('Diagnostic')){throw $runtime.State.Diagnostic};$runtime.Data.ToString()|ConvertFrom-Json} -FilePath $runner -ArgumentList @('-NoProfile','-NonInteractive','-File',(Join-Path $PSScriptRoot 'Status.RealProbe.ps1'),'-WorkspaceRoot',$WorkspaceRoot,'-RepositoryPath',$target,'-RunDirectory',$directory)
+        } -Complete {param($runtime)if($runtime.State.ContainsKey('Diagnostic')){throw $runtime.State.Diagnostic};$runtime.Data.ToString()|ConvertFrom-Json} -FilePath $runner -ArgumentList @('-NoProfile','-NonInteractive','-File',([IO.Path]::Combine($PSScriptRoot,'Status.RealProbe.ps1')),'-WorkspaceRoot',$WorkspaceRoot,'-RepositoryPath',$target,'-RunDirectory',$directory)
         if($result.Outcome -ne 'Success' -or !$result.Completeness.Source -or !$result.Completeness.Analysis){throw ('RealStatusProbeFailed: '+$target+' '+($result.Error|ConvertTo-Json -Compress))}
         $repo=$result.Data
         if($repo.GitModuleLoaded -or $repo.RegisteredHandlers -ne 0 -or $repo.Samples.Count -ne 4){throw 'RealStatusEvidenceIncomplete'}
@@ -54,7 +54,7 @@ function Invoke-QuietRealStatusIntegration {
             CallbackMs=(Get-QuietImportStatistics @($warm|ForEach-Object CallbackMs))
         }
         $repositories.Add($repo);$passed++
-        Write-WorkspaceJson (Join-Path $RunDirectory 'real-status.partial.json') @{Diagnostics=$diagnostics.ToArray();Repositories=$repositories.ToArray();Validation=$validation}
+        Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'real-status.partial.json')) @{Diagnostics=$diagnostics.ToArray();Repositories=$repositories.ToArray();Validation=$validation}
         if($OnProgress){& $OnProgress "Core-only git status verified: $target" Passed $passed 0}
     }
     [pscustomobject]@{Project='FrenchExDev2.QuietCli.Core.PoSh';Passed=$passed;Failed=0;Diagnostics=$diagnostics.ToArray();Repositories=$repositories.ToArray();Validation=$validation;ProtocolValidation=$protocolValidation;SecurityAttribution='Not established; security checks were neither disabled nor independently traced.'}

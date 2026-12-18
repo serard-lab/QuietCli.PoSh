@@ -26,7 +26,7 @@ Internal background entry point; use the normal launcher locally.
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param([Parameter(Mandatory)][string]$Image,
-    [Parameter(Mandatory)][ValidatePattern('^linux-(musl-)?(x64|arm64)$')][string]$ExpectedRuntimeIdentifier,
+    [Parameter(Mandatory)][ValidatePattern('\Alinux-(musl-)?(x64|arm64)\z')][string]$ExpectedRuntimeIdentifier,
     [string[]]$RuntimeRoots=@('/usr/lib/dotnet','/usr/share/dotnet'),[ValidateRange(10,99)][int]$ExpectedRuntimeMajor=10,
     [string]$WorkspaceRoot=(Split-Path $PSScriptRoot -Parent),[string]$RunDirectory,[switch]$Headless,[switch]$Worker)
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/Invoke-ContainerRuntimeDiagnosis.psm1')) -DisableNameChecking -ErrorAction Stop

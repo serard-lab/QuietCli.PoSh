@@ -45,8 +45,15 @@ per-file replacement. Import itself performs no business I/O.
   remain unqualified until package compatibility and real image execution are tested.
 - :210 edits only validated runtime property spans. DTDs, links, out-of-root files,
   unresolved/ambiguous framework conditions and implicit downgrades are rejected.
+- :240 discovers `.csproj`/`.props` files through a recursive `DirectoryInfo` enumeration:
+  hidden entries are included, generated/tool directories are pruned, and any reparse point
+  (junction or symbolic link) fails the plan instead of being followed. Recursion depth is
+  bounded by the source tree depth.
 - Offline Locks fixtures cover real files/hashes and byte-digest checks with stubbed metadata,
-  deterministic XML properties, malformed inputs and assertion-killed mutants. Internal workspace
+  deterministic XML properties, malformed inputs and assertion-killed mutants (PSMutant module
+  `DotNetLocks` in `test/scripts/psmutant.config.json`, 100 %). The former engine found the BOM flag of a
+  decoding-only `UTF8Encoding`, an empty reader-dispose block and the Windows-only
+  `$IsWindows`/ordinal-comparison branches equivalent. Internal workspace
   source-lock labels are not generated; SDK/runtime source declarations remain authoritative.
 
 ## Verdict
@@ -54,6 +61,10 @@ per-file replacement. Import itself performs no business I/O.
 A cohesive reviewed library under scripts/lib, with explicit exports and no import-time
 network/business effects. Native image builds, product binaries and the hosted release
 matrix require their own evidence after pin changes.
+
+## Line endings
+
+Fixed finding: line endings were normalized by replacing CRLF only, so a lone CR survived in LF-only output. They now go through [`ConvertTo-QuietLfText`](TextLines.md) from [TextLines](TextLines.md), the repository's shared line-ending rule, which also converts a lone CR and keeps every other character.
 
 <!-- script-contract:begin -->
 ## Execution contract

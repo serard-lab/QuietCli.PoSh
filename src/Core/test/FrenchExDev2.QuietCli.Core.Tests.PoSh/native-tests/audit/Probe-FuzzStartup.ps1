@@ -13,7 +13,7 @@ function Save-ProbeJson {
     Explicit diagnostic record.
     #>
     param([string]$Name,$Value)
-    $path=Join-Path /evidence $Name
+    $path=[IO.Path]::Combine('/evidence',$Name)
     [void][IO.File]::WriteAllTextAsync(($path+'.tmp'),($Value|ConvertTo-Json -Depth 10),[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
     [IO.File]::Move(($path+'.tmp'),$path,$true)
 }
@@ -21,17 +21,17 @@ $entries=[Collections.Generic.List[object]]::new();$groups=[Collections.Generic.
 Save-ProbeJson status.json $state
 try{
     if($state.Platform -cne $ExpectedRuntimeIdentifier){throw 'Diagnostic guest mismatch'}
-    $work=Join-Path ([IO.Path]::GetTempPath()) ('asan-startup-'+[guid]::NewGuid().ToString('N'));[void][IO.Directory]::CreateDirectory($work)
-    $source=Join-Path $work empty.c
+    $work=[IO.Path]::Combine([IO.Path]::GetTempPath(),'asan-startup-'+[guid]::NewGuid().ToString('N'));[void][IO.Directory]::CreateDirectory($work)
+    $source=[IO.Path]::Combine($work,'empty.c')
     [void][IO.File]::WriteAllTextAsync($source,'int main(void) { return 0; }',[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
-    $original=Join-Path $work original-fuzzer;Copy-Item /source/original-fuzzer $original
+    $original=[IO.Path]::Combine($work,'original-fuzzer');Copy-Item /source/original-fuzzer $original
     [IO.File]::SetUnixFileMode($original,([IO.UnixFileMode]::UserRead -bor [IO.UnixFileMode]::UserWrite -bor [IO.UnixFileMode]::UserExecute))
     # Objectif : Compiler des témoins vides avec et sans ASan, en PIE et en adresse fixe.
     foreach($case in @(@{Name='plain';Compiler='gcc';Flags=@()},@{Name='asan-pie';Compiler='clang';Flags=@('-fPIE','-pie','-fsanitize=address,undefined')},@{Name='asan-exec';Compiler='clang';Flags=@('-fno-pie','-no-pie','-fsanitize=address,undefined')})){
-        $result=Invoke-CiProcess $case.Compiler (@('-O1','-g')+$case.Flags+@($source,'-o',(Join-Path $work $case.Name))) -TimeoutSeconds 60
+        $result=Invoke-CiProcess $case.Compiler (@('-O1','-g')+$case.Flags+@($source,'-o',([IO.Path]::Combine($work,$case.Name)))) -TimeoutSeconds 60
         if($result.Outcome -ne 'Success'){throw ('Diagnostic compilation failed: '+$case.Name)}
     }
-    $programs=@(@{Name='original-fuzzer';Path=$original;Arguments=@('-runs=2','-seed=633419','-rss_limit_mb=512','-detect_leaks=1','-print_final_stats=1')},@{Name='plain';Path=(Join-Path $work plain);Arguments=@()},@{Name='asan-pie';Path=(Join-Path $work asan-pie);Arguments=@()},@{Name='asan-exec';Path=(Join-Path $work asan-exec);Arguments=@()})
+    $programs=@(@{Name='original-fuzzer';Path=$original;Arguments=@('-runs=2','-seed=633419','-rss_limit_mb=512','-detect_leaks=1','-print_final_stats=1')},@{Name='plain';Path=[IO.Path]::Combine($work,'plain');Arguments=@()},@{Name='asan-pie';Path=[IO.Path]::Combine($work,'asan-pie');Arguments=@()},@{Name='asan-exec';Path=[IO.Path]::Combine($work,'asan-exec');Arguments=@()})
     Save-ProbeJson environment.json @{Runtime=$state.Platform;Kernel=[IO.File]::ReadAllTextAsync('/proc/sys/kernel/osrelease',[Text.Encoding]::UTF8).GetAwaiter().GetResult().Trim();MmapRandomBits=[IO.File]::ReadAllTextAsync('/proc/sys/vm/mmap_rnd_bits',[Text.Encoding]::UTF8).GetAwaiter().GetResult().Trim();OriginalSHA256=(Get-FileHash $original).Hash;Scope='Independent startup experiment; never authorizes qualification'}
     # Objectif : Observer 32 démarrages par témoin en gardant tous les codes de sortie et les traces ASan.
     foreach($program in $programs){

@@ -75,8 +75,8 @@ public static class EngineLifecycle
         foreach (string argument in new[] { "--database", Path.GetFullPath(database), "--module-root", root }) start.ArgumentList.Add(argument);
         var process = new Process { StartInfo = start };
         if (!process.Start()) throw new InvalidOperationException("EngineStartFailed");
-        // Diagnostics are discarded through a bounded copy, keeping this pipe separate from native output.
-        return new EngineConnection { Mode = "Process", Process = process, Input = process.StandardInput.BaseStream, Output = process.StandardOutput.BaseStream, Database = database, DiagnosticDrain = process.StandardError.BaseStream.CopyToAsync(Stream.Null) };
+        // Only a bounded tail of the diagnostics is kept, for the failure report; this pipe never carries native output.
+        return new EngineConnection { Mode = "Process", Process = process, Input = process.StandardInput.BaseStream, Output = process.StandardOutput.BaseStream, Database = database, Diagnostics = new EngineDiagnostics(process.StandardError.BaseStream) };
     }
 
     /// <summary>Checks the manifest identity and every binary hash of the isolated build.</summary>

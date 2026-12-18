@@ -216,6 +216,10 @@ $projects = ./scripts/Update-DotNetRuntimeFrameworkVersion.ps1 -PlanOnly
 ./scripts/Update-DotNetRuntimeFrameworkVersion.ps1 -Version 11.0.0 -Confirm
 ```
 
+`RuntimeFrameworkVersion` is the minimum runtime of an executable, not its exact one: the engine and the
+test executables declare `RollForward` `LatestPatch`, so they start on the latest installed patch of the same
+major and minor version. A machine that only has 11.0.1 runs an engine built for 11.0.0.
+
 The default scope is net11.0 project/props files inside this checkout. Discovery prunes
 generated/toolchain directories. The updater handles an explicit net11.0 property/group
 condition and unconditional pins in single-target net11.0 projects. Other framework
@@ -255,18 +259,14 @@ Import-Module ./scripts/lib/DotNetProvisioning.psm1
 $plan = Get-DotNetGlobalJsonPlan -Path ./global.json -Version 11.0.100
 $setup = Install-DotNetEnvironment -Channel 11.0 -UpdateGlobalJson -WhatIf
 
-./scripts/Invoke-DotNetTests.ps1
-./scripts/Invoke-DotNetTests.ps1 -Suite Provisioning
-./scripts/Invoke-DotNetTests.ps1 -Suite Locks
-# Equivalent shared launcher:
-./scripts/Invoke-WorkspaceCi.ps1 -Suite DotNet -SkipBuild
+./scripts/Invoke-ScriptsTests.ps1 -Kind Unit -Path unit/lib/DotNetReadiness.Tests.ps1,unit/lib/DotNetProvisioning.Tests.ps1,unit/lib/DotNetLocks.Tests.ps1
+./scripts/Invoke-ScriptsMutation.ps1 -Target DotNetProvisioning
 ```
 
-The shared launcher opens a visible monitor and saves reports under the checkout's
-external temporary report root. It prints a reopening command. SDK downloads, native
-inventories and pulls are stubbed in the offline suites; actual small archives, file
-hashes, pin updates and policy fixtures are exercised. Targeted mutation counts,
-generated properties and malformed-input counts remain separate. Real installation,
+The Pester tests live under `test/scripts` and PSMutant judges them (see the
+[script tests guide](../test/scripts/README.md)). A path selection is a partial run.
+SDK downloads, native inventories and pulls are doubled in the unit tests; actual small
+archives, file hashes, pin updates and policy fixtures are exercised. Real installation,
 native image pulls, interactive confirmation and unexecuted platforms remain outside
 that offline evidence.
 
@@ -275,7 +275,7 @@ Detailed script reviews and parameter contracts: [script index](scripts/README.m
 [provisioning library](scripts/lib/DotNetProvisioning.md),
 [CI/runtime/base-image library](scripts/lib/DotNetLocks.md).
 The libraries live under `scripts/lib/` as required by **RAC-PS-003**;
-**RAC-NET-001–009** in [AGENTS.md](../AGENTS.md) define their effect boundaries.
+**RAC-NET-001–009** in the [.NET instructions](../.agents/dotnet.md) define their effect boundaries.
 
 Official references: [Microsoft SDK/runtime installation](https://learn.microsoft.com/en-us/dotnet/core/install/windows),
 [global.json](https://learn.microsoft.com/en-us/dotnet/core/tools/global-json),

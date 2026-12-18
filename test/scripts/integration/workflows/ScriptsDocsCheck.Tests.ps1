@@ -22,6 +22,8 @@ Describe 'scripts-docs-check.yml workflow diagrams' {
             $workflow['on'][$eventName]['paths'] | Should -Contain 'test/scripts/**'
             $workflow['on'][$eventName]['paths'] | Should -Contain '.github/workflows/**'
             $workflow['on'][$eventName]['paths'] | Should -Contain 'docs/README-github-workflows-diagrams.md'
+            $workflow['on'][$eventName]['paths'] | Should -Contain 'AGENTS.md'
+            $workflow['on'][$eventName]['paths'] | Should -Contain '.agents/**'
         }
         @($workflow['on']['push']['branches']) | Should -Be @('develop')
         [string]$workflow['permissions']['contents'] | Should -BeExactly 'read'
@@ -29,7 +31,7 @@ Describe 'scripts-docs-check.yml workflow diagrams' {
         $generate = $steps | Where-Object { $_['id'] -ceq 'generate' }
         $upload = $steps | Where-Object { $_['uses'] -like 'actions/upload-artifact@*' }
         $freshness = $steps | Where-Object { $_['if'] -ceq "steps.generate.outputs.matches != 'true'" }
-        [string]$upload['with']['name'] | Should -BeExactly 'github-workflows-diagrams'
+        [string]$upload['with']['name'] | Should -BeExactly 'serard-lab-quietcli-github-workflows-diagrams'
         [string]$upload['with']['path'] | Should -BeExactly 'docs/README-github-workflows-diagrams.md'
         [string]$upload['with']['if-no-files-found'] | Should -BeExactly 'error'
         (& $indexOf $diagrams $generate) | Should -BeLessThan (& $indexOf $diagrams $upload)
@@ -77,7 +79,7 @@ Describe 'cache-test-tools action' {
         $steps.Count|Should -Be 1
         [string]$steps[0]['uses']|Should -Match '^actions/cache@[0-9a-f]{40}$'
         [string]$steps[0]['with']['path']|Should -BeExactly '.cache/test-tools/*/*.nupkg' -Because 'extracted modules are rebuilt from bytes whose SHA-256 is verified on every run'
-        [string]$steps[0]['with']['key']|Should -BeExactly '${{ runner.os }}-quietcli-test-tools-${{ hashFiles(''scripts/lib/RunToolCache.psm1'') }}'
+        [string]$steps[0]['with']['key']|Should -BeExactly 'serard-lab-quietcli-test-tools-${{ runner.os }}-${{ hashFiles(''scripts/lib/RunToolCache.psm1'') }}'
         $steps[0]['with'].ContainsKey('restore-keys')|Should -BeFalse -Because 'an older version set would only miss the pinned archives'
     }
 
@@ -108,8 +110,8 @@ Describe 'scripts-docs-check.yml ScriptAnalyzer caches' {
     It 'restores the newest findings cache and stores a new one per run attempt' {
         $analysis=@($check['steps']|Where-Object {([string]$_['uses']).StartsWith('actions/cache@',[StringComparison]::Ordinal) -and [string]$_['with']['path'] -ceq '.cache/script-analysis/*.json'})
         $analysis.Count|Should -Be 1 -Because 'only the per-file documents are cached, never the runs/ scratch directory'
-        [string]$analysis[0]['with']['key']|Should -BeExactly '${{ runner.os }}-quietcli-script-analysis-${{ github.run_id }}-${{ github.run_attempt }}'
-        ([string]$analysis[0]['with']['restore-keys']).Trim()|Should -BeExactly '${{ runner.os }}-quietcli-script-analysis-' -Because 'documents are keyed by file and analyzer configuration content'
+        [string]$analysis[0]['with']['key']|Should -BeExactly 'serard-lab-quietcli-script-analysis-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}'
+        ([string]$analysis[0]['with']['restore-keys']).Trim()|Should -BeExactly 'serard-lab-quietcli-script-analysis-${{ runner.os }}-' -Because 'documents are keyed by file and analyzer configuration content'
         (& $indexOf $check $analysis[0])|Should -BeLessThan (& $indexOf $check $checks[0])
     }
 }

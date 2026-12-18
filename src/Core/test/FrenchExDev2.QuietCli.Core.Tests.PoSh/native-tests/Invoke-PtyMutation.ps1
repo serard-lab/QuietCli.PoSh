@@ -38,35 +38,35 @@ Required libFuzzer execution count for the original source.
     [switch]$Worker
 )
 $ErrorActionPreference='Stop'
-Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/Common.psm1') -DisableNameChecking -ErrorAction Stop
+Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/Common.psm1')) -DisableNameChecking -ErrorAction Stop
 if(!$Worker){
     if(!$Headless -and !$IsWindows){throw 'Use the Windows host launcher for a visible local monitor.'}
-    if(!$RunDirectory){$RunDirectory=Join-Path (Get-QuietReportRoot $WorkspaceRoot 'pty-mutation') ([guid]::NewGuid().ToString('N'))}
+    if(!$RunDirectory){$RunDirectory=[IO.Path]::Combine((Get-QuietReportRoot $WorkspaceRoot 'pty-mutation'),[guid]::NewGuid().ToString('N'))}
     $RunDirectory=[IO.Path]::GetFullPath($RunDirectory,$PWD.Path)
     if(Test-Path $RunDirectory){throw 'MutationRunDirectoryExists'}
     [void][IO.Directory]::CreateDirectory($RunDirectory)
     $runner=(Get-Command pwsh -CommandType Application|Select-Object -First 1).Source
-    $arguments=@('-File',(ConvertTo-CiArgument ($PSCommandPath)),'-WorkspaceRoot',(ConvertTo-CiArgument ($WorkspaceRoot)),'-RunDirectory',(ConvertTo-CiArgument ($RunDirectory)),'-Image',$Image,'-Worker')
+    $arguments=@('-NoProfile','-File',(ConvertTo-CiArgument ($PSCommandPath)),'-WorkspaceRoot',(ConvertTo-CiArgument ($WorkspaceRoot)),'-RunDirectory',(ConvertTo-CiArgument ($RunDirectory)),'-Image',$Image,'-Worker')
     if($CompilerPath){$arguments+=@('-CompilerPath',(ConvertTo-CiArgument ($CompilerPath)))}
     if($ExpectedRuntimeIdentifier){$arguments+=@('-ExpectedRuntimeIdentifier',$ExpectedRuntimeIdentifier)}
     if($RequireFuzz){$arguments+=@('-RequireFuzz','-FuzzRuns',$FuzzRuns)}
-    $options=@{FilePath=$runner;ArgumentList=$arguments;PassThru=$true;RedirectStandardOutput=(Join-Path $RunDirectory 'worker.stdout.log');RedirectStandardError=(Join-Path $RunDirectory 'worker.stderr.log')}
+    $options=@{FilePath=$runner;ArgumentList=$arguments;PassThru=$true;RedirectStandardOutput=[IO.Path]::Combine($RunDirectory,'worker.stdout.log');RedirectStandardError=[IO.Path]::Combine($RunDirectory,'worker.stderr.log')}
     if($IsWindows){$options.WindowStyle='Hidden'}
     $process=Start-Process @options
     $monitor=$null
     if(!$Headless){
-        $monitorPath=Join-Path $WorkspaceRoot 'scripts/Watch-Tests.ps1'
-        $monitor=Start-Process $runner -WindowStyle Normal -PassThru -ArgumentList @('-File',(ConvertTo-CiArgument ($monitorPath)),'-RunDirectory',(ConvertTo-CiArgument ($RunDirectory)))
-        "Monitor: pwsh -File `"$monitorPath`" -RunDirectory `"$RunDirectory`""
+        $monitorPath=[IO.Path]::Combine($WorkspaceRoot,'scripts/Watch-Tests.ps1')
+        $monitor=Start-Process $runner -WindowStyle Normal -PassThru -ArgumentList @('-NoProfile','-File',(ConvertTo-CiArgument ($monitorPath)),'-RunDirectory',(ConvertTo-CiArgument ($RunDirectory)))
+        "Monitor: pwsh -NoProfile -File `"$monitorPath`" -RunDirectory `"$RunDirectory`""
     }
     $summary=Wait-WorkspaceWorker -Worker $process -Monitor $monitor -Runner $runner -RunDirectory $RunDirectory -WorkspaceRoot $WorkspaceRoot -TimeoutSeconds 1800
     [pscustomobject]@{State=$summary.State.State;Mutation=$summary.Mutation;RunDirectory=$RunDirectory}
     if($summary.State.State -ne 'Success'){throw "PTY mutation campaign failed: $RunDirectory"}
     return
 }
-$state=@{Project='FrenchExDev2.QuietCli.Core.PoSh';Task='Native PTY mutation';Workspace=$WorkspaceRoot;ProjectDirectory=(Join-Path $WorkspaceRoot 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh');Platform=$(if($IsWindows){'linux-x64 (Podman)'}else{[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier});State='Running';StartedUtc=[DateTimeOffset]::UtcNow.ToString('o');ProcessId=$PID;Passed=0;Failed=0;Case='Baseline';Error=$null}
+$state=@{Project='FrenchExDev2.QuietCli.Core.PoSh';Task='Native PTY mutation';Workspace=$WorkspaceRoot;ProjectDirectory=[IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh');Platform=$(if($IsWindows){'linux-x64 (Podman)'}else{[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier});State='Running';StartedUtc=[DateTimeOffset]::UtcNow.ToString('o');ProcessId=$PID;Passed=0;Failed=0;Case='Baseline';Error=$null}
 if($env:QUIETCLI_MUTATION_CONTAINER){$state.ContainerId=$env:QUIETCLI_MUTATION_CONTAINER}
-$status=Join-Path $RunDirectory 'status.json'
+$status=[IO.Path]::Combine($RunDirectory,'status.json')
 $results=[Collections.Generic.List[object]]::new()
 $metrics=@{Selected=0;Killed=0;Survived=0;Invalid=0;Timeout=0;Error=0;Score=$null;Scope='Explicit targeted C mutations; not exhaustive coverage'}
 $fuzz=@{State='NotRequested';RequestedRuns=$FuzzRuns;ExecutedRuns=0}
@@ -90,24 +90,24 @@ function Invoke-PtyOperation {
 }
 try{
     if($ExpectedRuntimeIdentifier -and (!$IsLinux -or [Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier -cne $ExpectedRuntimeIdentifier)){throw 'NativeMutationRuntimeMismatch'}
-    $sourcePath=Join-Path $WorkspaceRoot 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/native/quietcli-pty.c'
-    $testsPath=Join-Path $WorkspaceRoot 'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/native-tests/pty-tests.c'
-    $testInputs=@(foreach($name in @('pty-tests.c','pty-properties.h','pty-oracles.h')){$path=Join-Path (Split-Path $testsPath -Parent) $name;@{Name=$name;Path=$path;SHA256=(Get-FileHash $path -Algorithm SHA256).Hash}})
+    $sourcePath=[IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/native/quietcli-pty.c')
+    $testsPath=[IO.Path]::Combine($WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/native-tests/pty-tests.c')
+    $testInputs=@(foreach($name in @('pty-tests.c','pty-properties.h','pty-oracles.h')){$path=[IO.Path]::Combine((Split-Path $testsPath -Parent),$name);@{Name=$name;Path=$path;SHA256=(Get-FileHash $path -Algorithm SHA256).Hash}})
     $source=(Get-Content $sourcePath -Raw -Encoding utf8).Replace("`r`n","`n")
     $sourceHash=(Get-FileHash $sourcePath -Algorithm SHA256).Hash
     $testHash=(Get-FileHash $testsPath -Algorithm SHA256).Hash
     if(!$CompilerPath){
-        if($IsWindows){$CompilerPath=(Get-ChildItem (Join-Path $WorkspaceRoot 'artifacts/toolchains') -Filter zig.exe -Recurse|Select-Object -First 1).FullName}
+        if($IsWindows){$CompilerPath=(Get-ChildItem ([IO.Path]::Combine($WorkspaceRoot,'artifacts/toolchains')) -Filter zig.exe -Recurse|Select-Object -First 1).FullName}
         else{$CompilerPath=(Get-Command gcc -CommandType Application -ErrorAction Stop|Select-Object -First 1).Source}
     }
     $zig=[IO.Path]::GetFileNameWithoutExtension($CompilerPath) -eq 'zig'
     $version=Invoke-PtyOperation $CompilerPath $(if($zig){@('version')}else{@('--version')})
     if($version.Outcome -ne 'Success'){throw 'CompilerVersionUnavailable'}
-    if($zig){$lock=Get-Content (Join-Path $WorkspaceRoot 'build/zig.lock.json') -Raw -Encoding utf8|ConvertFrom-Json;if($version.Diagnostics[0] -cne $lock.Version){throw 'CompilerVersionMismatch'}}
+    if($zig){$lock=Get-Content ([IO.Path]::Combine($WorkspaceRoot,'build/zig.lock.json')) -Raw -Encoding utf8|ConvertFrom-Json;if($version.Diagnostics[0] -cne $lock.Version){throw 'CompilerVersionMismatch'}}
     $help=Invoke-PtyOperation $CompilerPath $(if($zig){@('cc','--help')}else{@('--help')})
     if($help.Outcome -ne 'Success'){throw 'CompilerHelpUnavailable'}
-    . (Join-Path $WorkspaceRoot 'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/native-tests/Hardening.ps1')
-    Write-WorkspaceJson (Join-Path $RunDirectory 'hardening.json') @(Assert-PtyHardening $WorkspaceRoot)
+    . ([IO.Path]::Combine($WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/native-tests/Hardening.ps1'))
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'hardening.json')) @(Assert-PtyHardening $WorkspaceRoot)
     $catalogue=@(
         @{Id='stream-drops-last-byte';Find='write_all(STDOUT_FILENO, bytes, (size_t)count)';Replace='write_all(STDOUT_FILENO, bytes, (size_t)count - 1)'},
         @{Id='stream-writes-to-stdin';Find='write_all(STDOUT_FILENO, bytes, (size_t)count)';Replace='write_all(STDIN_FILENO, bytes, (size_t)count)'},
@@ -142,13 +142,13 @@ try{
         @{Id='resize-copies-columns-to-rows';Find='unsigned int rows = 256U * command[3] + command[4];';Replace='unsigned int rows = 256U * command[1] + command[2];'}
     )
     $metrics.Selected=$catalogue.Count
-    Write-WorkspaceJson (Join-Path $RunDirectory 'catalogue.json') $catalogue
-    Write-WorkspaceJson (Join-Path $RunDirectory 'inputs.json') @{SourceSHA256=$sourceHash;TestsSHA256=$testHash;TestInputs=$testInputs;PropertySeed=633419;Compiler=$CompilerPath;Version=$version;Host=[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier;Image=$(if($IsWindows){$Image}else{$null})}
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'catalogue.json')) $catalogue
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'inputs.json')) @{SourceSHA256=$sourceHash;TestsSHA256=$testHash;TestInputs=$testInputs;PropertySeed=633419;Compiler=$CompilerPath;Version=$version;Host=[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier;Image=$(if($IsWindows){$Image}else{$null})}
     foreach($mutation in @(@{Id='baseline'})+$catalogue){
         $state.Case=$mutation.Id;Write-WorkspaceJson $status $state
-        $directory=Join-Path $RunDirectory $mutation.Id
-        $native=Join-Path $directory 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/native/quietcli-pty.c'
-        $tests=Join-Path $directory 'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/native-tests/pty-tests.c'
+        $directory=[IO.Path]::Combine($RunDirectory,$mutation.Id)
+        $native=[IO.Path]::Combine($directory,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/native/quietcli-pty.c')
+        $tests=[IO.Path]::Combine($directory,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/native-tests/pty-tests.c')
         [void][IO.Directory]::CreateDirectory((Split-Path $native -Parent));[void][IO.Directory]::CreateDirectory((Split-Path $tests -Parent))
         $candidate=$source
         if($mutation.Id -ne 'baseline'){
@@ -158,12 +158,12 @@ try{
             $candidate=$source.Remove($match.Index,$match.Length).Insert($match.Index,$mutation.Replace)
         }
         [void][IO.File]::WriteAllTextAsync($native,$candidate,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
-        foreach($inputFile in $testInputs){Copy-Item $inputFile.Path (Join-Path (Split-Path $tests -Parent) $inputFile.Name)}
-        $binary=Join-Path $directory 'pty-tests'
+        foreach($inputFile in $testInputs){Copy-Item $inputFile.Path ([IO.Path]::Combine((Split-Path $tests -Parent),$inputFile.Name))}
+        $binary=[IO.Path]::Combine($directory,'pty-tests')
         $arguments=@('-std=c11','-O2','-Wall','-Wextra','-Werror','-fstack-protector-strong','-D_FORTIFY_SOURCE=2','-fPIE','-pie','-Wl,-z,relro,-z,now','-pthread',$tests,'-lutil','-o',$binary)
         if($zig){$arguments=@('cc','-target','x86_64-linux-musl','-static')+$arguments}
         $compile=Invoke-PtyOperation $CompilerPath $arguments -TimeoutSeconds 600
-        Write-WorkspaceJson (Join-Path $directory 'compiler.json') $compile
+        Write-WorkspaceJson ([IO.Path]::Combine($directory,'compiler.json')) $compile
         $compileState=if($compile.Outcome -eq 'Timeout'){'Timeout'}elseif($compile.Outcome -in @('Success','Failed')){'Invalid'}else{'Error'}
         $entry=@{Id=$mutation.Id;State=$compileState;SourceSHA256=(Get-FileHash $native -Algorithm SHA256).Hash;Execution=$null}
         if($compile.Outcome -eq 'Success'){
@@ -190,7 +190,7 @@ try{
             }
         }
         if($mutation.Id -eq 'baseline'){
-            Write-WorkspaceJson (Join-Path $directory 'result.json') $entry
+            Write-WorkspaceJson ([IO.Path]::Combine($directory,'result.json')) $entry
             if($entry.State -ne 'Survived'){throw 'Unmodified baseline failed; mutation results are not valid.'}
             $entry.State='BaselinePassed'
             $propertyGroups=@($execution.Diagnostics|Where-Object {$_ -like 'PASS property:*'}).Count
@@ -198,16 +198,16 @@ try{
             if($propertyGroups -lt 6){throw 'ProcessPropertySuiteIncomplete'}
             if($RequireFuzz){
                 $state.Case='Coverage-guided decoder fuzzing with ASan/UBSan';Write-WorkspaceJson $status $state
-                . (Join-Path $WorkspaceRoot 'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/native-tests/Fuzz.ps1')
-                $fuzz=Invoke-PtyFuzz -WorkspaceRoot $WorkspaceRoot -RunDirectory (Join-Path $RunDirectory fuzz) -Runs $FuzzRuns
+                . ([IO.Path]::Combine($WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/native-tests/Fuzz.ps1'))
+                $fuzz=Invoke-PtyFuzz -WorkspaceRoot $WorkspaceRoot -RunDirectory ([IO.Path]::Combine($RunDirectory,'fuzz')) -Runs $FuzzRuns
                 if($fuzz.State -cne 'Success'){throw 'CoverageGuidedFuzzFailedOrIncomplete; see fuzz/report.json'}
             }
         }else{
             $metrics[$entry.State]++
             if($entry.State -eq 'Killed'){$state.Passed++}else{$state.Failed++}
         }
-        $results.Add($entry);Write-WorkspaceJson (Join-Path $directory 'result.json') $entry
-        Write-WorkspaceJson (Join-Path $RunDirectory 'mutants.json') @($results)
+        $results.Add($entry);Write-WorkspaceJson ([IO.Path]::Combine($directory,'result.json')) $entry
+        Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'mutants.json')) @($results)
         Write-WorkspaceJson $status $state
     }
     if((Get-FileHash $sourcePath -Algorithm SHA256).Hash -cne $sourceHash -or (Get-FileHash $testsPath -Algorithm SHA256).Hash -cne $testHash){throw 'Source or tests changed during mutation campaign.'}
@@ -218,7 +218,7 @@ try{
 }catch{$state.State='Crash';$state.Error=$_.ToString();$state.Failed++}
 finally{
     $state.FinishedUtc=[DateTimeOffset]::UtcNow.ToString('o')
-    Write-WorkspaceJson (Join-Path $RunDirectory 'summary.json') @{State=$state;Baseline=$baseline;Mutation=$metrics;Fuzz=$fuzz;HostRuntime=[Runtime.InteropServices.RuntimeInformation]::FrameworkDescription;OSArchitecture=[Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString();ProcessArchitecture=[Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString();OSDescription=[Runtime.InteropServices.RuntimeInformation]::OSDescription;MachineName=[Environment]::MachineName}
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'summary.json')) @{State=$state;Baseline=$baseline;Mutation=$metrics;Fuzz=$fuzz;HostRuntime=[Runtime.InteropServices.RuntimeInformation]::FrameworkDescription;OSArchitecture=[Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString();ProcessArchitecture=[Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString();OSDescription=[Runtime.InteropServices.RuntimeInformation]::OSDescription;MachineName=[Environment]::MachineName}
     Write-WorkspaceJson $status $state
 }
 if($state.State -ne 'Success'){exit 1}

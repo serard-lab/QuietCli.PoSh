@@ -1,4 +1,6 @@
-# Watch-Tests.psm1
+
+   - A status that carries `Counters` (a mutation campaign: `Killed`, `Survived`, `Timeout`, `Cached`) shows one column per counter, 9 wide, in place of `Passed` and `Failed`; the narrow layout lists them the same way.
+   - On an interactive console, the test marks of the log tail are colored (`Format-QuietReportMarks`) after the clipping, so their escape sequences never count as width.# Watch-Tests.psm1
 
 <!-- script-source:begin -->
 Source file: [`lib/Watch-Tests.psm1`](../../../scripts/lib/Watch-Tests.psm1)
@@ -41,7 +43,7 @@ stand-alone "reopen a finished report" tool: `docs/README-container-runtime-diag
 Example:
 
 ```powershell
-pwsh -File ./scripts/Watch-Tests.ps1 -RunDirectory C:\...\artifacts\tests\host-stable-fixed
+pwsh -NoProfile -File ./scripts/Watch-Tests.ps1 -RunDirectory C:\...\artifacts\tests\host-stable-fixed
 ```
 
 ## Dependencies
@@ -61,6 +63,7 @@ pwsh -File ./scripts/Watch-Tests.ps1 -RunDirectory C:\...\artifacts\tests\host-s
 ## Side effects
 
 - None on disk: this script only reads `status.json`/`summary.json`; it never writes any file.
+- Every `[Console]` call goes through four module helpers: `Test-QuietWatchInteractive`, `Set-QuietWatchCursorVisible`, `Get-QuietWatchConsoleSize` and `Write-QuietWatchFrame`. Tests replace them to drive the interactive loop without a console. `Set-QuietWatchCursorVisible` and `Write-QuietWatchFrame` also take a `-Console` type, `[Console]` by default, so a test can check them against a fake console.
 - Mutates console state: sets the window `[Console]::Title`, disables the cursor
   (`[Console]::CursorVisible=$false`, restored in a `finally` block at line 61/98), and repeatedly
   repositions the cursor to `(0,0)` and rewrites lines in place (line 91) — this is a genuine in-place
@@ -84,6 +87,9 @@ pwsh -File ./scripts/Watch-Tests.ps1 -RunDirectory C:\...\artifacts\tests\host-s
     `Format-Table`.
   - A `Duration` column exists with compact units (`Get-QuietMonitorDuration` produces `1s`/`1m30s`/
     `1h5m`), exactly matching AGENTS.md's required format.
+  - A `Total` column shows the status's `Expected` count, followed by `+` while `ExpectedPartial` is true, and `-` when the status has none; the narrow layout prints it after `Passed` and `Failed`. A parallel script test run fills it (see [Invoke-ScriptsTests.psm1](Invoke-ScriptsTests.md)).
+  - A status that carries `Counters` (a mutation campaign: `Killed`, `Survived`, `Timeout`, `Cached`) shows one column per counter, 9 wide, in place of `Passed` and `Failed`; the narrow layout lists them the same way.
+  - On an interactive console, the test marks of the log tail are colored (`Format-QuietReportMarks`) after the clipping, so their escape sequences never count as width.
   - Column widths are recomputed every poll iteration from `[Console]::WindowWidth`/`WindowHeight`
     (lines 65-66), not just once at startup — satisfying the "recalculate even if data hasn't changed"
     dynamic-resize requirement.
@@ -120,19 +126,22 @@ pwsh -File ./scripts/Watch-Tests.ps1 -RunDirectory C:\...\artifacts\tests\host-s
   stale `RunDirectory` with no live writer, it will spin at a 400ms poll interval indefinitely with no
   "no update received in N seconds" indication to the viewer.
 - CONVENTION: UI text is a mix of French (`"Projet : ... | Tâche : ..."`, `"Rapport : $RunDirectory"`)
-  and English column headers (`Platform`, `State`, `Duration`, `Process`/`Job`, `Passed`, `Failed`) —
+  and English column headers (`Platform`, `State`, `Duration`, `Process`/`Job`, `Passed`, `Failed`, `Total`) —
   this matches AGENTS.md's explicit example line ("Projet : AIWebsiteDetector | Tâche : mutation C# et
   PowerShell") and its "You can talk in UI in user language" allowance, so this is not a violation,
   just worth noting for consistency with sibling scripts that are entirely French in their UI output
   (e.g. `Test-SdkReadiness.ps1`).
-- Testability gap: no Pester test exercises `Get-DisplayWidth` or `Fit-Cell` directly (searched both
-  `*.Tests.PoSh` projects for both names — no hits). These are exactly the kind of small, pure,
-  Unicode-edge-case-prone functions (combining marks, wide CJK ranges, ANSI-sequence stripping,
-  grapheme-boundary truncation) that benefit most from property/fuzz testing per AGENTS.md's mandatory
-  testing strategy, and currently have none — a targeted fuzz test feeding random Unicode strings
-  (including surrogate pairs, zero-width joiners, and embedded ANSI sequences) through `Fit-Cell`/
-  `Get-DisplayWidth` and asserting the result never exceeds the requested `Width` would directly
-  exercise the two riskiest functions in this file.
+- Tests: `test/scripts/unit/lib/Watch-Tests.Tests.ps1` runs the monitor in one child `pwsh` with
+  redirected output, which takes the non-interactive path: one 110x20 frame per call, then return. It
+  asserts the exact frame of a single run (identity, the bordered table with right-aligned counters,
+  `-` for a missing counter, the `Total` column with the expected count and a `+` while it is partial, error line with ANSI sequences excluded from the width, report activity
+  bytes/lines), the tail of both worker logs including the pending partial line, a multi-run job
+  table, a container identity, and clipping of overlong, wide-CJK, combining-mark and multi-line
+  cells. Missing and malformed `status.json` render nothing. Untested: the interactive path (cursor,
+  title, resize, the 400 ms loop and its close after `summary.json`) and the narrow layout below 75
+  columns, which only an interactive console reaches. The nested width/clipping helpers still have no
+  property or fuzz campaign. There is no mutation target: each mutant would need a child process, and
+  the library is unchanged.
 - No security concern: this script only reads JSON it or a co-operating sibling script wrote into a
   caller-supplied directory; `RunDirectory` is not validated against path traversal, but since this is
   a local, developer/CI-supplied path (not external/untrusted input), that is low risk here.
@@ -142,8 +151,8 @@ pwsh -File ./scripts/Watch-Tests.ps1 -RunDirectory C:\...\artifacts\tests\host-s
 This is the best AGENTS.md-compliance match in the whole batch for the monitoring-window and table
 rules, and no correctness bug was found in its core rendering/closing logic. The two things worth
 prioritizing are: (1) confirming whether the multi-run `Passed`/`Failed` columns are discarding real
-per-run counters by hardcoding `'-'` (line 83), and (2) adding fuzz coverage for `Fit-Cell`/
-`Get-DisplayWidth` given their Unicode-width-arithmetic complexity and current zero test coverage.
+per-run counters by hardcoding `'-'` (line 83), and (2) adding fuzz coverage for `Format-Cell`/
+`Get-DisplayWidth`, which the frame tests exercise only through fixed examples.
 
 ## Live report tail
 

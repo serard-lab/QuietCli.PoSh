@@ -14,7 +14,7 @@ function Get-QuietGitQueryCases {
     $cases=[ordered]@{}
     $cases['queries ls-files preserves selected paths stages and requested formatting']={
         $path=& $factory $RootDirectory $Environment
-        [void][IO.File]::WriteAllTextAsync((Join-Path $path 'é space.txt'),'content',[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+        [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($path,'é space.txt'),'content',[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
         & $prepare $path @('add','--','é space.txt') $Environment
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment git ls-files --stage -- 'é space.txt'
         & $success $r;& $assert $r.Data.Files.Count 1;& $assert $r.Data.Files[0].Path 'é space.txt';& $assert $r.Data.Files[0].Stage 0

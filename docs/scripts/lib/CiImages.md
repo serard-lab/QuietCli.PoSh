@@ -22,7 +22,7 @@ Function library for native image plans, recipe rendering, verified GHCR lookup 
 | Functions | Responsibility |
 | --- | --- |
 | `Get-QuietCiFingerprint`, `Get-QuietCiImagePlan` | Hash declared inputs/rendered recipes and select Core's pinned native image. |
-| `Get-QuietModuleContainerfile`, `Get-QuietCiModuleImagePlan` | Render declared overlays and bind parent fingerprints/references. |
+| `Get-QuietModuleContainerfile`, `Get-QuietCiModuleImagePlan` | Render declared overlays and bind parent fingerprints/references. An empty stage list is refused with `CiContainerfileStagesRequired`. |
 | `Get-QuietCiRegistryDigest`, `Read-QuietCiRegistryDocument` | Negotiate image/index formats, follow one matching Linux platform and verify bounded JSON digests and image identity. |
 | `Get-QuietCiVerifiedImage`, `Get-QuietCiLocalImageArchitecture` | Inspect actual local identity and architecture. |
 | `Get-QuietCiBuildCacheOptions`, `Get-QuietCiBuildCommand` | Plan Docker-only intermediate caches and exact build arguments. |
@@ -38,7 +38,7 @@ RegistryCache checks the final image before unused parents are prepared. A timed
 
 Registry requests accept OCI image indexes and Docker manifest lists as well as their single-image formats. BuildKit can publish an index containing the image and a separate attestation even for one target platform. Digest-only lookup returns that root digest. `IncludeConfiguration` follows exactly one Linux descriptor matching the requested architecture, including bounded nested indexes, and returns the original immutable root reference after verifying the selected configuration's architecture, OS, source and fingerprint. Attestations and unrelated platforms are not followed. Missing or ambiguous platform matches, invalid schema/types, repeated digests, excess nesting, altered bytes and unavailable referenced documents fail explicitly. Only a 401/403/404 at the initial token/tag lookup is a cache miss.
 
-`Read-QuietCiRegistryDocument` bounds each document to 1 MiB, checks SHA-256 against the received bytes and parses strict UTF-8 JSON. The optional caller-owned `HttpClient` on `Get-QuietCiRegistryDigest` permits offline transport tests; the default private client retains its deadline and is disposed by the reader. Tests negotiate the real request headers against synthetic HTTP responses, rather than replacing registry resolution with a preselected digest.
+`Read-QuietCiRegistryDocument` bounds each document to 1 MiB, checks SHA-256 against the received bytes and parses strict UTF-8 JSON. The optional caller-owned `HttpClient` on `Get-QuietCiRegistryDigest` permits offline transport tests; the default private client, created by `New-QuietCiRegistryHttpClient` with a 45 s deadline and a 1 MB response buffer, is disposed by the reader. Tests negotiate the real request headers against synthetic HTTP responses, rather than replacing registry resolution with a preselected digest.
 
 Docker uses the active-context builder/containerd image store, `--load`, optional local import and `mode=max` export. Cache keys bind final fingerprint and RID with an earlier-recipe fallback. Successful exports rotate the owned scope; workflow save occurs after image preparation and before tests. Podman does not use this Docker-specific BuildKit path.
 
@@ -57,6 +57,8 @@ The shared GitHub cache action exports its Docker setup socket with `set-host: t
 ## Critical review and verdict
 
 `scripts/CiImages.psm1:214` owns registry identity checks, `:286`/`:314` the cache/build policy and `:333` effectful preparation. The function library intentionally requires Common to be loaded by its entry-point caller. Adapter/recipe properties and targeted mutations cover cache-only misses, verified final reuse, parent defaults/provenance, argument vectors and credential handoff. Hosted GHCR/BuildKit transfers and ARM execution need actual runner evidence; local tests do not establish speedup. See [Linux images](../../ci/linux-images.md).
+
+`ConvertTo-QuietCiRegistryDiagnostic` has a 128-case seeded property: a generated token and its Base64 and `actor:token` forms are all redacted, and the surrounding Unicode text is kept. Malformed inputs (control characters, 10000 characters, an unknown GitHub token) stay on one printable line of at most 2048 characters.
 
 
 

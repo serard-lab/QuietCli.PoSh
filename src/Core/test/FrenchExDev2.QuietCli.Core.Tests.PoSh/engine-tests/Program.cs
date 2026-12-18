@@ -9,6 +9,7 @@ internal static class Program
     /// <param name="arguments">Exact invocation arguments without shell expansion.</param>
     private static async Task<int> Main(string[] arguments)
     {
+        if (arguments.Length == 2 && arguments[0] == EngineDiagnosticsCases.StubArgument) return await EngineDiagnosticsCases.StubAsync(arguments[1]);
         // Development-only selection: --case <wildcard> (partial run) and --stop-on-first-failure (incomplete run).
         // The unfiltered run remains the pre-commit gate; the summary reports Partial/Stopped so it is never mistaken for it.
         string? casePattern = null; bool stopOnFirstFailure = false;
@@ -123,6 +124,7 @@ internal static class Program
         await CoreMigrationCases.RunAsync(Case, directory, Path.GetFullPath(Path.Combine(arguments[0], "../../../../..")));
         await FacadeOptionCases.RunAsync(Case);
         await ProtocolClientCases.RunAsync(Case);
+        await EngineDiagnosticsCases.RunAsync(Case);
         await ConfigurationSchemaCases.RunAsync(Case);
         await Case("available stdin wakes a backpressured caller without stdout", InputBackpressureCases.ReadyInputDoesNotWaitForOutputAsync);
         await Case("business data forbidden in SQLite metadata", async () =>

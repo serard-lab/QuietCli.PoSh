@@ -4,7 +4,7 @@
 Source file: [`Sync-CiBuildArtifact.ps1`](../../scripts/Sync-CiBuildArtifact.ps1)
 <!-- script-source:end -->
 
-The PR build job exports the discovered module libraries into `build.zip`. The adjacent receipt records the checkout SHA, archive SHA-256 and presence of the IL benchmark variants. Only compiled output directories and the optional IL publications enter the archive.
+The shared build job ([shared-build.yml](../ci/github/script-shared-build.md)) exports the discovered module libraries into `build.zip`. The adjacent receipt records the checkout SHA, archive SHA-256 and presence of the IL benchmark variants. Only compiled output directories and the optional IL publications enter the archive.
 
 ```powershell
 ./scripts/Sync-CiBuildArtifact.ps1 -Mode Export -Revision $env:GITHUB_SHA
@@ -17,7 +17,7 @@ Export requires previously built distributions. Pass `-Baseline` when the build 
 <!-- script-contract:begin -->
 ## Execution contract
 
-Purpose: Exports or installs the revision-bound compiled distributions shared by GitHub PR jobs.
+Purpose: Exports, verifies, rebinds, or installs compiled distributions shared by GitHub CI jobs.
 
 Boundary: **Executable**. Preview API: **ShouldProcess**. Guarded functions: 0.
 

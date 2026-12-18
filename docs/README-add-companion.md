@@ -213,15 +213,15 @@ with `WhatIf` returns before effects. Several suites, as the develop warm-up job
 prepared one chain at a time: base first, then each overlay after its parent. Each layer is
 prepared once.
 
-Run the focused catalogue regression with the visible monitor:
+Run the catalogue tests of the scripts:
 
 ```powershell
-./scripts/Invoke-WorkspaceCi.ps1 -Suite Core -Case 'CI companion declarations*' -SkipBuild -SkipTty
+./scripts/Invoke-ScriptsTests.ps1 -Path 'unit/lib/CiCompanions.Tests.ps1','integration/lib/CiImagePlan.Tests.ps1','integration/entrypoints/CiCompanionPreviews.Tests.ps1','integration/workflows/CompanionsCi.Tests.ps1'
 ```
 
-Existing binaries must match their sources. This case checks generated graphs of 100 companions,
-a dedicated integration runner, malformed YAML, parent identity and targeted mutations. It does not
-replace the new companion's tests or complete platform qualification.
+They read the catalogue and its malformed YAML, resolve suites and their image chains, check that a
+parent fingerprint changes its children's identity, preview the preparation entry points and read the
+shared workflows. They do not replace the new companion's tests or complete platform qualification.
 
 To deliberately execute the current Vagrant fixture suite locally:
 

@@ -183,7 +183,7 @@ function Find-QuietPullRequestRun {
     param([string]$WorkspaceRoot,[string]$Repository,[int]$PullRequest,[string]$Branch,[string]$Revision,[int]$DiscoverySeconds)
     $deadline=(Get-Date -AsUTC).AddSeconds($DiscoverySeconds)
     for($remaining=[int][Math]::Ceiling($DiscoverySeconds/5.0)+1;$remaining;$remaining--){
-        $result=Invoke-QuietPullRequestTool $WorkspaceRoot gh @('api','--method','GET',"repos/$Repository/actions/workflows/companions-ci.yml/runs",'-f','event=pull_request','-f',"head_sha=$Revision",'-f','per_page=20','--jq','.workflow_runs | map({id,head_sha,head_branch,event,pull_requests: [.pull_requests[].number]})')
+        $result=Invoke-QuietPullRequestTool $WorkspaceRoot gh @('api','--method','GET',"repos/$Repository/actions/workflows/companions-ci.yml/runs",'-f','event=pull_request','-f',"head_sha=$Revision",'-f','per_page=20','--jq','.workflow_runs | map(select(.conclusion != "skipped") | {id,head_sha,head_branch,event,pull_requests: [.pull_requests[].number]})')
         $runs=@($result | ConvertFrom-Json | Where-Object {$_.event -ceq 'pull_request' -and $_.head_sha -ceq $Revision -and $_.head_branch -ceq $Branch -and $_.id -gt 0} | Sort-Object id -Descending)
         if($runs.Count){
             $view=Read-QuietWorkspacePullRequest -WorkspaceRoot $WorkspaceRoot -Repository $Repository -Number $PullRequest
@@ -295,7 +295,7 @@ function Invoke-QuietPublishPullRequest {
         $selected.UnionWith((Read-QuietPullRequestChecklist $Body).Selected)
         $available=(Read-QuietPullRequestChecklist $template).Available
         if('script-mutation' -cin $available -and $selected.Remove('mutation')){
-            $selected.UnionWith([string[]]@('script-mutation','run-profile-mutation-core'))
+            $selected.UnionWith([string[]]@('script-mutation'))
         }
         foreach($option in $Options.Keys){
             if($option -cnotin $available){throw 'PullRequestCiChecklistUnknownOption'}

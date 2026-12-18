@@ -17,14 +17,14 @@ function Import-QuietGitParser {
     #>
     if($script:GitParserAssembly){return}
     $framework=Resolve-QuietGitParserTarget
-    $directory=Join-Path $script:GitRoot ('lib/parser/'+$framework)
-    $manifest=Get-Content -LiteralPath (Join-Path $directory 'build-manifest.json') -Raw -Encoding utf8|ConvertFrom-Json
+    $directory=[IO.Path]::Combine($script:GitRoot,'lib/parser/'+$framework)
+    $manifest=Get-Content -LiteralPath ([IO.Path]::Combine($directory,'build-manifest.json')) -Raw -Encoding utf8|ConvertFrom-Json
     if(@($manifest.Binaries|Where-Object Path -CEQ 'QuietCli.Git.Parser.dll').Count -ne 1){throw 'GitParserBuildIdentityInvalid'}
     foreach($file in $manifest.Binaries){
         if([IO.Path]::GetFileName($file.Path) -cne $file.Path){throw 'GitParserBuildIdentityUnsafePath'}
-        if((Get-FileHash -LiteralPath (Join-Path $directory $file.Path) -Algorithm SHA256).Hash -cne $file.SHA256){throw 'GitParserBinaryIntegrityFailed'}
+        if((Get-FileHash -LiteralPath ([IO.Path]::Combine($directory,$file.Path)) -Algorithm SHA256).Hash -cne $file.SHA256){throw 'GitParserBinaryIntegrityFailed'}
     }
-    $path=Join-Path $directory 'QuietCli.Git.Parser.dll';$hash=(Get-FileHash -LiteralPath $path).Hash
+    $path=[IO.Path]::Combine($directory,'QuietCli.Git.Parser.dll');$hash=(Get-FileHash -LiteralPath $path).Hash
     $loaded=[AppDomain]::CurrentDomain.GetData('QuietCli2.Git.ParserIdentity')
     if($loaded -and $loaded -cne $hash){throw 'GitParserAlreadyLoaded: restart PowerShell after rebuilding.'}
     $script:GitParserAssembly=[Reflection.Assembly]::LoadFrom($path)

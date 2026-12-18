@@ -12,12 +12,13 @@ function Invoke-QuietConfigurationDeliveryTests {
     Includes owned C# source mutations after the functional baseline.
     #>
     param([string]$WorkspaceRoot,[string]$RunDirectory,[scriptblock]$OnProgress,[switch]$Mutation)
-    Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/Common.psm1') -DisableNameChecking -ErrorAction Stop
-    Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/TestConfiguration.psm1') -DisableNameChecking -ErrorAction Stop
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/Common.psm1')) -DisableNameChecking -ErrorAction Stop
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/TestConfiguration.psm1')) -DisableNameChecking -ErrorAction Stop
     $core=Get-Module FrenchExDev2.QuietCli.Core.PoSh
     $cases=[Collections.Generic.List[object]]::new();$passed=0;$failed=0
-    $directory=Join-Path $RunDirectory 'configuration-delivery';[void][IO.Directory]::CreateDirectory($directory)
-    $fixture=Join-Path $PSScriptRoot 'lib/fixture/QuietCli.Fixture.dll'
+    # GetFullPath: a CI run directory such as 'D:\a\repo/artifacts/ci' mixes separators, and the engine reports native ones.
+    $directory=[IO.Path]::GetFullPath([IO.Path]::Combine($RunDirectory,'configuration-delivery'));[void][IO.Directory]::CreateDirectory($directory)
+    $fixture=[IO.Path]::Combine($PSScriptRoot,'lib/fixture/QuietCli.Fixture.dll')
     $dotnet=(Get-Command dotnet -CommandType Application|Select-Object -First 1).Source
     $snapshot=Get-QuietTestConfiguration
     $initialValues=[ordered]@{};foreach($key in $snapshot.Values.Keys){$initialValues[$key]=$snapshot.Values[$key]}
@@ -25,11 +26,11 @@ function Invoke-QuietConfigurationDeliveryTests {
     $checks=[ordered]@{}
     $checks['configuration validates without engine or filesystem side effects']={
         Stop-QuietEngine
-        $missing=Join-Path $directory 'absent/config.yaml'
+        $missing=[IO.Path]::Combine($directory,'absent/config.yaml')
         $test=Test-QuietCliConfiguration -Path $missing
         if(!$test.IsValid -or $test.Exists -or (Test-Path (Split-Path $missing)) -or ($null -ne [FrenchExDev2.QuietCli.QuietSession]::Engine)){throw 'MissingConfigurationSideEffect'}
         if($test.Configuration.tokenization.tokenizer -ne 'o200k_base' -or $test.Configuration.recall.maxBytes -ne '16MiB'){throw 'DefaultConfigurationChanged'}
-        $template=Join-Path $directory 'template/config.yaml'
+        $template=[IO.Path]::Combine($directory,'template/config.yaml')
         $null=New-QuietCliConfiguration -Path $template
         $test=Test-QuietCliConfiguration -Path $template
         if(!$test.IsValid){throw ($test.Errors|ConvertTo-Json -Compress)}
@@ -38,7 +39,7 @@ function Invoke-QuietConfigurationDeliveryTests {
         if(!$rejected){throw 'ConfigurationTemplateOverwritten'}
     }
     $checks['YAML schema rejects malformed keys, types and generated boundary values']={
-        $path=Join-Path $directory 'invalid.yaml'
+        $path=[IO.Path]::Combine($directory,'invalid.yaml')
         $inputs=@('schemaVersion: 2',"schemaVersion: 1`ndelivery:`n  maxItems: -1", "schemaVersion: 1`nunknown: 1", "schemaVersion: 1`ntelemetry:`n  enabled: 'false'", "schemaVersion: 1`nstreams:`n  readBlockBytes: 16385", "schemaVersion: 1`nrecall:`n  maxBytes: 'invalid'", "schemaVersion: 1`ntokenization:`n  tokenizer: unknown", "schemaVersion: 1`ndelivery:`n  maxItems: 1`n  maxItems: 2")
         $random=[Random]::new(38179)
         foreach($index in 1..32){$inputs+="schemaVersion: 1`ndelivery:`n  maxOutputBytes: $($random.Next(-10000,256))"}
@@ -52,14 +53,15 @@ function Invoke-QuietConfigurationDeliveryTests {
     }
     $checks['configuration snapshots reload atomically and ignore legacy environment settings']={
         Stop-QuietEngine
-        $path=Join-Path $directory 'snapshot/config.yaml';[void][IO.Directory]::CreateDirectory((Split-Path $path))
+        # Separate segments: the engine reports the native separator, and Combine keeps a literal slash.
+        $path=[IO.Path]::Combine($directory,'snapshot','config.yaml');[void][IO.Directory]::CreateDirectory((Split-Path $path))
         $body="schemaVersion: 1`ntokenization:`n  tokenizer: cl100k_base`ndelivery:`n  maxItems: 3`ntelemetry:`n  database: local.sqlite`n"
         [void][IO.File]::WriteAllTextAsync($path,$body,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
         $oldTokenizer=$env:QUIETCLI_TOKENIZER;$oldDatabase=$env:QUIETCLI_DATABASE;$oldMode=$env:QUIETCLI_ENGINE_MODE
         try{
             $env:QUIETCLI_TOKENIZER='off';$env:QUIETCLI_DATABASE='ignored.sqlite';$env:QUIETCLI_ENGINE_MODE='invalid'
             $loaded=Import-QuietCliConfiguration -Path $path
-            if($loaded.Configuration.tokenization.tokenizer -ne 'cl100k_base' -or $loaded.Configuration.telemetry.database -ne (Join-Path (Split-Path $path) 'local.sqlite')){throw 'YamlPrecedenceOrRelativePathChanged'}
+            if($loaded.Configuration.tokenization.tokenizer -ne 'cl100k_base' -or $loaded.Configuration.telemetry.database -ne [IO.Path]::Combine((Split-Path $path),'local.sqlite')){throw 'YamlPrecedenceOrRelativePathChanged'}
             [void][IO.File]::WriteAllTextAsync($path,$body.Replace('maxItems: 3','maxItems: 5'),[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
             if((Get-QuietCliConfiguration).Configuration.delivery.maxItems -ne 3){throw 'ConfigurationReloadedImplicitly'}
             $null=Import-QuietCliConfiguration -Path $path
@@ -105,7 +107,7 @@ function Invoke-QuietConfigurationDeliveryTests {
             if($profiles.Count -ne 2 -or @($profiles|Where-Object TokenProfile -EQ o200k_base)[0].MeasuredDeliveries -ne 2 -or @($profiles|Where-Object TokenProfile -EQ cl100k_base)[0].UnmeasuredDeliveries -ne 1){throw 'ProfileCoverageChanged'}
             $null=Get-QuietCliGain -C $context -AsJson -Compress;$null=Get-QuietCliGain -C $context -AsYaml
             if((Get-QuietCliGain -C $context).RootDeliveries -ne 2){throw 'GainReportRecordedDelivery'}
-            $path=Join-Path $directory ('engine-change-'+$mode+'.yaml')
+            $path=[IO.Path]::Combine($directory,'engine-change-'+$mode+'.yaml')
             [void][IO.File]::WriteAllTextAsync($path,"schemaVersion: 1`ntelemetry:`n  database: another.sqlite`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
             $rejected=$false;try{$null=Import-QuietCliConfiguration -Path $path}catch{$rejected=$_.Exception.Message -match 'RequiresStop-QuietEngine'}
             if(!$rejected -or (Get-QuietEngine).Mode -ne $mode){throw 'ActiveEngineReconfigured'}
@@ -162,11 +164,11 @@ function Invoke-QuietConfigurationDeliveryTests {
             catch{$failed++;$cases.Add(@{Name=$entry.Key;State='Failed';Error=$_.Exception.Message;Stack=$_.ScriptStackTrace})}
             if($OnProgress){& $OnProgress $entry.Key 'Completed' $passed $failed}
         }
-        . (Join-Path $PSScriptRoot 'ConfigurationDelivery.Mutation.ps1')
+        . ([IO.Path]::Combine($PSScriptRoot,'ConfigurationDelivery.Mutation.ps1'))
         $compiled=Invoke-QuietConfigurationDeliveryEngine -WorkspaceRoot $WorkspaceRoot -RunDirectory $directory -Mutation:$Mutation -OnProgress $OnProgress
         $passed+=$compiled.Passed;$failed+=$compiled.Failed
         $summary=[pscustomobject]@{Passed=$passed;Failed=$failed;Cases=$cases.ToArray();Compiled=$compiled;Seeds=@(38179,47291);GeneratedYamlCases=104;FuzzCorpusCases=10}
-        Write-WorkspaceJson (Join-Path $directory 'results.json') $summary
+        Write-WorkspaceJson ([IO.Path]::Combine($directory,'results.json')) $summary
         return $summary
     }finally{
         Stop-QuietEngine

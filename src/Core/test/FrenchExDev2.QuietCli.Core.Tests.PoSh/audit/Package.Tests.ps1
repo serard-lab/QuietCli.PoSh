@@ -15,12 +15,12 @@ function New-AuditPackageFixture {
     foreach($name in (Get-QuietWorkspaceProjects $WorkspaceRoot).Name){
         $entries=[Collections.Specialized.OrderedDictionary]::new([StringComparer]::Ordinal)
         $entries[$name+'.psd1']="@{RootModule='$name.psm1';ModuleVersion='0.0.1';FunctionsToExport=@()}"
-        $entries[$name+'.psm1']="[void][IO.File]::WriteAllTextAsync((Join-Path `$PSScriptRoot 'audit-import-marker.txt'),'synthetic',[Text.UTF8Encoding]::new(`$false)).GetAwaiter().GetResult()"
+        $entries[$name+'.psm1']="[void][IO.File]::WriteAllTextAsync([IO.Path]::Combine(`$PSScriptRoot,'audit-import-marker.txt'),'synthetic',[Text.UTF8Encoding]::new(`$false)).GetAwaiter().GetResult()"
         $isCore=$name -ceq 'FrenchExDev2.QuietCli.Core.PoSh'
         if($isCore -and $Attack -eq 'case'){$entries['README.md']='a';$entries['readme.md']='b'}
         if($isCore -and $Attack -eq 'traversal'){$entries['../outside.ps1']=$entries[$name+'.psm1'];$entries.Remove($name+'.psm1')}
         $manifest=[Collections.Generic.List[object]]::new()
-        $zip=[IO.Compression.ZipFile]::Open((Join-Path $Path ($name+'.zip')),[IO.Compression.ZipArchiveMode]::Create)
+        $zip=[IO.Compression.ZipFile]::Open([IO.Path]::Combine($Path,$name+'.zip'),[IO.Compression.ZipArchiveMode]::Create)
         try{
             foreach($item in $entries.GetEnumerator()){
                 $bytes=[Text.Encoding]::UTF8.GetBytes($item.Value)
@@ -31,7 +31,7 @@ function New-AuditPackageFixture {
                 try{[void]$stream.WriteAsync($bytes,0,$bytes.Length).GetAwaiter().GetResult()}finally{$stream.Dispose()}
             }
         }finally{$zip.Dispose()}
-        Write-WorkspaceJson (Join-Path $Path ($name+'.manifest.json')) @{Module=$name;Files=$manifest.ToArray()}
+        Write-WorkspaceJson ([IO.Path]::Combine($Path,$name+'.manifest.json')) @{Module=$name;Files=$manifest.ToArray()}
     }
 }
 function Invoke-AuditPackageChecks {
@@ -45,7 +45,7 @@ function Invoke-AuditPackageChecks {
     #>
     param([string]$WorkspaceRoot,[string]$RunDirectory)
     foreach($case in @(@{Name='data-only';Attack='normal';Reason=$null},@{Name='foreign';Attack='foreign';Reason='ArchiveModuleBoundaryViolation'},@{Name='case';Attack='case';Reason='DuplicatePackagePath'},@{Name='traversal';Attack='traversal';Reason='ArchiveUnsafePath'},@{Name='file-quota';Attack='normal';Reason='ArchiveDirectoryLimit';Files=1},@{Name='byte-quota';Attack='normal';Reason='ArchiveSizeLimit';Bytes=1})){
-        $path=Join-Path $RunDirectory ('packages-'+$case.Name)
+        $path=[IO.Path]::Combine($RunDirectory,'packages-'+$case.Name)
         New-AuditPackageFixture $path $case.Attack -WorkspaceRoot $WorkspaceRoot
         if($case.ContainsKey('Files')){
             foreach($file in Get-ChildItem -LiteralPath $path -Filter '*.manifest.json'){
@@ -53,7 +53,7 @@ function Invoke-AuditPackageChecks {
                 $manifest.Files=@($manifest.Files[0]);Write-WorkspaceJson $file.FullName $manifest
             }
         }
-        $arguments=@('-File',(Join-Path $PSScriptRoot 'Probe-Package.ps1'),'-WorkspaceRoot',$WorkspaceRoot,'-PackageDirectory',$path,'-ExtractionDirectory',($path+'-extracted'))
+        $arguments=@('-NoProfile','-File',([IO.Path]::Combine($PSScriptRoot,'Probe-Package.ps1')),'-WorkspaceRoot',$WorkspaceRoot,'-PackageDirectory',$path,'-ExtractionDirectory',($path+'-extracted'))
         if($case.ContainsKey('Files')){$arguments+=@('-MaxFiles',[string]$case.Files)}
         if($case.ContainsKey('Bytes')){$arguments+=@('-MaxTotalBytes',[string]$case.Bytes)}
         $r=quiet -AsObject -Role Infrastructure -Data ([Text.StringBuilder]::new()) -Output {param($e,$r)if($e.Stream -eq 'stdout'){[void]$r.Data.Append($e.Text)}} -Complete {param($r)$r.Data.ToString()|ConvertFrom-Json} -FilePath pwsh -ArgumentList $arguments

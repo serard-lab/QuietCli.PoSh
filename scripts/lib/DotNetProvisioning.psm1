@@ -1,4 +1,5 @@
 
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'TextLines.psm1')) -DisableNameChecking -ErrorAction Stop
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'WorkspaceLayout.psm1')) -DisableNameChecking -ErrorAction Stop
 #Requires -Version 7.6
 Set-StrictMode -Version Latest
@@ -60,12 +61,14 @@ function Get-DotNetGlobalJsonPlan {
         if([IO.Path]::GetFileName($target) -cne 'global.json'){throw 'Targets must be exact global.json paths.'}
         $parent=Split-Path $target -Parent
         if(!(Test-Path -LiteralPath $parent -PathType Container)){throw "Missing target parent: $parent"}
-        $exists=Test-Path -LiteralPath $target -PathType Leaf
+        # Links are refused before the file test, so a directory link named global.json is refused as well.
+        $item=Get-Item -LiteralPath $target -Force -ErrorAction Ignore
+        if($item -and $item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'A global.json target cannot be a symbolic link.'}
+        $exists=$item -is [IO.FileInfo]
         if(!$exists -and !$Create){throw "Missing global.json; use -Create to create it: $target"}
         $original=$null
         $originalHash=$null
         if($exists) {
-            if((Get-Item -LiteralPath $target).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'A global.json target cannot be a symbolic link.'}
             $bytes=[IO.File]::ReadAllBytes($target)
             $originalHash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
             $original=[Text.UTF8Encoding]::new($false,$true).GetString($bytes).TrimStart([char]0xFEFF)
@@ -93,15 +96,15 @@ function Get-DotNetGlobalJsonPlan {
         if($RollForward){$sdk['rollForward']=$RollForward}
         elseif(!$sdk.Contains('rollForward')){$sdk['rollForward']='latestFeature'}
         if($SdkDirectory) {
-            $relative=[IO.Path]::GetRelativePath($parent,$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($SdkDirectory)).Replace('\','/')
+            $relative=[IO.Path]::GetRelativePath($parent,$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($SdkDirectory)).Replace([string][IO.Path]::DirectorySeparatorChar,'/')
             if($sdk.Contains('paths') -and $sdk['paths'] -isnot [array]){throw 'sdk.paths must be a JSON array.'}
-            $oldPaths=if($sdk.Contains('paths')){@($sdk['paths'])}else{@()}
+            $oldPaths=@(if($sdk.Contains('paths')){$sdk['paths']})
             if(@($oldPaths|Where-Object {$_ -isnot [string]}).Count){throw 'sdk.paths must contain strings.'}
-            $sdk['paths']=@(@($relative)+@($oldPaths)+@('$host$')|Select-Object -Unique)
+            $sdk['paths']=[string[]]@(@($relative)+@($oldPaths)+@('$host$')|Select-Object -Unique)
         }
         $after=$data|ConvertTo-Json -Depth 64 -Compress
         [pscustomobject]@{Path=$target;Version=$Version;PreviousVersion=$previous;Changed=(!$exists -or $before -cne $after);
-            Exists=$exists;OriginalHash=$originalHash;Json=($data|ConvertTo-Json -Depth 64).Replace("`r`n","`n")+"`n"}
+            Exists=$exists;OriginalHash=$originalHash;Json=(ConvertTo-QuietLfText ($data|ConvertTo-Json -Depth 64))+"`n"}
     }
 }
 
@@ -162,10 +165,10 @@ function Update-DotNetGlobalJson {
         [ValidateSet('patch','feature','minor','major','latestPatch','latestFeature','latestMinor','latestMajor','disable')][string]$RollForward,
         [string]$SdkDirectory,[string]$DotNetPath='dotnet',[switch]$SkipInstalledCheck,[switch]$Create,[switch]$AllowDowngrade,
         [string]$QuietCliRoot=([IO.Path]::Combine($PSScriptRoot,'../..')))
-    $planOptions=@{Path=$Path;Channel=$Channel;Preleases=$Preleases;Create=$Create;AllowDowngrade=$AllowDowngrade}
-    if($SdkDirectory){$planOptions.SdkDirectory=$SdkDirectory}
+    $planOptions=@{Path=$Path;Channel=$Channel;Preleases=$Preleases;Create=$Create;AllowDowngrade=$AllowDowngrade;SdkDirectory=$SdkDirectory}
     if($RollForward){$planOptions.RollForward=$RollForward}
-    $plans=if($Version){@(Get-DotNetGlobalJsonPlan @planOptions -Version $Version)}else{@()}
+    # An explicit version validates the whole batch offline, before the preview.
+    if($Version){$plans=@(Get-DotNetGlobalJsonPlan @planOptions -Version $Version)}
     if(!$PSCmdlet.ShouldProcess(($Path -join ', '),"Verify SDK $(if($Version){$Version}else{"latest eligible $Channel"}); back up and update global.json")) {
         foreach($target in $Path){[pscustomobject]@{Path=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($target);Version=$Version;Status='NotApplied';BackupPath=$null}}
         return
@@ -184,14 +187,31 @@ function Update-DotNetGlobalJson {
 function Save-DotNetSdkArchive {
     <# .SYNOPSIS Streams a trusted SDK archive to a new file with a bounded download duration. #>
     param([uri]$Uri,[string]$Destination,[int]$TimeoutSeconds)
-    if($Uri.Scheme -ne 'https' -or $Uri.Host -notin @('builds.dotnet.microsoft.com','download.visualstudio.microsoft.com','dotnetcli.azureedge.net')){throw 'Untrusted SDK archive URL.'}
+    if(!(Test-DotNetSdkArchiveUri $Uri)){throw 'Untrusted SDK archive URL.'}
+    Receive-DotNetSdkArchive -Uri $Uri -Destination $Destination -TimeoutSeconds $TimeoutSeconds -AcceptFinalUri ${function:Test-DotNetSdkArchiveUri}
+}
+
+function Test-DotNetSdkArchiveUri {
+    <# .SYNOPSIS Tells whether a URL is an HTTPS address of an official SDK download host.
+    .PARAMETER Uri Requested or final download address. #>
+    param([uri]$Uri)
+    $Uri.Scheme -eq 'https' -and $Uri.Host -in @('builds.dotnet.microsoft.com','download.visualstudio.microsoft.com','dotnetcli.azureedge.net')
+}
+
+function Receive-DotNetSdkArchive {
+    <# .SYNOPSIS Streams an accepted archive address to a new file, refusing a redirect whose final address the caller does not accept.
+    .PARAMETER Uri Accepted download address.
+    .PARAMETER Destination New file; an existing file is never overwritten.
+    .PARAMETER TimeoutSeconds Bound of the whole download.
+    .PARAMETER AcceptFinalUri Predicate applied to the address that answered. #>
+    param([Parameter(Mandatory)][uri]$Uri,[Parameter(Mandatory)][string]$Destination,[Parameter(Mandatory)][int]$TimeoutSeconds,[Parameter(Mandatory)][scriptblock]$AcceptFinalUri)
     $client=[Net.Http.HttpClient]::new()
     $cancel=[Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds($TimeoutSeconds))
     $response=$null;$stream=$null;$file=$null
     try {
         $response=$client.GetAsync($Uri,[Net.Http.HttpCompletionOption]::ResponseHeadersRead,$cancel.Token).GetAwaiter().GetResult()
         $null=$response.EnsureSuccessStatusCode()
-        if($response.RequestMessage.RequestUri.Scheme -ne 'https' -or $response.RequestMessage.RequestUri.Host -notin @('builds.dotnet.microsoft.com','download.visualstudio.microsoft.com','dotnetcli.azureedge.net')){throw 'Untrusted SDK download redirect.'}
+        if(!(& $AcceptFinalUri $response.RequestMessage.RequestUri)){throw 'Untrusted SDK download redirect.'}
         $stream=$response.Content.ReadAsStreamAsync($cancel.Token).GetAwaiter().GetResult()
         $file=[IO.FileStream]::new($Destination,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None,81920,$true)
         $null=$stream.CopyToAsync($file,$cancel.Token).GetAwaiter().GetResult()
@@ -218,10 +238,26 @@ function Assert-DotNetInstalledPayload {
     $inventory=Get-DotNetInstallation -DotNetPath $DotNetPath -QuietCliRoot $QuietCliRoot -Confirm:$false
     if(!$inventory.Sdk.Success -or !$inventory.Runtime.Success -or $Version -notin @($inventory.Sdk.Records|ForEach-Object {$_.Version})){throw 'Installed SDK verification failed or was incomplete.'}
     $required=@('Microsoft.NETCore.App','Microsoft.AspNetCore.App')
-    if($IsWindows){$required+='Microsoft.WindowsDesktop.App'}
+    if($IsWindows){$required+='Microsoft.WindowsDesktop.App'} # coverage: windows-only
     foreach($name in $required) {
         if(!@($inventory.Runtime.Records|Where-Object {$_.Name -eq $name -and $_.Version -eq $RuntimeVersion}).Count){throw "Required runtime not verified: $name $RuntimeVersion"}
     }
+}
+
+function Remove-DotNetSdkStaging {
+    <#
+    .SYNOPSIS
+    Removes one installation staging directory, refusing any path that is not a direct .staging-<guid> child of the root.
+    .PARAMETER Root
+    Normalized installation root that owns the staging directory.
+    .PARAMETER Staging
+    Staging directory to remove; an already absent directory is accepted.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Root,[Parameter(Mandatory)][string]$Staging)
+    $resolved=[IO.Path]::GetFullPath($Staging)
+    if((Split-Path $resolved -Parent) -ne $Root -or (Split-Path $resolved -Leaf) -notmatch '^\.staging-[a-f0-9]{32}$'){throw 'Unsafe staging cleanup target.'}
+    if(Test-Path -LiteralPath $resolved){Remove-Item -LiteralPath $resolved -Recurse -Force}
 }
 
 function Resolve-DotNetContainerRuntime {
@@ -300,13 +336,13 @@ function Install-DotNetEnvironment {
     $Version=$release.Version
     Assert-DotNetSdkVersion -Version $Version -Channel $Channel -Preleases:$Preleases
     $rid=[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier
-    $extension=if($IsWindows){'.zip'}else{'.tar.gz'}
+    $extension=if($IsWindows){'.zip'}else{'.tar.gz'} # coverage: windows-only
     $archiveInfo=@($release.Files|Where-Object {$_.rid -eq $rid -and $_.name.EndsWith($extension)})
     if($archiveInfo.Count -ne 1){throw "No unique SDK archive for this PowerShell host RID: $rid"}
     $archiveInfo=$archiveInfo[0]
     if($archiveInfo.hash -notmatch '^[a-fA-F0-9]{128}$'){throw 'No valid published SDK SHA-512.'}
     $target=(Resolve-QuietWorkspacePath -WorkspaceRoot $root -RelativePath $Version)
-    $hostName=if($IsWindows){'dotnet.exe'}else{'dotnet'}
+    $hostName=if($IsWindows){'dotnet.exe'}else{'dotnet'} # coverage: windows-only
     $dotnet=[IO.Path]::Combine($target,$hostName)
     if($UpdateGlobalJson) {
         # Validate the entire batch before installation or any source modification.
@@ -331,15 +367,13 @@ function Install-DotNetEnvironment {
             Expand-DotNetSdkArchive -Archive $archive -Destination $payload
             Assert-DotNetInstalledPayload -DotNetPath ([IO.Path]::Combine($payload,$hostName)) -Version $Version -RuntimeVersion $release.RuntimeVersion -QuietCliRoot $QuietCliRoot
             $receipt=@{SdkVersion=$Version;RuntimeVersion=$release.RuntimeVersion;Rid=$rid;ArchiveUrl=$archiveInfo.url;Sha512=$archiveInfo.hash;InstalledUtc=[DateTimeOffset]::UtcNow.ToString('O')}
-            $null=[IO.File]::WriteAllTextAsync(([IO.Path]::Combine($payload,'frenchexdev-install.json')),($receipt|ConvertTo-Json).Replace("`r`n","`n")+"`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+            $null=[IO.File]::WriteAllTextAsync(([IO.Path]::Combine($payload,'frenchexdev-install.json')),(ConvertTo-QuietLfText ($receipt|ConvertTo-Json))+"`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
             [IO.Directory]::Move($payload,$target)
             $installationState='Installed'
         }
         finally {
             Write-Progress -Activity '.NET SDK installation' -Completed
-            $resolved=[IO.Path]::GetFullPath($staging)
-            if((Split-Path $resolved -Parent) -ne $root -or (Split-Path $resolved -Leaf) -notmatch '^\.staging-[a-f0-9]{32}$'){throw 'Unsafe staging cleanup target.'}
-            if(Test-Path -LiteralPath $resolved){Remove-Item -LiteralPath $resolved -Recurse -Force}
+            Remove-DotNetSdkStaging -Root $root -Staging $staging
         }
     }
     $images=@()

@@ -106,7 +106,7 @@ function Get-QuietGitStatusCases {
         }
     }.GetNewClosure()
     $cases['status classifies non-repository bare and git-directory locations without running status']={
-        $outside=Join-Path ([IO.Path]::GetTempPath()) ('qgit-status-'+[guid]::NewGuid().ToString('N'))
+        $outside=[IO.Path]::Combine([IO.Path]::GetTempPath(),'qgit-status-'+[guid]::NewGuid().ToString('N'))
         [void][IO.Directory]::CreateDirectory($outside)
         try{
             $isolated=$Environment.Clone();$isolated.GIT_CEILING_DIRECTORIES=Split-Path $outside -Parent
@@ -115,12 +115,12 @@ function Get-QuietGitStatusCases {
             & $assert $r.Data.Counts $null;& $assert $r.Data.Clean $null;& $assert $r.Data.AnswerComplete $true
             & $assert @($r.Internal.Sources.Values|Where-Object Role -EQ Business).Count 0
         }finally{Remove-Item -LiteralPath $outside -Recurse -Force}
-        $bare=Join-Path $RootDirectory ('status-bare-'+[guid]::NewGuid().ToString('N').Substring(0,8))
+        $bare=[IO.Path]::Combine($RootDirectory,'status-bare-'+[guid]::NewGuid().ToString('N').Substring(0,8))
         & $prepare $RootDirectory @('init','--bare','--initial-branch=trunk',$bare) $Environment
         $r=quiet -AsObject -WorkingDirectory $bare -Environment $Environment git status
         & $success $r;& $assert $r.Data.Repository.Kind Bare;& $assert $r.Data.Branch trunk;& $assert $r.Data.Digest.Mode Classified
         $path=& $factory $RootDirectory $Environment
-        $r=quiet -AsObject -WorkingDirectory (Join-Path $path '.git') -Environment $Environment git status
+        $r=quiet -AsObject -WorkingDirectory ([IO.Path]::Combine($path,'.git')) -Environment $Environment git status
         & $success $r;& $assert $r.Data.Repository.Kind InsideGitDir;& $assert $r.Data.Digest.Mode Classified
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment git status
         & $success $r;& $assert $r.Data.Repository.Kind WorkTree;& $assert $r.Data.Clean $true;& $assert $r.Data.Digest.Mode Clean
@@ -129,7 +129,7 @@ function Get-QuietGitStatusCases {
     }.GetNewClosure()
     $cases['status reports tracking state ahead behind gone and uncomputed divergence']={
         $path=& $factory $RootDirectory $Environment
-        $remote=Join-Path $RootDirectory ('status-remote-'+[guid]::NewGuid().ToString('N').Substring(0,8)+'.git')
+        $remote=[IO.Path]::Combine($RootDirectory,'status-remote-'+[guid]::NewGuid().ToString('N').Substring(0,8)+'.git')
         & $prepare $RootDirectory @('init','--bare','--initial-branch=main',$remote) $Environment
         & $prepare $path @('remote','add','origin',$remote) $Environment
         & $prepare $path @('push','-u','origin','main') $Environment
@@ -149,10 +149,10 @@ function Get-QuietGitStatusCases {
         & $success $r;& $assert $r.Data.Upstream origin/main;& $assert $r.Data.UpstreamGone $true;& $assert $r.Data.AheadBehindComputed $null;& $assert $r.Data.Ahead $null
     }.GetNewClosure()
     $cases['status exposes unborn staged and detached HEAD states']={
-        $path=Join-Path $RootDirectory ('status-unborn-'+[guid]::NewGuid().ToString('N').Substring(0,8))
+        $path=[IO.Path]::Combine($RootDirectory,'status-unborn-'+[guid]::NewGuid().ToString('N').Substring(0,8))
         [void][IO.Directory]::CreateDirectory($path)
         & $prepare $path @('init','--initial-branch=main') $Environment
-        & $write (Join-Path $path 'first.txt') 'first'
+        & $write ([IO.Path]::Combine($path,'first.txt')) 'first'
         & $prepare $path @('add','first.txt') $Environment
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment git status
         & $success $r;& $assert $r.Data.Unborn $true;& $assert $r.Data.Branch main;& $assert $r.Data.Counts.Staged 1;& $assert $r.Data.Digest.Mode List
@@ -166,21 +166,21 @@ function Get-QuietGitStatusCases {
     $cases['status reports merge conflicts and a merge ready to commit as in-progress operations']={
         $path=& $factory $RootDirectory $Environment
         & $prepare $path @('switch','-c','feature') $Environment
-        & $write (Join-Path $path 'file.txt') "feature`n";& $prepare $path @('commit','-am','feature') $Environment
+        & $write ([IO.Path]::Combine($path,'file.txt')) "feature`n";& $prepare $path @('commit','-am','feature') $Environment
         & $prepare $path @('switch','main') $Environment
-        & $write (Join-Path $path 'file.txt') "main`n";& $prepare $path @('commit','-am','main') $Environment
+        & $write ([IO.Path]::Combine($path,'file.txt')) "main`n";& $prepare $path @('commit','-am','main') $Environment
         if((& $step $path @('merge','feature') $Environment) -eq 0){throw 'Merge fixture did not conflict'}
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment git status
         & $success $r;& $assert $r.Data.Counts.Conflicted 1;& $assert @($r.Data.Operations).Count 1
         & $assert $r.Data.Operations[0].Kind Merge;& $assert $r.Data.Operations[0].Conflicts 1;& $assert $r.Data.Operations[0].ReadyToCommit $false
-        & $write (Join-Path $path 'file.txt') "resolved`n";& $prepare $path @('add','file.txt') $Environment
+        & $write ([IO.Path]::Combine($path,'file.txt')) "resolved`n";& $prepare $path @('add','file.txt') $Environment
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment git status
         & $success $r;& $assert $r.Data.Counts.Conflicted 0;& $assert $r.Data.Operations[0].Kind Merge;& $assert $r.Data.Operations[0].ReadyToCommit $true
     }.GetNewClosure()
     $cases['status reports rebase cherry-pick revert bisect and am operations']={
         # Interactive rebase stopped on an edit step.
         $path=& $factory $RootDirectory $Environment
-        foreach($n in 1..2){& $write (Join-Path $path ('step'+$n+'.txt')) "$n";& $prepare $path @('add','.') $Environment;& $prepare $path @('commit','-m',('step '+$n)) $Environment}
+        foreach($n in 1..2){& $write ([IO.Path]::Combine($path,'step'+$n+'.txt')) "$n";& $prepare $path @('add','.') $Environment;& $prepare $path @('commit','-m',('step '+$n)) $Environment}
         $editing=$Environment.Clone();$editing.GIT_SEQUENCE_EDITOR="sed -i -e 's/^pick/edit/'"
         & $prepare $path @('rebase','-i','HEAD~2') $editing
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment git status
@@ -190,14 +190,14 @@ function Get-QuietGitStatusCases {
         # Cherry-pick and revert stopped on a conflict.
         $path=& $factory $RootDirectory $Environment
         & $prepare $path @('switch','-c','other') $Environment
-        & $write (Join-Path $path 'file.txt') "other`n";& $prepare $path @('commit','-am','other') $Environment
+        & $write ([IO.Path]::Combine($path,'file.txt')) "other`n";& $prepare $path @('commit','-am','other') $Environment
         & $prepare $path @('switch','main') $Environment
-        & $write (Join-Path $path 'file.txt') "main`n";& $prepare $path @('commit','-am','main one') $Environment
+        & $write ([IO.Path]::Combine($path,'file.txt')) "main`n";& $prepare $path @('commit','-am','main one') $Environment
         if((& $step $path @('cherry-pick','other') $Environment) -eq 0){throw 'Cherry-pick fixture did not conflict'}
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment git status
         & $success $r;& $assert @($r.Data.Operations|Where-Object Kind -CEQ CherryPick).Count 1;& $assert $r.Data.Counts.Conflicted 1
         & $prepare $path @('cherry-pick','--abort') $Environment
-        & $write (Join-Path $path 'file.txt') "main two`n";& $prepare $path @('commit','-am','main two') $Environment
+        & $write ([IO.Path]::Combine($path,'file.txt')) "main two`n";& $prepare $path @('commit','-am','main two') $Environment
         if((& $step $path @('revert','--no-edit','HEAD~1') $Environment) -eq 0){throw 'Revert fixture did not conflict'}
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment git status
         & $success $r;& $assert @($r.Data.Operations|Where-Object Kind -CEQ Revert).Count 1
@@ -209,11 +209,11 @@ function Get-QuietGitStatusCases {
         & $prepare $path @('bisect','reset') $Environment
         # Mailbox application stopped on a patch that does not apply.
         $path=& $factory $RootDirectory $Environment
-        & $write (Join-Path $path 'file.txt') "patched`n";& $prepare $path @('commit','-am','patched') $Environment
-        $patches=Join-Path $RootDirectory ('status-patches-'+[guid]::NewGuid().ToString('N').Substring(0,8))
+        & $write ([IO.Path]::Combine($path,'file.txt')) "patched`n";& $prepare $path @('commit','-am','patched') $Environment
+        $patches=[IO.Path]::Combine($RootDirectory,'status-patches-'+[guid]::NewGuid().ToString('N').Substring(0,8))
         & $prepare $path @('format-patch','-1','HEAD','-o',$patches) $Environment
         & $prepare $path @('reset','--hard','HEAD~1') $Environment
-        & $write (Join-Path $path 'file.txt') "diverged`n";& $prepare $path @('commit','-am','diverged') $Environment
+        & $write ([IO.Path]::Combine($path,'file.txt')) "diverged`n";& $prepare $path @('commit','-am','diverged') $Environment
         $patch=@(Get-ChildItem -LiteralPath $patches -Filter '*.patch')[0].FullName
         if((& $step $path @('am',$patch) $Environment) -eq 0){throw 'Am fixture applied cleanly'}
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment git status
@@ -222,20 +222,20 @@ function Get-QuietGitStatusCases {
     }.GetNewClosure()
     $cases['status reports stash sparse linked worktree submodule and shallow structure']={
         $path=& $factory $RootDirectory $Environment
-        & $write (Join-Path $path 'file.txt') "stashed`n";& $prepare $path @('stash','push') $Environment
+        & $write ([IO.Path]::Combine($path,'file.txt')) "stashed`n";& $prepare $path @('stash','push') $Environment
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment git status
         & $success $r;& $assert $r.Data.StashCount 1;& $assert $r.Data.Clean $true
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment git status --no-show-stash
         & $success $r;& $assert $r.Data.StashCount $null
         # Sparse cone checkout.
-        & $write (Join-Path $path 'kept/a.txt') 'a';& $write (Join-Path $path 'dropped/b.txt') 'b'
+        & $write ([IO.Path]::Combine($path,'kept/a.txt')) 'a';& $write ([IO.Path]::Combine($path,'dropped/b.txt')) 'b'
         & $prepare $path @('add','.') $Environment;& $prepare $path @('commit','-m','layout') $Environment
         & $prepare $path @('sparse-checkout','set','--cone','kept') $Environment
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment git status
         & $success $r;& $assert $r.Data.Repository.Sparse.Enabled $true;& $assert $r.Data.Repository.Sparse.Cone $true
         & $prepare $path @('sparse-checkout','disable') $Environment
         # Linked worktree.
-        $linked=Join-Path $RootDirectory ('status-linked-'+[guid]::NewGuid().ToString('N').Substring(0,8))
+        $linked=[IO.Path]::Combine($RootDirectory,'status-linked-'+[guid]::NewGuid().ToString('N').Substring(0,8))
         & $prepare $path @('worktree','add','-b','linked',$linked) $Environment
         $r=quiet -AsObject -WorkingDirectory $linked -Environment $Environment git status
         & $success $r;& $assert $r.Data.Repository.LinkedWorktree $true;& $assert $r.Data.Branch linked
@@ -243,25 +243,25 @@ function Get-QuietGitStatusCases {
         $super=& $factory $RootDirectory $Environment
         & $prepare $super @('-c','protocol.file.allow=always','submodule','add',$path,'sub') $Environment
         & $prepare $super @('commit','-m','submodule') $Environment
-        & $write (Join-Path $super 'sub/file.txt') "dirty`n"
+        & $write ([IO.Path]::Combine($super,'sub/file.txt')) "dirty`n"
         $r=quiet -AsObject -WorkingDirectory $super -Environment $Environment git status
         & $success $r;& $assert $r.Data.Counts.Submodules 1
         $entry=@($r.Data.Entries|Where-Object Path -CEQ sub)[0]
         & $assert $entry.Submodule.TrackedChanges $true;& $assert $entry.Submodule.CommitChanged $false
-        $r=quiet -AsObject -WorkingDirectory (Join-Path $super 'sub') -Environment $Environment git status
+        $r=quiet -AsObject -WorkingDirectory ([IO.Path]::Combine($super,'sub')) -Environment $Environment git status
         & $success $r;& $assert $r.Data.Repository.Submodule $true
         if(!$r.Data.Repository.Superproject){throw 'Submodule superproject not observed'}
         # Shallow clone over file:// (local path clones ignore --depth).
         & $prepare $path @('commit','--allow-empty','-m','second') $Environment
-        $shallow=Join-Path $RootDirectory ('status-shallow-'+[guid]::NewGuid().ToString('N').Substring(0,8))
+        $shallow=[IO.Path]::Combine($RootDirectory,'status-shallow-'+[guid]::NewGuid().ToString('N').Substring(0,8))
         & $prepare $RootDirectory @('clone','--depth','1',[Uri]::new($path,[UriKind]::Absolute).AbsoluteUri,$shallow) $Environment
         $r=quiet -AsObject -WorkingDirectory $shallow -Environment $Environment git status
         & $success $r;& $assert $r.Data.Repository.Shallow $true;& $assert $r.Data.Upstream origin/main
         if(@($r.Data.Profile.Hints|Where-Object Code -CEQ ShallowDivergence).Count -ne 1){throw ('Shallow hint missing: '+($r.Data.Profile.Hints|ConvertTo-Json -Compress))}
     }.GetNewClosure()
     $cases['status classifies a broken gitfile and an unsupported repository format as typed failures']={
-        $path=Join-Path $RootDirectory ('status-gitfile-'+[guid]::NewGuid().ToString('N').Substring(0,8))
-        & $write (Join-Path $path '.git') "gitdir: ./missing`n"
+        $path=[IO.Path]::Combine($RootDirectory,'status-gitfile-'+[guid]::NewGuid().ToString('N').Substring(0,8))
+        & $write ([IO.Path]::Combine($path,'.git')) "gitdir: ./missing`n"
         $isolated=$Environment.Clone();$isolated.GIT_CEILING_DIRECTORIES=$RootDirectory
         $r=quiet -AsObject -WorkingDirectory $path -Environment $isolated git status
         & $assert $r.Outcome Failed
@@ -277,11 +277,11 @@ function Get-QuietGitStatusCases {
         $layout=[ordered]@{'apps/pkg1/src'=300;'apps/pkg2/src'=300;'apps/pkg3/src'=300;'apps/pkg4/src'=300;'apps/pkg5/src'=300;'libs/core/src'=200;'libs/io/src'=200;'libs/net/src'=200;'libs/ui/src'=200;'tools/build'=150;'docs'=49}
         $writes=[Collections.Generic.List[Threading.Tasks.Task]]::new()
         foreach($directory in $layout.Keys){
-            $full=Join-Path $path $directory;[void][IO.Directory]::CreateDirectory($full)
-            foreach($i in 1..$layout[$directory]){$writes.Add([IO.File]::WriteAllTextAsync((Join-Path $full ('f'+$i+'.txt')),'x'))}
+            $full=[IO.Path]::Combine($path,$directory);[void][IO.Directory]::CreateDirectory($full)
+            foreach($i in 1..$layout[$directory]){$writes.Add([IO.File]::WriteAllTextAsync([IO.Path]::Combine($full,'f'+$i+'.txt'),'x'))}
         }
         [Threading.Tasks.Task]::WhenAll($writes).GetAwaiter().GetResult()
-        & $write (Join-Path $path 'file.txt') "changed`n"
+        & $write ([IO.Path]::Combine($path,'file.txt')) "changed`n"
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment git status
         & $success $r;& $assert $r.Data.Counts.Changed 2500;& $assert $r.Data.Entries.Count 2500
         & $assert $r.Data.Digest.Mode HotPaths;& $assert $r.Data.Profile.Changes.Class Massive
@@ -299,7 +299,7 @@ function Get-QuietGitStatusCases {
     }.GetNewClosure()
     $cases['status publishes repository summary and entry events to listeners']={
         $path=& $factory $RootDirectory $Environment
-        & $write (Join-Path $path 'file.txt') "changed`n"
+        & $write ([IO.Path]::Combine($path,'file.txt')) "changed`n"
         $events=[Collections.Generic.List[object]]::new()
         $listener={param($e)if("$($e.Type)" -like 'GitStatus*'){$events.Add($e)}}.GetNewClosure()
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment -Listeners $listener git status

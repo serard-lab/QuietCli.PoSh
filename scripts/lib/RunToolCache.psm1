@@ -62,18 +62,20 @@ function Get-RunProfilerPackages {
 function Get-RunTestToolPackages {
     <#
     .SYNOPSIS
-    Returns the checksum-pinned script test tools (Pester 6.2.0, PSScriptAnalyzer 1.25.0) and their entrypoints.
+    Returns the checksum-pinned script test tools (Pester 6.3.0, PSScriptAnalyzer 1.25.0, PSMutant 0.9.2) and their entrypoints.
     .PARAMETER Tool
-    Selects pester and/or scriptanalyzer, once each in catalogue order. Defaults to both.
+    Selects pester, scriptanalyzer and/or psmutant, once each in catalogue order. Defaults to all three.
     #>
-    param([ValidateNotNullOrEmpty()][ValidateCount(1,2)][ValidateSet('pester','scriptanalyzer')][string[]]$Tool=@('pester','scriptanalyzer'))
+    param([ValidateNotNullOrEmpty()][ValidateCount(1,3)][ValidateSet('pester','scriptanalyzer','psmutant')][string[]]$Tool=@('pester','scriptanalyzer','psmutant'))
+    # The PSMutant SHA-256 is that of the archive whose SHA-512 equals the PackageHash of the gallery feed.
     $catalogue=@(
-        @{ Name = 'Pester'; Version = '6.2.0'; Url = 'https://www.powershellgallery.com/api/v2/package/Pester/6.2.0'; SHA256 = 'E6AC7418D4F12500269AACA58AE56CF1CAAFBBF1AFA2CEC334E289D1CF50A239'; Entrypoint = 'Pester.psd1' }
+        @{ Name = 'Pester'; Version = '6.3.0'; Url = 'https://www.powershellgallery.com/api/v2/package/Pester/6.3.0'; SHA256 = 'CB60972ACE947C6F4CA37B4D32FEF91B49BFC317BC3A66FDDF74D4193FC2A3A2'; Entrypoint = 'Pester.psd1' }
         @{ Name = 'PSScriptAnalyzer'; Version = '1.25.0'; Url = 'https://www.powershellgallery.com/api/v2/package/PSScriptAnalyzer/1.25.0'; SHA256 = '14E634C828EB98EFB9F40B2918BA90F139ED5ECCDF663A2A747736D996995D60'; Entrypoint = 'PSScriptAnalyzer.psd1' }
+        @{ Name = 'PSMutant'; Version = '0.9.2'; Url = 'https://www.powershellgallery.com/api/v2/package/PSMutant/0.9.2'; SHA256 = '62E72C48E1482C3653249AF535538D64989D7EF5496371271D7D596E582D1913'; Entrypoint = 'PSMutant.psd1' }
     )
+    $keys=@{ Pester = 'pester'; PSScriptAnalyzer = 'scriptanalyzer'; PSMutant = 'psmutant' }
     foreach($package in $catalogue){
-        $key=if($package.Name -ceq 'Pester'){'pester'}else{'scriptanalyzer'}
-        if($Tool -contains $key){$package}
+        if($Tool -contains $keys[$package.Name]){$package}
     }
 }
 
@@ -97,17 +99,17 @@ function Initialize-QuietTestTools {
     .PARAMETER OutputDirectory
     Optional explicit cache directory.
     .PARAMETER Tool
-    pester and/or scriptanalyzer; defaults to both.
+    pester, scriptanalyzer and/or psmutant; defaults to all three.
     .PARAMETER Offline
     Fails on a cache miss instead of downloading.
     .PARAMETER DownloadBytes
     Optional byte provider (tests); checksum verification is always applied.
     #>
     [CmdletBinding()]
-    param([Parameter(Mandatory)][ValidateNotNullOrEmpty()][string]$WorkspaceRoot,[string]$OutputDirectory,[ValidateNotNullOrEmpty()][ValidateCount(1,2)][ValidateSet('pester','scriptanalyzer')][string[]]$Tool=@('pester','scriptanalyzer'),[switch]$Offline,[scriptblock]$DownloadBytes)
+    param([Parameter(Mandatory)][ValidateNotNullOrEmpty()][string]$WorkspaceRoot,[string]$OutputDirectory,[ValidateNotNullOrEmpty()][ValidateCount(1,3)][ValidateSet('pester','scriptanalyzer','psmutant')][string[]]$Tool=@('pester','scriptanalyzer','psmutant'),[switch]$Offline,[scriptblock]$DownloadBytes)
     if([string]::IsNullOrWhiteSpace($OutputDirectory)){$OutputDirectory=Get-QuietTestToolDirectory -WorkspaceRoot $WorkspaceRoot}
     $cache=Initialize-RunToolCache -OutputDirectory $OutputDirectory -Packages @(Get-RunTestToolPackages -Tool $Tool) -Offline:$Offline -DownloadBytes $DownloadBytes
-    [pscustomobject][ordered]@{ PesterModulePath = $cache.Paths['Pester']; ScriptAnalyzerModulePath = $cache.Paths['PSScriptAnalyzer']; Receipt = $cache.Receipt; Directory = $cache.Directory }
+    [pscustomobject][ordered]@{ PesterModulePath = $cache.Paths['Pester']; ScriptAnalyzerModulePath = $cache.Paths['PSScriptAnalyzer']; PSMutantModulePath = $cache.Paths['PSMutant']; Receipt = $cache.Receipt; Directory = $cache.Directory }
 }
 
 function Test-RunToolTransientDownloadError {

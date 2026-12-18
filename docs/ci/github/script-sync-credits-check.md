@@ -1,6 +1,6 @@
 # sync-credits-check.yml
 
-<!-- workflow-source-sha256: A6816FA98B86130AA2889CB210A7830230491EA95396F23E0574DAB309331ECF -->
+<!-- workflow-source-sha256: 978AAA47661725983AF21C85F10850A1CFBA44F8DC79D989A45C8923033D3CC6 -->
 
 ## Purpose
 
@@ -8,7 +8,7 @@ Read-only validation of aggregate credits and mandatory documentation footers.
 
 ## Triggers
 
-PR/develop path filters cover documentation, root READMEs, module license credits, CREDITS.md, the relevant generator/project scripts and these credits workflows. Manual dispatch is available.
+PR/develop path filters cover documentation, root READMEs, module license credits, CREDITS.md, the relevant generator/project scripts and these credits workflows. Manual dispatch is available. A newer push to the same pull request cancels the run in progress; develop and manual runs always finish.
 
 <!-- workflow-generated:begin -->
 
@@ -27,7 +27,7 @@ flowchart TD
 
 | Job | Execution | Needs | Condition | Script entry points |
 | --- | --- | --- | --- | --- |
-| check | runner ubuntu-latest |  | default success condition | [`./scripts/Sync-Credits.ps1`](../../scripts/Sync-Credits.md), [`./scripts/Sync-DocsCredits.ps1`](../../scripts/Sync-DocsCredits.md) |
+| check | runner ubuntu-26.04 |  | default success condition | [`./scripts/Sync-Credits.ps1`](../../scripts/Sync-Credits.md), [`./scripts/Sync-DocsCredits.ps1`](../../scripts/Sync-DocsCredits.md) |
 
 <!-- workflow-generated:end -->
 

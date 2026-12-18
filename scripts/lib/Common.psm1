@@ -13,7 +13,8 @@ function Resolve-QuietVirtEngine {
     .PARAMETER Available
     Also requires an explicitly selected engine to exist as an application on PATH.
     .PARAMETER WorkspaceRoot
-    Checkout owning .env; its runtime key supplies the default before application discovery.
+    Checkout owning .env; its runtime key supplies the default before application discovery. Its container
+    configuration names the Podman machine a resolved Podman uses (Use-QuietContainerMachine).
     #>
     [CmdletBinding()]
     param([AllowEmptyString()][ValidateSet('','docker','podman')][string]$ContainerRuntime,[switch]$Available,[string]$WorkspaceRoot=(Split-Path ([IO.Path]::GetDirectoryName($PSScriptRoot)) -Parent))
@@ -24,15 +25,22 @@ function Resolve-QuietVirtEngine {
             $ContainerRuntime=$configured
         }
     }
+    $engine=$null
     if($ContainerRuntime){
         if($Available -and !(Get-Command $ContainerRuntime -CommandType Application -ErrorAction SilentlyContinue)){throw ('QuietVirtEngineUnavailable: '+$ContainerRuntime)}
-        return $ContainerRuntime.ToLowerInvariant()
+        $engine=$ContainerRuntime.ToLowerInvariant()
+    }else{
+        $engine=@('podman','docker')|Where-Object {Get-Command $_ -CommandType Application -ErrorAction SilentlyContinue}|Select-Object -First 1
+        if(!$engine){throw 'QuietVirtEngineUnavailable: install Docker or Podman, or select an available engine explicitly.'}
     }
-    $candidates=@('podman','docker')
-    foreach($candidate in $candidates){
-        if(Get-Command $candidate -CommandType Application -ErrorAction SilentlyContinue){return $candidate}
+    # Podman runs on the configured machine: every podman child of this process inherits its connection.
+    if($engine -ceq 'podman'){
+        # Imported on first use: ContainerConfiguration imports this module. A copy of this function outside the module
+        # has no $PSScriptRoot and relies on the caller having loaded it.
+        if(!(Get-Module ContainerConfiguration)){Import-Module ([IO.Path]::Combine($PSScriptRoot,'ContainerConfiguration.psm1')) -DisableNameChecking -ErrorAction Stop}
+        $null=Use-QuietContainerMachine -WorkspaceRoot $WorkspaceRoot
     }
-    throw 'QuietVirtEngineUnavailable: install Docker or Podman, or select an available engine explicitly.'
+    $engine
 }
 function Invoke-WorkspaceNative {
     <#
@@ -70,7 +78,7 @@ Runs a CI tool directly, independently of the product engine, with bounded failu
         Write-Host ('Summary: '+$FilePath+' = '+$result.Outcome+'; observed lines='+$state.Lines)
         if($result.Outcome -ne 'Success'){
             foreach($line in $state.Diagnostics){Write-Host $line}
-            $suffix=if($LogPath){" - full log: $LogPath"}else{''}
+            $suffix=if($LogPath){" - full log: $LogPath"}
             throw "Workspace operation failed: $FilePath ($($result.Outcome))$suffix"
         }
         [pscustomobject]@{Tool=$FilePath;Outcome=$result.Outcome;Lines=$state.Lines;LogPath=$LogPath}
@@ -89,18 +97,26 @@ Parses a human-readable size into a byte count.
     $match = [regex]::Match($Size.Trim(), '^(?<value>\d+(\.\d+)?)\s*(?<unit>[KMGT]i?B)?$', 'IgnoreCase')
     if (!$match.Success) { throw ('QuietByteCountInvalid: ' + $Size) }
     $value = [double]$match.Groups['value'].Value
-    $unit = $match.Groups['unit'].Value.ToUpperInvariant()
+    # The switch compares case-insensitively, and the pattern admits only the units below.
+    $unit = $match.Groups['unit'].Value
     $multiplier = switch ($unit) {
         '' { 1 }
         'KB' { 1000 }; 'KIB' { 1024 }
         'MB' { 1000L * 1000 }; 'MIB' { 1024L * 1024 }
         'GB' { 1000L * 1000 * 1000 }; 'GIB' { 1024L * 1024 * 1024 }
         'TB' { 1000L * 1000 * 1000 * 1000 }; 'TIB' { 1024L * 1024 * 1024 * 1024 }
-        default { throw ('QuietByteCountInvalid: ' + $Size) }
     }
     [long]($value * $multiplier)
 }
 
+function Test-QuietWorkspaceWindowsHost {
+    <#
+    .SYNOPSIS
+    Tells whether this process runs on Windows (adapter replaced by test doubles).
+    #>
+    $IsWindows
+}
+# coverage: windows-only begin
 function Stop-WorkspaceWorker {
     <#
     .SYNOPSIS
@@ -114,24 +130,42 @@ function Stop-WorkspaceWorker {
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param([Parameter(Mandatory)][string]$WorkspaceRoot,[Parameter(Mandatory)][string]$RunDirectory,[string]$Reason='Cancelled by user request.')
-    if(!$IsWindows){throw 'WorkspaceWorkerCancellationRequiresWindows'}
+    if(!(Test-QuietWorkspaceWindowsHost)){throw 'WorkspaceWorkerCancellationRequiresWindows'}
     $statusPath=[IO.Path]::Combine($RunDirectory,'status.json')
     $state=Get-Content -LiteralPath $statusPath -Raw -Encoding utf8|ConvertFrom-Json -AsHashtable -DateKind String
     if($state.State -in @('Success','Failed','Crash','Timeout','Cancelled')){return [pscustomobject]@{State=$state.State;Stopped=$false;RunDirectory=$RunDirectory}}
     if([IO.Path]::GetFullPath($state.Workspace) -ine [IO.Path]::GetFullPath($WorkspaceRoot)){throw 'WorkspaceWorkerOwnershipMismatch'}
     $worker=Get-Process -Id ([int]$state.ProcessId) -ErrorAction Stop
     $metadata=Get-CimInstance Win32_Process -Filter ('ProcessId='+$worker.Id)
-    $expectedScript=[IO.Path]::Combine(([IO.Path]::GetFullPath($WorkspaceRoot)),'scripts/Invoke-TestWorker.ps1')
+    # Full paths use backslashes on Windows; the recorded command line may use either separator.
+    $expectedScript=[IO.Path]::Combine(([IO.Path]::GetFullPath($WorkspaceRoot)),'scripts','Invoke-TestWorker.ps1')
+    $commandLine=([string]$metadata.CommandLine).Replace('/','\')
     if($worker.ProcessName -ine 'pwsh' -or !$metadata -or
-        !$metadata.CommandLine.Replace('/','\').Contains($expectedScript.Replace('/','\')) -or
-        !$metadata.CommandLine.Replace('/','\').Contains([IO.Path]::GetFullPath($RunDirectory).Replace('/','\')) -or
+        !$commandLine.Contains($expectedScript) -or
+        !$commandLine.Contains([IO.Path]::GetFullPath($RunDirectory)) -or
         [Math]::Abs(($worker.StartTime.ToUniversalTime()-[DateTimeOffset]::Parse($state.StartedUtc).UtcDateTime).TotalSeconds) -gt 30){throw 'WorkspaceWorkerOwnershipMismatch'}
     if(!$PSCmdlet.ShouldProcess(('PID '+$worker.Id+'; '+$RunDirectory),'Save cancellation and stop the owned worker tree')){return}
     $state.State='Cancelled';$state.FinishedUtc=[DateTimeOffset]::UtcNow.ToString('o');$state.Case='Cancelled by explicit request';$state.Error=$Reason
     $null=Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'summary.json')) @{State=$state;Suites=@();Cancellation=@{Reason=$Reason;Qualified=$false}}
     $null=Write-WorkspaceJson $statusPath $state
-    if(!$worker.HasExited){$worker.Kill($true);[void]$worker.WaitForExitAsync().GetAwaiter().GetResult()}
+    # Kill does nothing for a worker that already exited.
+    $worker.Kill($true);[void]$worker.WaitForExitAsync().GetAwaiter().GetResult()
     [pscustomobject]@{State='Cancelled';Stopped=$true;RunDirectory=$RunDirectory}
+}
+# coverage: windows-only end
+function Test-QuietWorkspaceColorOutput {
+    <#
+    .SYNOPSIS
+    Tells whether this process writes to a terminal that shows colors (adapter replaced by test doubles).
+    #>
+    ![Console]::IsOutputRedirected
+}
+function Wait-QuietWorkspacePoll {
+    <#
+    .SYNOPSIS
+    Pauses between two supervision polls of Wait-WorkspaceWorker (adapter replaced by test doubles).
+    #>
+    [void][Threading.Tasks.Task]::Delay(500).GetAwaiter().GetResult()
 }
 function Wait-WorkspaceWorker {
     <#
@@ -157,35 +191,37 @@ function Wait-WorkspaceWorker {
     $started=[DateTimeOffset]::UtcNow;$deadline=$started.AddSeconds($TimeoutSeconds);$timedOut=$false;$monitorRestarts=0;$monitorFailure=$false
     $monitorPath=[IO.Path]::Combine(([IO.Path]::GetDirectoryName($PSScriptRoot)),'Watch-Tests.ps1')
     $streams=@(New-QuietReportStream ([IO.Path]::Combine($RunDirectory,'worker.stdout.log'));New-QuietReportStream ([IO.Path]::Combine($RunDirectory,'worker.stderr.log')))
-    $statusPath=[IO.Path]::Combine($RunDirectory,'status.json')
-    $nextHeartbeat=$started
+    $statusPath=[IO.Path]::Combine($RunDirectory,'status.json');$summaryPath=[IO.Path]::Combine($RunDirectory,'summary.json')
+    $nextJobs=$started
+    # A terminal shows the test marks in color; a redirected output (CI, a pipe) keeps them plain.
+    $colored=Test-QuietWorkspaceColorOutput
     while(!$Worker.HasExited){
-        foreach($stream in $streams){foreach($line in (Read-QuietReportStream $stream -MaxLines 4)){if($line){Write-Host ('[report] '+$line)}}}
-        if([DateTimeOffset]::UtcNow -ge $nextHeartbeat){
-            Write-Host ('Progress: Follow active report | elapsed='+[int]([DateTimeOffset]::UtcNow-$started).TotalSeconds+'s | observed lines='+(($streams|ForEach-Object {$_.TotalLines}|Measure-Object -Sum).Sum)+' | PID='+$Worker.Id)
-            if($ShowRemoteJobs -and (Test-Path -LiteralPath $statusPath)){
-                $progress=Get-Content -LiteralPath $statusPath -Raw -Encoding utf8 -ErrorAction SilentlyContinue | ConvertFrom-Json -ErrorAction SilentlyContinue
-                if($progress.Case){Write-Host $progress.Case}
-                $progress.Runs | Group-Object State | Sort-Object Name | ForEach-Object {Write-Host ('[jobs] '+$_.Name+': '+$_.Count)}
-            }
-            $nextHeartbeat=[DateTimeOffset]::UtcNow.AddSeconds(10)
+        foreach($stream in $streams){foreach($line in (Read-QuietReportStream $stream -MaxLines 4)){if($line){Write-Host $(if($colored){Format-QuietReportMarks $line}else{$line})}}}
+        if($ShowRemoteJobs -and $nextJobs -le [DateTimeOffset]::UtcNow){
+            # A status that is missing, or that the worker is rewriting, reads as nothing and prints nothing.
+            $progress=Get-Content -LiteralPath $statusPath -Raw -Encoding utf8 -ErrorAction SilentlyContinue | ConvertFrom-Json -ErrorAction SilentlyContinue
+            if($progress.Case){Write-Host $progress.Case}
+            $progress.Runs | Group-Object State | Sort-Object Name | ForEach-Object {Write-Host ('[jobs] '+$_.Name+': '+$_.Count)}
+            $nextJobs=[DateTimeOffset]::UtcNow.AddSeconds(10)
         }
         if($Monitor -and $Monitor.HasExited){
+            # A monitor that closed after the terminal report is not reopened.
             $terminal=$false
-            $currentStatus=[IO.Path]::Combine($RunDirectory,'status.json')
-            if(Test-Path -LiteralPath $currentStatus){try{$current=Get-Content -LiteralPath $currentStatus -Raw -Encoding utf8|ConvertFrom-Json;$terminal=$current.State -in @('Success','Failed','Crash','Timeout','Cancelled') -and (Test-Path -LiteralPath ([IO.Path]::Combine($RunDirectory,'summary.json')))}catch{$null = $_.Exception.Message; Write-Verbose ('Ignored cleanup or optional metadata error: ' + $_.Exception.Message)}}
+            if(Test-Path -LiteralPath $statusPath){try{$current=Get-Content -LiteralPath $statusPath -Raw -Encoding utf8|ConvertFrom-Json;$terminal=$current.State -in @('Success','Failed','Crash','Timeout','Cancelled') -and (Test-Path -LiteralPath $summaryPath)}catch{Write-Verbose ('Unreadable status while checking the monitor: '+$_.Exception.Message)}}
             if(!$terminal){
-                if($monitorRestarts -ge 3){$Worker.Kill($true);$monitorFailure=$true;break}
+                if($monitorRestarts -ge 3){$monitorFailure=$true;break}
                 $monitorRestarts++
-                $Monitor=Start-Process -FilePath $Runner -WindowStyle Normal -ArgumentList @('-File',(ConvertTo-CiArgument ($monitorPath)),'-RunDirectory',(ConvertTo-CiArgument ($RunDirectory))) -RedirectStandardError ([IO.Path]::Combine($RunDirectory,"monitor-restart-$monitorRestarts.stderr.log")) -PassThru
+                $Monitor=Start-Process -FilePath $Runner -WindowStyle Normal -ArgumentList @('-NoProfile','-File',(ConvertTo-CiArgument ($monitorPath)),'-RunDirectory',(ConvertTo-CiArgument ($RunDirectory))) -RedirectStandardError ([IO.Path]::Combine($RunDirectory,"monitor-restart-$monitorRestarts.stderr.log")) -PassThru
             }
         }
-        if([DateTimeOffset]::UtcNow -gt $deadline){$Worker.Kill($true);$timedOut=$true;break}
-        [void][Threading.Tasks.Task]::Delay(500).GetAwaiter().GetResult()
+        if([DateTimeOffset]::UtcNow -gt $deadline){$timedOut=$true;break}
+        Wait-QuietWorkspacePoll
     }
-    $summaryPath=[IO.Path]::Combine($RunDirectory,'summary.json')
+    # Both early exits stop the whole owned worker tree and wait for it before saving the report; Kill does nothing
+    # for a worker that already exited.
+    $Worker.Kill($true);$Worker.WaitForExit()
     if($timedOut -or $monitorFailure -or !(Test-Path -LiteralPath $summaryPath)){
-        $state=if(Test-Path -LiteralPath $statusPath){Get-Content -LiteralPath $statusPath -Encoding utf8 -Raw|ConvertFrom-Json -AsHashtable}else{@{Project='FrenchExDev2.QuietCli.Core.PoSh + FrenchExDev2.QuietCli.Git.PoSh';Task='Tests compagnons';Workspace=$WorkspaceRoot;ProjectDirectory=$WorkspaceRoot;Platform=[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier;StartedUtc=$started.ToString('o');ProcessId=$Worker.Id;Passed=0;Failed=0}}
+        $state=if(Test-Path -LiteralPath $statusPath){Get-Content -LiteralPath $statusPath -Encoding utf8 -Raw|ConvertFrom-Json -AsHashtable}else{@{Passed=0;Failed=0}}
         $state.State=if($timedOut){'Timeout'}else{'Crash'};$state.FinishedUtc=[DateTimeOffset]::UtcNow.ToString('o');$state.Failed=[int]$state.Failed+1
         # Preserve valid monitor identity even if a faulty worker replaced its status with a progress DTO.
         foreach($field in @{Project='FrenchExDev2.QuietCli.Core.Tests.PoSh';Task='Tests compagnons';Workspace=$WorkspaceRoot;ProjectDirectory=$WorkspaceRoot;Platform=[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier;StartedUtc=$started.ToString('o');ProcessId=$Worker.Id}.GetEnumerator()){if(!$state[$field.Key]){$state[$field.Key]=$field.Value}}
@@ -194,12 +230,11 @@ function Wait-WorkspaceWorker {
         if($state.ContainsKey('ContainerId')){$state.Cleanup='Unconfirmed: worker terminated before cleanup receipt'}
         Write-WorkspaceJson $summaryPath @{State=$state};Write-WorkspaceJson $statusPath $state
     }
-    foreach($stream in $streams){foreach($line in (Read-QuietReportStream $stream -MaxLines 6)){if($line){Write-Host ('[report] '+$line)}}}
+    foreach($stream in $streams){foreach($line in (Read-QuietReportStream $stream -MaxLines 6)){if($line){Write-Host $line}}}
     $saved=Get-Content -LiteralPath $summaryPath -Encoding utf8 -Raw|ConvertFrom-Json
     Write-Host ('Summary: '+($saved.State|Select-Object Project,Task,State,Passed,Failed,Error|ConvertTo-Json -Compress))
     return $saved
-}
-function Write-WorkspaceFailureDiagnostics {
+}function Write-WorkspaceFailureDiagnostics {
     <#
     .SYNOPSIS
     Prints bounded saved failure details without asking a CI operator to open a desktop monitor.
@@ -210,8 +245,8 @@ function Write-WorkspaceFailureDiagnostics {
     #>
     param([Parameter(Mandatory)]$Summary,[Parameter(Mandatory)][string]$RunDirectory)
     Write-Host ('CI terminal state: '+($Summary.State|Select-Object Project,Platform,State,Passed,Failed,Error|ConvertTo-Json -Compress))
-    $suites=if($Summary.PSObject.Properties['Suites']){@($Summary.Suites)}else{@()}
-    $failures=@($suites|ForEach-Object {$_.Cases}|Where-Object State -NE Passed)
+    # A summary without Suites, or a suite without Cases, pipes a null that is not a failed case.
+    $failures=@($Summary.Suites|ForEach-Object {$_.Cases}|Where-Object {$null -ne $_ -and $_.State -ne 'Passed'})
     foreach($case in $failures|Select-Object -First 8){
         $message=($case|Select-Object Name,State,Error|ConvertTo-Json -Compress)
         if($message.Length -gt 2048){$message=$message.Substring(0,2048)+'…'}

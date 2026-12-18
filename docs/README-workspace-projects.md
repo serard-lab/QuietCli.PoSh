@@ -47,7 +47,7 @@ are separate from publicly installable Gallery packages.
 
 ## Scoped builds and private tooling
 
-Build-Workspace -Suite selects the test manifest and transitive RequiredModules, then builds an owned scoped solution with cross-project reference validation. Core selects Core/Core.Tests only. Tooling.Tests owns repository automation and has its own metadata; it is never a public package or product All member. Existing application modules consume Core plus separately generated native companions.
+Build-Workspace -Suite selects the test manifest and transitive RequiredModules, then builds an owned scoped solution with cross-project reference validation. Core selects Core/Core.Tests only. The repository automation is tested under `test/scripts`, outside every product group and every public package. Existing application modules consume Core plus separately generated native companions.
 
 ## Compiled distributions
 

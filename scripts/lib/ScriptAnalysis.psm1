@@ -1,6 +1,7 @@
 #Objective: Pure settings, finding, cache-key and baseline logic behind Test-ScriptAnalysis.ps1.
 #requires -Version 7.6
 
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'TextLines.psm1')) -DisableNameChecking -ErrorAction Stop
 function Compare-QuietScriptAnalysisBaseline {
     <#
     .SYNOPSIS
@@ -60,7 +61,7 @@ function Get-QuietScriptAnalysisSha256 {
     Text to hash; null hashes as empty.
     #>
     param([AllowNull()][AllowEmptyString()][string]$Text)
-    $normalized=([string]$Text).Replace("`r`n","`n").Replace("`r","`n")
+    $normalized=ConvertTo-QuietLfText ([string]$Text)
     [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($normalized)))
 }
 

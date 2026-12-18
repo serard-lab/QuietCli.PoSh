@@ -31,8 +31,9 @@ its repository LF checks and 64 JSON-writer value/line-ending properties separat
 PowerShellSources.Tests.ps1 checks 32 Unicode sources with nested functions, invalid
 syntax, missing nested/filter help, malformed encoding, three targeted mutants,
 read-only inspection and a real prepared-index/unstaged-repair commit preview.
-The unconditional source-checks job runs alongside planning; QuietCli required CI
-requires its success even when product suites are skipped. Local checks are not
+The source-checks job runs the whole check registry alongside planning, on every run but
+that of a title-only edit; QuietCli required CI requires its success even when product
+suites are skipped. Local checks are not
 hosted platform qualification.
 
 <!-- script-contract:begin -->

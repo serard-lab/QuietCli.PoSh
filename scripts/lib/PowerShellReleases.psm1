@@ -1,12 +1,22 @@
 Set-StrictMode -Version Latest
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'TextLines.psm1')) -DisableNameChecking -ErrorAction Stop
 
 function Invoke-QuietPowerShellReleaseHttp {
-    <# .SYNOPSIS Reads bounded official release evidence without retries or certificate bypasses.
+    <# .SYNOPSIS Reads bounded official release evidence from trusted HTTPS hosts without retries or certificate bypasses.
     .PARAMETER Uri HTTPS GitHub, NuGet or Alpine resource.
     .PARAMETER Method GET metadata or HEAD availability probe.
     #>
     param([uri]$Uri,[ValidateSet('GET','HEAD')][string]$Method='GET')
     if($Uri.Scheme -cne 'https' -or $Uri.Host -cnotin @('api.github.com','github.com','raw.githubusercontent.com','api.nuget.org','dl-cdn.alpinelinux.org')){throw 'PowerShellReleaseSourceUntrusted'}
+    Send-QuietPowerShellReleaseRequest -Uri $Uri -Method $Method
+}
+
+function Send-QuietPowerShellReleaseRequest {
+    <# .SYNOPSIS Sends one bounded request to a source Invoke-QuietPowerShellReleaseHttp already trusted and returns its status, body and length.
+    .PARAMETER Uri Trusted absolute resource.
+    .PARAMETER Method GET reads the body; HEAD reads only the status and length.
+    #>
+    param([Parameter(Mandatory)][uri]$Uri,[Parameter(Mandatory)][ValidateSet('GET','HEAD')][string]$Method)
     $client=[Net.Http.HttpClient]::new();$client.Timeout=[TimeSpan]::FromSeconds(30);$client.MaxResponseContentBufferSize=16MB
     $request=[Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::new($Method),$Uri)
     [void]$request.Headers.TryAddWithoutValidation('User-Agent','QuietCli-PowerShell-Release-Readiness')
@@ -86,7 +96,7 @@ function Get-QuietPowerShellReleaseResources {
     if($next -cnotmatch '\Av7\.\d+\.\d+-(?:preview|rc)\.\d+\z' -or [Management.Automation.SemanticVersion]$next.Substring(1) -le [Management.Automation.SemanticVersion]$version){throw 'PowerShellNextPreviewInvalid'}
     $previewResponse=Invoke-QuietPowerShellReleaseHttp ('https://api.github.com/repos/PowerShell/PowerShell/releases/tags/'+$next)
     if($previewResponse.Status -notin @(200,404)){throw 'PowerShellNextPreviewAvailabilityUnknown'}
-    $preview=if($previewResponse.Status -eq 200){[Text.Encoding]::UTF8.GetString($previewResponse.Bytes)|ConvertFrom-Json}else{$null}
+    $preview=if($previewResponse.Status -eq 200){[Text.Encoding]::UTF8.GetString($previewResponse.Bytes)|ConvertFrom-Json}
     if($preview -and ($preview.draft -or !$preview.prerelease -or $preview.tag_name -cne $next)){throw 'PowerShellNextPreviewReleaseInvalid'}
     $previewRuntime=$null
     if($preview){
@@ -171,13 +181,15 @@ function Update-QuietPowerShellCiLock {
     if($PlanOnly){return $plan}
     foreach($item in @(@{Path=$hostPath;Data=$plan.HostLock},@{Path=$imagePath;Data=$plan.ImageLock})){
         $original=[IO.File]::ReadAllBytes($item.Path)
-        $text=($item.Data|ConvertTo-Json -Depth 20).Replace("`r`n","`n")+"`n"
-        $bytes=[Text.UTF8Encoding]::new($false).GetBytes($text)
+        $text=(ConvertTo-QuietLfText ($item.Data|ConvertTo-Json -Depth 20))+"`n"
+        # GetBytes never emits a byte order mark.
+        $bytes=[Text.Encoding]::UTF8.GetBytes($text)
         if([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($original)) -ceq [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))){continue}
         $backup=$item.Path+'.bak-'+[DateTimeOffset]::UtcNow.ToString('yyyyMMddHHmmssfff')
         [IO.File]::WriteAllBytes($backup,$original)
         $temporary=$item.Path+'.tmp-'+[guid]::NewGuid().ToString('N')
-        try{[IO.File]::WriteAllBytes($temporary,$bytes);[IO.File]::Move($temporary,$item.Path,$true)}finally{if([IO.File]::Exists($temporary)){[IO.File]::Delete($temporary)}}
+        # Deleting a temporary file that the move consumed is a no-op.
+        try{[IO.File]::WriteAllBytes($temporary,$bytes);[IO.File]::Move($temporary,$item.Path,$true)}finally{[IO.File]::Delete($temporary)}
     }
     [pscustomobject]@{Stable=$plan.Stable;PreviewAvailable=$plan.PreviewAvailable;AlpineException=$plan.AlpineException;Updated=$true}
 }

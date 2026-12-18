@@ -17,7 +17,7 @@ Export-ModuleMember -Function 'Get-QuietResourceDocumentation'
 
 ## Usage
 
-imported this library and call `Get-QuietResourceDocumentation -WorkspaceRoot <root>`.
+imported this library and call `Get-QuietResourceDocumentation -WorkspaceRoot <root> [-SourceDirectory <dir>,…]`. Only the sources of `-SourceDirectory` (default `scripts`, `src`, `test`, relative to the root) are searched for references, through `Get-QuietSourceFiles -Directory`; the rest of the checkout, scratch trees included, is never read.
 
 ## Dependencies and effects
 

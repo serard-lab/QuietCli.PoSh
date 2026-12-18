@@ -6,7 +6,7 @@ Source file: [`Test-Resources.ps1`](../../scripts/Test-Resources.ps1)
 
 ## Usage
 
-`./scripts/Test-Resources.ps1 -WorkspaceRoot <root>`.
+`./scripts/Test-Resources.ps1 -WorkspaceRoot <root> [-SourceDirectory <dir>,…]`. `-SourceDirectory` is passed to Sync-ResourcesReadme and defaults to `scripts`, `src` and `test`.
 
 ## Dependencies and effects
 

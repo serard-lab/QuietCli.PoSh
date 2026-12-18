@@ -34,20 +34,31 @@ backed-up pins or activate this process. No persistent profile/PATH mutation occ
 ## Findings
 
 - scripts/lib/DotNetProvisioning.psm1:29 validates JSON structure/duplicates and preserves
-  unrelated values. :106 backs up original bytes and replaces each changed file atomically.
+  unrelated values. :66 rejects a linked global.json target (junction or symbolic link) before
+  any existence/read decision. sdk.paths is always written as a JSON string array.
+  :111 backs up original bytes and replaces each changed file atomically.
 - :167 guards pin effects. Explicit versions can be planned entirely offline; changed
   formatting/comments are normalized, and a multi-file operation is not a transaction.
 - :225 delegates runtime configuration to Common.ps1; :296 invokes resolution only after
   the installer guard. Invalid dotenv settings fail instead of falling back silently.
 - :325 verifies actual SHA-512 before extraction. Exact applicable runtime inventories
   must pass before promotion. Existing incomplete versions are not repaired implicitly.
+- :230 `Remove-DotNetSdkStaging` (private) removes the installer's staging directory only when
+  it is a direct `.staging-<32 hex>` child of the install root; any other target throws.
 - Offline fixtures cover archive/file policies, shared resolver precedence and targeted
-  mutations. Real SDK installation, native pulls and unexecuted platforms remain unqualified.
+  mutations (target `DotNetProvisioning`, Break 100; the decoding-only BOM flag, an empty
+  document-dispose block and the per-platform archive/host-name literals of the other OS are
+  documented equivalents). Real SDK installation, native pulls and unexecuted platforms remain
+  unqualified.
 
 ## Verdict
 
 Keep this script dependency under scripts/lib with explicit exports. Its distinct pin and
 installation responsibilities remain visible candidates for separate modules as usage grows.
+
+## Line endings
+
+Its JSON output is normalized to LF through [`ConvertTo-QuietLfText`](TextLines.md) from [TextLines](TextLines.md), the repository's shared line-ending rule, instead of a local `Replace` chain. `ConvertTo-Json` escapes CR inside strings, so the written bytes are unchanged.
 
 <!-- script-contract:begin -->
 ## Execution contract

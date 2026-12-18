@@ -8,8 +8,11 @@ function Get-QuietResourceDocumentation {
     Generates the resource inventory and dependency graph from the lock and inspected source references.
     .PARAMETER WorkspaceRoot
     Repository to document.
+    .PARAMETER SourceDirectory
+    Directories, relative to WorkspaceRoot, whose PowerShell and C# sources are searched for resource references.
+    Scratch and generated trees elsewhere in the checkout, such as .claude_tmp, are never read.
     #>
-    param([string]$WorkspaceRoot)
+    param([string]$WorkspaceRoot,[string[]]$SourceDirectory=@('scripts','src','test'))
     $module=(Resolve-QuietWorkspacePath -WorkspaceRoot $WorkspaceRoot -RelativePath 'FrenchExDev2.QuietCli.Core.PoSh')
     $manifest=[IO.Path]::Combine($module,'resources/dependencies.lock.json')
     if(!(Test-Path $module)){return "# Resource inventory and source dependencies`n`nThis workspace declares no Core resource payloads.`n"}
@@ -25,7 +28,7 @@ function Get-QuietResourceDocumentation {
     $lines.Add('References are extracted from PowerShell/C# source text. Dynamic module copies also transport resources: New-WorkspacePackage.ps1, Copy-QuietGalleryCoreModule in lib/Gallery.psm1, and Invoke-ContainerWorker.ps1. The source hashes below make edits to readers/writers visible to this gate.')
     $lines.Add('');$lines.Add('| Source | Resource-related code | Source SHA-256 |');$lines.Add('| --- | --- | --- |')
     Import-Module ([IO.Path]::Combine($PSScriptRoot,'SourceIdentity.psm1')) -DisableNameChecking -ErrorAction Stop
-    foreach($file in Get-QuietSourceFiles $WorkspaceRoot){
+    foreach($file in Get-QuietSourceFiles $WorkspaceRoot -Directory $SourceDirectory){
         if($file.Path -notmatch '\.(ps1|psm1|cs)$' -or $file.Path -match '\.Tests\.PoSh/|^scripts/ResourceDocumentation\.ps1$'){continue}
         $text=Get-Content ((Resolve-QuietWorkspacePath -WorkspaceRoot $WorkspaceRoot -RelativePath $file.Path)) -Raw -Encoding utf8
         $references=@([regex]::Matches($text,'(?im)^.*(?:resources[/\\]|["'']resources["'']|Restore-CoreResources|Ensure-QuietResource|Copy-QuietProductionAgentDocuments).*$')|ForEach-Object {$_.Value.Trim()}|Sort-Object -Unique)

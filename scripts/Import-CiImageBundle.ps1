@@ -35,7 +35,7 @@ $handoff=$null
 if(Test-Path -LiteralPath $handoffPath -PathType Leaf){
     $handoff=Get-Content -LiteralPath $handoffPath -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
     if($handoff.SchemaVersion -ne 1 -or $handoff.Revision -cne $Revision -or $handoff.RunId -cne $RunId -or $handoff.RuntimeIdentifier -cne $RuntimeIdentifier){throw 'CiImageHandoffIdentityMismatch'}
-    if($handoff.CacheKey -and $handoff.CacheKey -cnotmatch "\Aquietcli-ci-archive-v1-$RuntimeIdentifier-[a-f0-9]{64}(?:-renew-[0-9]+-[0-9]+)?\z"){throw 'CiImageHandoffCacheKeyInvalid'}
+    if($handoff.CacheKey -and $handoff.CacheKey -cnotmatch "\Aserard-lab-quietcli-ci-archive-v1-$RuntimeIdentifier-[a-f0-9]{64}(?:-renew-[0-9]+-[0-9]+)?\z"){throw 'CiImageHandoffCacheKeyInvalid'}
     if([bool]$handoff.CacheKey -eq [bool]$handoff.RegistryDigests){throw 'CiImageHandoffSourceInvalid'}
 }
 if($GetCacheKey){

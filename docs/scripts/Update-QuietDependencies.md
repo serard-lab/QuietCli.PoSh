@@ -124,6 +124,10 @@ Direct library contracts: [Common.psm1](lib/Common.md).
 See [the library index](README.md) and [RAC-PS-003 / RAC-PS-004](../README-automation-contracts.md) for dependency, preview and source-layout obligations.
 <!-- script-library-boundary:end -->
 
+## Line endings
+
+Line endings are normalized through [`ConvertTo-QuietLfText`](lib/TextLines.md) from [TextLines](lib/TextLines.md), the repository's shared line-ending rule, instead of a local copy of the same CRLF and lone-CR replacement.
+
 <!-- script-contract:begin -->
 ## Execution contract
 

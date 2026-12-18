@@ -21,24 +21,24 @@ if($ExistingInstallation){
 }else{
     if(Test-Path -LiteralPath $root){throw 'GalleryInstallFixtureExists'}
     [void][IO.Directory]::CreateDirectory($root)
-    $plan=Get-Content (Join-Path $PackageDirectory package-set.json) -Encoding utf8 -Raw|ConvertFrom-Json
+    $plan=Get-Content ([IO.Path]::Combine($PackageDirectory,'package-set.json')) -Encoding utf8 -Raw|ConvertFrom-Json
     foreach($package in $plan.Packages){
-        $destination=Join-Path (Join-Path $root $package.Module) $plan.BaseVersion
+        $destination=[IO.Path]::Combine([IO.Path]::Combine($root,$package.Module),$plan.BaseVersion)
         [void][IO.Directory]::CreateDirectory($destination)
-        [void][IO.Compression.ZipFile]::ExtractToDirectoryAsync((Join-Path $PackageDirectory $package.File),$destination,[Threading.CancellationToken]::None).GetAwaiter().GetResult()
+        [void][IO.Compression.ZipFile]::ExtractToDirectoryAsync([IO.Path]::Combine($PackageDirectory,$package.File),$destination,[Threading.CancellationToken]::None).GetAwaiter().GetResult()
     }
 }
 if($CompanionPackageDirectory){
-    $companionPlan=Get-Content (Join-Path $CompanionPackageDirectory package-set.json) -Raw -Encoding utf8|ConvertFrom-Json
+    $companionPlan=Get-Content ([IO.Path]::Combine($CompanionPackageDirectory,'package-set.json')) -Raw -Encoding utf8|ConvertFrom-Json
     foreach($package in $companionPlan.Packages){
-        $destination=Join-Path (Join-Path $root $package.Module) $companionPlan.BaseVersion
+        $destination=[IO.Path]::Combine([IO.Path]::Combine($root,$package.Module),$companionPlan.BaseVersion)
         [void][IO.Directory]::CreateDirectory($destination)
-        [void][IO.Compression.ZipFile]::ExtractToDirectoryAsync((Join-Path $CompanionPackageDirectory $package.File),$destination,[Threading.CancellationToken]::None).GetAwaiter().GetResult()
+        [void][IO.Compression.ZipFile]::ExtractToDirectoryAsync([IO.Path]::Combine($CompanionPackageDirectory,$package.File),$destination,[Threading.CancellationToken]::None).GetAwaiter().GetResult()
     }
 }
-$env:PSModulePath=$root+[IO.Path]::PathSeparator+(Join-Path $PSHOME Modules)
-Import-Module (Join-Path $PSScriptRoot '../../../../../scripts/lib/TestConfiguration.psm1') -DisableNameChecking -ErrorAction Stop
-Initialize-QuietTestConfiguration -DatabasePath (Join-Path $root measurements.sqlite)
+$env:PSModulePath=$root+[IO.Path]::PathSeparator+[IO.Path]::Combine($PSHOME,'Modules')
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'../../../../../scripts/lib/TestConfiguration.psm1')) -DisableNameChecking -ErrorAction Stop
+Initialize-QuietTestConfiguration -DatabasePath ([IO.Path]::Combine($root,'measurements.sqlite'))
 Import-Module FrenchExDev2.QuietCli.Core.PoSh -ErrorAction Stop
 try{
     $core=Get-Module FrenchExDev2.QuietCli.Core.PoSh
@@ -47,28 +47,28 @@ try{
     $execution=quiet -AsObject -RecordDelimiter "`n" -Data @{Markers=0} -Output {
         param($event,$runtime)
         if($event.Stream -eq 'stdout' -and $event.Text.TrimEnd([char[]]"`r`n") -ceq 'quietcli-package-ready'){$runtime.Data.Markers++}
-    } -Complete {param($runtime)$runtime.Data} -FilePath (Join-Path $PSHOME $(if($IsWindows){'pwsh.exe'}else{'pwsh'})) -ArgumentList @('-NoProfile','-Command',"[Console]::WriteLine('quietcli-package-ready')")
+    } -Complete {param($runtime)$runtime.Data} -FilePath ([IO.Path]::Combine($PSHOME,$(if($IsWindows){'pwsh.exe'}else{'pwsh'}))) -ArgumentList @('-NoProfile','-Command',"[Console]::WriteLine('quietcli-package-ready')")
     if($execution.Outcome -ne 'Success' -or !$execution.Completeness.Source -or !$execution.Completeness.Analysis -or $execution.Data.Markers -ne 1){throw 'InstalledGalleryCoreFailed'}
     if($core.Name -cne 'FrenchExDev2.QuietCli.Core.PoSh' -or [FrenchExDev2.QuietCli.QuietSession]::ModuleName -cne $core.Name){throw 'InstalledGalleryModuleNameMismatch'}
-    $generated=quiet -Script (Join-Path $root 'generated-call.ps1') -AsObject -Data @{Markers=0} -Output {
+    $generated=quiet -Script ([IO.Path]::Combine($root,'generated-call.ps1')) -AsObject -Data @{Markers=0} -Output {
         param($event,$runtime)
         if($event.Stream -eq 'stdout' -and $event.Text.Trim() -ceq 'generated-package-ready'){$runtime.Data.Markers++}
-    } -Complete {param($runtime)$runtime.Data} -FilePath (Join-Path $PSHOME $(if($IsWindows){'pwsh.exe'}else{'pwsh'})) -ArgumentList @('-NoProfile','-Command',"[Console]::WriteLine('generated-package-ready')")
+    } -Complete {param($runtime)$runtime.Data} -FilePath ([IO.Path]::Combine($PSHOME,$(if($IsWindows){'pwsh.exe'}else{'pwsh'}))) -ArgumentList @('-NoProfile','-Command',"[Console]::WriteLine('generated-package-ready')")
     $generatedText=[IO.File]::ReadAllTextAsync($generated.FullName,[Text.Encoding]::UTF8).GetAwaiter().GetResult()
     if(!$generatedText.Contains($core.Name+'\Invoke-QuietCli') -or $generatedText.Contains('QuietCli\Invoke-QuietCli')){throw 'InstalledGeneratedScriptUsesWrongIdentity'}
     $generatedResult=& $generated.FullName
     if($generatedResult.Outcome -cne 'Success' -or $generatedResult.Data.Markers -ne 1){throw 'InstalledGeneratedScriptFailed'}
-    $companion=New-QuietModule -Name Package.Sample -Binary package-fixture -OutputPath (Join-Path $root 'generated-modules')
-    $companionManifest=Import-PowerShellDataFile (Join-Path $companion.Module 'Package.Sample.psd1')
+    $companion=New-QuietModule -Name Package.Sample -Binary package-fixture -OutputPath ([IO.Path]::Combine($root,'generated-modules'))
+    $companionManifest=Import-PowerShellDataFile ([IO.Path]::Combine($companion.Module,'Package.Sample.psd1'))
     if($companionManifest.RequiredModules.Count -ne 1 -or $companionManifest.RequiredModules[0].ModuleName -cne $core.Name){throw 'InstalledScaffoldUsesWrongDependency'}
-    Import-Module (Join-Path $companion.Module 'Package.Sample.psd1') -ErrorAction Stop
+    Import-Module ([IO.Path]::Combine($companion.Module,'Package.Sample.psd1')) -ErrorAction Stop
     Remove-Module Package.Sample -ErrorAction Stop
     $identity=Get-QuietEngine
     $actual=[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier
     $expectedBuild=$actual
     if($identity.Mode -eq 'InProcess'){
         $base=if([Environment]::Version.Major -ge 11){'lib/engine'}else{'lib/inprocess'}
-        $receipt=Get-Content -LiteralPath (Join-Path $core.ModuleBase ($base+'/build-manifest.json')) -Encoding utf8 -Raw|ConvertFrom-Json
+        $receipt=Get-Content -LiteralPath ([IO.Path]::Combine($core.ModuleBase,$base+'/build-manifest.json')) -Encoding utf8 -Raw|ConvertFrom-Json
         $slots=if($receipt.PSObject.Properties['ReadyToRunTargets']){@($receipt.ReadyToRunTargets)}else{@()}
         $expectedBuild=if($actual -cin $slots){$actual}else{'portable'}
     }
@@ -80,7 +80,7 @@ try{
         Import-Module FrenchExDev2.QuietCli.Git.PoSh -ErrorAction Stop
         $git=Get-Module FrenchExDev2.QuietCli.Git.PoSh
         if(!$git.Path.StartsWith($root+[IO.Path]::DirectorySeparatorChar,[StringComparison]::Ordinal)){throw 'GitLoadedFromSourcesInsteadOfPackage'}
-        $repository=Join-Path $root 'git-fixture';[void][IO.Directory]::CreateDirectory($repository)
+        $repository=[IO.Path]::Combine($root,'git-fixture');[void][IO.Directory]::CreateDirectory($repository)
         $initialized=quiet -AsObject -WorkingDirectory $repository -Output {param($e,$n)} -Complete {param($n)$n.Data} -FilePath git -ArgumentList @('init','--quiet')
         if($initialized.Outcome -cne 'Success'){throw 'InstalledGitFixtureInitFailed'}
         $gitResult=quiet -AsObject -WorkingDirectory $repository -FilePath git -ArgumentList @('status','--porcelain=v2','--branch','-z')

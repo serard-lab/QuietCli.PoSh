@@ -14,12 +14,21 @@ Computes a suite/target cache key from compiled project dependency closures and 
 
 ## Dependencies and side effects
 
-Optional OutputPath appends cache_key to a GitHub output file through ShouldProcess. SmokeBatch accepts an explicit SuitesJson array. Raw package-file provenance is retained independently of effective dependency hashes.
+Optional OutputPath appends two lines to a GitHub output file through ShouldProcess:
+
+| Output | Value | Use |
+| --- | --- | --- |
+| `cache_key` | `serard-lab-quietcli-component-v3-<rid>-<suite>-<readytorun>-<digest>` | exact key of the build of one suite |
+| `cache_prefix` | the same key without the digest | restore key: the newest build of that suite, verified again before reuse |
+
+The digest covers what the build manifests fingerprint for the selected suite and its dependencies: compiled sources, project files, effective package declarations, the SDK pin and the build scripts. Documentation, tests and other scripts never change it. The shared pull-request build covers the whole workspace and names its cache with `hashFiles` instead, see [companions-ci.yml](../ci/github/script-companions-ci.md).
+
+SmokeBatch accepts an explicit SuitesJson array. Raw package-file provenance is retained independently of effective dependency hashes.
 
 ## Critical review
 
 - The implementation in scripts/Get-CompanionBuildKey.ps1 keeps executable orchestration in entry points and helper functions in libraries; imports do not start business operations.
-- WorkspaceLayout.Tests.psm1 covers generated membership, preview behavior, selective package consumption, 120-companion isolation, malformed XML and a targeted selection mutant. CompanionSmoke.Tests.psm1 exercises actual imports and native integration.
+- The `test/scripts` Pester tests cover generated membership, preview behavior, selective package consumption, malformed XML and selection; PSMutant judges the libraries. CompanionSmoke.Tests.psm1 exercises actual imports and native integration.
 - Hosted Windows/Linux matrix and cache-transfer evidence must be read from the revision's CI artifacts; local checks do not establish unexecuted targets.
 
 ## Verdict

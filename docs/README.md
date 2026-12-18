@@ -29,8 +29,7 @@ Start with the [product README](../README.md) for installation, requirements and
 - [Git](../src/Git/src/FrenchExDev2.QuietCli.Git.PoSh/README.md) and [Git tests](../src/Git/test/FrenchExDev2.QuietCli.Git.Tests.PoSh/README.md).
 - [Git command reference](README-git-command-reference.md): command forms grouped by their returned data, shared results and implementation links.
 - [Vagrant](../src/Vagrant/src/FrenchExDev2.QuietCli.Vagrant.PoSh/README.md), [Vagrant tests](../src/Vagrant/test/FrenchExDev2.QuietCli.Vagrant.Tests.PoSh/README.md) and the [shared Vagrant fixture](../src/Vagrant/test/FrenchExDev2.QuietCli.Vagrant.Tests.PoSh/fixture/README.md).
-- [Distribution tests](../src/Distribution/test/FrenchExDev2.QuietCli.Distribution.Tests.PoSh/README.md) cover six-RID packaging outside the native matrix.
-- [Repository tooling tests](../src/Tooling/test/FrenchExDev2.QuietCli.Tooling.Tests.PoSh/README.md) cover the automation and release gates.
+- [Repository script tests](../test/scripts/README.md) cover the automation, the release gates and six-RID packaging outside the native matrix.
 
 ## Agent instructions and examples
 
@@ -70,7 +69,7 @@ The [agent documentation index](agents/README.md) identifies distributed instruc
 - [CI companions and independent integration suites](scripts/lib/CiCompanions.md): YAML declarations,
   dependency expansion, image composition and shared script entry points.
 
-Repository development follows the root [AGENTS.md](../AGENTS.md). Consumer-project agent instructions are documented separately in the [agent index](agents/README.md).
+Repository development follows the root [AGENTS.md](../AGENTS.md), which routes to one file per scope and per facet under `.agents/`; [Get-AgentInstructions](scripts/Get-AgentInstructions.md) lists them with their sizes and [Test-AgentInstructions](scripts/Test-AgentInstructions.md) checks them. Consumer-project agent instructions are documented separately in the [agent index](agents/README.md).
 
 - [Development](README-development.md): source checkout, prerequisites and builds.
 - [Internal sources and external dependency locks](README-source-identity.md): Git identity, dirty-content evidence, external pins and separate commit/test commands.
@@ -92,7 +91,7 @@ Repository development follows the root [AGENTS.md](../AGENTS.md). Consumer-proj
 - [Repository and distribution](README-distribution.md): monorepo layout, packaging and publication gates.
 - [Credits and syncing](README-credits-and-syncing.md): why `CREDITS.md` is generated, the two sync scripts, their check/apply workflows and how to run the sync locally.
 - [Every script has a doc](README-scripts-have-docs.md): the `docs/scripts/` documentation gate, the generated [index](scripts/README.md), and its check/apply workflows.
-- [Script tests](../test/scripts/README.md): Pester 6 unit and integration tests of `scripts/`, run by [Invoke-ScriptsTests](scripts/Invoke-ScriptsTests.md), with property/fuzz helpers, coverage inventory, PSScriptAnalyzer and [AST mutation](scripts/Invoke-ScriptsMutation.md).
+- [Script tests](../test/scripts/README.md): Pester 6 unit and integration tests of `scripts/`, run by [Invoke-ScriptsTests](scripts/Invoke-ScriptsTests.md), with property/fuzz helpers, coverage inventory, PSScriptAnalyzer and [PSMutant mutation](scripts/Invoke-ScriptsMutation.md).
 - [Linux CI images](ci/linux-images.md): native architecture builds, GHCR cache, toolchain integrity and permissions.
 - [Container runtime diagnosis](README-container-runtime-diagnosis.md): distinguish image startup configuration from raw-RID native-resource selection using isolated, monitored controls.
 - [Module-specific CI containers](README-module-specific-ci-container.md): the reusable contract a Core-consumer module (for example Git) uses to build its own derived CI image on top of Core's.

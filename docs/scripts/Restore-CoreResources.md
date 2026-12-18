@@ -96,9 +96,10 @@ already invoke it; it does not need to be run separately in those paths.
   that is itself a long-running network operation (unlike this repository's usual rule that a test run
   gets a visible monitoring window; a one-shot restore step was judged not to need one, but a developer
   running this interactively with a slow connection has no feedback it is stuck versus still downloading).
-- No Pester test exists for this script yet; it was validated manually in this session (delete + restore
-  + hash comparison for one tokenizer DLL and one platform-specific SQLite native, both round-tripped
-  correctly) rather than through an automated companion test.
+- `test/scripts/integration/entrypoints/Restore-CoreResources.Tests.ps1` runs it offline in a fresh pwsh on a
+  workspace whose cache already holds the package: no-write preview, an unknown package refused before any
+  effect, a case-insensitive selection that restores only the selected package and verifies its bytes, and
+  `Ensure-QuietResource` reusing then repairing the resource. No test downloads from a NuGet source.
 - Idempotency is per-file, not per-package: a package group downloads its `.nupkg` once per invocation if
   *any* of its files need restoring, then every pending file in that group is resolved from the one
   in-memory archive — so a partially-stale package group never downloads more than once per run.
@@ -109,8 +110,8 @@ Does what `Update-QuietDependencies.ps1`'s hardcoded `Downloaded=$false` return 
 missing: an actual network-restoring counterpart to the lock file, verified end-to-end against the real
 `dependencies.lock.json` for both a plain managed DLL and a platform-specific native library. The content-
 based ZIP matching is a deliberate, more robust choice than hardcoding each package's internal layout. The
-main gap is the lack of a companion Pester test and of any interactive progress feedback during a
-first-time, multi-package restore.
+main gap is the lack of an automated test of the download itself and of any interactive progress feedback
+during a first-time, multi-package restore.
 
 <!-- script-library-boundary:begin -->
 ## Automation library boundary

@@ -1,3 +1,4 @@
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'TextLines.psm1')) -DisableNameChecking -ErrorAction Stop
 function Invoke-QuietScriptSyncCredits {
 #requires -Version 7.6
 <#
@@ -56,20 +57,22 @@ function Get-ModuleCreditsBlock {
     param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][string]$Content)
     $beginMarker = $beginPrefix + $Name + $beginSuffix
     $endMarker = $beginPrefix + $Name + $endSuffix
-    return ($beginMarker + "`n" + $Content.Trim() + "`n" + $endMarker)
+    return ($beginMarker + "`n" + (ConvertTo-QuietLfText $Content).Trim() + "`n" + $endMarker)
 }
 
 function Get-MarkdownHeadingAnchor {
     <#
     .SYNOPSIS
-    Converts a Markdown heading's text into its GitHub-style anchor slug.
+    Converts a Markdown heading's text into its GitHub-style anchor slug: punctuation other than
+    hyphens and underscores is dropped and every remaining space becomes one hyphen, without
+    collapsing runs, as GitHub does.
     .PARAMETER Heading
     Heading text, without the leading '#' markers.
     #>
     param([Parameter(Mandatory)][string]$Heading)
     $slug = $Heading.Trim().ToLowerInvariant()
-    $slug = [regex]::Replace($slug, "[^\p{L}\p{Nd}\s-]", '')
-    $slug = [regex]::Replace($slug, '\s+', '-')
+    $slug = [regex]::Replace($slug, "[^\p{L}\p{Nd}_\s-]", '')
+    $slug = [regex]::Replace($slug, '\s', '-')
     return $slug
 }
 
@@ -85,7 +88,8 @@ foreach ($project in $projects) {
         $missing.Add($project.Name)
         continue
     }
-    $moduleContent = Get-Content -LiteralPath $licensePath -Raw -Encoding UTF8
+    # ReadAllText decodes UTF-8 (skipping a BOM) and returns an empty string for an empty file, which then fails the heading check below.
+    $moduleContent = [IO.File]::ReadAllText($licensePath)
     $headingMatch = [regex]::Match($moduleContent, '(?m)^##\s+(.+?)\s*$')
     if (-not $headingMatch.Success) { throw "ModuleLicenseCreditsHeadingMissing: $($project.Name)" }
     $heading = $headingMatch.Groups[1].Value
@@ -116,8 +120,8 @@ $header = @(
 
 $expectedContent = $header + $toc + (($blocks.ToArray()) -join "`n`n") + "`n"
 
-$existingContent = if (Test-Path -LiteralPath $OutputPath -PathType Leaf) { Get-Content -LiteralPath $OutputPath -Raw -Encoding UTF8 } else { $null }
-$state = if ($null -eq $existingContent) { 'Missing' } elseif ($existingContent.Trim() -ne $expectedContent.Trim()) { 'Stale' } else { 'UpToDate' }
+$existingContent = if (Test-Path -LiteralPath $OutputPath -PathType Leaf) { Get-Content -LiteralPath $OutputPath -Raw -Encoding UTF8 }
+$state = if ($null -eq $existingContent) { 'Missing' } elseif ($existingContent.Trim() -cne $expectedContent.Trim()) { 'Stale' } else { 'UpToDate' }
 
 $report = [pscustomobject]@{ Path = $OutputPath; Modules = @($projects.Suite); State = $state }
 

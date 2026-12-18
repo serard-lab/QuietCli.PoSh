@@ -63,7 +63,7 @@ function Invoke-WorkspacePublication {
                 if($entry.HadPrevious){[IO.File]::Move($entry.Previous,$entry.Destination)}
             }
         }catch{
-            throw ('WorkspacePublicationRollbackFailed: previous files retained at '+$backup+'; '+$_.Exception.Message)
+            throw ('WorkspacePublicationRollbackFailed: previous files retained at '+$backup+'; '+$_.Exception.Message) # coverage: windows-only
         }
         $restored=$true
         throw
@@ -71,8 +71,8 @@ function Invoke-WorkspacePublication {
         if([IO.Directory]::Exists($staging)){[IO.Directory]::Delete($staging,$true)}
         if(($published -or $restored) -and [IO.Directory]::Exists($backup)){
             try{[IO.Directory]::Delete($backup,$true)}catch{
-                $state=if($published){'Published'}else{'Restored'}
-                Write-Warning ($state+' distribution; previous files still in use are retained at '+$backup+'. Close the sessions using the old assemblies before removing this directory.')
+                $state=if($published){'Published'}else{'Restored'} # coverage: windows-only
+                Write-Warning ($state+' distribution; previous files still in use are retained at '+$backup+'. Close the sessions using the old assemblies before removing this directory.') # coverage: windows-only
             }
         }
     }

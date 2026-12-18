@@ -96,7 +96,7 @@ function Invoke-QuietScriptRemoveQuietMergedBranches {
         $source='gh pr list --repo '+$Repository
     }
     $pullRequests=ConvertFrom-QuietMergedBranchPullRequests -Json $json -BaseBranch $BaseBranch
-    $listed=@(ConvertFrom-Json -InputObject $json -NoEnumerate).Count
+    $listed=(ConvertFrom-Json -InputObject $json -NoEnumerate).Count
     if(!$PullRequestsPath -and $listed -ge $Limit){Write-Warning ("MergedBranchLimitReached: $listed merged pull requests listed; older ones are ignored, raise -Limit to see them.")}
     $baseRef='refs/remotes/'+$Remote+'/'+$BaseBranch
     # Without IncludeContainedInBase the base only explains a kept branch (ContainedInBaseOnly), so it may be missing.

@@ -1,11 +1,20 @@
 #requires -Version 7.6
 Set-StrictMode -Version Latest
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'TextLines.psm1')) -DisableNameChecking -ErrorAction Stop
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'DotNetReadiness.psm1')) -ErrorAction Stop -DisableNameChecking
 
 function Invoke-DotNetRegistryHttp {
     <# .SYNOPSIS Reads bounded official Docker metadata; anonymous bearer tokens never leave caller memory. #>
     param([uri]$Uri,[string]$Bearer)
     if($Uri.Scheme -ne 'https' -or $Uri.Host -notin @('auth.docker.io','registry-1.docker.io','hub.docker.com')){throw 'Untrusted registry metadata URL.'}
+    Send-DotNetRegistryRequest -Uri $Uri -Bearer $Bearer
+}
+
+function Send-DotNetRegistryRequest {
+    <# .SYNOPSIS Sends one bounded GET to an address its caller already trusts and refuses a redirect to another host.
+    .PARAMETER Uri Accepted metadata address.
+    .PARAMETER Bearer Optional anonymous bearer token, kept in caller memory. #>
+    param([Parameter(Mandatory)][uri]$Uri,[string]$Bearer)
     $client=[Net.Http.HttpClient]::new();$client.Timeout=[TimeSpan]::FromSeconds(20);$client.MaxResponseContentBufferSize=8MB
     $request=[Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::Get,$Uri)
     $null=$request.Headers.TryAddWithoutValidation('Accept','application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/json')
@@ -117,7 +126,7 @@ function Write-DotNetLockPlans {
         $temporary=$plan.Path+'.writing-'+[guid]::NewGuid().ToString('N')
         try{
             [IO.File]::Copy($plan.Path,$backup,$false)
-            $null=[IO.File]::WriteAllTextAsync($temporary,$plan.Text.Replace("`r`n","`n"),[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+            $null=[IO.File]::WriteAllTextAsync($temporary,(ConvertTo-QuietLfText $plan.Text),[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
             if((Get-FileHash -LiteralPath $plan.Path -Algorithm SHA256).Hash -cne $plan.Hash){throw 'Source changed before replacement.'}
             [IO.File]::Move($temporary,$plan.Path,$true)
             [pscustomobject]@{Path=$plan.Path;Status='Updated';BackupPath=$backup}
@@ -232,18 +241,23 @@ function Get-DotNetRuntimeFrameworkPlan {
     if("net$($semantic.Major).$($semantic.Minor)" -ne $Framework -or ($semantic.PreReleaseLabel -and !$Preleases)){throw 'Runtime version/framework/prerelease policy mismatch.'}
     $root=[IO.Path]::TrimEndingDirectorySeparator($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($WorkspaceRoot))
     if(!$Path){
-        $found=[Collections.Generic.List[string]]::new();$pending=[Collections.Generic.Stack[string]]::new();$pending.Push($root)
-        while($pending.Count){foreach($item in Get-ChildItem -LiteralPath $pending.Pop() -Force){
-            if($item.Name -in @('.git','.dotnet','bin','obj','lib','artifacts','.cache','.vs','.profilers')){continue}
-            if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Source project links are not followed.'}
-            if($item.PSIsContainer){$pending.Push($item.FullName)}elseif($item.Extension -in @('.csproj','.props')){$found.Add($item.FullName)}
-        }}
+        # Recursion bounded by the tree depth: no loop state that a damaged body could leave spinning. DirectoryInfo
+        # enumeration includes hidden entries and refuses a file, where Get-ChildItem would return the file itself.
+        $found=[Collections.Generic.List[string]]::new()
+        $visit={param([string]$Directory)
+            foreach($item in [IO.DirectoryInfo]::new($Directory).EnumerateFileSystemInfos()){
+                if($item.Name -in @('.git','.dotnet','bin','obj','lib','artifacts','.cache','.vs','.profilers')){continue}
+                if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Source project links are not followed.'}
+                if($item -is [IO.DirectoryInfo]){& $visit $item.FullName}elseif($item.Extension -in @('.csproj','.props')){$found.Add($item.FullName)}
+            }
+        }
+        & $visit $root
         $Path=$found.ToArray()
     }
     foreach($target in @($Path|Select-Object -Unique)){
         $target=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($target)
         if([IO.Path]::GetExtension($target) -notin @('.csproj','.props')){throw 'Runtime targets must be .csproj or .props files.'}
-        $comparison=if($IsWindows){[StringComparison]::OrdinalIgnoreCase}else{[StringComparison]::Ordinal}
+        $comparison=if($IsWindows){[StringComparison]::OrdinalIgnoreCase}else{[StringComparison]::Ordinal} # coverage: windows-only
         if(!$target.StartsWith($root+[IO.Path]::DirectorySeparatorChar,$comparison)){throw 'Project target is outside the selected checkout.'}
         if((Get-Item -LiteralPath $target).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Source project links are not followed.'}
         $bytes=[IO.File]::ReadAllBytesAsync($target).GetAwaiter().GetResult()
@@ -259,7 +273,6 @@ function Get-DotNetRuntimeFrameworkPlan {
         for($index=0;$index -lt $nodes.Count;$index++){
             $node=$nodes[$index];$condition=$node.GetAttribute('Condition')
             if(!$condition -and $node.ParentNode -is [Xml.XmlElement]){$condition=$node.ParentNode.GetAttribute('Condition')}
-            $selected=$false
             if($condition){
                 $pattern='^\s*[''" ]*\$\(TargetFramework\)[''" ]*\s*==\s*[''"]'+[regex]::Escape($Framework)+'[''"]\s*$'
                 $selected=$condition -match $pattern

@@ -10,7 +10,7 @@ Read-only RaC gate: ./scripts/Test-ScriptShouldProcess.ps1 [-WorkspaceRoot <root
 
 ## Dependencies and side effects
 
-Uses the PowerShell AST and checked-in policy. Does not execute inspected scripts or change files. This gate itself has a hash-bound read-only exception rather than cosmetic WhatIf/Confirm switches.
+Uses the PowerShell AST and checked-in policy. In a Git checkout it skips the paths Git ignores, listed with `git ls-files`. Does not execute inspected scripts or change files. This gate itself has a hash-bound read-only exception rather than cosmetic WhatIf/Confirm switches.
 
 ## Critical review
 

@@ -41,12 +41,12 @@ if(!$Worker){
     if(Test-Path -LiteralPath $RunDirectory){throw 'LocalWorkflowRunDirectoryExists'}
     [void][IO.Directory]::CreateDirectory($RunDirectory)
     $runner=[IO.Path]::Combine($PSHOME,'pwsh.exe')
-    $arguments=@('-File',(ConvertTo-CiArgument $PSCommandPath),'-Worker','-WorkspaceRoot',(ConvertTo-CiArgument $WorkspaceRoot),'-WrkflwPath',(ConvertTo-CiArgument $WrkflwPath),'-Workflow',$Workflow,'-Mode',$Mode,'-Runtime',$Runtime,'-TimeoutSeconds',$TimeoutSeconds,'-RunDirectory',(ConvertTo-CiArgument $RunDirectory))
+    $arguments=@('-NoProfile','-File',(ConvertTo-CiArgument $PSCommandPath),'-Worker','-WorkspaceRoot',(ConvertTo-CiArgument $WorkspaceRoot),'-WrkflwPath',(ConvertTo-CiArgument $WrkflwPath),'-Workflow',$Workflow,'-Mode',$Mode,'-Runtime',$Runtime,'-TimeoutSeconds',$TimeoutSeconds,'-RunDirectory',(ConvertTo-CiArgument $RunDirectory))
     if($Job){$arguments+=@('-Job',$Job)}
     $process=Start-Process -FilePath $runner -WindowStyle Hidden -PassThru -ArgumentList $arguments -RedirectStandardOutput ([IO.Path]::Combine($RunDirectory,'worker.stdout.log')) -RedirectStandardError ([IO.Path]::Combine($RunDirectory,'worker.stderr.log'))
     $monitorPath=[IO.Path]::Combine($PSScriptRoot,'Watch-Tests.ps1')
-    $monitor=Start-Process -FilePath $runner -WindowStyle Normal -PassThru -ArgumentList @('-File',(ConvertTo-CiArgument $monitorPath),'-RunDirectory',(ConvertTo-CiArgument $RunDirectory))
-    "Monitor: pwsh -File `"$monitorPath`" -RunDirectory `"$RunDirectory`""
+    $monitor=Start-Process -FilePath $runner -WindowStyle Normal -PassThru -ArgumentList @('-NoProfile','-File',(ConvertTo-CiArgument $monitorPath),'-RunDirectory',(ConvertTo-CiArgument $RunDirectory))
+    "Monitor: pwsh -NoProfile -File `"$monitorPath`" -RunDirectory `"$RunDirectory`""
     $summary=Wait-WorkspaceWorker -Worker $process -Monitor $monitor -Runner $runner -RunDirectory $RunDirectory -WorkspaceRoot $WorkspaceRoot -TimeoutSeconds ($TimeoutSeconds+15)
     [pscustomobject]@{State=$summary.State.State;ExitCode=$summary.ExitCode;RunDirectory=$RunDirectory;Workflow=$Workflow;Job=$Job;Runtime=$Runtime}
     if($summary.State.State -ne 'Success'){throw "Local workflow failed. See $RunDirectory"}

@@ -83,9 +83,7 @@ function Read-QuietCiCompanions {
             if($mutation -isnot [Collections.IDictionary] -or $mutation.Count -ne 1){
                 throw ('CiCompanionMutationInvalid: '+$name)
             }
-            if('suite' -cin $mutation.Keys){
-                if($mutation['suite'] -cne 'RunProfilesMutation'){throw ('CiCompanionMutationInvalid: '+$name)}
-            }elseif($mutation['environment'] -is [Collections.IDictionary] -and $mutation['environment'].Count){
+            if($mutation['environment'] -is [Collections.IDictionary] -and $mutation['environment'].Count){
                 foreach($key in $mutation['environment'].Keys){
                     if($key -cnotmatch '\AQUIETCLI_[A-Z0-9_]+_MUTATION\z' -or [string]$mutation['environment'][$key] -cne '1'){
                         throw 'CiCompanionEnvironmentInvalid'
@@ -191,6 +189,17 @@ function Get-QuietCiSuiteImagePlan {
     $plan
 }
 
+function Invoke-QuietCiImageScript {
+    <# .SYNOPSIS
+    Runs one image entry point of this checkout with named parameters and returns its output.
+    .PARAMETER Name
+    New-CiImage.ps1 or New-CiModuleImage.ps1.
+    .PARAMETER Parameters
+    Named parameters of the entry point. #>
+    param([Parameter(Mandatory)][ValidateSet('New-CiImage.ps1','New-CiModuleImage.ps1')][string]$Name,[Parameter(Mandatory)][hashtable]$Parameters)
+    & ([IO.Path]::Combine($PSScriptRoot,'..',$Name)) @Parameters
+}
+
 function Invoke-QuietCiSuiteImage {
     <# .SYNOPSIS
     Builds or reuses a base and its ordered overlays, preserving one ephemeral credential across layers.
@@ -240,21 +249,21 @@ Import-Module ([IO.Path]::Combine($PSScriptRoot,'CiImages.psm1')) -DisableNameCh
         # The final read-only cache was already checked. Parent layers can still use their own cache.
         $lastLayer=$Selection.Images[-1]
         $readBaseCache=$RegistryCache -and ($PublishCache -or $Selection.Images.Count -gt 1)
-        $plan=& ([IO.Path]::Combine($PSScriptRoot,'../New-CiImage.ps1')) -WorkspaceRoot $WorkspaceRoot -RuntimeIdentifier $RuntimeIdentifier -PlanOnly
+        $plan=Invoke-QuietCiImageScript 'New-CiImage.ps1' @{WorkspaceRoot=$WorkspaceRoot;RuntimeIdentifier=$RuntimeIdentifier;PlanOnly=$true}
         $baseKey='Core/'+$plan.Fingerprint
         $image=$PreparedLayers[$baseKey]
         if(!$image){
-            $image=& ([IO.Path]::Combine($PSScriptRoot,'../New-CiImage.ps1')) -WorkspaceRoot $WorkspaceRoot -RuntimeIdentifier $RuntimeIdentifier -RegistryCache:$readBaseCache -PublishCache:$PublishCache -ContainerRuntime $ContainerRuntime
+            $image=Invoke-QuietCiImageScript 'New-CiImage.ps1' @{WorkspaceRoot=$WorkspaceRoot;RuntimeIdentifier=$RuntimeIdentifier;RegistryCache=$readBaseCache;PublishCache=[bool]$PublishCache;ContainerRuntime=$ContainerRuntime}
             $PreparedLayers[$baseKey]=$image
         }
         foreach($name in @($Selection.Images|Select-Object -Skip 1)){
             $env:QUIETCLI_REGISTRY_TOKEN=$credential
             $readLayerCache=$RegistryCache -and ($PublishCache -or $name -cne $lastLayer)
-            $layerPlan=& ([IO.Path]::Combine($PSScriptRoot,'../New-CiModuleImage.ps1')) -WorkspaceRoot $WorkspaceRoot -RuntimeIdentifier $RuntimeIdentifier -Module $name -ParentPlan $plan -PlanOnly
+            $layerPlan=Invoke-QuietCiImageScript 'New-CiModuleImage.ps1' @{WorkspaceRoot=$WorkspaceRoot;RuntimeIdentifier=$RuntimeIdentifier;Module=$name;ParentPlan=$plan;PlanOnly=$true}
             $layerKey=$name+'/'+$layerPlan.Fingerprint
             $layerImage=$PreparedLayers[$layerKey]
             if(!$layerImage){
-                $layerImage=& ([IO.Path]::Combine($PSScriptRoot,'../New-CiModuleImage.ps1')) -WorkspaceRoot $WorkspaceRoot -RuntimeIdentifier $RuntimeIdentifier -Module $name -ParentPlan $plan -ParentImage $image.Image -RegistryCache:$readLayerCache -PublishCache:$PublishCache -ContainerRuntime $ContainerRuntime
+                $layerImage=Invoke-QuietCiImageScript 'New-CiModuleImage.ps1' @{WorkspaceRoot=$WorkspaceRoot;RuntimeIdentifier=$RuntimeIdentifier;Module=$name;ParentPlan=$plan;ParentImage=$image.Image;RegistryCache=$readLayerCache;PublishCache=[bool]$PublishCache;ContainerRuntime=$ContainerRuntime}
                 $PreparedLayers[$layerKey]=$layerImage
             }
             $image=$layerImage

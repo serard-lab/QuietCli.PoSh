@@ -52,10 +52,10 @@ to attempt another download even when the package's assemblies were copied.
 `-WhatIf` returns before creating directories or copying inputs; `-Confirm` uses standard PowerShell
 confirmation. The executable caller guards the overall operation and delegates its approved copy.
 
-The focused Tooling case `GitHub CI container inputs include docs and restored packages without secrets
-or path escapes` uses small filesystem fixtures, including absent-destination preview, a hidden
-extraction-marker hash check, rejection of an incomplete package and hostile package paths.
-It starts no container and performs no network operation.
+`test/scripts/unit/lib/ContainerInputs.Tests.ps1` uses small filesystem fixtures, including
+absent-destination preview, a hidden extraction-marker hash check, rejection of an incomplete package
+and hostile package paths (traversal, absolute, line break). It starts no container and performs no
+network operation.
 
 <!-- script-contract:begin -->
 ## Execution contract

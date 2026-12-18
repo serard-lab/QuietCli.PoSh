@@ -3,12 +3,12 @@ if (-not [FrenchExDev2.QuietCli.Cmdlets.QuietRuntime].GetMethod('InvokeCompanion
     throw 'QuietCompanionCommandContractRequired: update FrenchExDev2.QuietCli.Core.PoSh before importing the Vagrant companion.'
 }
 $script:VagrantRoot = $PSScriptRoot
-$script:VagrantModuleManifest = Import-PowerShellDataFile (Join-Path $PSScriptRoot 'FrenchExDev2.QuietCli.Vagrant.PoSh.psd1')
+$script:VagrantModuleManifest = Import-PowerShellDataFile ([IO.Path]::Combine($PSScriptRoot,'FrenchExDev2.QuietCli.Vagrant.PoSh.psd1'))
 $script:VagrantModuleVersion = [string]$script:VagrantModuleManifest.ModuleVersion
 if ($script:VagrantModuleManifest.PrivateData.PSData.ContainsKey('Prerelease') -and $script:VagrantModuleManifest.PrivateData.PSData.Prerelease) {
     $script:VagrantModuleVersion += '-' + $script:VagrantModuleManifest.PrivateData.PSData.Prerelease
 }
-. (Join-Path $PSScriptRoot 'src/Commands.ps1')
+. ([IO.Path]::Combine($PSScriptRoot,'src/Commands.ps1'))
 
 # Shared by both handlers below (same binary, same supported version range) -- kept in one place rather than
 # literally duplicated across the two Register-QuietHandler calls (DRY).

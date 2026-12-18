@@ -17,7 +17,7 @@ function Get-QuietGitIndexOperationCases {
         $path=& $factory $RootDirectory $Environment
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment git update-index --force-remove file.txt
         & $success $r;& $assert $r.Data.Before.Count 1;& $assert $r.Data.After.Count 0
-        if(!(Test-Path -LiteralPath (Join-Path $path 'file.txt'))){throw 'Worktree file was removed'}
+        if(!(Test-Path -LiteralPath ([IO.Path]::Combine($path,'file.txt')))){throw 'Worktree file was removed'}
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment git update-index --add file.txt
         & $success $r;& $assert $r.Data.Before.Count 0;& $assert $r.Data.After.Count 1
         & $assert $r.Data.After[0].Path file.txt;& $assert $r.Data.After[0].Stage 0
@@ -28,7 +28,7 @@ function Get-QuietGitIndexOperationCases {
         & $success $r;& $assert $r.Data.Before.Count 1;& $assert $r.Data.After.Count 0
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment git read-tree HEAD
         & $success $r;& $assert $r.Data.After.Count 1
-        $file=Join-Path $path 'file.txt';$expected=[IO.File]::ReadAllBytes($file)
+        $file=[IO.Path]::Combine($path,'file.txt');$expected=[IO.File]::ReadAllBytes($file)
         Remove-Item -LiteralPath $file
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment git checkout-index file.txt
         & $success $r;& $assert $r.Data.Before.Count 1;& $assert $r.Data.After.Count 1
@@ -41,7 +41,7 @@ function Get-QuietGitIndexOperationCases {
         & $assert $r.Data.Observation.AfterAvailable $true
     }.GetNewClosure()
     $cases['index generated scope properties and isolated mutants reject foreign destinations']={
-        $file=Join-Path $WorkspaceRoot 'src/Git/src/FrenchExDev2.QuietCli.Git.PoSh/src/IndexOperations.ps1'
+        $file=[IO.Path]::Combine($WorkspaceRoot,'src/Git/src/FrenchExDev2.QuietCli.Git.PoSh/src/IndexOperations.ps1')
         $source=[IO.File]::ReadAllText($file,[Text.UTF8Encoding]::new($false))
         $ast=[Management.Automation.Language.Parser]::ParseInput($source,[ref]$null,[ref]$null)
         $node=$ast.Find({param($n)$n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Assert-QuietGitIndexObservationScope'},$true)

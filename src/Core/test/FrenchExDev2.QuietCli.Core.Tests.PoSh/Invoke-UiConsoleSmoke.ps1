@@ -15,31 +15,31 @@ param([string]$WorkspaceRoot=([IO.Path]::GetFullPath([IO.Path]::Combine($PSScrip
 $ErrorActionPreference='Stop'
 $root=$WorkspaceRoot
 $run=$RunDirectory
-Import-Module (Join-Path $root 'scripts/lib/Common.psm1') -DisableNameChecking -ErrorAction Stop
+Import-Module ([IO.Path]::Combine($root,'scripts/lib/Common.psm1')) -DisableNameChecking -ErrorAction Stop
 if(!$Worker){
     if(!$IsWindows){throw 'The interactive console probe requires a Windows desktop.'}
-    if(!$run){$run=Join-Path (Get-QuietReportRoot $root 'ui-console') ([guid]::NewGuid().ToString('N'))}
+    if(!$run){$run=[IO.Path]::Combine((Get-QuietReportRoot $root 'ui-console'),[guid]::NewGuid().ToString('N'))}
     if(Test-Path -LiteralPath $run){throw 'ConsoleSmokeRunExists'}
     [void][IO.Directory]::CreateDirectory($run)
-    $runner=Join-Path $PSHOME 'pwsh.exe'
+    $runner=[IO.Path]::Combine($PSHOME,'pwsh.exe')
     # This worker must own a real console: redirecting stdout would select a different product surface.
-    $workerArguments=@('-File',(ConvertTo-CiArgument $PSCommandPath),'-WorkspaceRoot',(ConvertTo-CiArgument $root),'-RunDirectory',(ConvertTo-CiArgument $run),'-Worker')
+    $workerArguments=@('-NoProfile','-File',(ConvertTo-CiArgument $PSCommandPath),'-WorkspaceRoot',(ConvertTo-CiArgument $root),'-RunDirectory',(ConvertTo-CiArgument $run),'-Worker')
     if($GitWatch){$workerArguments+='-GitWatch'}
     $process=Start-Process $runner -WindowStyle Normal -PassThru -ArgumentList $workerArguments
-    $monitorPath=Join-Path $root 'scripts/Watch-Tests.ps1'
-    $monitor=Start-Process $runner -WindowStyle Normal -PassThru -ArgumentList @('-File',(ConvertTo-CiArgument $monitorPath),'-RunDirectory',(ConvertTo-CiArgument $run)) -RedirectStandardError (Join-Path $run 'monitor.stderr.log')
-    'Monitor: pwsh -File '+(ConvertTo-CiArgument $monitorPath)+' -RunDirectory '+(ConvertTo-CiArgument $run)
+    $monitorPath=[IO.Path]::Combine($root,'scripts/Watch-Tests.ps1')
+    $monitor=Start-Process $runner -WindowStyle Normal -PassThru -ArgumentList @('-NoProfile','-File',(ConvertTo-CiArgument $monitorPath),'-RunDirectory',(ConvertTo-CiArgument $run)) -RedirectStandardError ([IO.Path]::Combine($run,'monitor.stderr.log'))
+    'Monitor: pwsh -NoProfile -File '+(ConvertTo-CiArgument $monitorPath)+' -RunDirectory '+(ConvertTo-CiArgument $run)
     $summary=Wait-WorkspaceWorker -Worker $process -Monitor $monitor -Runner $runner -RunDirectory $run -WorkspaceRoot $root -TimeoutSeconds 120
     [pscustomobject]@{State=$summary.State.State;Passed=$summary.State.Passed;Failed=$summary.State.Failed;RunDirectory=$run}
     if($summary.State.State -ne 'Success'){throw "Console smoke failed: $run"};return
 }
-$state=@{Project='FrenchExDev2.QuietCli.Core.PoSh';Task='Interactive Spectre console resize';Workspace=$root;ProjectDirectory=(Join-Path $root 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh');Platform='win-x64';State='Running';StartedUtc=[DateTimeOffset]::UtcNow.ToString('o');FinishedUtc=$null;ProcessId=$PID;Passed=0;Failed=0;Case='Attach live surface';Error=$null}
-Write-WorkspaceJson (Join-Path $run 'status.json') $state
+$state=@{Project='FrenchExDev2.QuietCli.Core.PoSh';Task='Interactive Spectre console resize';Workspace=$root;ProjectDirectory=[IO.Path]::Combine($root,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh');Platform='win-x64';State='Running';StartedUtc=[DateTimeOffset]::UtcNow.ToString('o');FinishedUtc=$null;ProcessId=$PID;Passed=0;Failed=0;Case='Attach live surface';Error=$null}
+Write-WorkspaceJson ([IO.Path]::Combine($run,'status.json')) $state
 $renderer=$null;$frames=[Collections.Generic.List[object]]::new()
 try{
-    Import-Module (Join-Path $root 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psd1')
-    [void][Reflection.Assembly]::LoadFrom((Join-Path $root 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/lib/inprocess/Spectre.Console.Ansi.dll'))
-    [void][Reflection.Assembly]::LoadFrom((Join-Path $root 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/lib/inprocess/Spectre.Console.dll'))
+    Import-Module ([IO.Path]::Combine($root,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psd1'))
+    [void][Reflection.Assembly]::LoadFrom([IO.Path]::Combine($root,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/lib/inprocess/Spectre.Console.Ansi.dll'))
+    [void][Reflection.Assembly]::LoadFrom([IO.Path]::Combine($root,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/lib/inprocess/Spectre.Console.dll'))
     Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Concurrent;
@@ -116,10 +116,10 @@ public static class QuietUiConsoleProbe {
     $logger=[Delegate]::CreateDelegate([Action[string,string,string]],[QuietUiConsoleProbe].GetMethod('Error'))
     $surface=[FrenchExDev2.QuietCli.Cmdlets.SpectreLiveSurface]::new()
     $renderer=[FrenchExDev2.QuietCli.Cmdlets.QuietUiRenderer]::new(3,$surface,$logger)
-    $renderer.SetHeader([string[]]@('Project: QuietCli Core | Task: console smoke',$root,(Join-Path $root 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh')))
+    $renderer.SetHeader([string[]]@('Project: QuietCli Core | Task: console smoke',$root,([IO.Path]::Combine($root,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh'))))
     foreach($index in 1..5){foreach($machine in 'web','db'){$renderer.Write([pscustomobject]@{Stream='stdout';Text="été 漢字 🙂 $machine message $index"},$machine);$renderer.NewLine($machine)}}
     foreach($size in @(@(120,28),@(80,20),@(36,12),@(22,10),@(110,26))){
-        $state.Case='Resize '+($size -join 'x');Write-WorkspaceJson (Join-Path $run 'status.json') $state
+        $state.Case='Resize '+($size -join 'x');Write-WorkspaceJson ([IO.Path]::Combine($run,'status.json')) $state
         [Console]::SetBufferSize([Math]::Max([Console]::BufferWidth,$size[0]),[Math]::Max([Console]::BufferHeight,$size[1]))
         [Console]::SetWindowSize($size[0],$size[1])
         [Console]::SetBufferSize($size[0],[Console]::BufferHeight)
@@ -127,14 +127,14 @@ public static class QuietUiConsoleProbe {
         $rows=[QuietUiConsoleProbe]::Capture()
         [void]$frames.Add(@{Requested=$size;Width=[Console]::WindowWidth;Height=[Console]::WindowHeight;Rows=$rows})
         if(($rows -join "`n") -match 'QuietCli|QC' -and ($rows -join "`n") -match 'Task:| T:'){$state.Passed++}else{$state.Failed++}
-        Write-WorkspaceJson (Join-Path $run 'frames.json') $frames.ToArray()
+        Write-WorkspaceJson ([IO.Path]::Combine($run,'frames.json')) $frames.ToArray()
     }
     $renderer.Dispose();$renderer=$null
-    $state.Case='Cancel a real UI invocation and reuse its live surface';Write-WorkspaceJson (Join-Path $run 'status.json') $state
-    $cancel=Join-Path $run 'cancel.signal'
+    $state.Case='Cancel a real UI invocation and reuse its live surface';Write-WorkspaceJson ([IO.Path]::Combine($run,'status.json')) $state
+    $cancel=[IO.Path]::Combine($run,'cancel.signal')
     $pending=[QuietUiConsoleProbe]::CancelAfterAsync($cancel)
     $dotnet=(Get-Command dotnet -CommandType Application | Select-Object -First 1).Source
-    $fixture=Join-Path $root 'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/lib/fixture/QuietCli.Fixture.dll'
+    $fixture=[IO.Path]::Combine($root,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/lib/fixture/QuietCli.Fixture.dll')
     $cancelled=quiet -AsObject -Ui -CancellationFile $cancel -TimeoutSeconds 10 -FilePath $dotnet -ArgumentList @($fixture,'hang') -Output {param($event,$runtime)}
     [void]$pending.GetAwaiter().GetResult()
     $child=$cancelled.Execution.Native.ProcessId
@@ -142,7 +142,7 @@ public static class QuietUiConsoleProbe {
     if($cancelled.Outcome -eq 'Cancelled' -and $removed){$state.Passed++}else{$state.Failed++}
     $next=quiet -AsObject -Ui -TimeoutSeconds 10 -FilePath $dotnet -ArgumentList @($fixture,'args','after-cancel') -Output {param($event,$runtime)}
     if($next.Outcome -eq 'Success' -and !@($next.Error | Where-Object Code -Like 'Ui*').Count){$state.Passed++}else{$state.Failed++}
-    Write-WorkspaceJson (Join-Path $run 'cancellation.json') @{Outcome=$cancelled.Outcome;Execution=$cancelled.Execution;Error=$cancelled.Error;ChildRemoved=[bool]$removed;NextOutcome=$next.Outcome;NextErrors=$next.Error}
+    Write-WorkspaceJson ([IO.Path]::Combine($run,'cancellation.json')) @{Outcome=$cancelled.Outcome;Execution=$cancelled.Execution;Error=$cancelled.Error;ChildRemoved=[bool]$removed;NextOutcome=$next.Outcome;NextErrors=$next.Error}
     foreach($mode in 'keypress','keypress-or-timer'){
         $state.Case='Watch '+$mode
         Write-WorkspaceJson ([IO.Path]::Combine($run,'status.json')) $state
@@ -204,6 +204,6 @@ finally{
     if($renderer){$renderer.Dispose()}
     [Console]::CursorVisible=$true
     $state.FinishedUtc=[DateTimeOffset]::UtcNow.ToString('o')
-    Write-WorkspaceJson (Join-Path $run 'summary.json') @{State=$state;Frames=$frames.ToArray();Scope='Real console and Spectre resize, native cancellation, child termination, surface reuse and Watch keyboard input; physical Ctrl+C not exercised'}
-    Write-WorkspaceJson (Join-Path $run 'status.json') $state
+    Write-WorkspaceJson ([IO.Path]::Combine($run,'summary.json')) @{State=$state;Frames=$frames.ToArray();Scope='Real console and Spectre resize, native cancellation, child termination, surface reuse and Watch keyboard input; physical Ctrl+C not exercised'}
+    Write-WorkspaceJson ([IO.Path]::Combine($run,'status.json')) $state
 }

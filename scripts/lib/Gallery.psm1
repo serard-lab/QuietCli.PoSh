@@ -1,3 +1,8 @@
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'TextLines.psm1')) -DisableNameChecking -ErrorAction Stop
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'ModulePackage.psm1')) -DisableNameChecking -ErrorAction Stop
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'GalleryRelease.psm1')) -DisableNameChecking -ErrorAction Stop
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'RuntimeTargets.psm1')) -DisableNameChecking -ErrorAction Stop
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'WorkspaceLayout.psm1')) -DisableNameChecking -ErrorAction Stop
 function Get-QuietGalleryModuleIdentity {
     <#
     .SYNOPSIS
@@ -6,7 +11,6 @@ function Get-QuietGalleryModuleIdentity {
     Existing .psm1; package preparation requires its matching manifest.
     #>
     param([Parameter(Mandatory)][string]$ModulePath)
-    Import-Module ([IO.Path]::Combine($PSScriptRoot,'ModulePackage.psm1')) -DisableNameChecking -ErrorAction Stop
     Get-QuietModulePackageIdentity -Path $ModulePath -RequireManifest
 }
 
@@ -30,6 +34,54 @@ function Copy-QuietGalleryCoreModule {
     if($after.Name -cne $before.Name -or $after.GUID -cne $before.GUID -or $after.Version -cne $before.Version){throw 'GalleryStagedIdentityChanged'}
 }
 
+function Read-QuietGalleryEntryBytes {
+    <#
+    .SYNOPSIS
+    Reads one archive entry into memory after checking that it exists and stays within its size limit.
+    .PARAMETER Entry
+    Archive entry, or null when the archive has no such entry.
+    .PARAMETER MaximumBytes
+    Largest accepted uncompressed size.
+    .PARAMETER ErrorId
+    Error thrown for a missing or oversized entry.
+    #>
+    param([IO.Compression.ZipArchiveEntry]$Entry,[long]$MaximumBytes,[string]$ErrorId)
+    if(!$Entry -or $Entry.Length -gt $MaximumBytes){throw $ErrorId}
+    $memory=[IO.MemoryStream]::new()
+    $stream=$Entry.Open()
+    try{[void]$stream.CopyToAsync($memory).GetAwaiter().GetResult()}finally{$stream.Dispose()}
+    return ,$memory.ToArray()
+}
+
+function Read-QuietGalleryEntryText {
+    <#
+    .SYNOPSIS
+    Reads one bounded archive entry as strict UTF-8 text; invalid bytes fail instead of being replaced.
+    .PARAMETER Entry
+    Archive entry, or null when the archive has no such entry.
+    .PARAMETER MaximumBytes
+    Largest accepted uncompressed size.
+    .PARAMETER ErrorId
+    Error thrown for a missing or oversized entry.
+    #>
+    param([IO.Compression.ZipArchiveEntry]$Entry,[long]$MaximumBytes,[string]$ErrorId)
+    $bytes=Read-QuietGalleryEntryBytes $Entry $MaximumBytes $ErrorId
+    $reader=[IO.StreamReader]::new([IO.MemoryStream]::new($bytes),[Text.UTF8Encoding]::new($false,$true))
+    try{return $reader.ReadToEnd()}finally{$reader.Dispose()}
+}
+
+function Get-QuietGalleryEntryHash {
+    <#
+    .SYNOPSIS
+    Streams one archive entry through SHA-256 and returns the upper-case hexadecimal digest.
+    .PARAMETER Entry
+    Existing archive entry.
+    #>
+    param([IO.Compression.ZipArchiveEntry]$Entry)
+    $stream=$Entry.Open()
+    try{return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream))}finally{$stream.Dispose()}
+}
+
 function Read-QuietGalleryManifest {
     <#
     .SYNOPSIS
@@ -38,15 +90,14 @@ function Read-QuietGalleryManifest {
     Exact public manifest entry.
     #>
     param([IO.Compression.ZipArchiveEntry]$Entry)
-    if(!$Entry -or $Entry.Length -gt 65536){throw 'GalleryModuleManifestInvalid'}
-    $reader=[IO.StreamReader]::new($Entry.Open(),[Text.UTF8Encoding]::new($false,$true))
-    try{$text=$reader.ReadToEndAsync().GetAwaiter().GetResult()}finally{$reader.Dispose()}
+    $text=Read-QuietGalleryEntryText $Entry 65536 'GalleryModuleManifestInvalid'
     $tokens=$null;$errors=$null
     $ast=[Management.Automation.Language.Parser]::ParseInput($text,[ref]$tokens,[ref]$errors)
-    if($errors.Count -or $ast.EndBlock.Statements.Count -ne 1 -or $ast.EndBlock.Statements[0] -isnot [Management.Automation.Language.PipelineAst] -or $ast.EndBlock.Statements[0].PipelineElements.Count -ne 1){throw 'GalleryModuleManifestInvalid'}
-    $expression=$ast.EndBlock.Statements[0].PipelineElements[0]
-    if($expression -isnot [Management.Automation.Language.CommandExpressionAst] -or $expression.Expression -isnot [Management.Automation.Language.HashtableAst]){throw 'GalleryModuleManifestInvalid'}
-    try{return $expression.Expression.SafeGetValue()}catch{throw 'GalleryModuleManifestInvalid'}
+    $statements=@($ast.EndBlock.Statements)
+    # A manifest is exactly one pure hashtable expression: no command, pipeline, assignment or syntax error.
+    $expression=if(!$errors.Count -and $statements.Count -eq 1 -and $statements[0] -is [Management.Automation.Language.PipelineBaseAst]){$statements[0].GetPureExpression()}
+    if($expression -isnot [Management.Automation.Language.HashtableAst]){throw 'GalleryModuleManifestInvalid'}
+    try{return $expression.SafeGetValue()}catch{throw 'GalleryModuleManifestInvalid'}
 }
 
 function Get-QuietGalleryVersion {
@@ -77,6 +128,7 @@ function New-QuietGalleryPreviewVersion {
     $info=Get-QuietGalleryVersion $BaseVersion
     if($info.Prerelease){throw 'GalleryPreviewBaseVersionInvalid'}
     $build=0L;$retry=0L
+    # .NET number parsing accepts trailing NUL characters, so the digit pattern is checked first.
     if($BuildNumber -cnotmatch '^[0-9]+\z' -or ![long]::TryParse($BuildNumber,[Globalization.NumberStyles]::None,[Globalization.CultureInfo]::InvariantCulture,[ref]$build) -or $build -lt 1 -or $build -gt 99999999){throw 'GalleryPreviewCounterInvalid'}
     if($Attempt -cnotmatch '^[0-9]+\z' -or ![long]::TryParse($Attempt,[Globalization.NumberStyles]::None,[Globalization.CultureInfo]::InvariantCulture,[ref]$retry) -or $retry -lt 1 -or $retry -gt 9999){throw 'GalleryPreviewAttemptInvalid'}
     return '{0}-preview{1:D8}a{2:D4}' -f $BaseVersion,$build,$retry
@@ -95,7 +147,7 @@ function Set-QuietGalleryStagedPrerelease {
     $before=Import-PowerShellDataFile -LiteralPath $Path
     Update-ModuleManifest -Path $Path -Prerelease $Prerelease -ErrorAction Stop
     $text=[IO.File]::ReadAllTextAsync($Path,[Text.Encoding]::UTF8).GetAwaiter().GetResult()
-    [void][IO.File]::WriteAllTextAsync($Path,$text.Replace("`r`n","`n").Replace("`r","`n"),[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+    [void][IO.File]::WriteAllTextAsync($Path,(ConvertTo-QuietLfText $text),[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
     $after=Import-PowerShellDataFile -LiteralPath $Path
     if([string]$before.ModuleVersion -cne [string]$after.ModuleVersion -or [string]$before.GUID -cne [string]$after.GUID -or (Get-QuietGalleryModuleVersion $after) -cne ([string]$before.ModuleVersion+'-'+$Prerelease)){throw 'GalleryStagedIdentityChanged'}
 }
@@ -109,10 +161,10 @@ function Get-QuietGalleryModuleVersion {
     param([Collections.IDictionary]$Manifest)
     $version=[string]$Manifest.ModuleVersion
     if($version -notmatch '^\d+\.\d+\.\d+$'){throw 'GalleryReleaseVersionMismatch'}
-    if($Manifest.Contains('PrivateData') -and $Manifest.PrivateData.Contains('PSData') -and $Manifest.PrivateData.PSData.Contains('Prerelease')){
-        $suffix=[string]$Manifest.PrivateData.PSData.Prerelease
-        if($suffix){$version+='-'+$suffix}
-    }
+    $data=$Manifest['PrivateData']
+    $psData=if($data -is [Collections.IDictionary]){$data['PSData']}
+    $suffix=if($psData -is [Collections.IDictionary]){[string]$psData['Prerelease']}
+    if($suffix){$version+='-'+$suffix}
     return (Get-QuietGalleryVersion $version).Version
 }
 function Read-QuietGalleryXml {
@@ -123,16 +175,206 @@ function Read-QuietGalleryXml {
     The package nuspec entry.
     #>
     param([IO.Compression.ZipArchiveEntry]$Entry)
-    if($Entry.Length -gt 65536){throw 'GalleryNuspecTooLarge'}
-    $reader=[IO.StreamReader]::new($Entry.Open(),[Text.Encoding]::UTF8)
-    try{
-        $settings=[Xml.XmlReaderSettings]::new();$settings.DtdProcessing=[Xml.DtdProcessing]::Prohibit;$settings.XmlResolver=$null;$settings.MaxCharactersInDocument=65536
-        $xmlReader=[Xml.XmlReader]::Create($reader,$settings)
-        try{$xml=[Xml.XmlDocument]::new();$xml.XmlResolver=$null;$xml.Load($xmlReader);return ,$xml}
-        catch{throw [IO.InvalidDataException]::new('GalleryNuspecUnsafeXml',$_.Exception)}
-        finally{$xmlReader.Dispose()}
-    }finally{$reader.Dispose()}
+    if(!$Entry){throw 'GalleryNuspecMissing'}
+    $text=Read-QuietGalleryEntryText $Entry 65536 'GalleryNuspecTooLarge'
+    $settings=[Xml.XmlReaderSettings]::new();$settings.DtdProcessing=[Xml.DtdProcessing]::Prohibit;$settings.XmlResolver=$null;$settings.MaxCharactersInDocument=65536
+    $xmlReader=[Xml.XmlReader]::Create([IO.StringReader]::new($text),$settings)
+    try{$xml=[Xml.XmlDocument]::new();$xml.XmlResolver=$null;$xml.Load($xmlReader);return ,$xml}
+    catch{throw [IO.InvalidDataException]::new('GalleryNuspecUnsafeXml',$_.Exception)}
+    finally{$xmlReader.Dispose()}
 }
+
+function Read-QuietGalleryPackagePlan {
+    <#
+    .SYNOPSIS
+    Reads the bounded package-set.json of a prepared directory and checks its schema and release version.
+    .PARAMETER Directory
+    Full path of the prepared package directory.
+    .PARAMETER Version
+    Optional release version the plan must name exactly.
+    #>
+    param([string]$Directory,[string]$Version)
+    $planPath=[IO.Path]::Combine($Directory,'package-set.json')
+    if((Get-Item -LiteralPath $planPath).Length -gt 1MB){throw 'GalleryPlanTooLarge'}
+    $plan=Get-Content -LiteralPath $planPath -Encoding utf8 -Raw|ConvertFrom-Json
+    $release=Get-QuietGalleryVersion $plan.Version
+    if($plan.SchemaVersion -ne 1 -or ($Version -and $plan.Version -cne $Version) -or $plan.BaseVersion -cne $release.BaseVersion){throw 'GalleryReleaseVersionMismatch'}
+    $plan
+}
+
+function Assert-QuietGalleryTargetSet {
+    <#
+    .SYNOPSIS
+    Requires the plan to list exactly the required runtime targets, each with its apphost and PTY policy.
+    .PARAMETER Targets
+    Runtime targets named by the plan.
+    .PARAMETER Required
+    Runtime targets the package must carry; empty for a business package.
+    #>
+    param([object[]]$Targets,[object[]]$Required)
+    if($Targets.Count -ne $Required.Count){throw 'GalleryTargetSetIncomplete'}
+    foreach($target in $Required){
+        $actual=@($Targets|Where-Object Rid -CEQ $target.Rid)
+        if($actual.Count -ne 1 -or $actual[0].Apphost -cne $target.Apphost -or $actual[0].Pty -ne $target.Pty){throw 'GalleryTargetSetInvalid'}
+    }
+}
+
+function Get-QuietGalleryArchiveNames {
+    <#
+    .SYNOPSIS
+    Checks every archive entry for unsafe paths, duplicates, size limits and development files, and returns the entry names.
+    .PARAMETER Archive
+    Open package archive.
+    .PARAMETER MaximumEntries
+    Largest accepted number of entries.
+    .PARAMETER MaximumEntryBytes
+    Largest accepted uncompressed size of one entry.
+    .PARAMETER MaximumTotalBytes
+    Largest accepted uncompressed size of all entries together.
+    #>
+    param([IO.Compression.ZipArchive]$Archive,[int]$MaximumEntries=10000,[long]$MaximumEntryBytes=128MB,[long]$MaximumTotalBytes=512MB)
+    if($Archive.Entries.Count -gt $MaximumEntries){throw 'GalleryPackageEntryLimit'}
+    $names=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase);$bytes=0L
+    foreach($entry in $Archive.Entries){
+        $name=[Uri]::UnescapeDataString($entry.FullName)
+        $bytes+=$entry.Length
+        if($name -match '(^/|\\|:|(^|/)\.\.(/|$)|[\x00-\x1f])' -or !$names.Add($name) -or $entry.Length -gt $MaximumEntryBytes -or $bytes -gt $MaximumTotalBytes){throw 'GalleryPackageUnsafeEntry'}
+        if($name -match '(^|/)(engine|fixture|engine-tests|artifacts|\.git)/' -and $name -notlike 'lib/engine/*'){throw 'GalleryPackageContainsDevelopmentFiles'}
+    }
+    return ,$names
+}
+
+function ConvertTo-QuietGalleryDependency {
+    <#
+    .SYNOPSIS
+    Normalizes a module dependency, given as a name or a ModuleName/ModuleVersion table, to its name and minimum version.
+    .PARAMETER Dependency
+    Declared or embedded RequiredModules item; pinned or bounded versions are not supported.
+    #>
+    param($Dependency)
+    if($Dependency -is [string]){return [pscustomobject]@{Name=$Dependency;Minimum=''}}
+    if($Dependency -isnot [Collections.IDictionary] -or $Dependency['RequiredVersion'] -or $Dependency['MaximumVersion']){throw 'GalleryDependencyFormatUnsupported'}
+    [pscustomobject]@{Name=[string]$Dependency['ModuleName'];Minimum=[string]$Dependency['ModuleVersion']}
+}
+
+function Assert-QuietGalleryDependencies {
+    <#
+    .SYNOPSIS
+    Requires the declared, embedded manifest and nuspec dependencies to name the same modules with the same minimum versions.
+    .PARAMETER Declared
+    Dependencies of the publication target in the workspace catalogue.
+    .PARAMETER Embedded
+    Non-null RequiredModules of the packaged manifest.
+    .PARAMETER Nodes
+    Nuspec dependency elements.
+    #>
+    param([object[]]$Declared,[object[]]$Embedded,[object[]]$Nodes)
+    $expected=@($Declared|Where-Object {$null -ne $_}|ForEach-Object {ConvertTo-QuietGalleryDependency $_})
+    $manifest=@($Embedded|ForEach-Object {ConvertTo-QuietGalleryDependency $_})
+    if($expected.Count -ne $Nodes.Count -or $manifest.Count -ne $expected.Count){throw 'GalleryDependencyMismatch'}
+    foreach($dependency in $expected){
+        $actual=@($Nodes|Where-Object {$_.GetAttribute('id') -ceq $dependency.Name})
+        $values=@($manifest|Where-Object Name -CEQ $dependency.Name)
+        if($actual.Count -ne 1 -or $values.Count -ne 1 -or $values[0].Minimum -cne $dependency.Minimum){throw 'GalleryDependencyMismatch'}
+        $range=$actual[0].GetAttribute('version').Replace(' ','')
+        if($dependency.Minimum -and $range -cnotin @($dependency.Minimum,('['+$dependency.Minimum+',)'))){throw 'GalleryDependencyMismatch'}
+    }
+}
+
+function Assert-QuietGalleryBuildOutputs {
+    <#
+    .SYNOPSIS
+    Checks every declared build output of the package against its build receipt: source project, binary sizes and SHA-256.
+    .PARAMETER Archive
+    Open package archive.
+    .PARAMETER Target
+    Publication target, with its catalogue project and manifest BuildProjects.
+    .PARAMETER Workspace
+    Workspace root against which the source project path is expressed.
+    #>
+    param([IO.Compression.ZipArchive]$Archive,$Target,[string]$Workspace)
+    $sourceProject=[IO.Path]::GetRelativePath($Workspace,(Resolve-QuietWorkspacePath $Workspace $Target.Project)).Replace([string][IO.Path]::DirectorySeparatorChar,'/')
+    foreach($buildProject in @($Target.Manifest.PrivateData.QuietCli.BuildProjects)){
+        foreach($output in $buildProject.Outputs.Values){
+            $prefix=[string]$output+'/'
+            $receipt=Read-QuietGalleryEntryText $Archive.GetEntry($prefix+'build-manifest.json') 1MB 'GalleryBusinessBuildManifestMissing'|ConvertFrom-Json
+            if($receipt.Project -cne ($sourceProject+'/'+$buildProject.Project) -or !$receipt.Binaries.Count){throw 'GalleryBusinessBuildManifestInvalid'}
+            foreach($binary in $receipt.Binaries){
+                if($binary.Path -match '(^/|\\|:|(^|/)\.\.(/|$))'){throw 'GalleryBusinessBinaryPathInvalid'}
+                $entry=$Archive.GetEntry($prefix+$binary.Path)
+                if(!$entry -or $entry.Length -ne $binary.Bytes){throw 'GalleryBusinessBinaryMissing'}
+                if((Get-QuietGalleryEntryHash $entry) -cne $binary.SHA256){throw 'GalleryBusinessBinaryIntegrityFailed'}
+            }
+        }
+    }
+}
+
+function Assert-QuietGalleryReadyToRunImage {
+    <#
+    .SYNOPSIS
+    Requires a bounded managed image whose CLR header points to a ReadyToRun native header with its RTR signature.
+    .PARAMETER Entry
+    Packaged QuietCli.Engine.dll of one runtime slot.
+    #>
+    param([IO.Compression.ZipArchiveEntry]$Entry)
+    $bytes=Read-QuietGalleryEntryBytes $Entry 32MB 'GalleryReadyToRunImageMissing'
+    $pe=[Reflection.PortableExecutable.PEReader]::new([IO.MemoryStream]::new($bytes))
+    try{
+        $header=$pe.PEHeaders.CorHeader
+        if(!$header -or $header.ManagedNativeHeaderDirectory.Size -lt 16){throw 'GalleryReadyToRunHeaderMissing'}
+        $native=$pe.GetSectionData($header.ManagedNativeHeaderDirectory.RelativeVirtualAddress).GetReader()
+        if($native.ReadUInt32() -ne 0x00525452){throw 'GalleryReadyToRunSignatureInvalid'}
+    }finally{$pe.Dispose()}
+}
+
+function Assert-QuietGalleryReadyToRun {
+    <#
+    .SYNOPSIS
+    Requires a Release ReadyToRun receipt and image for one runtime identifier in both engine slots.
+    .PARAMETER Archive
+    Open Core package archive.
+    .PARAMETER Rid
+    Runtime identifier the slot must have been compiled for.
+    #>
+    param([IO.Compression.ZipArchive]$Archive,[string]$Rid)
+    foreach($slot in @('inprocess','engine')){
+        $prefix='lib/'+$slot+'/'+$Rid+'/'
+        $build=Read-QuietGalleryEntryText $Archive.GetEntry($prefix+'build-manifest.json') 1MB 'GalleryReadyToRunManifestMissing'|ConvertFrom-Json
+        if(!$build.ReadyToRun -or $build.RuntimeIdentifier -cne $Rid -or $build.Configuration -cne 'Release'){throw 'GalleryReadyToRunTargetMismatch'}
+        Assert-QuietGalleryReadyToRunImage $Archive.GetEntry($prefix+'QuietCli.Engine.dll')
+    }
+}
+
+function Assert-QuietGalleryCorePayload {
+    <#
+    .SYNOPSIS
+    Requires the Core engine files of both framework slots and, for every runtime target, its apphost, SQLite and PTY payloads.
+    .PARAMETER Archive
+    Open Core package archive.
+    .PARAMETER Names
+    Validated entry names of the archive.
+    .PARAMETER Targets
+    Runtime targets named by the plan.
+    .PARAMETER ReadyToRun
+    Also requires ReadyToRun receipts and images for every target.
+    #>
+    param([IO.Compression.ZipArchive]$Archive,[Collections.Generic.HashSet[string]]$Names,[object[]]$Targets,[switch]$ReadyToRun)
+    foreach($frameworkDirectory in @('lib/inprocess/','lib/engine/')){
+        foreach($file in @('QuietCli.Engine.dll','QuietCli.Engine.runtimeconfig.json','protocol.json','build-manifest.json')){
+            if(!$Names.Contains($frameworkDirectory+$file)){throw ('GalleryIntegratedEngineMissing: '+$frameworkDirectory+$file)}
+        }
+    }
+    foreach($target in $Targets){
+        foreach($file in @('QuietCli.Engine.dll',$target.Apphost,'build-manifest.json')){
+            if(!$Names.Contains('lib/engine/'+$target.Rid+'/'+$file)){throw ('GalleryRuntimeMissing: '+$target.Rid+'/'+$file)}
+        }
+        $sqlite=if($target.Rid -like 'win-*'){'e_sqlite3.dll'}else{'libe_sqlite3.so'}
+        if(!$Names.Contains('resources/runtime/runtimes/'+$target.Rid+'/native/'+$sqlite)){throw 'GallerySqliteMissing'}
+        if($target.Pty -and !$Names.Contains('resources/transport/'+$target.Rid+'/quietcli-pty')){throw 'GalleryPtyMissing'}
+        if($ReadyToRun){Assert-QuietGalleryReadyToRun $Archive $target.Rid}
+    }
+}
+
 function Test-QuietGalleryPackageSet {
     <#
     .SYNOPSIS
@@ -143,133 +385,55 @@ function Test-QuietGalleryPackageSet {
     Optional release version required by the tag or manual workflow.
     #>
     param([string]$PackageDirectory,[string]$Version)
-Import-Module ([IO.Path]::Combine($PSScriptRoot,'RuntimeTargets.psm1')) -DisableNameChecking -ErrorAction Stop
     $directory=[IO.Path]::GetFullPath($PackageDirectory,$PWD.Path)
-    $planPath=[IO.Path]::Combine($directory,'package-set.json')
-    if((Get-Item -LiteralPath $planPath).Length -gt 1MB){throw 'GalleryPlanTooLarge'}
-    $plan=Get-Content $planPath -Encoding utf8 -Raw|ConvertFrom-Json
-    $release=Get-QuietGalleryVersion $plan.Version
-    if($plan.SchemaVersion -ne 1 -or ($Version -and $plan.Version -cne $Version) -or $plan.BaseVersion -cne $release.BaseVersion){throw 'GalleryReleaseVersionMismatch'}
-    Import-Module ([IO.Path]::Combine($PSScriptRoot,'GalleryRelease.psm1')) -DisableNameChecking -ErrorAction Stop
+    $plan=Read-QuietGalleryPackagePlan $directory $Version
     $workspace=[IO.Path]::GetFullPath(([IO.Path]::Combine($PSScriptRoot,'../..')))
-    Import-Module ([IO.Path]::Combine($PSScriptRoot,'WorkspaceLayout.psm1')) -DisableNameChecking -ErrorAction Stop
     $selector=if($plan.PSObject.Properties['Module']){[string]$plan.Module}else{'Core'}
     $packageTarget=@(Select-QuietGalleryReleaseTargets -WorkspaceRoot $workspace -Module $selector)
     if($packageTarget.Count -ne 1){throw 'GallerySinglePackageRequired'}
-    $corePackage=$packageTarget[0].Component -ceq 'Core'
-    $required=@(if($corePackage){Get-QuietRuntimeTargets $workspace})
-    if($plan.Targets.Count -ne $required.Count){throw 'GalleryTargetSetIncomplete'}
-    foreach($target in $required){$actual=@($plan.Targets|Where-Object Rid -CEQ $target.Rid);if($actual.Count -ne 1 -or $actual[0].Apphost -cne $target.Apphost -or $actual[0].Pty -ne $target.Pty){throw 'GalleryTargetSetInvalid'}}
-    $expected=@($packageTarget[0].Module)
-    if($plan.Packages.Count -ne 1 -or @(Get-ChildItem $directory -File -Filter '*.nupkg').Count -ne 1){throw 'GalleryPackageSetInvalid'}
-    $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    foreach($package in $plan.Packages){
-        if($package.Module -cnotin $expected -or !$seen.Add($package.Module) -or $package.File -cne ($package.Module+'.'+$plan.Version+'.nupkg')){throw 'GalleryPackageIdentityInvalid'}
-        $path=[IO.Path]::Combine($directory,$package.File)
-        if((Get-FileHash $path -Algorithm SHA256).Hash -cne $package.SHA256){throw 'GalleryPackageIntegrityFailed'}
-        $zip=[IO.Compression.ZipFile]::OpenRead($path)
-        try{
-            if($zip.Entries.Count -gt 10000){throw 'GalleryPackageEntryLimit'}
-            $names=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase);$bytes=0L
-            foreach($entry in $zip.Entries){
-                $name=[Uri]::UnescapeDataString($entry.FullName)
-                $bytes+=$entry.Length
-                if($name -match '(^/|\\|:|(^|/)\.\.(/|$)|[\x00-\x1f])' -or !$names.Add($name) -or $entry.Length -gt 128MB -or $bytes -gt 512MB){throw 'GalleryPackageUnsafeEntry'}
-                if($name -match '(^|/)(engine|fixture|engine-tests|artifacts|\.git)/' -and $name -notlike 'lib/engine/*'){throw 'GalleryPackageContainsDevelopmentFiles'}
-            }
-            $nuspec=@($zip.Entries|Where-Object FullName -CEQ ($package.Module+'.nuspec'))
-            if($nuspec.Count -ne 1){throw 'GalleryNuspecMissing'}
-            if($nuspec[0].Length -gt 65536){throw 'GalleryNuspecTooLarge'}
-            $reader=[IO.StreamReader]::new($nuspec[0].Open(),[Text.Encoding]::UTF8)
-            try{
-                $settings=[Xml.XmlReaderSettings]::new();$settings.DtdProcessing=[Xml.DtdProcessing]::Prohibit;$settings.XmlResolver=$null;$settings.MaxCharactersInDocument=65536
-                $xmlReader=[Xml.XmlReader]::Create($reader,$settings)
-                try{$metadata=[Xml.XmlDocument]::new();$metadata.XmlResolver=$null;$metadata.Load($xmlReader)}catch{throw [IO.InvalidDataException]::new('GalleryNuspecUnsafeXml',$_.Exception)}finally{$xmlReader.Dispose()}
-            }finally{$reader.Dispose()}
-            $id=$metadata.SelectSingleNode("//*[local-name()='metadata']/*[local-name()='id']").InnerText
-            $versionNode=$metadata.SelectSingleNode("//*[local-name()='metadata']/*[local-name()='version']").InnerText
-            if($id -cne $package.Module -or $versionNode -cne $plan.Version){throw 'GalleryNuspecIdentityMismatch'}
-            $dependencies=@($metadata.SelectNodes("//*[local-name()='dependency']"))
-            $manifest=Read-QuietGalleryManifest $zip.GetEntry($package.Module+'.psd1')
-            if($manifest.RootModule -cne ($package.Module+'.psm1') -or !$names.Contains($package.Module+'.psm1') -or (Get-QuietGalleryModuleVersion $manifest) -cne $plan.Version -or [string]$manifest.GUID -cne [string]$packageTarget[0].Manifest.GUID -or $names.Contains('QuietCli.psd1') -or $names.Contains('QuietCli.psm1')){throw 'GalleryModuleIdentityMismatch'}
-            $declared=@($packageTarget[0].Dependencies)
-            $embedded=@($manifest.RequiredModules | Where-Object {$null -ne $_})
-            if($declared.Count -ne $dependencies.Count -or $embedded.Count -ne $declared.Count){throw 'GalleryDependencyMismatch'}
-            foreach($dependency in $declared){
-                $dependencyName=if($dependency -is [string]){$dependency}else{[string]$dependency.ModuleName}
-                $minimum=if($dependency -is [Collections.IDictionary]){[string]$dependency.ModuleVersion}else{''}
-                if($dependency -is [Collections.IDictionary] -and ($dependency.RequiredVersion -or $dependency.MaximumVersion)){throw 'GalleryDependencyFormatUnsupported'}
-                $actual=@($dependencies|Where-Object {$_.GetAttribute('id') -ceq $dependencyName})
-                $values=@($embedded|Where-Object {$(if($_ -is [string]){$_}else{$_.ModuleName}) -ceq $dependencyName})
-                if($actual.Count -ne 1 -or $values.Count -ne 1){throw 'GalleryDependencyMismatch'}
-                $embeddedMinimum=if($values[0] -is [Collections.IDictionary]){[string]$values[0].ModuleVersion}else{''}
-                if($embeddedMinimum -cne $minimum){throw 'GalleryDependencyMismatch'}
-                $range=$actual[0].GetAttribute('version').Replace(' ','')
-                if($minimum -and $range -cnotin @($minimum,('['+$minimum+',)'))){throw 'GalleryDependencyMismatch'}
-            }
-            foreach($buildProject in @($packageTarget[0].Manifest.PrivateData.QuietCli.BuildProjects)){
-                foreach($output in $buildProject.Outputs.Values){
-                    $prefix=[string]$output+'/'
-                    $receiptEntry=$zip.GetEntry($prefix+'build-manifest.json')
-                    if(!$receiptEntry -or $receiptEntry.Length -gt 1MB){throw 'GalleryBusinessBuildManifestMissing'}
-                    $reader=[IO.StreamReader]::new($receiptEntry.Open(),[Text.UTF8Encoding]::new($false,$true))
-                    try{$receipt=$reader.ReadToEnd()|ConvertFrom-Json}finally{$reader.Dispose()}
-                    $sourceProject=[IO.Path]::GetRelativePath($workspace,(Resolve-QuietWorkspacePath $workspace $packageTarget[0].Project)).Replace('\','/')
-                    if($receipt.Project -cne ($sourceProject+'/'+$buildProject.Project) -or !$receipt.Binaries.Count){throw 'GalleryBusinessBuildManifestInvalid'}
-                    foreach($binary in $receipt.Binaries){
-                        if($binary.Path -match '(^/|\\|:|(^|/)\.\.(/|$))'){throw 'GalleryBusinessBinaryPathInvalid'}
-                        $entry=$zip.GetEntry($prefix+$binary.Path)
-                        if(!$entry -or $entry.Length -ne $binary.Bytes){throw 'GalleryBusinessBinaryMissing'}
-                        $stream=$entry.Open()
-                        try{$hash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream))}finally{$stream.Dispose()}
-                        if($hash -cne $binary.SHA256){throw 'GalleryBusinessBinaryIntegrityFailed'}
-                    }
-                }
-            }
-            if($corePackage){
-                if($dependencies.Count){throw 'GalleryCoreDependencyUnexpected'}
-                $manifest=Read-QuietGalleryManifest $zip.GetEntry($package.Module+'.psd1')
-                if($manifest.RootModule -cne ($package.Module+'.psm1') -or !$names.Contains($package.Module+'.psm1') -or (Get-QuietGalleryModuleVersion $manifest) -cne $plan.Version -or $names.Contains('QuietCli.psd1') -or $names.Contains('QuietCli.psm1')){throw 'GalleryModuleIdentityMismatch'}
-                if($manifest.Contains('RequiredModules') -and $null -ne $manifest.RequiredModules -and @($manifest.RequiredModules).Count){throw 'GalleryCoreDependencyUnexpected'}
-                foreach($frameworkDirectory in @('lib/inprocess/','lib/engine/')){
-                    foreach($file in @('QuietCli.Engine.dll','QuietCli.Engine.runtimeconfig.json','protocol.json','build-manifest.json')){
-                        if(!$names.Contains($frameworkDirectory+$file)){throw ('GalleryIntegratedEngineMissing: '+$frameworkDirectory+$file)}
-                    }
-                }
-                foreach($target in $plan.Targets){
-                    foreach($file in @('QuietCli.Engine.dll',$target.Apphost,'build-manifest.json')){
-                        if(!$names.Contains('lib/engine/'+$target.Rid+'/'+$file)){throw ('GalleryRuntimeMissing: '+$target.Rid+'/'+$file)}
-                    }
-                    $sqlite=if($target.Rid -like 'win-*'){'e_sqlite3.dll'}else{'libe_sqlite3.so'}
-                    if(!$names.Contains('resources/runtime/runtimes/'+$target.Rid+'/native/'+$sqlite)){throw 'GallerySqliteMissing'}
-                    if($target.Pty -and !$names.Contains('resources/transport/'+$target.Rid+'/quietcli-pty')){throw 'GalleryPtyMissing'}
-                    if($plan.PSObject.Properties['ReadyToRun'] -and $plan.ReadyToRun){
-                        foreach($slot in @('inprocess','engine')){
-                            $prefix='lib/'+$slot+'/'+$target.Rid+'/'
-                            $entry=$zip.GetEntry($prefix+'build-manifest.json')
-                            if(!$entry -or $entry.Length -gt 1MB){throw 'GalleryReadyToRunManifestMissing'}
-                            $reader=[IO.StreamReader]::new($entry.Open(),[Text.UTF8Encoding]::new($false,$true))
-                            try{$build=$reader.ReadToEndAsync().GetAwaiter().GetResult()|ConvertFrom-Json}finally{$reader.Dispose()}
-                            if(!$build.ReadyToRun -or $build.RuntimeIdentifier -cne $target.Rid -or $build.Configuration -cne 'Release'){throw 'GalleryReadyToRunTargetMismatch'}
-                            $entry=$zip.GetEntry($prefix+'QuietCli.Engine.dll')
-                            if(!$entry -or $entry.Length -gt 32MB){throw 'GalleryReadyToRunImageMissing'}
-                            $memory=[IO.MemoryStream]::new();$stream=$entry.Open();$pe=$null
-                            try{
-                                [void]$stream.CopyToAsync($memory).GetAwaiter().GetResult();$memory.Position=0
-                                $pe=[Reflection.PortableExecutable.PEReader]::new($memory)
-                                $header=$pe.PEHeaders.CorHeader
-                                if(!$header -or $header.ManagedNativeHeaderDirectory.Size -lt 16){throw 'GalleryReadyToRunHeaderMissing'}
-                                $native=$pe.GetSectionData($header.ManagedNativeHeaderDirectory.RelativeVirtualAddress).GetReader()
-                                if($native.ReadUInt32() -ne 0x00525452){throw 'GalleryReadyToRunSignatureInvalid'}
-                            }finally{if($pe){$pe.Dispose()};$stream.Dispose();$memory.Dispose()}
-                        }
-                    }
-                }
-            }
-        }finally{$zip.Dispose()}
-    }
+    $target=$packageTarget[0]
+    $corePackage=$target.Component -ceq 'Core'
+    Assert-QuietGalleryTargetSet $plan.Targets @(if($corePackage){Get-QuietRuntimeTargets $workspace})
+    if($plan.Packages.Count -ne 1 -or @(Get-ChildItem -LiteralPath $directory -File -Filter '*.nupkg').Count -ne 1){throw 'GalleryPackageSetInvalid'}
+    $package=$plan.Packages[0]
+    if($package.Module -cne $target.Module -or $package.File -cne ($package.Module+'.'+$plan.Version+'.nupkg')){throw 'GalleryPackageIdentityInvalid'}
+    $path=[IO.Path]::Combine($directory,$package.File)
+    if((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -cne $package.SHA256){throw 'GalleryPackageIntegrityFailed'}
+    $zip=[IO.Compression.ZipFile]::OpenRead($path)
+    try{
+        $names=Get-QuietGalleryArchiveNames $zip
+        $metadata=Read-QuietGalleryXml $zip.GetEntry($package.Module+'.nuspec')
+        $id=$metadata.SelectSingleNode("//*[local-name()='metadata']/*[local-name()='id']").InnerText
+        $versionNode=$metadata.SelectSingleNode("//*[local-name()='metadata']/*[local-name()='version']").InnerText
+        if($id -cne $package.Module -or $versionNode -cne $plan.Version){throw 'GalleryNuspecIdentityMismatch'}
+        $nodes=@($metadata.SelectNodes("//*[local-name()='dependency']"))
+        $manifest=Read-QuietGalleryManifest $zip.GetEntry($package.Module+'.psd1')
+        if($manifest.RootModule -cne ($package.Module+'.psm1') -or !$names.Contains($package.Module+'.psm1') -or (Get-QuietGalleryModuleVersion $manifest) -cne $plan.Version -or [string]$manifest.GUID -cne [string]$target.Manifest.GUID -or $names.Contains('QuietCli.psd1') -or $names.Contains('QuietCli.psm1')){throw 'GalleryModuleIdentityMismatch'}
+        $embedded=@($manifest['RequiredModules']|Where-Object {$null -ne $_})
+        # Core is the root of the dependency graph, whatever the catalogue declares.
+        if($corePackage -and ($nodes.Count -or $embedded.Count)){throw 'GalleryCoreDependencyUnexpected'}
+        Assert-QuietGalleryDependencies $target.Dependencies $embedded $nodes
+        Assert-QuietGalleryBuildOutputs $zip $target $workspace
+        if($corePackage){Assert-QuietGalleryCorePayload $zip $names $plan.Targets -ReadyToRun:([bool]($plan.PSObject.Properties['ReadyToRun']?.Value))}
+    }finally{$zip.Dispose()}
     $plan
 }
+
+function Invoke-QuietGalleryHttpStatus {
+    <#
+    .SYNOPSIS
+    Sends one bounded HTTP GET and returns only its status code; the network adapter of the remote identity lookup.
+    .PARAMETER Uri
+    Absolute request URI.
+    #>
+    param([string]$Uri)
+    $client=[Net.Http.HttpClient]::new();$client.Timeout=[TimeSpan]::FromSeconds(30)
+    try{
+        $response=$client.GetAsync($Uri,[Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
+        try{return [int]$response.StatusCode}finally{$response.Dispose()}
+    }finally{$client.Dispose()}
+}
+
 function Get-QuietGalleryRemoteIdentity {
     <#
     .SYNOPSIS
@@ -280,20 +444,13 @@ function Get-QuietGalleryRemoteIdentity {
     Validated release version.
     #>
     param([string]$Module,[string]$Version)
-    Import-Module ([IO.Path]::Combine($PSScriptRoot,'GalleryRelease.psm1')) -DisableNameChecking -ErrorAction Stop
     $allowed=@(Get-QuietGalleryReleaseTargets ([IO.Path]::GetFullPath(([IO.Path]::Combine($PSScriptRoot,'../..'))))).Module
     if($Module -cnotin $allowed){throw 'InvalidGalleryRemoteIdentity'}
     $null=Get-QuietGalleryVersion $Version
-    $client=[Net.Http.HttpClient]::new();$client.Timeout=[TimeSpan]::FromSeconds(30)
-    try{
-        $url="https://www.powershellgallery.com/api/v2/Packages(Id='$Module',Version='$Version')"
-        $response=$client.GetAsync($url,[Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
-        try{
-            if($response.StatusCode -eq [Net.HttpStatusCode]::NotFound){return $false}
-            if(!$response.IsSuccessStatusCode){throw ('GalleryPreflightHttpFailure: '+[int]$response.StatusCode)}
-            return $true
-        }finally{$response.Dispose()}
-    }finally{$client.Dispose()}
+    $status=Invoke-QuietGalleryHttpStatus "https://www.powershellgallery.com/api/v2/Packages(Id='$Module',Version='$Version')"
+    if($status -eq 404){return $false}
+    if($status -lt 200 -or $status -gt 299){throw ('GalleryPreflightHttpFailure: '+$status)}
+    return $true
 }
 
 Export-ModuleMember -Function Get-QuietGalleryModuleIdentity,Copy-QuietGalleryCoreModule,Read-QuietGalleryManifest,Get-QuietGalleryVersion,New-QuietGalleryPreviewVersion,Set-QuietGalleryStagedPrerelease,Get-QuietGalleryModuleVersion,Read-QuietGalleryXml,Test-QuietGalleryPackageSet,Get-QuietGalleryRemoteIdentity

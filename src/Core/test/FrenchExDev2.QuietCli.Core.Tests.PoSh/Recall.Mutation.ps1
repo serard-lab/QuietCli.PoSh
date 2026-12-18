@@ -12,7 +12,7 @@ function Invoke-QuietRecallMutation {
     Optional exact mutation names for a focused run.
     #>
     [CmdletBinding()]param([Parameter(Mandatory)][string]$WorkspaceRoot,[Parameter(Mandatory)][string]$RunDirectory,[scriptblock]$OnProgress,[string[]]$MutationName=@())
-    Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/Common.psm1') -DisableNameChecking -ErrorAction Stop
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/Common.psm1')) -DisableNameChecking -ErrorAction Stop
     $mutants=@(
         @{Name='iec-factor';File='RecallOptions.cs';From='"KIB" => 1024L';To='"KIB" => 1000L'},
         @{Name='head-byte-loss';File='RecallCapture.cs';From='options.MaximumBytes ?? long.MaxValue';To='(options.MaximumBytes ?? long.MaxValue) - 1'},
@@ -44,11 +44,11 @@ function Invoke-QuietRecallMutation {
     }
     $results=[Collections.Generic.List[object]]::new();$passed=0;$failed=0
     foreach($mutation in @(@{Name='baseline'})+$mutants){
-        $destination=Join-Path $RunDirectory ('mutation/'+$mutation.Name)
+        $destination=[IO.Path]::Combine($RunDirectory,'mutation/'+$mutation.Name)
         [void][IO.Directory]::CreateDirectory($destination)
         foreach($relative in @('src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/engine','src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/engine-tests','src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/recall-tools')){
-            $target=Join-Path $destination $relative;[void][IO.Directory]::CreateDirectory($target)
-            foreach($file in Get-QuietSourceFiles (Join-Path $WorkspaceRoot $relative)){if($file.Path -notmatch '\.(cs|csproj)$'){continue};$to=Join-Path $target $file.Path;[void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($to));Copy-Item -LiteralPath (Join-Path (Join-Path $WorkspaceRoot $relative) $file.Path) -Destination $to}
+            $target=[IO.Path]::Combine($destination,$relative);[void][IO.Directory]::CreateDirectory($target)
+            foreach($file in Get-QuietSourceFiles ([IO.Path]::Combine($WorkspaceRoot,$relative))){if($file.Path -notmatch '\.(cs|csproj)$'){continue};$to=[IO.Path]::Combine($target,$file.Path);[void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($to));Copy-Item -LiteralPath ([IO.Path]::Combine([IO.Path]::Combine($WorkspaceRoot,$relative),$file.Path)) -Destination $to}
         }
         foreach($relative in @('global.json','Directory.Build.props','Directory.Packages.props','src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/protocol.json')){
             [IO.File]::Copy([IO.Path]::Combine($WorkspaceRoot,$relative),[IO.Path]::Combine($destination,$relative))
@@ -56,12 +56,12 @@ function Invoke-QuietRecallMutation {
         $outcome='InfrastructureFailed';$detail=$null
         try{
             if($mutation.Name -ne 'baseline'){
-                $path=Join-Path $destination ('src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/engine/'+$mutation.File)
+                $path=[IO.Path]::Combine($destination,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/engine/'+$mutation.File)
                 $text=[IO.File]::ReadAllText($path)
                 if(($text.Split([string[]]@($mutation.From),[StringSplitOptions]::None).Count-1) -ne 1){throw 'MutationSourceMismatch'}
                 [void][IO.File]::WriteAllTextAsync($path,$text.Replace($mutation.From,$mutation.To),[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
             }
-            $output=Join-Path $destination 'output'
+            $output=[IO.Path]::Combine($destination,'output')
             $log=@{Text=[Text.StringBuilder]::new()}
             $artifacts=[IO.Path]::Combine($destination,'artifacts')
             $project='src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/engine-tests/QuietCli.Engine.Tests.csproj'
@@ -79,11 +79,11 @@ function Invoke-QuietRecallMutation {
             $log.Text.Clear()|Out-Null
             $buildArguments=@('build',$project,'--no-restore','-f','net11.0','-c','Release','-o',$output,'--nologo')+$buildProperties
             $build=Invoke-CiProcess -FilePath dotnet -ArgumentList $buildArguments -WorkingDirectory $destination -TimeoutSeconds 90 -State $log -OnOutput {param($e,$s)[void]$s.Text.AppendLine($e.Text)}
-            [void][IO.File]::WriteAllTextAsync((Join-Path $destination 'build.log'),$log.Text.ToString().Replace("`r`n","`n"),[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+            [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($destination,'build.log'),$log.Text.ToString().Replace("`r`n","`n"),[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
             if($build.Outcome -ne 'Success'){$outcome=if($build.Outcome -eq 'Timeout'){'Timeout'}else{'Invalid'};throw 'MutantBuildFailed'}
             $log.Text.Clear()|Out-Null
-            $test=Invoke-CiProcess -FilePath dotnet -ArgumentList @((Join-Path $output 'QuietCli.Engine.Tests.dll'),'--recall-only') -WorkingDirectory $destination -TimeoutSeconds 45 -State $log -OnOutput {param($e,$s)[void]$s.Text.AppendLine($e.Text)}
-            [void][IO.File]::WriteAllTextAsync((Join-Path $destination 'test.log'),$log.Text.ToString().Replace("`r`n","`n"),[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+            $test=Invoke-CiProcess -FilePath dotnet -ArgumentList @(([IO.Path]::Combine($output,'QuietCli.Engine.Tests.dll')),'--recall-only') -WorkingDirectory $destination -TimeoutSeconds 45 -State $log -OnOutput {param($e,$s)[void]$s.Text.AppendLine($e.Text)}
+            [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($destination,'test.log'),$log.Text.ToString().Replace("`r`n","`n"),[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
             if($test.Outcome -eq 'Timeout'){$outcome='Timeout'}else{
                 $report=$log.Text.ToString()|ConvertFrom-Json
                 if($mutation.Name -eq 'baseline'){$outcome=if($test.Outcome -eq 'Success' -and $report.Failed -eq 0){'Passed'}else{'BaselineFailed'}}
@@ -92,7 +92,7 @@ function Invoke-QuietRecallMutation {
         }catch{$detail=$_.ToString()}
         if($outcome -in @('Passed','Killed')){$passed++}else{$failed++}
         $results.Add(@{Name=$mutation.Name;Outcome=$outcome;Error=$detail})
-        Write-WorkspaceJson (Join-Path $RunDirectory 'recall-mutation.json') $results.ToArray()
+        Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'recall-mutation.json')) $results.ToArray()
         if($OnProgress){& $OnProgress ($mutation.Name+': '+$outcome) $outcome $passed $failed}
         if($mutation.Name -eq 'baseline' -and $outcome -ne 'Passed'){break}
     }

@@ -4,9 +4,9 @@ The shared [ci.yml](../../.github/workflows/ci.yml) runs the selected product sc
 
 | Runner / RID | PowerShell host | Engine hosting / build |
 | --- | --- | --- |
-| `windows-latest` / `win-x64` | GA 7.7.0, CLR 11 | Process, .NET 11 |
-| `windows-latest` / `win-x64` | GA 7.7.0, CLR 11 | InProcess, .NET 11 |
-| `windows-latest` / `win-x64` | Optional next-version Preview | InProcess, .NET 11 |
+| `windows-2025` / `win-x64` | GA 7.7.0, CLR 11 | Process, .NET 11 |
+| `windows-2025` / `win-x64` | GA 7.7.0, CLR 11 | InProcess, .NET 11 |
+| `windows-2025` / `win-x64` | Optional next-version Preview | InProcess, .NET 11 |
 | `windows-11-arm` / `win-arm64` | GA 7.7.0, CLR 11 | Process, .NET 11 |
 | `windows-11-arm` / `win-arm64` | GA 7.7.0, CLR 11 | InProcess, .NET 11 |
 | `windows-11-arm` / `win-arm64` | Optional next-version Preview | InProcess, .NET 11 |

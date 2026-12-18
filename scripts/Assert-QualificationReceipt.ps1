@@ -1,7 +1,7 @@
 #requires -Version 7.6
 <#
 .SYNOPSIS
-Accepts an All qualification receipt only for this exact revision and workflow attempt.
+Accepts an All qualification receipt only for this exact revision and workflow attempt, with no reused result.
 .PARAMETER ReceiptPath
 Receipt downloaded from the current workflow run, never from an earlier run.
 .PARAMETER Revision
@@ -33,5 +33,6 @@ if($receipt.Ready -isnot [bool] -or !$receipt.Ready -or $receipt.Revision -cne $
     $receipt.Windows -cne 'success' -or $receipt.Linux -cne 'success' -or $receipt.Mutation -cne 'skipped' -or
     !$receipt.PSObject.Properties['Performance'] -or $receipt.Performance -cne 'success' -or !$receipt.PSObject.Properties['PerformanceRequired'] -or $receipt.PerformanceRequired -isnot [bool] -or !$receipt.PerformanceRequired -or
     $receipt.MutationRequired -isnot [bool] -or $receipt.MutationRequired -or $receipt.TtyQualification -cne 'Excluded' -or
-    [string]$receipt.RunId -cne $RunId -or [string]$receipt.RunAttempt -cne $RunAttempt){throw 'QualificationReceiptRejected'}
+    [string]$receipt.RunId -cne $RunId -or [string]$receipt.RunAttempt -cne $RunAttempt -or
+    $receipt.ReusedResults -isnot [object[]] -or $receipt.ReusedResults.Count){throw 'QualificationReceiptRejected'}
 [IO.File]::AppendAllText($OutputPath,"qualified_sha=$Revision`n",[Text.UTF8Encoding]::new($false))

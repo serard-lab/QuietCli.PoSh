@@ -66,7 +66,7 @@ if($CacheKey -or $ReuseArchive){
         $bytes=[Text.Encoding]::UTF8.GetBytes(($fingerprints -join "`n"))
         $fingerprint=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
         if($CacheKey){return $fingerprint}
-        if($RestoredCacheKey -cnotmatch "\Aquietcli-ci-archive-v1-$RuntimeIdentifier-$fingerprint(?:-renew-[0-9]+-[0-9]+)?\z"){throw 'CiImageBundleCacheKeyMismatch'}
+        if($RestoredCacheKey -cnotmatch "\Aserard-lab-quietcli-ci-archive-v1-$RuntimeIdentifier-$fingerprint(?:-renew-[0-9]+-[0-9]+)?\z"){throw 'CiImageBundleCacheKeyMismatch'}
     }
     $directory=[IO.Path]::GetFullPath($OutputDirectory,$PWD.ProviderPath)
     Export-QuietCiImageBundle -WorkspaceRoot $root -RuntimeIdentifier $RuntimeIdentifier -Directory $directory -Revision $Revision -RunId $RunId -CachedFingerprints $fingerprints

@@ -47,7 +47,7 @@ try{
         Mode=$Mode;ProcessId=$PID;PowerShellVersion=$PSVersionTable.PSVersion.ToString()
         Runtime=[Runtime.InteropServices.RuntimeInformation]::FrameworkDescription
         RuntimeIdentifier=[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier
-        Executable=(Join-Path $PSHOME $(if($IsWindows){'pwsh.exe'}else{'pwsh'}))
+        Executable=[IO.Path]::Combine($PSHOME,$(if($IsWindows){'pwsh.exe'}else{'pwsh'}))
         ModulePath=$loadedPath;EngineStarted=$engineStarted;ElapsedMs=$watch.Elapsed.TotalMilliseconds
         CpuMs=$cpuDelta;AllocatedBytes=$allocatedDelta;ManagedBytesDelta=$managedDelta
         WorkingSetBytesDelta=$workingDelta;PrivateBytesDelta=$privateDelta

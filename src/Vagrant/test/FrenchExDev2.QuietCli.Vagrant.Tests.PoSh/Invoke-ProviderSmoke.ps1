@@ -17,27 +17,27 @@ Internal background entry point. Use the normal entry point to retain the visibl
 [CmdletBinding()]
 param([string]$WorkspaceRoot=([IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot,'../../../..'))),[string]$RunDirectory,[switch]$Worker)
 $ErrorActionPreference='Stop'
-Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/Common.psm1') -DisableNameChecking -ErrorAction Stop
+Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/Common.psm1')) -DisableNameChecking -ErrorAction Stop
 if(!$Worker){
     if(!$IsWindows){throw 'Launch the visible provider smoke monitor from Windows.'}
-    if(!$RunDirectory){$RunDirectory=Join-Path (Get-QuietReportRoot $WorkspaceRoot 'vagrant-provider') ([guid]::NewGuid().ToString('N'))}
+    if(!$RunDirectory){$RunDirectory=[IO.Path]::Combine((Get-QuietReportRoot $WorkspaceRoot 'vagrant-provider'),[guid]::NewGuid().ToString('N'))}
     if(Test-Path -LiteralPath $RunDirectory){throw 'ProviderSmokeRunExists'}
     [void][IO.Directory]::CreateDirectory($RunDirectory)
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'fixture') -Destination $RunDirectory -Recurse
-    $runner=Join-Path $PSHOME 'pwsh.exe'
-    $process=Start-Process $runner -WindowStyle Hidden -PassThru -ArgumentList @('-File',(ConvertTo-CiArgument $PSCommandPath),'-WorkspaceRoot',(ConvertTo-CiArgument $WorkspaceRoot),'-RunDirectory',(ConvertTo-CiArgument $RunDirectory),'-Worker') -RedirectStandardOutput (Join-Path $RunDirectory 'worker.stdout.log') -RedirectStandardError (Join-Path $RunDirectory 'worker.stderr.log')
-    $monitorPath=Join-Path $WorkspaceRoot 'scripts/Watch-Tests.ps1'
-    $monitor=Start-Process $runner -WindowStyle Normal -PassThru -ArgumentList @('-File',(ConvertTo-CiArgument $monitorPath),'-RunDirectory',(ConvertTo-CiArgument $RunDirectory)) -RedirectStandardError (Join-Path $RunDirectory 'monitor.stderr.log')
-    'Monitor: pwsh -File '+(ConvertTo-CiArgument $monitorPath)+' -RunDirectory '+(ConvertTo-CiArgument $RunDirectory)
+    Copy-Item -LiteralPath ([IO.Path]::Combine($PSScriptRoot,'fixture')) -Destination $RunDirectory -Recurse
+    $runner=[IO.Path]::Combine($PSHOME,'pwsh.exe')
+    $process=Start-Process $runner -WindowStyle Hidden -PassThru -ArgumentList @('-NoProfile','-File',(ConvertTo-CiArgument $PSCommandPath),'-WorkspaceRoot',(ConvertTo-CiArgument $WorkspaceRoot),'-RunDirectory',(ConvertTo-CiArgument $RunDirectory),'-Worker') -RedirectStandardOutput ([IO.Path]::Combine($RunDirectory,'worker.stdout.log')) -RedirectStandardError ([IO.Path]::Combine($RunDirectory,'worker.stderr.log'))
+    $monitorPath=[IO.Path]::Combine($WorkspaceRoot,'scripts/Watch-Tests.ps1')
+    $monitor=Start-Process $runner -WindowStyle Normal -PassThru -ArgumentList @('-NoProfile','-File',(ConvertTo-CiArgument $monitorPath),'-RunDirectory',(ConvertTo-CiArgument $RunDirectory)) -RedirectStandardError ([IO.Path]::Combine($RunDirectory,'monitor.stderr.log'))
+    'Monitor: pwsh -NoProfile -File '+(ConvertTo-CiArgument $monitorPath)+' -RunDirectory '+(ConvertTo-CiArgument $RunDirectory)
     $summary=Wait-WorkspaceWorker -Worker $process -Monitor $monitor -Runner $runner -RunDirectory $RunDirectory -WorkspaceRoot $WorkspaceRoot -TimeoutSeconds 1800
     [pscustomobject]@{State=$summary.State.State;Passed=$summary.State.Passed;Failed=$summary.State.Failed;RunDirectory=$RunDirectory}
     if($summary.State.State -ne 'Success'){throw "Provider smoke failed: $RunDirectory"};return
 }
-$fixture=Join-Path $RunDirectory 'fixture'
+$fixture=[IO.Path]::Combine($RunDirectory,'fixture')
 $prefix='quietcli-'+[guid]::NewGuid().ToString('N').Substring(0,16)
-$environment=@{QUIETCLI_VAGRANT_PREFIX=$prefix;VAGRANT_HOME=(Join-Path $RunDirectory 'vagrant-home');VAGRANT_CHECKPOINT_DISABLE='1';VAGRANT_DEFAULT_PROVIDER='docker'}
-$state=@{Project='FrenchExDev2.QuietCli.Vagrant.PoSh';Task='Real Vagrant Docker-provider smoke';Workspace=$WorkspaceRoot;ProjectDirectory=(Join-Path $WorkspaceRoot 'src/Vagrant/src/FrenchExDev2.QuietCli.Vagrant.PoSh');Platform='Windows x64 / Docker API';State='Running';StartedUtc=[DateTimeOffset]::UtcNow.ToString('o');FinishedUtc=$null;ProcessId=$PID;Passed=0;Failed=0;Case='Readiness';Error=$null;ContainerId="$prefix-web + $prefix-db"}
-$statusPath=Join-Path $RunDirectory 'status.json'
+$environment=@{QUIETCLI_VAGRANT_PREFIX=$prefix;VAGRANT_HOME=[IO.Path]::Combine($RunDirectory,'vagrant-home');VAGRANT_CHECKPOINT_DISABLE='1';VAGRANT_DEFAULT_PROVIDER='docker'}
+$state=@{Project='FrenchExDev2.QuietCli.Vagrant.PoSh';Task='Real Vagrant Docker-provider smoke';Workspace=$WorkspaceRoot;ProjectDirectory=[IO.Path]::Combine($WorkspaceRoot,'src/Vagrant/src/FrenchExDev2.QuietCli.Vagrant.PoSh');Platform='Windows x64 / Docker API';State='Running';StartedUtc=[DateTimeOffset]::UtcNow.ToString('o');FinishedUtc=$null;ProcessId=$PID;Passed=0;Failed=0;Case='Readiness';Error=$null;ContainerId="$prefix-web + $prefix-db"}
+$statusPath=[IO.Path]::Combine($RunDirectory,'status.json')
 $cases=[Collections.Generic.List[object]]::new()
 $observations=[Collections.Generic.List[object]]::new()
 $cleanup=$null;$attempted=$false
@@ -71,16 +71,16 @@ function Assert-ProviderCase {
     if(!$Condition){throw "ProviderInvariantFailed: $Name"}
 }
 try{
-    Import-Module (Join-Path $WorkspaceRoot 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psd1') -ErrorAction Stop
-    Import-Module (Join-Path $WorkspaceRoot 'src/Vagrant/src/FrenchExDev2.QuietCli.Vagrant.PoSh/FrenchExDev2.QuietCli.Vagrant.PoSh.psd1') -ErrorAction Stop
-    Write-WorkspaceJson (Join-Path $RunDirectory 'inputs.json') @{Environment=$environment;Engine=(Get-QuietEngine);Sources=@(Get-ChildItem -LiteralPath $fixture -File | ForEach-Object {@{Name=$_.Name;SHA256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash}})}
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psd1')) -ErrorAction Stop
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'src/Vagrant/src/FrenchExDev2.QuietCli.Vagrant.PoSh/FrenchExDev2.QuietCli.Vagrant.PoSh.psd1')) -ErrorAction Stop
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'inputs.json')) @{Environment=$environment;Engine=(Get-QuietEngine);Sources=@(Get-ChildItem -LiteralPath $fixture -File | ForEach-Object {@{Name=$_.Name;SHA256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash}})}
     $version=Invoke-ProviderProbe 'vagrant' @('--version')
     Assert-ProviderCase 'Vagrant version probe completed' ($version.Outcome -eq 'Success' -and $version.Data.Trim() -eq 'Vagrant 2.4.9')
     $docker=Invoke-ProviderProbe 'docker' @('info','--format','{{json .ServerVersion}}')
     Assert-ProviderCase 'Docker-compatible engine is reachable' ($docker.Outcome -eq 'Success')
     $validate=Invoke-ProviderProbe 'vagrant' @('validate')
     Assert-ProviderCase 'Committed two-machine fixture validates' ($validate.Outcome -eq 'Success')
-    $vagrantfile=Join-Path $fixture 'Vagrantfile'
+    $vagrantfile=[IO.Path]::Combine($fixture,'Vagrantfile')
     $source=[IO.File]::ReadAllTextAsync($vagrantfile,[Text.UTF8Encoding]::new($false,$true)).GetAwaiter().GetResult()
     $random=[Random]::new(20261109)
     try{
@@ -112,7 +112,7 @@ try{
         $listener={param($event,$runtime) if($seen.Count -ge 5000){throw 'SmokeEventLimit'};[void]$seen.Add($event);$description=if($event.Data.PSObject.Properties['Fields']){$event.Data.Fields -join ' '}else{$event.Type};$state.Case=$step.Name+': '+$seen.Count+' events | '+$description.Substring(0,[Math]::Min(120,$description.Length));Write-WorkspaceJson $statusPath $state}
         $attempted=$true
         $result=quiet -AsObject -CollectEvents -Ui -FilePath 'vagrant' -ArgumentList $step.Args -WorkingDirectory $fixture -Environment $environment -TimeoutSeconds 600 -Listeners $listener
-        Write-WorkspaceJson (Join-Path $RunDirectory ($step.Name+'.json')) @{Outcome=$result.Outcome;Execution=$result.Execution;Completeness=$result.Completeness;Error=$result.Error;Data=$result.Data;Events=$seen.ToArray()}
+        Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,$step.Name+'.json')) @{Outcome=$result.Outcome;Execution=$result.Execution;Completeness=$result.Completeness;Error=$result.Error;Data=$result.Data;Events=$seen.ToArray()}
         Assert-ProviderCase ($step.Name+' completed without source/analysis loss') ($result.Outcome -eq 'Success' -and $result.Completeness.Source -and $result.Completeness.Analysis -and !$result.Error.Count)
         $ordered=$seen.Count -eq $result.Events.Count -and $seen.Count -gt 0
         for($index=0;$ordered -and $index -lt $seen.Count;$index++){$ordered=[object]::ReferenceEquals($seen[$index],$result.Events[$index])}
@@ -147,7 +147,7 @@ try{
         }catch{$state.State='Failed';$state.Failed++;$state.Error+='; Cleanup: '+$_.Exception.Message}
     }
     $state.FinishedUtc=[DateTimeOffset]::UtcNow.ToString('o')
-    Write-WorkspaceJson (Join-Path $RunDirectory 'summary.json') @{State=$state;Cases=$cases.ToArray();Probes=$observations.ToArray();Cleanup=if($cleanup){$cleanup.Outcome}else{'NotNeeded'};Retained='Reports, fixture state, downloaded base images and build caches';Qualification='Partial'}
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'summary.json')) @{State=$state;Cases=$cases.ToArray();Probes=$observations.ToArray();Cleanup=if($cleanup){$cleanup.Outcome}else{'NotNeeded'};Retained='Reports, fixture state, downloaded base images and build caches';Qualification='Partial'}
     Write-WorkspaceJson $statusPath $state
 }
 if($state.State -ne 'Success'){throw "Provider smoke failed: $RunDirectory"}

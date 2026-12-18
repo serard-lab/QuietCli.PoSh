@@ -275,4 +275,50 @@ Describe 'Export-QuietSqliteDocumentation' {
             Should -Throw -ExpectedMessage 'SqliteDocumentationDatabaseMissing*'
         [IO.File]::ReadAllText($target, [Text.Encoding]::UTF8) | Should -BeExactly 'previous report'
     }
+
+    It 'refuses <Case>' -ForEach @(
+        @{ Case = 'a destination that is not Markdown'; Output = 'report.txt'; Expected = 'SqliteDocumentationOutputInvalid*' }
+        @{ Case = 'a destination in a missing directory'; Output = 'missing/report.md'; Expected = 'SqliteDocumentationOutputDirectoryMissing*' }
+    ) {
+        { Export-QuietSqliteDocumentation -WorkspaceRoot $TestDrive -OutputPath ([IO.Path]::Combine($TestDrive, $Output)) -Confirm:$false } | Should -Throw -ExpectedMessage $Expected
+    }
+
+    It 'documents the source schema and leaves an identical report untouched' {
+        $directory = [IO.Path]::Combine($TestDrive, 'source-' + [guid]::NewGuid().ToString('N'))
+        $null = [IO.Directory]::CreateDirectory($directory)
+        $target = [IO.Path]::Combine($directory, 'schema.md')
+        $first = Export-QuietSqliteDocumentation -WorkspaceRoot (Get-QuietTestWorkspaceRoot) -OutputPath $target -Confirm:$false
+        $first.Changed | Should -BeTrue
+        $first.Tables | Should -Be 2
+        $first.Statements | Should -BeGreaterThan 0
+        [IO.File]::ReadAllText($target) | Should -Match 'CREATE TABLE quiet2_events'
+        (Export-QuietSqliteDocumentation -WorkspaceRoot (Get-QuietTestWorkspaceRoot) -OutputPath $target -Confirm:$false).Changed | Should -BeFalse
+        @([IO.Directory]::GetFiles($directory)) | Should -Be @($target) -Because 'the temporary report is always removed'
+    }
+
+    It 'documents an existing database opened read-only' {
+        $directory = [IO.Path]::Combine($TestDrive, 'database-' + [guid]::NewGuid().ToString('N'))
+        $null = [IO.Directory]::CreateDirectory($directory)
+        $source = [IO.Path]::Combine((Get-QuietTestWorkspaceRoot), 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/engine/SqliteNative.cs')
+        $adapter = & $script:sqliteDocumentationModule { param($Text, $Namespace) New-QuietSqliteDocumentationAdapter -Source $Text -AdapterNamespace $Namespace } ([IO.File]::ReadAllText($source, [Text.Encoding]::UTF8)) ('QuietCliDocumentation.Tests_' + [guid]::NewGuid().ToString('N'))
+        $databasePath = [IO.Path]::Combine($directory, 'existing.sqlite')
+        $database = $adapter::new($databasePath, $true)
+        try { $database.Execute('CREATE TABLE kept_rows(id INTEGER PRIMARY KEY)', @()) } finally { $database.Dispose() }
+        $target = [IO.Path]::Combine($directory, 'schema.md')
+        $result = Export-QuietSqliteDocumentation -WorkspaceRoot (Get-QuietTestWorkspaceRoot) -OutputPath $target -DatabasePath $databasePath -Confirm:$false
+        $result.Tables | Should -Be 2 -Because 'opening a new database for writing creates quiet2_events beside the added table'
+        $report = [IO.File]::ReadAllText($target)
+        $report | Should -Match 'kept_rows'
+        $report | Should -Match 'a QuietCli database opened read-only'
+    }
+
+    It 'refuses a checkout whose sources hold no SQL statement' {
+        $target = [IO.Path]::Combine($TestDrive, 'empty-' + [guid]::NewGuid().ToString('N') + '.md')
+        $failure = Use-QuietTestFunctionDouble -Module $script:sqliteDocumentationModule -Doubles @{ 'Get-QuietSqliteSourceStatement' = { } } -Action {
+            # Called inside the instance holding the double: the global name can designate another loaded instance.
+            try { $null = & $script:sqliteDocumentationModule { param($Root, $Target) Export-QuietSqliteDocumentation -WorkspaceRoot $Root -OutputPath $Target -Confirm:$false } (Get-QuietTestWorkspaceRoot) $target; $null } catch { $_ }
+        }
+        $failure.Exception.Message | Should -BeExactly 'SqliteDocumentationStatementsMissing'
+        [IO.File]::Exists($target) | Should -BeFalse
+    }
 }

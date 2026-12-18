@@ -74,4 +74,38 @@ function Publish-QuietGitHubRelease {
     if($published.draft -or $published.tag_name -cne $Tag -or $published.prerelease -ne $Version.Contains('-')){throw 'GitHubReleasePublicationMismatch'}
     [pscustomobject]@{Tag=$Tag;Revision=$Revision;Url=$published.html_url;Assets=@($files.Name);State='Published'}
 }
-Export-ModuleMember -Function Publish-QuietGitHubRelease
+function Assert-QuietGitHubReleaseContext {
+    <#
+    .SYNOPSIS
+    Requires the tag push of the canonical repository at the qualified revision.
+    .PARAMETER TriggerTag
+    Module tag that started the release workflow.
+    .PARAMETER Revision
+    Exact qualified commit that the workflow must have checked out.
+    .PARAMETER Environment
+    Variables of the run; the process environment by default.
+    #>
+    param([Parameter(Mandatory)][string]$TriggerTag,[Parameter(Mandatory)][string]$Revision,[Collections.IDictionary]$Environment=[Environment]::GetEnvironmentVariables())
+    if($Environment['GITHUB_REPOSITORY'] -cne 'FrenchExDev2/QuietCli.PoSh' -or $Environment['GITHUB_EVENT_NAME'] -cne 'push' -or $Environment['GITHUB_REF'] -cne ('refs/tags/'+$TriggerTag) -or $Environment['GITHUB_SHA'] -cne $Revision){throw 'GitHubReleaseWorkflowContextRequired'}
+}
+
+function Assert-QuietGalleryPublicationReceipt {
+    <#
+    .SYNOPSIS
+    Requires the Gallery publication receipt of exactly one published module package with the expected hash.
+    .PARAMETER Path
+    publication.json written by the Gallery publication job.
+    .PARAMETER Module
+    Module the release tag names.
+    .PARAMETER Version
+    Version the release tag names.
+    .PARAMETER SHA256
+    Hash of the verified package the release attaches.
+    #>
+    param([Parameter(Mandatory)][string]$Path,[Parameter(Mandatory)][string]$Module,[Parameter(Mandatory)][string]$Version,[Parameter(Mandatory)][string]$SHA256)
+    $file=Get-Item -LiteralPath $Path -Force
+    if($file.Length -gt 32768 -or $file.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'GitHubReleasePublicationReceiptInvalid'}
+    $receipt=Get-Content -LiteralPath $Path -Encoding utf8 -Raw|ConvertFrom-Json
+    if($receipt.SchemaVersion -ne 1 -or $receipt.Repository -cne 'PSGallery' -or $receipt.State -cne 'Published' -or $receipt.Version -cne $Version -or @($receipt.Modules).Count -ne 1 -or @($receipt.Modules|Where-Object {$_.Module -cne $Module -or $_.State -cne 'Published' -or $_.SHA256 -cne $SHA256}).Count){throw 'GitHubReleasePublicationReceiptInvalid'}
+}
+Export-ModuleMember -Function Publish-QuietGitHubRelease,Assert-QuietGitHubReleaseContext,Assert-QuietGalleryPublicationReceipt

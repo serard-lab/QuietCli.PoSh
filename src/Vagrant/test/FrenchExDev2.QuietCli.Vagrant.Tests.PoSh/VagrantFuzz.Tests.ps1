@@ -13,9 +13,9 @@ function Get-QuietVagrantFuzzCases {
     functions, same reasoning as VagrantLine.Tests.ps1's Get-QuietVagrantLineCases.
     #>
     param([string]$RootDirectory, [string]$WorkspaceRoot)
-    . (Join-Path $WorkspaceRoot 'src/Vagrant/src/FrenchExDev2.QuietCli.Vagrant.PoSh/src/Commands.ps1')
+    . ([IO.Path]::Combine($WorkspaceRoot,'src/Vagrant/src/FrenchExDev2.QuietCli.Vagrant.PoSh/src/Commands.ps1'))
     $dotnet = (Get-Command dotnet -CommandType Application | Select-Object -First 1).Source
-    $fixture = Join-Path $WorkspaceRoot 'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/lib/fixture/QuietCli.Fixture.dll'
+    $fixture = [IO.Path]::Combine($WorkspaceRoot,'src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh/lib/fixture/QuietCli.Fixture.dll')
     $cases = [ordered]@{}
 
     $cases['bounded fuzz: random multi-machine --machine-readable transcripts survive arbitrary chunk fragmentation'] = {

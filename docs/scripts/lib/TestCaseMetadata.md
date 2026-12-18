@@ -30,7 +30,7 @@ PowerShell AST and .NET UTF-8 file reading only. Import declares and exports the
 
 - `scripts/lib/TestCaseMetadata.psm1`: AST `SafeGetValue` accepts only inert literal metadata. Dynamic registration and duplicate case names fail; test source is never dot-sourced or imported by the static checker.
 - Kinds are exactly `Unit` and `Integration`. Unit dependencies must be empty; Integration requires a nonempty set of known dependency names. Optional native transport and independently checked EnabledWhen declarations are preserved. Unknown fields and duplicate dependencies fail.
-- `FrenchExDev2.QuietCli.Core.Tests.PoSh/TestCaseMetadata.Tests.ps1` verifies generated inputs, malformed classifications and source mutations. Runtime validation occurs before case selection, including TTY exclusion.
+- `test/scripts/integration/entrypoints/Test-TestCaseMetadata.Tests.ps1` runs the check on this checkout and on damaged catalogues, and verifies that the Core runner validates its classifications before it selects cases.
 - Static shape validation does not establish semantic test quality, purity, thread safety, transitive dependency completeness or execution success. The declarative companion registration reader is deliberately bounded; do not treat it as a general PowerShell evaluator.
 
 ## Verdict

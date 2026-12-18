@@ -12,11 +12,11 @@ Builds only Core and Core.Tests for the native RID in a fresh short temporary pa
 
 The script reuses an existing checkout-local pinned SDK by temporarily setting process PATH/DOTNET_ROOT, then restores them. It installs nothing and changes no profile. NuGet restore/audit retains the build's normal network and warning policies. Sources and failed copies remain in an owned short temporary directory; evidence is copied to artifacts/core-independence. No user checkout or Git history is deleted.
 
-Distribution mode (`-Suite Distribution -SkipBuild`) validates portable Core/Core.Tests build receipts, their declared ReadyToRun slots and all six Core engine RIDs before copying built libraries into the Git-absent checkout. It records the original source revision in its independence receipt; no committed source lock is needed for the reduced copy. It runs the complete separately declared Distribution catalogue without compilation. Only the tooling job prepares the complete six-RID build. Core mode rejects SkipBuild. Local evidence uses the external report root; CI retains artifacts/core-independence.
+Without `-BuildArtifactDirectory` the script builds Core in the copy. With it, as `ci.yml` passes `./artifacts/ci-build` when its caller supplies the shared build, the copy compiles nothing: its own `Sync-CiBuildArtifact.ps1 -Mode Import` installs the distributions the copy's catalogue declares, bound to the checkout's `HEAD` commit, and `Build-Workspace.ps1 -Suite Core -RequireVerifiedBuild` verifies them against the copy's Git-free closure and restores its packages. A Core input, import or project reference that needs the Git sources changes that closure, so the shared build is reported stale and the run fails instead of compiling. `independence.json` and the returned object record `ReusedBuild`. The script then runs the complete Core suite either way. Packaged-distribution assertions live in `test/scripts` (`integration/lib/EngineDistributions.Tests.ps1`, `integration/entrypoints/WorkspacePackage.Tests.ps1`). Local evidence uses the external report root; CI retains artifacts/core-independence.
 
 ## Critical review and verdict
 
-scripts/Test-CoreIndependence.ps1:1 owns the isolation regression. The short staging path avoids Windows native-library path limits. Build dependency closure and ProjectReference guards prevent accidentally compiling Git. Local filtered success establishes the generated-handler scenario only; hosted full Core evidence remains separate. No measured CI speedup is claimed.
+scripts/Test-CoreIndependence.ps1:1 owns the isolation regression. The short staging path avoids Windows native-library path limits. Build dependency closure and ProjectReference guards prevent accidentally compiling Git. The shared-build path proves the same isolation through the verification of the copy's closure and its package restore, not through a second compilation: an MSBuild behaviour that depends on the absence of Git without changing any hashed input is the residual difference. Local filtered success establishes the generated-handler scenario only; hosted full Core evidence remains separate. No measured CI speedup is claimed.
 
 <!-- script-library-boundary:begin -->
 ## Automation library boundary
@@ -31,7 +31,7 @@ See [the library index](README.md) and [RAC-PS-003 / RAC-PS-004](../README-autom
 <!-- script-contract:begin -->
 ## Execution contract
 
-Purpose: Builds Core in an owned source copy containing no real Git companion and runs its qualification.
+Purpose: Builds Core, or installs the shared CI build of Core, in an owned source copy containing no real Git companion and runs its qualification.
 
 Boundary: **Executable**. Preview API: **ShouldProcess**. Guarded functions: 0.
 

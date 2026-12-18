@@ -150,7 +150,7 @@ internal static class ProtocolClientCases
     }
 
     /// <summary>Read-only stream returning at most a few bytes per read.</summary>
-    private sealed class FragmentedStream(byte[] data, Random random) : Stream
+    internal sealed class FragmentedStream(byte[] data, Random random) : Stream
     {
         private int position;
         public override bool CanRead => true;

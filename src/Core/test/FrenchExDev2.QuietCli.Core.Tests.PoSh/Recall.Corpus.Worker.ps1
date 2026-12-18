@@ -12,13 +12,13 @@ Optional inert JSON array of explicit comparison cases.
 #>
 param([string]$WorkspaceRoot,[string]$RunDirectory,[string]$RtkPath,[string]$CasesPath)
 $ErrorActionPreference='Stop'
-Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/Common.psm1') -DisableNameChecking -ErrorAction Stop
-Import-Module (Join-Path $WorkspaceRoot 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psd1')
-. (Join-Path $PSScriptRoot 'Status.Fixtures.ps1')
+Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/Common.psm1')) -DisableNameChecking -ErrorAction Stop
+Import-Module ([IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psd1'))
+. ([IO.Path]::Combine($PSScriptRoot,'Status.Fixtures.ps1'))
 $collect={param($e,$r) $r.Data[$e.Stream]+=$e.ByteCount;if($e.Stream -eq 'stdout'){[void]$r.Data.Text.Append($e.Text)}}
 $newData={@{stdout=0L;stderr=0L;terminal=0L;Text=[Text.StringBuilder]::new()}}
 $dotnet=(Get-Command dotnet -CommandType Application).Source
-$fixture=Join-Path $PSScriptRoot 'lib/fixture/QuietCli.Fixture.dll'
+$fixture=[IO.Path]::Combine($PSScriptRoot,'lib/fixture/QuietCli.Fixture.dll')
 $version=quiet -AsObject -Role Probe -Data (& $newData) -Output $collect -FilePath $RtkPath -ArgumentList @('--version')
 if($version.Outcome -ne 'Success'){throw 'RtkVersionProbeFailed'}
 $cases=[Collections.Generic.List[object]]::new()
@@ -26,7 +26,7 @@ if($CasesPath){
     foreach($case in @(Get-Content -LiteralPath $CasesPath -Raw -Encoding utf8|ConvertFrom-Json -AsHashtable)){$cases.Add($case)}
 }else{
     $git=(Get-Command git -CommandType Application).Source
-    $fixtures=New-QuietControlledStatusFixtures -Root (Join-Path $RunDirectory 'comparison-git-fixtures') -GitPath $git
+    $fixtures=New-QuietControlledStatusFixtures -Root ([IO.Path]::Combine($RunDirectory,'comparison-git-fixtures')) -GitPath $git
     foreach($state in $fixtures){
         $facts=@($state.Entries|Where-Object Status -NE '!!'|ForEach-Object {$_.Path;if($_.ContainsKey('OriginalPath')){$_.OriginalPath}})
         $cases.Add(@{Name=('git-'+$state.Name);Family='Git';FilePath=$git;Arguments=@('status','--short','--untracked-files=all');WorkingDirectory=$state.Path;RtkArguments=@('git','status','--short','--untracked-files=all');ExpectedFacts=$facts;ExpectedExit=0;RtkMode='CommandFilter';Oracle='New-QuietControlledStatusFixtures literal paths'})
@@ -59,5 +59,5 @@ foreach($case in $cases){
     }
 }
 $report=@{State='Measured';Version=$version.Data.Text.ToString().Trim();BinarySHA256=(Get-FileHash -LiteralPath $RtkPath -Algorithm SHA256).Hash;CorpusCases=$cases.Count;Samples=$samples.ToArray();RecoveryDisabled=($env:RTK_RECALL -eq '0' -or $env:RTK_TEE -eq '0');Limitations=@('Git scenarios reuse the eight shared controlled fixtures.','C# producer scenarios are RTK bypass controls; no filtering advantage is claimed for them.','RTK runs through QuietCli; standalone RTK overhead and underlying child allocations are not isolated.','Reanalysis avoids native startup. Output-byte reduction does not establish token or financial savings.')}
-Write-WorkspaceJson (Join-Path $RunDirectory 'recall-rtk.json') $report
+Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'recall-rtk.json')) $report
 $report|ConvertTo-Json -Depth 16 -Compress

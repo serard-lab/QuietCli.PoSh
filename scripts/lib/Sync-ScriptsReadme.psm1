@@ -1,3 +1,4 @@
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'TextLines.psm1')) -DisableNameChecking -ErrorAction Stop
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'Sync-DocsCredits.psm1')) -DisableNameChecking -ErrorAction Stop
 
 function Invoke-QuietScriptSyncScriptsReadme {
@@ -201,7 +202,7 @@ $state = if ($null -eq $currentContent) { 'Missing' }
 
 $docUpdates = @(foreach ($entry in $entries) {
     $before = [IO.File]::ReadAllText($entry.DocFullPath,$utf8NoBom)
-    $normalized = $before.Replace("`r`n","`n").Replace("`r","`n")
+    $normalized = ConvertTo-QuietLfText $before
     $expected = Set-QuietScriptsDocSourceLink -Text $normalized -Entry $entry
     if ($expected -cne $before) {
         [pscustomobject]@{
@@ -227,7 +228,6 @@ foreach ($update in $docUpdates) {
 }
 
 if ($state -ne 'UpToDate' -and $Apply -and $PSCmdlet.ShouldProcess($readmePath, "Write scripts README ($state)")) {
-    if (-not (Test-Path -LiteralPath $DocsPath)) { New-Item -ItemType Directory -Path $DocsPath -Force | Out-Null }
     [void][IO.File]::WriteAllTextAsync($readmePath, $expectedContent, $utf8NoBom).GetAwaiter().GetResult()
     $state = "$state (Applied)"
 }

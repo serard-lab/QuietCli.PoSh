@@ -40,12 +40,21 @@ The caller owns retained typed records; native business output is not automatica
 - Image pulls use the same process helper with a bounded deadline. Podman retries are disabled.
 - Archive HEAD availability is not archive-byte integrity; manifests do not prove runtime
   execution or Windows host/build compatibility. The provisioning library verifies downloaded bytes.
+- :275 selects the nearest global.json walking up from the project directory. :315 filters a
+  release's SDKs by version and returns them in `sdks` only (`sdk` is cleared), so a release
+  carrying both shapes cannot leak a non-matching SDK.
+- Unit tests in `test/scripts/unit/lib/DotNetReadiness.Tests.ps1` run offline with doubles;
+  the `DotNetReadiness` mutation target (Break 100) kills every generated mutant.
 
 ## Verdict
 
 A cohesive automation library with explicit exports and dependency boundaries. Offline
 HTTP/record/native-adapter assertions cover its delivered scope; actual registry pulls
 and all operating systems remain separate qualification work.
+
+## Line endings
+
+Its JSON output is normalized to LF through [`ConvertTo-QuietLfText`](TextLines.md) from [TextLines](TextLines.md), the repository's shared line-ending rule, instead of a local `Replace` chain. `ConvertTo-Json` escapes CR inside strings, so the written bytes are unchanged.
 
 <!-- script-contract:begin -->
 ## Execution contract

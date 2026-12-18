@@ -11,8 +11,8 @@ function New-QuietControlledStatusFixtures {
     if(![IO.Path]::IsPathFullyQualified($Root) -or (Test-Path -LiteralPath $Root)){throw 'ControlledFixtureRequiresNewAbsoluteRoot'}
     [void][IO.Directory]::CreateDirectory($Root)
     $utf8=[Text.UTF8Encoding]::new($false)
-    $hooks=Join-Path $Root 'empty-hooks';[void][IO.Directory]::CreateDirectory($hooks)
-    $config=Join-Path $Root 'empty.gitconfig'
+    $hooks=[IO.Path]::Combine($Root,'empty-hooks');[void][IO.Directory]::CreateDirectory($hooks)
+    $config=[IO.Path]::Combine($Root,'empty.gitconfig')
     [void][IO.File]::WriteAllTextAsync($config,'',$utf8).GetAwaiter().GetResult()
     foreach($name in @('GIT_DIR','GIT_WORK_TREE','GIT_INDEX_FILE','GIT_CONFIG_PARAMETERS','GIT_COMMON_DIR','GIT_OBJECT_DIRECTORY','GIT_ALTERNATE_OBJECT_DIRECTORIES','GIT_TEMPLATE_DIR')){
         Remove-Item -LiteralPath ("Env:"+$name) -ErrorAction SilentlyContinue
@@ -46,7 +46,7 @@ function New-QuietControlledStatusFixtures {
             $state.Lines.Enqueue($event.Text)
         }
         if($result.ExitCode -ne $ExpectedExit -or $result.Outcome -notin @('Success','Failed')){
-            Write-WorkspaceJson (Join-Path $Root 'setup-error.json') @{Arguments=$Arguments;Result=$result;Diagnostics=$diagnostics.Lines.ToArray()}
+            Write-WorkspaceJson ([IO.Path]::Combine($Root,'setup-error.json')) @{Arguments=$Arguments;Result=$result;Diagnostics=$diagnostics.Lines.ToArray()}
             throw ('FixtureGitFailed: '+($Arguments -join ' ')+' / '+$result.Outcome+' / '+$result.ExitCode+' / '+($diagnostics.Lines.ToArray() -join ' | '))
         }
     }
@@ -62,7 +62,7 @@ function New-QuietControlledStatusFixtures {
         File content.
         #>
         param([string]$Repository,[string]$Name,[string]$Text)
-        $path=Join-Path $Repository $Name
+        $path=[IO.Path]::Combine($Repository,$Name)
         [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
         [void][IO.File]::WriteAllTextAsync($path,$Text,$utf8).GetAwaiter().GetResult()
     }
@@ -76,7 +76,7 @@ function New-QuietControlledStatusFixtures {
         Leaves the repository without a commit.
         #>
         param([string]$Name,[switch]$Unborn)
-        $repo=Join-Path $Root $Name;[void][IO.Directory]::CreateDirectory($repo)
+        $repo=[IO.Path]::Combine($Root,$Name);[void][IO.Directory]::CreateDirectory($repo)
         Invoke-FixtureGit $repo @('init','--initial-branch=main','--object-format=sha1',('--template='+$hooks))
         foreach($entry in @(@('core.autocrlf','false'),@('core.filemode','false'),@('core.quotepath','false'),@('status.renames','true'))){Invoke-FixtureGit $repo @('config',$entry[0],$entry[1])}
         if(!$Unborn){
@@ -95,7 +95,7 @@ function New-QuietControlledStatusFixtures {
     $mixed=New-FixtureRepository mixed
     Write-FixtureText $mixed 'modified.txt' "worktree edit`n"
     Write-FixtureText $mixed 'both.txt' "index edit`n";Invoke-FixtureGit $mixed @('add','--','both.txt');Write-FixtureText $mixed 'both.txt' "second worktree edit`n"
-    [IO.File]::Delete((Join-Path $mixed 'deleted.txt'))
+    [IO.File]::Delete([IO.Path]::Combine($mixed,'deleted.txt'))
     Invoke-FixtureGit $mixed @('rm','--','staged-delete.txt')
     Invoke-FixtureGit $mixed @('mv','--','rename-old.txt','rename-new.txt')
     Write-FixtureText $mixed 'new-staged.txt' "staged`n";Invoke-FixtureGit $mixed @('add','--','new-staged.txt')
@@ -112,13 +112,13 @@ function New-QuietControlledStatusFixtures {
     $fixtures.Add(@{Name='conflict';Path=$conflict;Entries=@(@{Status='UU';Path='conflict.txt'})})
     $detached=New-FixtureRepository detached;Invoke-FixtureGit $detached @('checkout','--detach','HEAD')
     $fixtures.Add(@{Name='detached';Path=$detached;Entries=@()})
-    $linked=Join-Path $Root 'linked-worktree';Invoke-FixtureGit $clean @('worktree','add','--detach',$linked,'HEAD')
+    $linked=[IO.Path]::Combine($Root,'linked-worktree');Invoke-FixtureGit $clean @('worktree','add','--detach',$linked,'HEAD')
     Write-FixtureText $linked 'modified.txt' "linked edit`n"
     $fixtures.Add(@{Name='linked-worktree';Path=$linked;Entries=@(@{Status=' M';Path='modified.txt'})})
     $subSource=New-FixtureRepository submodule-source;$sub=New-FixtureRepository submodule
     Invoke-FixtureGit $sub @('-c','protocol.file.allow=always','submodule','add',$subSource,'component')
     Invoke-FixtureGit $sub @('commit','-am','Add local submodule')
-    Write-FixtureText (Join-Path $sub 'component') 'stable.txt' "submodule edit`n"
+    Write-FixtureText ([IO.Path]::Combine($sub,'component')) 'stable.txt' "submodule edit`n"
     $fixtures.Add(@{Name='submodule';Path=$sub;Entries=@(@{Status=' M';Path='component';Submodule=$true})})
     $bulk=New-FixtureRepository bulk;$entries=[Collections.Generic.List[object]]::new();$random=[Random]::new(73594)
     foreach($index in 0..511){

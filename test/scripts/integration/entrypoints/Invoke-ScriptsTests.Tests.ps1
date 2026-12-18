@@ -35,7 +35,7 @@ Describe 'fixture isolation' {
 }
 '@
     $run={param([string[]]$Arguments,[hashtable]$Environment=@{})
-        Invoke-QuietTestScript -ScriptPath $entry -ArgumentList (@('-Headless','-Offline','-WorkspaceRoot',$workspace)+$Arguments) -Environment $Environment -TimeoutSeconds 300
+        Invoke-QuietTestScript -ScriptPath $entry -ArgumentList (@('-Headless','-Offline','-NoDefenderExclusion','-WorkspaceRoot',$workspace)+$Arguments) -Environment $Environment -TimeoutSeconds 300
     }
     $newRun={[IO.Path]::Combine($TestDrive,'runs',[guid]::NewGuid().ToString('N'))}
     $readJson={param($directory,$name)Get-Content -LiteralPath ([IO.Path]::Combine($directory,$name)) -Raw -Encoding utf8|ConvertFrom-Json}

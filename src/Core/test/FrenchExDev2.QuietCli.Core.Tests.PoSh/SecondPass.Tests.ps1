@@ -6,9 +6,9 @@ function Invoke-QuietSecondPassChecks {
     QuietCli2 workspace whose existing companion runner owns the visible monitor.
     #>
     param([string]$WorkspaceRoot)
-    . (Join-Path $PSScriptRoot 'Gain.Output.Tests.ps1')
+    . ([IO.Path]::Combine($PSScriptRoot,'Gain.Output.Tests.ps1'))
     $null=Test-QuietGainOutput
-    . (Join-Path $PSScriptRoot 'Telemetry.Tests.ps1')
+    . ([IO.Path]::Combine($PSScriptRoot,'Telemetry.Tests.ps1'))
     Test-QuietAllocationTelemetry -WorkspaceRoot $WorkspaceRoot
     Measure-QuietProcessAllocations -WorkspaceRoot $WorkspaceRoot
     $module=Get-Module FrenchExDev2.QuietCli.Core.PoSh
@@ -50,7 +50,7 @@ function Invoke-QuietSecondPassChecks {
         if(!$report.Complete -or $report.Invocations -ne 260 -or $report.Groups.Count -ne 260 -or @($report.Groups.Key|Select-Object -Unique).Count -ne 260){throw 'GainGroupPaginationLostCounters'}
         # More than eight complete reports must not consume the eight unfinished report slots.
         foreach($index in 1..9){$report=Get-QuietCliGain -C $paging -GroupBy Command -MaxEvents 260 -AsObject;if($report.Groups.Count -ne 260){throw 'GainReportSlotNotReleased'}}
-    } (Join-Path $PSScriptRoot 'Gain.Baseline.ps1')
+    } ([IO.Path]::Combine($PSScriptRoot,'Gain.Baseline.ps1'))
     & $module {
         foreach($shape in @('ShortRecords','LongFragment')){
             $block=if($shape -eq 'ShortRecords'){(('x'*63)+"`n")*256}else{'x'*1024}

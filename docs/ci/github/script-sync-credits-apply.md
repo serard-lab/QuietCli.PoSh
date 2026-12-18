@@ -1,6 +1,6 @@
 # sync-credits-apply.yml
 
-<!-- workflow-source-sha256: F6C219B0E68C2EF77F7E8609B52C7BA84C323674B5BEE797666E7037F7296548 -->
+<!-- workflow-source-sha256: A48C02A9200CCC53230E111F0FA03DF57B9E8E965932779ECBF543251A64C869 -->
 
 ## Purpose
 
@@ -27,13 +27,15 @@ flowchart TD
 
 | Job | Execution | Needs | Condition | Script entry points |
 | --- | --- | --- | --- | --- |
-| apply | runner ubuntu-latest |  | default success condition | [`./scripts/Sync-Credits.ps1`](../../scripts/Sync-Credits.md), [`./scripts/Sync-DocsCredits.ps1`](../../scripts/Sync-DocsCredits.md) |
+| apply | runner ubuntu-26.04 |  | default success condition | [`./scripts/Sync-Credits.ps1`](../../scripts/Sync-Credits.md), [`./scripts/Sync-DocsCredits.ps1`](../../scripts/Sync-DocsCredits.md) |
 
 <!-- workflow-generated:end -->
 
 ## Scripts and effects
 
 `Sync-Credits -Apply` writes CREDITS.md. `Sync-DocsCredits -Apply` updates credits blocks in docs and root READMEs. The final bot step stages these paths, commits if changed and pushes to the dispatched branch using contents:write and persisted credentials.
+
+The push names its branch through `GITHUB_REF`, read from the environment by the shell. No workflow expression is pasted into the script text.
 
 ## Validation and limits
 

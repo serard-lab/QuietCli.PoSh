@@ -36,8 +36,8 @@ public sealed class EngineConnection
     public object? Info { get; set; }
     /// <summary>True once a transport failure made the session unusable.</summary>
     public bool Broken { get; set; }
-    /// <summary>Bounded copy of the isolated engine diagnostics stream.</summary>
-    public Task? DiagnosticDrain { get; set; }
+    /// <summary>Bounded tail of the isolated engine's own standard error, Process mode only.</summary>
+    public EngineDiagnostics? Diagnostics { get; set; }
 }
 
 /// <summary>One decoded engine reply: the metadata object (CLR or PowerShell shaped) and the transient native block.</summary>
@@ -207,13 +207,14 @@ public static class EngineClient
         catch (Exception error)
         {
             engine.Broken = true;
-            try
+            string detail = "";
+            if (!inProcess) detail = EngineDiagnostics.Describe(engine.Process, engine.Diagnostics, error);
+            else
             {
-                if (inProcess) _ = engine.Host!.DisposeAsync().AsTask();
-                else if (engine.Process is { HasExited: false }) engine.Process.Kill(true);
+                try { _ = engine.Host!.DisposeAsync().AsTask(); }
+                catch (Exception) { /* the transport is already unusable; the original failure is reported */ }
             }
-            catch (Exception) { /* the transport is already unusable; the original failure is reported */ }
-            throw new IOException("EngineCommunicationFailed: " + error.GetType().Name, error);
+            throw new IOException("EngineCommunicationFailed: " + error.GetType().Name + detail, error);
         }
         if (PropertyReader.Get(response, "Ok") is not true)
         {

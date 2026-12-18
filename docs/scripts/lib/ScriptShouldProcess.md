@@ -34,14 +34,15 @@ does not. The policy walk drains its pending directory stack through `TryPop` ov
 
 ## Dependencies and side effects
 
-Uses the host PowerShell parser and UTF-8 JSON policy. Scans .ps1/.psm1 sources without executing them, excluding generated .git/bin/obj/lib/artifacts/.profilers/.cache/.vs trees and rejecting links. Authored scripts/lib sources are included, unlike generated lib outputs; a dedicated unsafe-module regression checks that boundary. No native command, build, network or file mutation.
+Uses the host PowerShell parser and UTF-8 JSON policy. Scans .ps1/.psm1 sources without executing them, excluding generated .git/bin/obj/lib/artifacts/.profilers/.cache/.vs trees and rejecting links. Authored scripts/lib sources are included, unlike generated lib outputs; a dedicated unsafe-module regression checks that boundary. In a Git checkout (a `.git` entry at the root) it also skips every file and directory that Git ignores, listed once with `git ls-files --others --ignored --exclude-standard --directory` through `Ci.Process.psm1`, so scratch scripts under `.claude_tmp/` never block a check; an untracked script that is not ignored is still checked, because a commit would add it. The repository is passed as `--git-dir` and `--work-tree`, so a `.git` that is not a repository never resolves to an enclosing one. Every listed line is an ignored path, so a failed or partial listing only checks more. A tree without `.git`, such as an exported index snapshot, is walked whole. No other native command, no build, network or file mutation.
 
 ## Critical review
 
 - scripts/ScriptShouldProcess.psm1:2 requires CmdletBinding(SupportsShouldProcess) and an actual top-level $PSCmdlet.ShouldProcess invocation. A custom WhatIf switch or attribute without a guard is rejected.
+- A thin entry point is exactly a literal `Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/<Module>.psm1')) -DisableNameChecking -ErrorAction Stop` followed by `Invoke-QuietScript<Name> @PSBoundParameters`, whose target in that module declares SupportsShouldProcess and invokes `$PSCmdlet.ShouldProcess`. It may first set `$ErrorActionPreference='Stop'`, and nothing else, so that a parameter the target rejects fails the process instead of returning exit code 0. A `dynamicparam` block is not a statement and does not count.
 - scripts/ScriptShouldProcess.psm1:32 applies the frozen pre-rule inventory separately: legacy files are reported as unqualified, never implicitly claimed safe. Function-only libraries delegate effects to public entry points.
 - A new read-only entry point needs a meaningful policy justification and exact SHA-256. Changing its code invalidates that exception until reviewed. The gate cannot infer all external effects or prove that a guard dominates every mutation; runtime WhatIf regressions remain required.
-- AutomationContracts.Tests.ps1 covers generated guarded scripts, actual no-write previews, malformed contracts, stale exceptions and a guard-removal mutant.
+- `test/scripts/unit/lib/ScriptShouldProcess.Tests.ps1` covers guarded scripts, thin wrappers, malformed contracts, stale exceptions and unguarded library modules; PSMutant judges it. `Commit-Workspace.Tests.ps1` refuses an unguarded script staged for commit.
 
 ## Verdict
 

@@ -13,18 +13,18 @@ $ErrorActionPreference='Stop'
 $utf8=[Text.UTF8Encoding]::new($false)
 [Console]::InputEncoding=$utf8;[Console]::OutputEncoding=$utf8;$OutputEncoding=$utf8
 if(Get-Module FrenchExDev2.QuietCli.*){throw 'ContaminatedControlledStatusProcess'}
-Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/Common.psm1') -DisableNameChecking -ErrorAction Stop
-foreach($name in @('Status.Aggregation','Status.Execution','Status.Fixtures','Status.Assertions')){. (Join-Path $PSScriptRoot "$name.ps1")}
+Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/Common.psm1')) -DisableNameChecking -ErrorAction Stop
+foreach($name in @('Status.Aggregation','Status.Execution','Status.Fixtures','Status.Assertions')){. ([IO.Path]::Combine($PSScriptRoot,"$name.ps1"))}
 [void][IO.Directory]::CreateDirectory($RunDirectory)
 $validation=Test-QuietControlledStatusAssertions
 $git=(Get-Command git -CommandType Application -ErrorAction Stop|Select-Object -First 1).Source
-$fixtures=New-QuietControlledStatusFixtures -Root (Join-Path $RunDirectory 'fixtures') -GitPath $git
-Write-WorkspaceJson (Join-Path $RunDirectory 'fixture-manifest.json') $fixtures
-Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/TestConfiguration.psm1') -DisableNameChecking -ErrorAction Stop
-Initialize-QuietTestConfiguration -DatabasePath (Join-Path $RunDirectory 'measurements.sqlite') -Hosting $(if($env:QUIETCLI_EXPECT_ENGINE_MODE){$env:QUIETCLI_EXPECT_ENGINE_MODE}else{'Auto'})
-Import-Module (Join-Path $WorkspaceRoot 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psd1')
+$fixtures=New-QuietControlledStatusFixtures -Root ([IO.Path]::Combine($RunDirectory,'fixtures')) -GitPath $git
+Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'fixture-manifest.json')) $fixtures
+Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/TestConfiguration.psm1')) -DisableNameChecking -ErrorAction Stop
+Initialize-QuietTestConfiguration -DatabasePath ([IO.Path]::Combine($RunDirectory,'measurements.sqlite')) -Hosting $(if($env:QUIETCLI_EXPECT_ENGINE_MODE){$env:QUIETCLI_EXPECT_ENGINE_MODE}else{'Auto'})
+Import-Module ([IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psd1'))
 $core=Get-Module FrenchExDev2.QuietCli.Core.PoSh
-$expectedPath=[IO.Path]::GetFullPath((Join-Path $WorkspaceRoot 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psm1'))
+$expectedPath=[IO.Path]::GetFullPath([IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psm1'))
 if($core.Path -cne $expectedPath -or (Get-Alias quiet).ResolvedCommand.Module.Path -cne $expectedPath){throw 'ControlledStatusCorePathMismatch'}
 $observed=[Collections.Generic.List[object]]::new()
 try{
@@ -63,10 +63,10 @@ try{
         if($engine.Engine.RuntimeIdentifier -cne [Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier){throw 'ControlledStatusEngineRidMismatch'}
         if($env:QUIETCLI_EXPECT_ENGINE_MODE -and $engine.Mode -cne $env:QUIETCLI_EXPECT_ENGINE_MODE){throw 'ControlledStatusEngineModeMismatch'}
         $observed.Add(@{Name=$fixture.Name;Oracle=$oracle;Human=$human;Samples=$samples.ToArray();GitModuleLoaded=$false;RegisteredHandlers=0;EngineMode=$engine.Mode;EngineRid=$engine.Engine.RuntimeIdentifier})
-        Write-WorkspaceJson (Join-Path $RunDirectory 'controlled-status.partial.json') @{Scenarios=$observed.ToArray();Validation=$validation}
+        Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'controlled-status.partial.json')) @{Scenarios=$observed.ToArray();Validation=$validation}
         @{Kind='Progress';Scenario=$fixture.Name;Completed=$observed.Count}|ConvertTo-Json -Compress
     }
-    $evidence=[pscustomobject]@{Kind='ControlledGitStatus';Passed=$observed.Count;Failed=0;Scenarios=$observed.ToArray();Validation=$validation;CorePath=$core.Path;GitModuleLoaded=$false;RegisteredHandlers=0;ProcessId=$PID;PowerShellVersion=$PSVersionTable.PSVersion.ToString();RuntimeIdentifier=[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier;FixtureRoot=(Join-Path $RunDirectory 'fixtures');Limits='Disposable fixtures only; no network or external repositories. Human output is compared with the independent runner; porcelain bytes are predicted from literal fixture states. Source/analysis completeness, exact byte/record counts, digest and one completion are required. Engine sessions restart between scenarios; the managed assembly and filesystem caches may remain warm.'}
-    Write-WorkspaceJson (Join-Path $RunDirectory 'controlled-status.json') $evidence
+    $evidence=[pscustomobject]@{Kind='ControlledGitStatus';Passed=$observed.Count;Failed=0;Scenarios=$observed.ToArray();Validation=$validation;CorePath=$core.Path;GitModuleLoaded=$false;RegisteredHandlers=0;ProcessId=$PID;PowerShellVersion=$PSVersionTable.PSVersion.ToString();RuntimeIdentifier=[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier;FixtureRoot=[IO.Path]::Combine($RunDirectory,'fixtures');Limits='Disposable fixtures only; no network or external repositories. Human output is compared with the independent runner; porcelain bytes are predicted from literal fixture states. Source/analysis completeness, exact byte/record counts, digest and one completion are required. Engine sessions restart between scenarios; the managed assembly and filesystem caches may remain warm.'}
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'controlled-status.json')) $evidence
     @{Kind='Result';Evidence=$evidence}|ConvertTo-Json -Depth 20 -Compress
 }finally{Stop-QuietEngine}

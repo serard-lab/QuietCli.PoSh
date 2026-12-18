@@ -40,9 +40,10 @@ container, runs the selected test-suite entrypoint (`Invoke-WorkspaceCi.ps1` nor
 retrieves the full `artifacts/tests/container-run` report tree back to the host. It solves the problem of
 running the companion test suites (and the native PTY mutation/fuzz campaign) inside a specific
 Linux distribution/architecture with no network access and bounded memory, while reporting live progress
-back to the host-side monitor. It is invoked by `Invoke-ContainerCi.ps1` as a background `pwsh -File`
+back to the host-side monitor. It is invoked by `Invoke-ContainerCi.ps1` as a background `pwsh -NoProfile -File`
 process.
 
+The worker's own guest script set lists `lib/TextLines.psm1` explicitly, because `EnvFile.psm1` imports it; a library missing from that list stops the guest before it writes its summary.
 `ContainerInputs.ps1` owns ordinary staging, including documentation, root credits and restored NuGet
 packages selected from host assets files. `NUGET_PACKAGES` points to the staged cache, so mutation
 builds need no guest network. Native-only campaign staging remains restricted. Alpine PowerShell
@@ -68,7 +69,7 @@ Parameters:
 
 Example (internal invocation shape):
 ```powershell
-pwsh -File ./scripts/Invoke-ContainerWorker.ps1 -WorkspaceRoot C:\repo -RunDirectory C:\run\ctr-1 -Image quietcli2-debian:local -Platform debian -Suite Core
+pwsh -NoProfile -File ./scripts/Invoke-ContainerWorker.ps1 -WorkspaceRoot C:\repo -RunDirectory C:\run\ctr-1 -Image quietcli2-debian:local -Platform debian -Suite Core
 ```
 
 ## Dependencies

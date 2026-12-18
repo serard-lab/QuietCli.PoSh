@@ -1,5 +1,6 @@
 #Requires -Version 7.6
 Set-StrictMode -Version Latest
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'TextLines.psm1')) -DisableNameChecking -ErrorAction Stop
 
 function Invoke-DotNetReadinessHttp {
     <#
@@ -16,6 +17,21 @@ function Invoke-DotNetReadinessHttp {
     param([Parameter(Mandatory)][uri]$Uri, [ValidateSet('GET','HEAD')][string]$Method = 'GET',
         [ValidateRange(1,120)][int]$TimeoutSeconds = 20)
     if ($Uri.Scheme -ne 'https') { throw 'Only HTTPS evidence is accepted.' }
+    Send-DotNetReadinessRequest -Uri $Uri -Method $Method -TimeoutSeconds $TimeoutSeconds
+}
+
+function Send-DotNetReadinessRequest {
+    <#
+    .SYNOPSIS
+    Sends one bounded request for evidence Invoke-DotNetReadinessHttp already accepted and returns its status, body and registry digest.
+    .PARAMETER Uri
+    Accepted absolute resource.
+    .PARAMETER Method
+    GET reads the body; HEAD reads only the status and headers.
+    .PARAMETER TimeoutSeconds
+    Maximum duration of the request.
+    #>
+    param([Parameter(Mandatory)][uri]$Uri, [Parameter(Mandatory)][ValidateSet('GET','HEAD')][string]$Method, [Parameter(Mandatory)][int]$TimeoutSeconds)
     $client = [Net.Http.HttpClient]::new()
     $client.Timeout = [TimeSpan]::FromSeconds($TimeoutSeconds)
     $client.MaxResponseContentBufferSize = 8MB
@@ -270,11 +286,10 @@ function Get-DotNetReadiness {
     else { $checks.Add([pscustomobject]@{Category='Publication';Target=$Channel;Status='NotChecked';Detail='Publication probes were declined or previewed.';Evidence=$metadataUrl}) }
     $globalJson = $null
     if (!$SkipLocal -and $PSCmdlet.ShouldProcess($ProjectPath, 'Read local dotnet SDK/runtime inventories and resolve the selected SDK')) {
-        $directory = Get-Item -LiteralPath $ProjectPath
-        while ($directory) {
+        # The nearest ancestor pin wins, as in dotnet's own resolution.
+        for ($directory = Get-Item -LiteralPath $ProjectPath; $directory -and !$globalJson; $directory = $directory.Parent) {
             $pin = [IO.Path]::Combine($directory.FullName,'global.json')
-            if (Test-Path -LiteralPath $pin -PathType Leaf) { $globalJson = $pin; break }
-            $directory = $directory.Parent
+            if (Test-Path -LiteralPath $pin -PathType Leaf) { $globalJson = $pin }
         }
         try {
             $local = Get-DotNetReadinessLocal -ProjectPath $ProjectPath -QuietCliRoot $QuietCliRoot
@@ -299,14 +314,14 @@ function Get-DotNetReadiness {
     $localReady = $localChecks.Count -eq 3 -and @($localChecks | Where-Object Status -ne Available).Count -eq 0
     $report = [pscustomobject]@{
         SchemaVersion = 1; CheckedAtUtc = [DateTimeOffset]::UtcNow.ToString('O'); Channel = $Channel
-        IncludesPrereleases = [bool]$Preleases; SelectedSdk = if ($candidate) { $candidate.Version } else { $null }
+        IncludesPrereleases = [bool]$Preleases; SelectedSdk = if ($candidate) { $candidate.Version }
         RequestedRids = $Rid; RequestedPlatforms = $Platform; GlobalJson = $globalJson
         PublicationReady = $publicationReady; LocalReady = $localReady; Ready = $publicationReady -and $localReady
         Scope = 'Availability only. Local checks accept eligible channel versions; they do not require the latest patch. No restore, build, workload, image pull/run or application compatibility test.'
         Checks = $checks.ToArray()
     }
     if ($ReportPath -and $PSCmdlet.ShouldProcess($ReportPath, 'Write readiness JSON report (replace existing file)')) {
-        $json = ($report | ConvertTo-Json -Depth 16).Replace("`r`n", "`n") + "`n"
+        $json = (ConvertTo-QuietLfText ($report | ConvertTo-Json -Depth 16)) + "`n"
         $null = [IO.File]::WriteAllTextAsync([IO.Path]::GetFullPath($ReportPath), $json, [Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
     }
     $report
@@ -339,9 +354,11 @@ function Get-DotNetSdkRelease {
     if ($response.StatusCode -ne 200) { throw "Release metadata returned HTTP $($response.StatusCode)." }
     $metadata = ConvertFrom-Json -InputObject $response.Body -AsHashtable -Depth 64 -ErrorAction Stop
     if ($Version) {
+        # Each release keeps only the requested SDK; a release without it contributes no candidate.
         $metadata['releases'] = @(foreach ($release in $metadata['releases']) {
-            $regexMatches = @(@($release['sdks']) + @($release['sdk']) | Where-Object { $_ -and $_.version -eq $Version })
-            if ($regexMatches.Count) { $copy = @{} + $release; $copy['sdk'] = $null; $copy['sdks'] = $regexMatches; $copy }
+            $copy = @{} + $release; $copy['sdk'] = $null
+            $copy['sdks'] = @(@($release['sdks']) + @($release['sdk']) | Where-Object { $_ -and $_.version -eq $Version })
+            $copy
         })
     }
     $selected = Select-DotNetReadinessSdk -Metadata $metadata -Channel $Channel -Preleases:$Preleases

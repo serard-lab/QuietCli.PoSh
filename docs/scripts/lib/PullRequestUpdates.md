@@ -40,15 +40,24 @@ read from `.env`, installed or changed. Comment writes use the explicitly select
 
 ## Review and validation limits
 
-The Tooling suite uses a scoped native adapter to check one comment per eligible checkpoint across
-seeded feature, fix, companion and release branches. It also checks that ineligible branch names
+`test/scripts/unit/lib/PullRequestUpdates.Tests.ps1` mocks the native tool adapter inside this
+module. A seeded property checks one comment per eligible checkpoint across feature, fix, companion
+and release branches. It also checks that ineligible branch names
 make no native calls. Other cases cover exact repository routing, Unicode summaries, previews,
 absent or ambiguous PRs, checkpoint races, duplicate suppression, hostile remote URLs and native
 failures. These are offline contract tests; they do not qualify GitHub
 authentication or network availability. A network failure after GitHub accepts a comment may report
 failure despite the posted comment; the checkpoint marker prevents duplication on a later attempt.
 
+Fixed defect: the default comment body built its first line as `@('Pushed checkpoint `'+...+'`.','','Current PR commits:','')`. In PowerShell the comma operator binds tighter than `+`, so the following elements were appended to the first string and joined by spaces, flattening the heading, the blank lines and the commit list label onto one line. The first element is now parenthesized. `test/scripts/unit/lib/PullRequestUpdates.Tests.ps1` asserts the exact default body line by line.
+
 Verdict: bounded, explicitly guarded PR reporting; it leaves push success/failure ownership to its caller.
+
+Mutation: the `PullRequestUpdates` target declares as equivalent the two `File.Exists` guards in the temporary body file's `finally` block, because deleting an absent file is a no-op. The tests check the exact GitHub CLI call sequence and messages, BOM-free body bytes and the temporary file name. They also cover the 256 KiB, 60,000- and 65,000-character size boundaries and the WhatIf message.
+
+## Line endings
+
+Line endings are normalized through [`ConvertTo-QuietLfText`](TextLines.md) from [TextLines](TextLines.md), the repository's shared line-ending rule, instead of a local copy of the same CRLF and lone-CR replacement.
 
 <!-- script-contract:begin -->
 ## Execution contract
@@ -60,7 +69,7 @@ Boundary: **Library**. Preview API: **Library**. Guarded functions: 1.
 See [the complete review](../preview-support.md) for orchestration guards, delegated effects and static-analysis limits.
 <!-- script-contract:end -->
 
-The library imports Ci.Process explicitly. Companion PR tests install their native adapter inside this module's own scope; they perform no GitHub mutations.
+The library imports Ci.Process explicitly. Its unit tests mock the native adapter inside this module's own scope; they perform no GitHub mutations.
 
 <!-- credits:begin -->
 ## Credits

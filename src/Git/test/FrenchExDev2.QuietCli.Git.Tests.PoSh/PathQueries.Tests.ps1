@@ -38,7 +38,7 @@ function Get-QuietGitPathQueryCases {
     $cases=[ordered]@{}
     $cases['pathquery grep quiet file lists native records and invalid expressions remain distinct']={
         $path=& $factory $RootDirectory $Environment
-        [void][IO.File]::WriteAllTextAsync((Join-Path $path 'é match.txt'),"needle`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+        [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($path,'é match.txt'),"needle`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
         & $prepare $path @('add','--','é match.txt') $Environment
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment -- git grep -l needle
         & $success $r;& $assert $r.Data.Mode FilesWithMatches;& $assert $r.Data.Files[0].Path 'é match.txt'
@@ -54,7 +54,7 @@ function Get-QuietGitPathQueryCases {
     }.GetNewClosure()
     $cases['pathquery attribute NUL fields preserve requested values and path names']={
         $path=& $factory $RootDirectory $Environment
-        [void][IO.File]::WriteAllTextAsync((Join-Path $path '.gitattributes'),"*.txt custom=value -diff`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+        [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($path,'.gitattributes'),"*.txt custom=value -diff`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment -- git check-attr custom diff -- 'é path.txt'
         & $success $r;& $assert $r.Data.Entries.Count 2
         & $assert $r.Data.Entries[0].Path 'é path.txt';& $assert $r.Data.Entries[0].Value value;& $assert $r.Data.Entries[1].Value unset
@@ -64,7 +64,7 @@ function Get-QuietGitPathQueryCases {
     }.GetNewClosure()
     $cases['pathquery ignore rules preserve negation nonmatching groups and caller stdin framing']={
         $path=& $factory $RootDirectory $Environment
-        [void][IO.File]::WriteAllTextAsync((Join-Path $path '.gitignore'),"*.log`n!keep.log`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+        [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($path,'.gitignore'),"*.log`n!keep.log`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment -- git check-ignore -- 'é skip.log' keep.log
         & $success $r;& $assert $r.Data.Entries.Count 2
         & $assert $r.Data.Entries[0].Ignored $true;& $assert $r.Data.Entries[1].Ignored $false;& $assert $r.Data.Entries[1].Negated $true
@@ -76,14 +76,14 @@ function Get-QuietGitPathQueryCases {
     }.GetNewClosure()
     $cases['pathquery mailmap returns native canonical contacts in one business execution']={
         $path=& $factory $RootDirectory $Environment
-        [void][IO.File]::WriteAllTextAsync((Join-Path $path '.mailmap'),"Canonical Name <canonical@example.invalid> Alias Name <alias@example.invalid>`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+        [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($path,'.mailmap'),"Canonical Name <canonical@example.invalid> Alias Name <alias@example.invalid>`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment -- git check-mailmap 'Alias Name <alias@example.invalid>'
         & $success $r;& $assert $r.Data.Contacts.Count 1;& $assert $r.Data.Contacts[0].Name 'Canonical Name';& $assert $r.Data.Contacts[0].Email canonical@example.invalid
         & $assert @($r.Internal.Sources.Values|Where-Object Role -EQ Business).Count 1
     }.GetNewClosure()
     $cases['pathquery raw diff files index tree and patch display preserve native comparison scope']={
         $path=& $factory $RootDirectory $Environment
-        [void][IO.File]::WriteAllTextAsync((Join-Path $path 'file.txt'),"changed`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+        [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($path,'file.txt'),"changed`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment -- git diff-files
         & $success $r;& $assert $r.Data.OutputMode RawDiff;& $assert $r.Data.Files[0].Status M;& $assert $r.Data.Files[0].Path file.txt
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment -- git diff-index --exit-code HEAD
@@ -105,7 +105,7 @@ function Get-QuietGitPathQueryCases {
     }.GetNewClosure()
     $modeTest=Get-Command Test-QuietGitGrepMode
     $cases['pathquery PowerShell mode properties and display flags have isolated mutation evidence']={
-        $path=Join-Path $WorkspaceRoot 'src/Git/src/FrenchExDev2.QuietCli.Git.PoSh/src/PathQueries.ps1'
+        $path=[IO.Path]::Combine($WorkspaceRoot,'src/Git/src/FrenchExDev2.QuietCli.Git.PoSh/src/PathQueries.ps1')
         $tokens=$null;$errors=$null;$ast=[Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
         $function=$ast.Find({param($node)$node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq 'Get-QuietGitGrepMode'},$true)
         $source=$function.Extent.Text;& $modeTest $source
@@ -118,7 +118,7 @@ function Get-QuietGitPathQueryCases {
         & $module {
             foreach($name in @('diff','diff-files','diff-index','diff-tree','log','blame','annotate')){Assert-QuietGitInteraction @{Request=@{}} @{Name=$name} @{Options=@(@{Name='-p'});Subcommand=$null}}
         }
-        $report=Join-Path $RootDirectory 'grep-mode-mutation.json'
+        $report=[IO.Path]::Combine($RootDirectory,'grep-mode-mutation.json')
         [void][IO.File]::WriteAllTextAsync($report,(@{Seed=75055;GeneratedCases=500;Selected=2;Killed=2;SourceSHA256=(Get-FileHash -LiteralPath $path).Hash}|ConvertTo-Json).Replace("`r`n","`n"),[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
     }.GetNewClosure()
     return $cases

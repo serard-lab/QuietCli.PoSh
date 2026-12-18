@@ -102,7 +102,7 @@ function Resolve-QuietScriptsTestPath {
     param([AllowNull()][AllowEmptyString()][string]$Path,[Parameter(Mandatory)][string]$TestsRoot)
     if([string]::IsNullOrWhiteSpace($Path)){throw 'ScriptsTestPathInvalid: empty'}
     foreach($character in $Path.ToCharArray()){if([char]::IsControl($character)){throw 'ScriptsTestPathInvalid: control-character'}}
-    if($Path.IndexOfAny([IO.Path]::GetInvalidPathChars()) -ge 0){throw 'ScriptsTestPathInvalid: invalid-character'}
+    if($Path.IndexOfAny([IO.Path]::GetInvalidPathChars()) -ge 0){throw 'ScriptsTestPathInvalid: invalid-character'} # coverage: windows-only
     if(@($Path -split '[\\/]') -contains '..'){throw 'ScriptsTestPathInvalid: parent-segment'}
     # Combine returns a rooted selector unchanged; empty and NUL-bearing values, the only ones GetFullPath rejects, are refused above.
     $full=[IO.Path]::GetFullPath([IO.Path]::Combine($TestsRoot,$Path))
@@ -210,8 +210,11 @@ function ConvertTo-QuietScriptsTestReport {
     Seed exported to the run as QUIETCLI_TEST_SEED.
     .PARAMETER CoverageTarget
     Required coverage percentage when coverage was requested; omit otherwise.
+    .PARAMETER CoverageCommands
+    Optional result of ConvertTo-QuietScriptsCoverageCommands: the percentage is then computed from its lists, so it
+    leaves out the lines marked Windows-only outside Windows; without it, Pester's own percentage is used.
     #>
-    param($Result,[Parameter(Mandatory)]$Plan,[int]$Seed,[Nullable[double]]$CoverageTarget)
+    param($Result,[Parameter(Mandatory)]$Plan,[int]$Seed,[Nullable[double]]$CoverageTarget,[Collections.IDictionary]$CoverageCommands)
     $incomplete=$null -eq $Result
     $counts=@{}
     foreach($name in @('PassedCount','FailedCount','SkippedCount','NotRunCount','FailedBlocksCount','FailedContainersCount')){
@@ -226,16 +229,43 @@ function ConvertTo-QuietScriptsTestReport {
     if($outcome -notin @('Passed','Failed')){$incomplete=$true}
     if($passed+$failed+$skipped -eq 0){$incomplete=$true}
     $cases=[Collections.Generic.List[object]]::new()
+    $failures=[Collections.Generic.List[object]]::new()
     foreach($test in @(Get-QuietScriptsTestValue $Result 'Tests')){
         if($null -eq $test){continue}
         $name=Get-QuietScriptsTestValue $test 'ExpandedPath';if([string]::IsNullOrEmpty($name)){$name=Get-QuietScriptsTestValue $test 'Name'}
         $block=Get-QuietScriptsTestValue $test 'ScriptBlock'
         $duration=Get-QuietScriptsTestValue $test 'Duration'
-        $cases.Add([ordered]@{Name=[string]$name;Result=[string](Get-QuietScriptsTestValue $test 'Result');File=[string](Get-QuietScriptsTestValue $block 'File');DurationMs=$(if($duration -is [TimeSpan]){[Math]::Round($duration.TotalMilliseconds,1)})})
+        $testResult=[string](Get-QuietScriptsTestValue $test 'Result')
+        $file=[string](Get-QuietScriptsTestValue $block 'File')
+        $cases.Add([ordered]@{Name=[string]$name;Result=$testResult;File=$file;DurationMs=$(if($duration -is [TimeSpan]){[Math]::Round($duration.TotalMilliseconds,1)})})
+        if($testResult -cne 'Failed'){continue}
+        foreach($record in @(Get-QuietScriptsTestValue $test 'ErrorRecord')){
+            if($null -eq $record){continue}
+            $message=[string](Get-QuietScriptsTestValue $record 'DisplayErrorMessage')
+            if([string]::IsNullOrWhiteSpace($message)){$message=[string]$record}
+            $stack=[string](Get-QuietScriptsTestValue $record 'DisplayStackTrace')
+            $failures.Add([ordered]@{Name=[string]$name;File=$file;Message=$message;StackTrace=$stack})
+        }
+    }
+    foreach($owner in @(Get-QuietScriptsTestValue $Result 'Containers')){
+        foreach($record in @(Get-QuietScriptsTestValue $owner 'ErrorRecord')){
+            if($null -eq $record){continue}
+            $failures.Add([ordered]@{
+                Name=[string](Get-QuietScriptsTestValue $owner 'Name')
+                File=[string](Get-QuietScriptsTestValue $owner 'Path')
+                Message=[string](Get-QuietScriptsTestValue $record 'DisplayErrorMessage')
+                StackTrace=[string](Get-QuietScriptsTestValue $record 'DisplayStackTrace')
+            })
+        }
     }
     $coverage=$null
     if($null -ne $CoverageTarget){
-        $percent=Get-QuietScriptsTestValue (Get-QuietScriptsTestValue $Result 'CodeCoverage') 'CoveragePercent'
+        $percent=if($null -eq $CoverageCommands){Get-QuietScriptsTestValue (Get-QuietScriptsTestValue $Result 'CodeCoverage') 'CoveragePercent'}else{
+            # A list that is absent reads as nothing; no analyzed command gives NaN, which leaves the percentage unknown.
+            $executed=@($CoverageCommands['Executed']|Where-Object {$_}).Count
+            $analyzed=$executed+@($CoverageCommands['Missed']|Where-Object {$_}).Count
+            100.0*$executed/$analyzed
+        }
         $number=0.0
         # Null ('') and booleans ('True') fail the invariant parse, as in ConvertTo-QuietScriptsTestCount.
         if(![double]::TryParse([string]$percent,[Globalization.NumberStyles]::Float,[Globalization.CultureInfo]::InvariantCulture,[ref]$number) -or [double]::IsNaN($number)){$incomplete=$true;$coverage=[ordered]@{Percent=$null;Target=[double]$CoverageTarget;Met=$false}}
@@ -246,8 +276,74 @@ function ConvertTo-QuietScriptsTestReport {
         Project='Scripts.Tests';Kind=[string](Get-QuietScriptsTestValue $Plan 'Kind');State=$(if($success){'Success'}else{'Failed'})
         Passed=$passed;Failed=$failed;Skipped=$skipped;NotRun=$counts.NotRunCount;Total=$passed+$failed+$skipped
         Partial=[bool](Get-QuietScriptsTestValue $Plan 'Partial');Incomplete=[bool]$incomplete;Seed=$Seed
-        Files=[string[]]@(Get-QuietScriptsTestValue $Plan 'Files');Coverage=$coverage;Cases=$cases.ToArray()
+        Files=[string[]]@(Get-QuietScriptsTestValue $Plan 'Files');Coverage=$coverage;Cases=$cases.ToArray();Failures=$failures.ToArray()
     }
+}
+
+function Get-QuietScriptsCoverageExclusions {
+    <#
+    .SYNOPSIS
+    Lists the lines of one library that only Windows can run, as its source marks them.
+    .DESCRIPTION
+    The comment '# coverage: windows-only' marks its own line. The comments '# coverage: windows-only begin' and
+    '# coverage: windows-only end' mark every line from one to the other, both included. A begin inside an open
+    region, an end without a begin and a region left open throw ScriptsTestCoverageMarkerInvalid with the file and line.
+    .PARAMETER Path
+    Full path of the library.
+    #>
+    param([Parameter(Mandatory)][string]$Path)
+    $tokens=$null;$errors=$null
+    $null=[Management.Automation.Language.Parser]::ParseFile($Path,[ref]$tokens,[ref]$errors)
+    $lines=[Collections.Generic.SortedSet[int]]::new()
+    $begin=0
+    foreach($token in $tokens){
+        # Only a comment token starts with '#'.
+        $marker=[regex]::Match($token.Text,'\A#\s*coverage:\s*windows-only(?:\s+(?<edge>begin|end))?\s*\z')
+        if(!$marker.Success){continue}
+        $line=$token.Extent.StartLineNumber
+        $edge=$marker.Groups['edge'].Value
+        if($edge -ceq 'begin'){
+            if($begin){throw "ScriptsTestCoverageMarkerInvalid: ${Path}:$line"}
+            $begin=$line
+        }elseif($edge -ceq 'end'){
+            if(!$begin){throw "ScriptsTestCoverageMarkerInvalid: ${Path}:$line"}
+            for($number=$begin;$number -le $line;$number++){[void]$lines.Add($number)}
+            $begin=0
+        }else{[void]$lines.Add($line)}
+    }
+    if($begin){throw "ScriptsTestCoverageMarkerInvalid: ${Path}:$begin"}
+    ,[int[]]@($lines)
+}
+
+function ConvertTo-QuietScriptsCoverageCommands {
+    <#
+    .SYNOPSIS
+    Lists the commands Pester analyzed in one process, executed and missed, so that several processes can be merged.
+    .DESCRIPTION
+    A command is named by its library, relative to the scripts root, and its extent: start line and column, end line
+    and column. A result without coverage data lists no command. Outside Windows, a command that starts on a line
+    marked Windows-only (Get-QuietScriptsCoverageExclusions) is left out: the Windows run still measures it.
+    .PARAMETER Result
+    Pester run result.
+    .PARAMETER ScriptsRoot
+    Full scripts root of the measured libraries.
+    #>
+    param($Result,[Parameter(Mandatory)][string]$ScriptsRoot)
+    $coverage=Get-QuietScriptsTestValue $Result 'CodeCoverage'
+    $excluded=@{}
+    $lists=[ordered]@{}
+    foreach($pair in @(@('Executed','CommandsExecuted'),@('Missed','CommandsMissed'))){
+        $lists[$pair[0]]=[string[]]@(foreach($command in @(Get-QuietScriptsTestValue $coverage $pair[1])){
+            if($null -eq $command){continue}
+            $file=[string](Get-QuietScriptsTestValue $command 'File')
+            if(!$IsWindows){
+                if(!$excluded.ContainsKey($file)){$excluded[$file]=[Collections.Generic.HashSet[int]]::new([int[]](Get-QuietScriptsCoverageExclusions -Path $file))}
+                if($excluded[$file].Contains([int](Get-QuietScriptsTestValue $command 'StartLine'))){continue}
+            }
+            (@([IO.Path]::GetRelativePath($ScriptsRoot,$file))+@(foreach($name in @('StartLine','StartColumn','EndLine','EndColumn')){[string](Get-QuietScriptsTestValue $command $name)})) -join ':'
+        })
+    }
+    $lists
 }
 
 function ConvertTo-QuietScriptsXmlText {
@@ -315,7 +411,9 @@ function New-QuietScriptsTestStatus {
         Project='FrenchExDev2.QuietCli.Scripts.Tests';Task=('Tests scripts ('+[string](Get-QuietScriptsTestValue $Plan 'Kind')+')')
         Workspace=$WorkspaceRoot;ProjectDirectory=[string](Get-QuietScriptsTestValue $Plan 'TestsRoot')
         Platform=[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier;StartedUtc=$StartedUtc.ToString('o');ProcessId=$ProcessId
-        Passed=0;Failed=0;State='Running';Case=('Running '+$files.Count+' test file(s)');Error=$null;FinishedUtc=$null
+        Passed=0;Failed=0;Expected=$null;ExpectedPartial=$false;State='Running';Case=('Running '+$files.Count+' test file(s)');Error=$null;FinishedUtc=$null
+        # The monitor's columns, which replace Passed and Failed there: a parallel run sets Items to <finished>/<items>.
+        Counters=[ordered]@{Passed=0;Failed=0;Skipped=0;Inconclusive=0;Items='-'}
     }
 }
 
@@ -337,12 +435,17 @@ function Update-QuietScriptsTestStatus {
     if([string]$Status['State'] -cne 'Running'){throw 'ScriptsTestStatusTransitionInvalid'}
     $next=[ordered]@{};foreach($entry in $Status.GetEnumerator()){$next[$entry.Key]=$entry.Value}
     $next.FinishedUtc=$FinishedUtc.ToString('o')
+    # The monitor's columns end with the counts of the terminal state; a status without them gets none.
+    $counters=$null
+    if($next.Counters -is [Collections.IDictionary]){$counters=[ordered]@{};foreach($entry in $next.Counters.GetEnumerator()){$counters[$entry.Key]=$entry.Value};$next.Counters=$counters}
     if($PSCmdlet.ParameterSetName -ceq 'Crash'){
         $next.State='Crash';$next.Failed=[int]$next.Failed+1;$next.Case='Worker failed before a complete report';$next.Error=$ErrorMessage
+        if($counters){$counters.Failed=$next.Failed}
         return $next
     }
     $state=[string]$Report['State'];if($state -cnotin @('Success','Failed','Crash','Timeout','Cancelled')){throw 'ScriptsTestStatusTransitionInvalid'}
     $next.State=$state;$next.Passed=[int]$Report['Passed'];$next.Failed=[int]$Report['Failed']
+    if($counters){$counters.Passed=$next.Passed;$counters.Failed=$next.Failed;$counters.Skipped=[int]$Report['Skipped']}
     $next.Case=('{0} passed, {1} failed, {2} skipped{3}{4}' -f $Report['Passed'],$Report['Failed'],$Report['Skipped'],$(if($Report['Partial']){' (partial)'}),$(if($Report['Incomplete']){' (incomplete)'}))
     $next.Error=$null
     return $next
@@ -376,4 +479,4 @@ function Test-QuietScriptsTestsApplicable {
     return $false
 }
 
-Export-ModuleMember -Function ConvertTo-QuietScriptsXmlText,Protect-QuietScriptsTestResult,Get-QuietScriptsTestPlan,Resolve-QuietScriptsTestPath,Get-QuietScriptsCoverageTargets,New-QuietScriptsPesterConfiguration,ConvertTo-QuietScriptsTestReport,New-QuietScriptsTestStatus,Update-QuietScriptsTestStatus,Get-QuietScriptsTestExitCode,Test-QuietScriptsTestsApplicable
+Export-ModuleMember -Function Get-QuietScriptsCoverageExclusions,ConvertTo-QuietScriptsCoverageCommands,ConvertTo-QuietScriptsXmlText,Protect-QuietScriptsTestResult,Get-QuietScriptsTestPlan,Resolve-QuietScriptsTestPath,Get-QuietScriptsCoverageTargets,New-QuietScriptsPesterConfiguration,ConvertTo-QuietScriptsTestReport,New-QuietScriptsTestStatus,Update-QuietScriptsTestStatus,Get-QuietScriptsTestExitCode,Test-QuietScriptsTestsApplicable

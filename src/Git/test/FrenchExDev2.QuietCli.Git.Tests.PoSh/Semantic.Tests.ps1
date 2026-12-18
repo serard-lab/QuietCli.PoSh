@@ -44,16 +44,16 @@ Builds independent awkward-path, patch, history, blob and repository scenarios.
     param([string]$RootDirectory,[hashtable]$Environment)
     $prepare=Get-Command Invoke-GitFixture;$assert=Get-Command Assert-QuietEqual;$success=Get-Command Assert-QuietGitSuccess
     $parseFixture=Get-Command Read-QuietPatchFixture;$gitModule=Get-Module FrenchExDev2.QuietCli.Git.PoSh
-    $fixtureDirectory=Join-Path $PSScriptRoot 'fixtures/patch'
-    $repo=Join-Path $RootDirectory 'semantic';[void][IO.Directory]::CreateDirectory($repo)
+    $fixtureDirectory=[IO.Path]::Combine($PSScriptRoot,'fixtures/patch')
+    $repo=[IO.Path]::Combine($RootDirectory,'semantic');[void][IO.Directory]::CreateDirectory($repo)
     & $prepare $repo @('init','--initial-branch=main') $Environment
     & $prepare $repo @('config','commit.gpgsign','false') $Environment
-    [void][IO.File]::WriteAllTextAsync((Join-Path $repo 'file.txt'),"alpha`nbeta`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+    [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($repo,'file.txt'),"alpha`nbeta`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
     & $prepare $repo @('add','--','file.txt') $Environment
     & $prepare $repo @('commit','-m','Semantic baseline','-m','Body details') $Environment
     $cases=[ordered]@{}
     $cases['fragmented patch preserves hunk lines that look like file headers']={
-        $data=& $parseFixture $gitModule (Join-Path $fixtureDirectory 'multifile.txt')
+        $data=& $parseFixture $gitModule ([IO.Path]::Combine($fixtureDirectory,'multifile.txt'))
         & $assert $data.Files.Count 3
         & $assert $data.Files[1].NewLabel 'b/notes.md'
         & $assert $data.Files[1].Hunks[0].Lines[-1].Kind Addition
@@ -61,13 +61,13 @@ Builds independent awkward-path, patch, history, blob and repository scenarios.
         & $assert $data.Files[2].Hunks[0].Lines[0].Kind Deletion
     }.GetNewClosure()
     $cases['patch no-final-newline markers are retained as business facts']={
-        $data=& $parseFixture $gitModule (Join-Path $fixtureDirectory 'no-final-newline.txt')
+        $data=& $parseFixture $gitModule ([IO.Path]::Combine($fixtureDirectory,'no-final-newline.txt'))
         $markers=@(foreach($file in $data.Files){foreach($hunk in $file.Hunks){$hunk.Lines|Where-Object Kind -EQ NoFinalNewline}})
         & $assert $data.Files.Count 2
         & $assert $markers.Count 2
     }.GetNewClosure()
     $cases['combined patch keeps all parent ranges']={
-        $data=& $parseFixture $gitModule (Join-Path $fixtureDirectory 'combined.txt')
+        $data=& $parseFixture $gitModule ([IO.Path]::Combine($fixtureDirectory,'combined.txt'))
         & $assert $data.Commits[0].ObjectId '5654fed456e06c2bdf277ad4bdd76a62650e542e'
         & $assert $data.Files.Count 1
         & $assert $data.Files[0].Combined $true
@@ -75,13 +75,13 @@ Builds independent awkward-path, patch, history, blob and repository scenarios.
         & $assert $data.Files[0].Hunks[0].Combined $true
     }.GetNewClosure()
     $cases['octal-quoted patch labels remain distinct instead of lossy decoding']={
-        $data=& $parseFixture $gitModule (Join-Path $fixtureDirectory 'latin1.txt')
+        $data=& $parseFixture $gitModule ([IO.Path]::Combine($fixtureDirectory,'latin1.txt'))
         & $assert $data.Files.Count 2
         if($data.Files[0].OldLabel -ceq $data.Files[1].OldLabel){throw 'Distinct byte paths collapsed into one display label'}
         if(!$data.Files[0].OldLabel.Contains('\350') -or !$data.Files[1].OldLabel.Contains('\351')){throw 'Git display quoting was altered'}
     }.GetNewClosure()
     $cases['non-UTF8 patch payload is represented without replacement characters']={
-        $path=Join-Path $RootDirectory 'non-utf8.patch'
+        $path=[IO.Path]::Combine($RootDirectory,'non-utf8.patch')
         $header=[Text.Encoding]::ASCII.GetBytes("diff --git a/f b/f`n--- a/f`n+++ b/f`n@@ -1 +1 @@`n-a`n+")
         $bytes=[byte[]]::new($header.Length+2);$header.CopyTo($bytes,0);$bytes[$header.Length]=233;$bytes[$header.Length+1]=10
         [void][IO.File]::WriteAllBytesAsync($path,$bytes).GetAwaiter().GetResult()
@@ -92,7 +92,7 @@ Builds independent awkward-path, patch, history, blob and repository scenarios.
         & $assert ([Convert]::ToHexString([Convert]::FromBase64String($content[0].Content.Base64))) '2BE9'
     }.GetNewClosure()
     $cases['live diff has typed hunks and one business subprocess']={
-        [void][IO.File]::WriteAllTextAsync((Join-Path $repo 'file.txt'),"alpha`nbeta updated`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+        [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($repo,'file.txt'),"alpha`nbeta updated`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
         $r=quiet -AsObject -WorkingDirectory $repo -Environment $Environment git diff --exit-code
         & $success $r
         & $assert $r.Data.OutputMode Patch
@@ -126,7 +126,7 @@ Builds independent awkward-path, patch, history, blob and repository scenarios.
         & $assert $filtered.Data.Commits.Count 0
     }.GetNewClosure()
     $cases['ls-tree preserves awkward Unicode quote space and newline index paths']={
-        $treeRepo=Join-Path $RootDirectory 'tree';[void][IO.Directory]::CreateDirectory($treeRepo)
+        $treeRepo=[IO.Path]::Combine($RootDirectory,'tree');[void][IO.Directory]::CreateDirectory($treeRepo)
         & $prepare $treeRepo @('init','--initial-branch=main') $Environment
         $blob=quiet -AsObject -InputBytes ([byte[]]@()) -WorkingDirectory $treeRepo -Environment $Environment git hash-object -w --stdin
         & $success $blob
@@ -192,7 +192,7 @@ Builds independent awkward-path, patch, history, blob and repository scenarios.
         & $assert @($r.Internal.Sources.Values|Where-Object Role -EQ Business).Count 1
     }.GetNewClosure()
     $cases['add executes once and an independent status observes staged content']={
-        [void][IO.File]::WriteAllTextAsync((Join-Path $repo 'file.txt'),"stage change`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+        [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($repo,'file.txt'),"stage change`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
         $r=quiet -AsObject -WorkingDirectory $repo -Environment $Environment git add -- file.txt
         & $success $r
         & $assert @($r.Internal.Sources.Values|Where-Object Role -EQ Business).Count 1
@@ -215,7 +215,7 @@ Builds independent awkward-path, patch, history, blob and repository scenarios.
         & $assert @($r.Internal.Sources.Values|Where-Object Role -EQ Business).Count 3
     }.GetNewClosure()
     $cases['status rename consumes a distinct original-path NUL record']={
-        $renameRepo=Join-Path $RootDirectory 'renames'
+        $renameRepo=[IO.Path]::Combine($RootDirectory,'renames')
         & $prepare $RootDirectory @('clone',$repo,$renameRepo) $Environment
         & $prepare $renameRepo @('mv','--','file.txt','renamed é.txt') $Environment
         $r=quiet -AsObject -WorkingDirectory $renameRepo -Environment $Environment git status --find-renames=50%
@@ -240,7 +240,7 @@ Builds independent awkward-path, patch, history, blob and repository scenarios.
         & $assert @($r.Internal.Sources.Values|Where-Object Role -EQ Business).Count 0
     }.GetNewClosure()
     $cases['fetch and pull use a local remote and one business execution each']={
-        $remote=Join-Path $RootDirectory 'semantic-remote.git'
+        $remote=[IO.Path]::Combine($RootDirectory,'semantic-remote.git')
         & $prepare $RootDirectory @('init','--bare',$remote) $Environment
         & $prepare $repo @('remote','add','origin',$remote) $Environment
         & $prepare $repo @('push','origin','main') $Environment
@@ -253,7 +253,7 @@ Builds independent awkward-path, patch, history, blob and repository scenarios.
         & $assert $pull.Data.HeadBefore $pull.Data.HeadAfter
     }.GetNewClosure()
     $cases['worktree mutation executes once and exposes independent before-after lists']={
-        $path=Join-Path $RootDirectory 'linked-worktree'
+        $path=[IO.Path]::Combine($RootDirectory,'linked-worktree')
         $r=quiet -AsObject -WorkingDirectory $repo -Environment $Environment git worktree add -b linked $path
         & $success $r
         & $assert @($r.Data.Before).Count 1

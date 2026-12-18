@@ -13,13 +13,26 @@ BeforeAll {
     $fixtureLib = [IO.Path]::Combine($fixtureScripts,'lib')
     [void][IO.Directory]::CreateDirectory($fixtureLib)
     Copy-Item -LiteralPath ([IO.Path]::Combine($scripts,'Invoke-ContainerWorker.ps1')) -Destination $fixtureScripts
-    foreach ($name in 'CiCompanions','WorkspaceJson','WorkspaceLayout','WorkspaceProjects') {
+    foreach ($name in 'CiCompanions','TextLines','WorkspaceJson','WorkspaceLayout','WorkspaceProjects') {
         Copy-Item -LiteralPath ([IO.Path]::Combine($scripts,'lib',"$name.psm1")) -Destination $fixtureLib
     }
     $support = [IO.Path]::Combine($PSScriptRoot,'..','..','support','ContainerWorker.Fixture.psm1')
     Copy-Item -LiteralPath $support -Destination ([IO.Path]::Combine($fixtureLib,'Common.psm1'))
     $null = New-QuietTestFile ([IO.Path]::Combine($fixtureLib,'ContainerInputs.psm1')) '# Supplied by the container fixture.'
     $worker = [IO.Path]::Combine($fixtureScripts,'Invoke-ContainerWorker.ps1')
+}
+
+Describe 'Invoke-ContainerWorker preview' {
+    It 'writes nothing and starts no container under WhatIf' {
+        $reports = [IO.Path]::Combine($TestDrive,'preview')
+        $result = Invoke-QuietTestScript -ScriptPath $worker -ArgumentList @(
+            '-WorkspaceRoot',$workspace,'-RunDirectory',$reports,'-Image','fixture:prepared','-Platform','debian',
+            '-ContainerRuntime','docker','-Suite','Core','-WhatIf'
+        ) -TimeoutSeconds 20
+        $result.TimedOut | Should -BeFalse
+        $result.ExitCode | Should -Be 0 -Because ($result.Output + $result.Error)
+        Test-Path -LiteralPath $reports | Should -BeFalse
+    }
 }
 
 Describe 'Invoke-ContainerWorker guest progress' {

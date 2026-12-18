@@ -68,7 +68,6 @@ function Get-QuietWorkflowDocumentation {
     $parser=Get-QuietWorkflowYamlParser @preview
     $names=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach($file in $files){
-        if(!$file.Extension){continue}
         if(!$names.Add($file.BaseName)){throw 'WorkflowDocBasenameCollision'}
         $text=[IO.File]::ReadAllTextAsync($file.FullName,[Text.UTF8Encoding]::new($false,$true)).GetAwaiter().GetResult()
         $reader=[IO.StringReader]::new($text)

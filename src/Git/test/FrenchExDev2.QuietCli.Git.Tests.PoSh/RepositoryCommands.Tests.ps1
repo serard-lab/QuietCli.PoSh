@@ -8,10 +8,10 @@ function New-QuietGitRepositoryFixture {
     Isolated native Git configuration.
     #>
     param([string]$Root,[hashtable]$Environment)
-    $path=Join-Path $Root ('repository-'+[guid]::NewGuid().ToString('N').Substring(0,8))
+    $path=[IO.Path]::Combine($Root,'repository-'+[guid]::NewGuid().ToString('N').Substring(0,8))
     [void][IO.Directory]::CreateDirectory($path)
     Invoke-GitFixture $path @('init','--initial-branch=main') $Environment
-    [void][IO.File]::WriteAllTextAsync((Join-Path $path 'file.txt'),"base`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+    [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($path,'file.txt'),"base`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
     Invoke-GitFixture $path @('add','file.txt') $Environment
     Invoke-GitFixture $path @('commit','-m','baseline') $Environment
     return $path
@@ -64,10 +64,10 @@ function Get-QuietRepositoryCommandCases {
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment git switch -c feature
         & $success $r;& $assert $r.Data.After.Branch feature
         & $assert @($r.Internal.Sources.Values|Where-Object Role -EQ Business).Count 1
-        [void][IO.File]::WriteAllTextAsync((Join-Path $path 'file.txt'),"changed`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+        [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($path,'file.txt'),"changed`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment git restore -- file.txt
         & $success $r;& $assert $r.Data.Before.Counts.Unstaged 1;& $assert $r.Data.After.Clean $true
-        [void][IO.File]::WriteAllTextAsync((Join-Path $path 'file.txt'),"staged`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+        [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($path,'file.txt'),"staged`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
         & $prepare $path @('add','file.txt') $Environment
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment git reset -- file.txt
         & $success $r;& $assert $r.Data.Before.Counts.Staged 1;& $assert $r.Data.After.Counts.Staged 0;& $assert $r.Data.After.Counts.Unstaged 1
@@ -75,20 +75,20 @@ function Get-QuietRepositoryCommandCases {
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment git mv -- file.txt 'renamed é.txt'
         & $success $r;& $assert $r.Data.After.Counts.Renamed 1
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment git rm -f -- 'renamed é.txt'
-        & $success $r;& $assert (Test-Path -LiteralPath (Join-Path $path 'renamed é.txt')) $false
-        [void][IO.File]::WriteAllTextAsync((Join-Path $path 'scratch.txt'),'scratch',[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+        & $success $r;& $assert (Test-Path -LiteralPath ([IO.Path]::Combine($path,'renamed é.txt'))) $false
+        [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($path,'scratch.txt'),'scratch',[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment git clean -n -- scratch.txt
-        & $success $r;& $assert (Test-Path -LiteralPath (Join-Path $path 'scratch.txt')) $true
+        & $success $r;& $assert (Test-Path -LiteralPath ([IO.Path]::Combine($path,'scratch.txt'))) $true
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment git clean -f -- scratch.txt
-        & $success $r;& $assert (Test-Path -LiteralPath (Join-Path $path 'scratch.txt')) $false
+        & $success $r;& $assert (Test-Path -LiteralPath ([IO.Path]::Combine($path,'scratch.txt'))) $false
     }.GetNewClosure()
     $cases['repository merge exposes conflict failure and explicit abort without retry']={
         $path=& $factory $RootDirectory $Environment
         & $prepare $path @('switch','-c','topic') $Environment
-        [void][IO.File]::WriteAllTextAsync((Join-Path $path 'file.txt'),"topic`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+        [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($path,'file.txt'),"topic`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
         & $prepare $path @('commit','-am','topic') $Environment
         & $prepare $path @('switch','main') $Environment
-        [void][IO.File]::WriteAllTextAsync((Join-Path $path 'file.txt'),"main`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+        [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($path,'file.txt'),"main`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
         & $prepare $path @('commit','-am','main') $Environment
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment git merge --no-edit topic
         & $assert $r.Outcome Failed;& $assert $r.Data.State FailedWithConflicts;& $assert $r.Data.Conflicts 1
@@ -99,13 +99,13 @@ function Get-QuietRepositoryCommandCases {
     $cases['repository cherry-pick revert and rebase execute one native operation with correct content']={
         $path=& $factory $RootDirectory $Environment
         & $prepare $path @('switch','-c','topic') $Environment
-        [void][IO.File]::WriteAllTextAsync((Join-Path $path 'topic.txt'),'topic',[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+        [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($path,'topic.txt'),'topic',[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
         & $prepare $path @('add','topic.txt') $Environment;& $prepare $path @('commit','-m','topic') $Environment
         & $prepare $path @('switch','main') $Environment
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment git cherry-pick topic
-        & $success $r;& $assert (Test-Path -LiteralPath (Join-Path $path 'topic.txt')) $true
+        & $success $r;& $assert (Test-Path -LiteralPath ([IO.Path]::Combine($path,'topic.txt'))) $true
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment git revert --no-edit HEAD
-        & $success $r;& $assert (Test-Path -LiteralPath (Join-Path $path 'topic.txt')) $false
+        & $success $r;& $assert (Test-Path -LiteralPath ([IO.Path]::Combine($path,'topic.txt'))) $false
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment git rebase main topic
         & $success $r;& $assert $r.Data.After.Branch topic;& $assert $r.Data.After.Clean $true
         & $assert @($r.Internal.Sources.Values|Where-Object Role -EQ Business).Count 1
@@ -126,7 +126,7 @@ function Get-QuietRepositoryCommandCases {
     }.GetNewClosure()
     $cases['repository remote add rename URL and remove report only local configuration']={
         $path=& $factory $RootDirectory $Environment
-        $url=Join-Path $RootDirectory 'local remote.git'
+        $url=[IO.Path]::Combine($RootDirectory,'local remote.git')
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment git remote add origin $url
         & $success $r;& $assert $r.Data.Before.Count 0;& $assert $r.Data.After.Count 2
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment git remote rename origin upstream
@@ -151,16 +151,16 @@ function Get-QuietRepositoryCommandCases {
     }.GetNewClosure()
     $cases['repository init and local clone observe explicit destinations including bare repositories']={
         $source=& $factory $RootDirectory $Environment
-        $target=Join-Path $RootDirectory ('clone-'+[guid]::NewGuid().ToString('N').Substring(0,8))
+        $target=[IO.Path]::Combine($RootDirectory,'clone-'+[guid]::NewGuid().ToString('N').Substring(0,8))
         $r=quiet -AsObject -WorkingDirectory $RootDirectory -Environment $Environment git clone -- $source $target
         & $success $r;& $assert $r.Data.DestinationObserved $true;& $assert $r.Data.Repository.Bare $false
-        & $assert (Test-Path -LiteralPath (Join-Path $target 'file.txt')) $true
-        $bare=Join-Path $RootDirectory ('bare-'+[guid]::NewGuid().ToString('N').Substring(0,8))
+        & $assert (Test-Path -LiteralPath ([IO.Path]::Combine($target,'file.txt'))) $true
+        $bare=[IO.Path]::Combine($RootDirectory,'bare-'+[guid]::NewGuid().ToString('N').Substring(0,8))
         $r=quiet -AsObject -WorkingDirectory $RootDirectory -Environment $Environment git init --bare $bare
         & $success $r;& $assert $r.Data.DestinationObserved $true;& $assert $r.Data.Repository.Bare $true
     }.GetNewClosure()
     $cases['repository missing worktree blocks execution and native failure is not retried']={
-        $empty=Join-Path ([IO.Path]::GetTempPath()) ('qgit-empty-'+[guid]::NewGuid().ToString('N'))
+        $empty=[IO.Path]::Combine([IO.Path]::GetTempPath(),'qgit-empty-'+[guid]::NewGuid().ToString('N'))
         [void][IO.Directory]::CreateDirectory($empty)
         $isolatedEnvironment=$Environment.Clone();$isolatedEnvironment.GIT_CEILING_DIRECTORIES=Split-Path $empty -Parent
         $missing='quietcli-missing-'+[guid]::NewGuid().ToString('N')
@@ -171,11 +171,11 @@ function Get-QuietRepositoryCommandCases {
         $r=quiet -AsObject -WorkingDirectory $path -Environment $Environment git rm -- missing-file.txt
         & $assert $r.Outcome Failed;& $assert $r.Data.State Failed;& $assert $r.Data.Conflicts 0
         & $assert @($r.Internal.Sources.Values|Where-Object Role -EQ Business).Count 1
-        & $assert (Test-Path -LiteralPath (Join-Path $path 'file.txt')) $true
+        & $assert (Test-Path -LiteralPath ([IO.Path]::Combine($path,'file.txt'))) $true
     }.GetNewClosure()
     $guardTest=Get-Command Test-QuietGitRepositoryInteraction
     $cases['repository PowerShell interaction properties and targeted guard mutants']={
-        $path=Join-Path $WorkspaceRoot 'src/Git/src/FrenchExDev2.QuietCli.Git.PoSh/src/Semantics.ps1'
+        $path=[IO.Path]::Combine($WorkspaceRoot,'src/Git/src/FrenchExDev2.QuietCli.Git.PoSh/src/Semantics.ps1')
         $tokens=$null;$errors=$null;$ast=[Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
         $function=$ast.Find({param($node)$node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq 'Assert-QuietGitInteraction'},$true)
         $source=$function.Extent.Text
@@ -187,7 +187,7 @@ function Get-QuietRepositoryCommandCases {
             if(!$killed){throw ('GuardMutationSurvived: '+$mutant.Name)}
             @{Name=$mutant.Name;State='Killed'}
         })
-        $report=Join-Path $RootDirectory 'repository-guard-mutation.json'
+        $report=[IO.Path]::Combine($RootDirectory,'repository-guard-mutation.json')
         [void][IO.File]::WriteAllTextAsync($report,(@{SourceSHA256=(Get-FileHash -LiteralPath $path).Hash;Seed=72054;GeneratedCases=240;Selected=2;Killed=2;Results=$results}|ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
     }.GetNewClosure()
     return $cases

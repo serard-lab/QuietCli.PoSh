@@ -33,7 +33,7 @@ Describe 'Expandable companion task list' {
         $catalogue=@{Companions=[ordered]@{Core=@{Name='Core';Mutation=$true};Box2=@{Name='Box2';Mutation=$true}}}
         $expanded=Expand-QuietPullRequestTemplate -Template $template -Configuration $catalogue
         $parsed=Read-QuietPullRequestChecklist $expanded
-        $parsed.Available|Should -BeExactly @('script-mutation','performance-box2','performance-core','profiling-box2','profiling-core','run-profile-mutation-box2','run-profile-mutation-core','script-mutation-no-input-cache','mutation-serial','readytorun','preview','renew-images-caches')
+        $parsed.Available|Should -BeExactly @('script-mutation','performance-box2','performance-core','profiling-box2','profiling-core','run-profile-mutation-box2','run-profile-mutation-core','script-mutation-no-input-cache','script-tests-workers-1','script-tests-workers-3','script-tests-workers-5','script-tests-workers-8','script-tests-workers-11','mutation-serial','readytorun','preview','renew-images-caches')
         foreach($id in 'script-mutation','mutation-serial','readytorun','preview'){
             $incomplete=$template -creplace ("(?m)^- .* ci:$id -->\r?\n"),''
             {Read-QuietPullRequestChecklist $incomplete}|Should -Throw '*PullRequestCiChecklistIncomplete*'
@@ -50,6 +50,19 @@ Describe 'Expandable companion task list' {
         (Read-QuietPullRequestChecklist $template).Available|Should -Not -Contain 'renew-images-caches'
     }
 
+    It 'renders one script test box per worker count, for Scripts alone, and retains the checked ones' {
+        $catalogue=@{Companions=[ordered]@{Core=@{Name='Core';Mutation=$true}}}
+        $expanded=Expand-QuietPullRequestTemplate -Template $template -Configuration $catalogue
+        $rows=@($expanded -split "`n"|Where-Object {$_ -cmatch 'ci:script-tests-workers-'})
+        $rows.Count|Should -Be 5
+        $rows[0]|Should -BeExactly '- [ ] **Scripts** — [Tests, 1 worker](https://github.com/FrenchExDev2/QuietCli.PoSh/blob/develop/docs/README-pull-request-ci.md#script-test-workers) <!-- ci:script-tests-workers-1 -->'
+        $rows[1]|Should -Match '\*\*Scripts\*\* — \[Tests, 3 workers\]'
+        $body=New-QuietPullRequestBody -Body 'Description' -Template $expanded -CiOption @('script-tests-workers-11','script-tests-workers-1')
+        (Read-QuietPullRequestChecklist $body).Selected|Should -BeExactly @('script-tests-workers-1','script-tests-workers-11')
+        (Read-QuietPullRequestChecklist $template).Available|Should -Not -Contain 'script-tests-workers-1' -Because 'older descriptions omit the rows'
+        {Read-QuietPullRequestChecklist $body.Replace('workers-11 ','workers-2 ')}|Should -Throw '*PullRequestCiChecklistUnknownOption*'
+    }
+
     It 'accepts both old descriptions and the optional cache checkbox in canonical order' {
         (Read-QuietPullRequestChecklist $template).Selected.Count|Should -Be 0
         $extended=$template.Replace('<!-- quietcli-ci:end -->',"- [ ] Refresh <!-- ci:script-mutation-no-input-cache -->`n<!-- quietcli-ci:end -->")
@@ -60,13 +73,13 @@ Describe 'Expandable companion task list' {
         (Read-QuietPullRequestChecklist (New-QuietPullRequestBody -Body $selected -Template $extended)).Selected|Should -BeExactly $parsed.Selected
     }
 
-    It 'migrates a legacy selection to script and Core mutation, retaining the other selected options' {
+    It 'migrates a legacy selection to script mutation alone, retaining the other selected options' {
         $catalogue=@{Companions=[ordered]@{Core=@{Name='Core';Mutation=$true}}}
         $expanded=Expand-QuietPullRequestTemplate -Template $template -Configuration $catalogue
         $legacy=$template -creplace '(?m)^- .* ci:mutation-serial -->\r?\n',''
         $legacy=$legacy.Replace('- [ ] Repository scripts <!-- ci:script-mutation -->','- [x] Legacy <!-- ci:mutation -->').Replace('- [ ] Preview','- [x] Preview')
         $body=New-QuietPullRequestBody -Body $legacy -Template $expanded
-        (Read-QuietPullRequestChecklist $body).Selected|Should -BeExactly @('script-mutation','run-profile-mutation-core','preview')
+        (Read-QuietPullRequestChecklist $body).Selected|Should -BeExactly @('script-mutation','preview') -Because 'Core declares a mutation campaign here, but the legacy option never selects it'
         {Expand-QuietPullRequestTemplate -Template $legacy -Configuration $catalogue}|Should -Throw '*PullRequestCiChecklistTemplateInvalid*'
     }
 
@@ -88,7 +101,7 @@ Describe 'Expandable companion task list' {
         $body|Should -Not -Match '(?m)^\|'
         $body|Should -Match '(?m)^- \[x\] \*\*Git\*\* .+ <!-- ci:performance-git -->$'
         $body|Should -Match '(?m)^- \[ \] \*\*Core\*\* .+ <!-- ci:performance-core -->$'
-        ([regex]::Matches($body,'(?m)^- \[[ x]\] .+ <!-- ci:[a-z0-9-]+ -->$')).Count|Should -Be 15
+        ([regex]::Matches($body,'(?m)^- \[[ x]\] .+ <!-- ci:[a-z0-9-]+ -->$')).Count|Should -Be 20
         (Read-QuietPullRequestChecklist $body).Selected|Should -BeExactly @('script-mutation','performance-git','profiling-vagrant','mutation-serial')
         (Read-QuietPullRequestChecklist ($body.Replace('[x]','[X]').Replace("`n","`r`n"))).Selected|Should -BeExactly @('script-mutation','performance-git','profiling-vagrant','mutation-serial')
         $cleared=New-QuietPullRequestBody -Body $body -Template $expanded -CiOption @()
@@ -233,14 +246,29 @@ Describe 'Pull request CI checklist' {
         }
     }
 
-    It 'adds Preview, ReadyToRun and full Tooling without replacing the mandatory suite and distribution' {
+    It 'matches evidence with draft <Evidence> to a pull request with draft <Snapshot>: <Expected>' -ForEach @(
+        @{Evidence=$true;Snapshot=$true;Expected=$true}
+        @{Evidence=$true;Snapshot=$false;Expected=$false}
+        @{Evidence=$false;Snapshot=$true;Expected=$false}
+        @{Evidence=$false;Snapshot=$false;Expected=$true}
+        @{Evidence='<absent>';Snapshot=$false;Expected=$true}
+        @{Evidence='<absent>';Snapshot=$true;Expected=$false}
+        @{Evidence=$true;Snapshot='<absent>';Expected=$false}
+        @{Evidence=$false;Snapshot='<absent>';Expected=$true}
+    ) {
+        $current=@{number=7;head=@{sha='a'*40};base=@{sha='b'*40};merge_commit_sha='c'*40;body=$template}
+        $proof=@{Number=7;Head='a'*40;Base='b'*40;Revision='c'*40;Options=@()}
+        if($Snapshot -isnot [string]){$current['draft']=$Snapshot}
+        if($Evidence -isnot [string]){$proof['Draft']=$Evidence}
+        (Test-QuietPullRequestCiSelection $current $proof) | Should -Be $Expected -Because 'a draft run starts no campaign, so it never stands for a full run'
+    }
+
+    It 'adds Preview, ReadyToRun and full Tooling without replacing the mandatory suite' {
         $plan=Get-QuietCiDispatchImpact -WorkspaceRoot $root -Suite Git
-        $plan.RunDistribution=$true
         Add-QuietCiPullRequestSelection -Plan $plan -WorkspaceRoot $root -Options mutation,readytorun,preview
         $plan.FullSuites | Should -Contain 'Git'
         $plan.FullSuites | Should -Contain 'Core'
         $plan.RunTooling | Should -BeTrue
-        $plan.RunDistribution | Should -BeTrue
         $plan.RunReadyToRun | Should -BeTrue
         $plan.RunPreview | Should -BeTrue
         $plan.Reasons.Reason | Should -Contain 'RequestedByPullRequestChecklist'
@@ -265,6 +293,7 @@ Describe 'Freshness of the PR CI receipt' {
         $script:runBranch='chore/work'
         $script:runEvent='pull_request'
         $script:runPulls=@(7)
+        $script:newerRuns=@()
         $script:apiOverride=@{}
         $script:editDuringDownload=$false
         $script:captureDirectory=$null
@@ -275,7 +304,7 @@ Describe 'Freshness of the PR CI receipt' {
             if($FilePath -cne 'gh'){throw 'Unexpected executable'}
             if($ArgumentList[1] -ceq 'download'){
                 $headArguments=$ArgumentList[0..7] -join '|'
-                if($headArguments -cne "run|download|123|--repo|example/QuietCli|--name|quietcli-ci-plan-results-attempt-$script:attempt|--dir"){throw 'Unexpected download arguments'}
+                if($headArguments -cne "run|download|123|--repo|example/QuietCli|--name|serard-lab-quietcli-ci-plan-results-attempt-$script:attempt|--dir"){throw 'Unexpected download arguments'}
                 $script:captureDirectory=$ArgumentList[-1]
                 $receipt=@{
                     Result=@{Ready=$true};RunId='123';RunAttempt=$script:receiptAttempt;Revision=$script:merge
@@ -290,7 +319,7 @@ Describe 'Freshness of the PR CI receipt' {
                 if(($ArgumentList[0..10] -join '|') -cne "api|--method|GET|repos/example/QuietCli/actions/workflows/companions-ci.yml/runs|-f|event=pull_request|-f|head_sha=$script:head|-f|per_page=30|--jq" -or !$ArgumentList[11]){
                     throw 'Unexpected workflow lookup arguments'
                 }
-                ConvertTo-Json -InputObject @(@{id=$script:runId;head_sha=$script:runHead;head_branch=$script:runBranch;event=$script:runEvent;status=$script:runStatus;conclusion=$script:conclusion;run_attempt=$script:attempt;pulls=$script:runPulls})
+                ConvertTo-Json -InputObject @(@($script:newerRuns)+@(@{id=$script:runId;head_sha=$script:runHead;head_branch=$script:runBranch;event=$script:runEvent;status=$script:runStatus;conclusion=$script:conclusion;run_attempt=$script:attempt;pulls=$script:runPulls}))
             }else{
                 if(($ArgumentList[0..2] -join '|') -cne 'api|repos/example/QuietCli/pulls/7|--jq' -or !$ArgumentList[3]){throw 'Unexpected pull request lookup arguments'}
                 $data=@{number=7;state=$script:apiState;draft=$script:draft;body=$script:apiBody;merge_commit_sha=$script:merge;head=@{sha=$script:head;ref='chore/work'};base=@{sha=$script:base;ref='develop'}}
@@ -368,6 +397,13 @@ Describe 'Freshness of the PR CI receipt' {
         {Assert-QuietPullRequestCiEvidence $root 'example/QuietCli' 7 $script:head} | Should -Throw '*PullRequestCiReceiptStale*'
     }
 
+    It 'rejects the receipt of a draft run once the pull request is ready, and accepts one that records a full run' {
+        $script:receiptOverride['PullRequest']=@{Number=7;Head=$script:head;Base=$script:base;Revision=$script:merge;Options=$script:receiptOptions;Draft=$true}
+        {Assert-QuietPullRequestCiEvidence $root 'example/QuietCli' 7 $script:head} | Should -Throw '*PullRequestCiReceiptStale*'
+        $script:receiptOverride['PullRequest'].Draft=$false
+        {Assert-QuietPullRequestCiEvidence $root 'example/QuietCli' 7 $script:head} | Should -Not -Throw
+    }
+
     It 'rejects a green run for a different checklist or a different attempt' {
         $script:apiBody=New-QuietPullRequestBody -Body '' -Template $template -CiOption preview
         {Assert-QuietPullRequestCiEvidence $root 'example/QuietCli' 7 $script:head} | Should -Throw '*PullRequestCiReceiptStale*'
@@ -380,6 +416,15 @@ Describe 'Freshness of the PR CI receipt' {
         $script:conclusion='cancelled'
         {Assert-QuietPullRequestCiEvidence $root 'example/QuietCli' 7 $script:head} | Should -Throw '*PullRequestCiLatestRunNotSuccessful*'
         Should -Invoke Invoke-QuietPullRequestTool -ModuleName PullRequestCi -Exactly -Times 0 -ParameterFilter {$ArgumentList[1] -ceq 'download'}
+    }
+
+    It 'ignores the skipped run of a title-only edit, and still requires a run that qualified' {
+        $script:newerRuns=@(@{id=456;head_sha=$script:head;head_branch='chore/work';event='pull_request';status='completed';conclusion='skipped';run_attempt=1;pulls=@(7)})
+        {Assert-QuietPullRequestCiEvidence $root 'example/QuietCli' 7 $script:head} | Should -Not -Throw
+        Should -Invoke Invoke-QuietPullRequestTool -ModuleName PullRequestCi -Exactly -Times 1 -ParameterFilter {$ArgumentList[1] -ceq 'download'}
+        $script:conclusion='skipped'
+        {Assert-QuietPullRequestCiEvidence $root 'example/QuietCli' 7 $script:head} | Should -Throw '*PullRequestCiLatestRunNotSuccessful*'
+        Should -Invoke Invoke-QuietPullRequestTool -ModuleName PullRequestCi -Exactly -Times 1 -ParameterFilter {$ArgumentList[1] -ceq 'download'}
     }
 
     It 'rejects <Field> on a superficially similar successful run' -ForEach @(

@@ -39,7 +39,7 @@ try{
     foreach($processId in @($identity.PowerShellProcessId,$identity.EngineProcessId)|Select-Object -Unique){
         $path=[IO.Path]::Combine($directory,("clr-$processId.nettrace"))
         $signal=[IO.Path]::Combine($directory,("clr-$processId.ready"))
-        $collectorArguments=@('-File',(ConvertTo-CiArgument (([IO.Path]::Combine($PSScriptRoot,'Invoke-ClrCollector.ps1')))),'-ClrProfilerPath',(ConvertTo-CiArgument ($ClrProfilerPath)),'-TargetProcessId',[string]$processId,'-OutputPath',(ConvertTo-CiArgument ($path)),'-ReadyPath',(ConvertTo-CiArgument ($signal)))
+        $collectorArguments=@('-NoProfile','-File',(ConvertTo-CiArgument (([IO.Path]::Combine($PSScriptRoot,'Invoke-ClrCollector.ps1')))),'-ClrProfilerPath',(ConvertTo-CiArgument ($ClrProfilerPath)),'-TargetProcessId',[string]$processId,'-OutputPath',(ConvertTo-CiArgument ($path)),'-ReadyPath',(ConvertTo-CiArgument ($signal)))
         $options=@{FilePath=$runner;ArgumentList=$collectorArguments;PassThru=$true;RedirectStandardOutput=($path+'.stdout.log');RedirectStandardError=($path+'.stderr.log')}
         if($IsWindows){$options.WindowStyle='Hidden'}
         $process=Start-Process @options;$owned.Add($process)

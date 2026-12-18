@@ -1,7 +1,6 @@
 #Objective: Detect, plan and provision an independently bootstrappable development workstation.
 #requires -Version 7.6
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'Ci.Process.psm1')) -DisableNameChecking -ErrorAction Stop
-
 function Get-DevelopmentHost {
     <#
     .SYNOPSIS
@@ -16,16 +15,13 @@ function Get-DevelopmentHost {
     [CmdletBinding()]
     param([string]$OperatingSystem,[string]$Architecture,[AllowEmptyString()][string]$OsReleaseText)
     if(!$OperatingSystem){$OperatingSystem=if($IsWindows){'Windows'}elseif($IsLinux){'Linux'}else{'Unsupported'}}
-    if(!$Architecture){
-        if([Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -ne [Runtime.InteropServices.RuntimeInformation]::OSArchitecture){throw 'WorkstationRequiresNativePowerShell'}
-        $Architecture=[Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
-    }
+    if(!$Architecture){$Architecture=Get-DevelopmentNativeArchitecture}
     if($Architecture -cnotin @('x64','arm64')){throw "WorkstationArchitectureUnsupported: $Architecture"}
     if($OperatingSystem -ceq 'Windows'){
         return [pscustomobject]@{Id='windows';Version=[Environment]::OSVersion.Version.ToString();Architecture=$Architecture;Rid="win-$Architecture";Manager='winget';EditorMode='Desktop'}
     }
     if($OperatingSystem -cne 'Linux'){throw "WorkstationOperatingSystemUnsupported: $OperatingSystem"}
-    if(!$PSBoundParameters.ContainsKey('OsReleaseText')){$OsReleaseText=[IO.File]::ReadAllTextAsync('/etc/os-release',[Text.Encoding]::UTF8).GetAwaiter().GetResult()}
+    if(!$PSBoundParameters.ContainsKey('OsReleaseText')){$OsReleaseText=[IO.File]::ReadAllTextAsync((Get-DevelopmentOsReleasePath),[Text.Encoding]::UTF8).GetAwaiter().GetResult()}
     if($OsReleaseText.Length -gt 16384 -or $OsReleaseText.Contains([char]0)){throw 'WorkstationOsReleaseInvalid'}
     $values=@{}
     foreach($line in ($OsReleaseText -split '\r?\n')){
@@ -42,6 +38,28 @@ function Get-DevelopmentHost {
     if(!$supported.ContainsKey($values.ID) -or $values.VERSION_ID -cnotmatch $supported[$values.ID]){throw "WorkstationDistributionUnsupported: $($values.ID) $($values.VERSION_ID)"}
     $musl=$values.ID -ceq 'alpine'
     [pscustomobject]@{Id=$values.ID;Version=$values.VERSION_ID;Architecture=$Architecture;Rid=$(if($musl){"linux-musl-$Architecture"}else{"linux-$Architecture"});Manager=$(if($musl){'apk'}elseif($values.ID -ceq 'fedora'){'dnf'}else{'apt-get'});EditorMode=$(if($musl){'Remote'}else{'Desktop'})}
+}
+
+function Get-DevelopmentNativeArchitecture {
+    <#
+    .SYNOPSIS
+    Returns the operating system architecture, rejecting an emulated PowerShell process.
+    .PARAMETER Process
+    Architecture of this PowerShell process.
+    .PARAMETER System
+    Native architecture of the operating system.
+    #>
+    param([Runtime.InteropServices.Architecture]$Process=[Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture,[Runtime.InteropServices.Architecture]$System=[Runtime.InteropServices.RuntimeInformation]::OSArchitecture)
+    if($Process -ne $System){throw 'WorkstationRequiresNativePowerShell'}
+    $System.ToString().ToLowerInvariant()
+}
+
+function Get-DevelopmentOsReleasePath {
+    <#
+    .SYNOPSIS
+    Returns the Linux identity file; a function so a test can read a fixture instead.
+    #>
+    '/etc/os-release'
 }
 
 function Get-DevelopmentPackages {
@@ -205,21 +223,22 @@ function Get-DevelopmentSpecification {
 
 function Invoke-DevelopmentCommand {
     <#
-    .SYNOPSIS
-    Runs an argument vector through the engine-independent process helper, without a shell.
-    .PARAMETER FilePath
-    Explicit application.
-    .PARAMETER Arguments
-    Native arguments, preserved individually.
-    .PARAMETER WorkingDirectory
+    .SYNOPSIS Runs an argument vector through the engine-independent process helper, without a shell.
+    .DESCRIPTION 
+    Executes a command file with explicit arguments in an engine-independent process, without involving a shell. Useful for running native installers, scripts, and tools with controlled timeouts and output capture.
+    .PARAMETER FilePath 
+    Explicit application or script file path to execute.
+    .PARAMETER Arguments 
+    Native arguments, preserved individually without shell interpretation.
+    .PARAMETER WorkingDirectory 
     Explicit working directory, including for global.json resolution.
-    .PARAMETER Capture
+    .PARAMETER Capture 
     Retains bounded query lines; installation output otherwise streams to the terminal.
-    .PARAMETER AllowFailure
+    .PARAMETER AllowFailure 
     Returns an unsuccessful query or reboot code for the caller to classify.
-    .PARAMETER TimeoutSeconds
-    Owned-process deadline.
-    #>
+    .PARAMETER TimeoutSeconds 
+    Owned-process deadline in seconds (default 1800 / 30 minutes).
+    #> 
     param([string]$FilePath,[string[]]$Arguments=@(),[string]$WorkingDirectory=$PWD.Path,[switch]$Capture,[switch]$AllowFailure,[int]$TimeoutSeconds=1800)
     $state=@{Lines=[Collections.Generic.List[string]]::new();Tail=[Collections.Generic.Queue[string]]::new();Chars=0;Capture=[bool]$Capture}
     $result=Invoke-CiProcess -FilePath $FilePath -ArgumentList $Arguments -WorkingDirectory $WorkingDirectory -TimeoutSeconds $TimeoutSeconds -State $state -OnOutput {
@@ -403,10 +422,12 @@ function Get-DevelopmentActions {
 
 function Get-DevelopmentArchive {
     <#
-    .SYNOPSIS
-    Downloads or verifies one checksum-locked archive before it can be extracted or executed.
-    .PARAMETER Url
-    Official HTTPS artifact URL.
+    .SYNOPSIS Downloads or verifies one checksum-locked archive before it can be extracted or executed.
+    .DESCRIPTION 
+    Retrieves an official HTTPS artifact, verifies its SHA-256 or SHA-512 digest, and caches it for later use. 
+    Supports .NET SDKs, Zig compilers, Git for Windows, wrkflw workflows, and Vagrant installers.
+    .PARAMETER Url 
+    Official HTTPS artifact URL to download or verify.
     .PARAMETER Digest
     Expected SHA-256 or SHA-512.
     .PARAMETER Destination
@@ -449,10 +470,15 @@ function Install-DevelopmentPackages {
 
 function Expand-DevelopmentArchive {
     <#
-    .SYNOPSIS
-    Extracts a verified official archive into an owned tool directory.
-    .PARAMETER Archive
-    Verified ZIP or tar archive.
+    .SYNOPSIS Extracts a verified official archive into an owned tool directory.
+    .DESCRIPTION 
+    Extracts a verified ZIP or tar archive into an owned tool directory. Supports both .zip and .tar.gz formats with optional strip-components to remove enclosing directories.
+    .PARAMETER Archive 
+    Verified ZIP or tar archive to extract.
+    .PARAMETER Destination 
+    Isolated destination directory where the archive will be extracted.
+    .PARAMETER StripComponents 
+    Number of enclosing directory levels to remove from the extracted path (default 0).
     .PARAMETER Destination
     Isolated destination.
     .PARAMETER StripComponents
@@ -596,6 +622,22 @@ function Select-DevelopmentPodmanMachine {
     throw 'WorkstationPodmanMachineAmbiguous: supply -PodmanMachineName; existing connections are preserved.'
 }
 
+function Get-DevelopmentWindowsBuild {
+    <#
+    .SYNOPSIS
+    Returns the build number of the running Windows version.
+    #>
+    [Environment]::OSVersion.Version.Build
+}
+
+function Test-DevelopmentAdministrator {
+    <#
+    .SYNOPSIS
+    Tells whether the current Windows user runs elevated.
+    #>
+    [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
 function Initialize-DevelopmentPodman {
     <#
     .SYNOPSIS
@@ -605,15 +647,14 @@ function Initialize-DevelopmentPodman {
     #>
     param($Plan)
     if($Plan.Target.Id -cne 'windows'){return $false}
-    if([Environment]::OSVersion.Version.Build -lt 22000){throw 'WorkstationPodmanRequiresWindows11'}
+    if((Get-DevelopmentWindowsBuild) -lt 22000){throw 'WorkstationPodmanRequiresWindows11'}
     $podman=Find-DevelopmentApplication podman @(([IO.Path]::Combine($env:LOCALAPPDATA,'Programs/Podman/podman.exe')),([IO.Path]::Combine($env:ProgramFiles,'RedHat/Podman/podman.exe')))
     if(!$podman){$null=Invoke-DevelopmentCommand winget @('install','--exact','--id','RedHat.Podman','--source','winget','--silent','--accept-package-agreements','--accept-source-agreements','--disable-interactivity');$podman=Find-DevelopmentApplication podman @(([IO.Path]::Combine($env:ProgramFiles,'RedHat/Podman/podman.exe')),([IO.Path]::Combine($env:LOCALAPPDATA,'Programs/Podman/podman.exe')))}
     if(!$podman){throw 'WorkstationPodmanExecutableMissing: reopen PowerShell and rerun.'}
     $wsl=Find-DevelopmentApplication wsl.exe
     $status=if($wsl){Invoke-DevelopmentCommand $wsl @('--status') -Capture -AllowFailure}else{$null}
     if(!$status -or $status.Outcome -ne 'Success'){
-        $identity=[Security.Principal.WindowsIdentity]::GetCurrent();$principal=[Security.Principal.WindowsPrincipal]::new($identity)
-        if(!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){throw 'WorkstationWslNeedsAdministrator: rerun the installer in an elevated PowerShell session for the same user.'}
+        if(!(Test-DevelopmentAdministrator)){throw 'WorkstationWslNeedsAdministrator: rerun the installer in an elevated PowerShell session for the same user.'}
         $result=Invoke-DevelopmentCommand wsl.exe @('--install','--no-distribution','--no-launch') -AllowFailure
         if($result.ExitCode -notin @(0,3010)){throw 'WorkstationWslInstallationFailed'}
         return $true

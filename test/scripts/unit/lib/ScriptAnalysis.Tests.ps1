@@ -128,7 +128,8 @@ Describe 'Read-QuietScriptAnalysisBaseline' {
             $document=[ordered]@{SchemaVersion=(Get-QuietRandomItem $random @(1,1,1,0,'1',$null));Entries=@(1..$random.Next(0,4)|ForEach-Object {Get-QuietRandomItem $random @($entry,$null,3,'x')})}
             $text=$document|ConvertTo-Json -Depth 5 -Compress
             if($random.NextDouble() -lt 0.1){$text=$text.Substring(0,$random.Next(0,$text.Length))}
-            $text
+            # A truncated string can end inside a surrogate pair; a file holds only valid UTF-8, so each lone surrogate becomes U+FFFD.
+            $text -replace '[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]',[string][char]0xFFFD
         } -Property {param($text)
             $path=& $writeBaseline $text
             try{$null=Read-QuietScriptAnalysisBaseline $path}catch{if($_.Exception.Message -notmatch $typedBaselineError){throw "untyped error: $($_.Exception.Message)"}}

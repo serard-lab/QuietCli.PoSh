@@ -1,6 +1,6 @@
 # linux-images.yml
 
-<!-- workflow-source-sha256: A40D8C5672F8DE4C7F8C800846B9C533A5B1DB12F3825BFE298678CEBD6051E2 -->
+<!-- workflow-source-sha256: 51C004731F6BC27151BAE31EA0100BDDB1308BAE6269E7822C077596FF169399 -->
 
 ## Purpose
 
@@ -8,7 +8,7 @@ Provides the selected Linux image chains once per RID on native Ubuntu runners. 
 
 ## Triggers
 
-Reusable `workflow_call` from companion CI, standalone qualification or ReadyToRun.
+Reusable `workflow_call` from companion CI, standalone qualification or ReadyToRun. Each caller passes the native targets as the required `matrix_json` input, written by `Select-GitHubCiMatrix.ps1 -TargetsOnly`; the workflow holds no copy of the rows.
 
 ## Scripts and effects
 

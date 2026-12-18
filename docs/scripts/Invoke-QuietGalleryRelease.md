@@ -20,7 +20,7 @@ Uses GalleryRelease/Gallery libraries and existing New-QuietGalleryPackage/Publi
 
 ## Review and validation limits
 
-GalleryPreview fixtures prepare and validate actual Core/Git packages, reject a damaged second package before any publication, and observe dependency-ordered mock publishing without credentials/network requests. Tag fixtures reject foreign commits, duplicate/disabled members and elect a unique leader. An indexing delay after Core publication may still reject a newly dependent Git publication; no dependency bypass or automatic retry is used. Partial success retains per-module receipts for deliberate recovery. There is no rollback of an already published package.
+`test/scripts/integration/entrypoints/GalleryPackaging.Tests.ps1` prepares and validates actual Core/Git packages, reject a damaged second package before any publication, and observe dependency-ordered mock publishing without credentials/network requests. Tag fixtures reject foreign commits, duplicate/disabled members and elect a unique leader. An indexing delay after Core publication may still reject a newly dependent Git publication; no dependency bypass or automatic retry is used. Partial success retains per-module receipts for deliberate recovery. There is no rollback of an already published package.
 
 <!-- script-library-boundary:begin -->
 ## Automation library boundary

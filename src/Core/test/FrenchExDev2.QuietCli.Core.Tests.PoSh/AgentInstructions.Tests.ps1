@@ -86,9 +86,9 @@ function Invoke-QuietAgentInstructionTests {
     Existing monitored launcher progress callback.
     #>
     param([string]$WorkspaceRoot,[string]$RunDirectory,[scriptblock]$OnProgress)
-    Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/AgentDocuments.psm1') -DisableNameChecking -ErrorAction Stop
+    Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/AgentDocuments.psm1')) -DisableNameChecking -ErrorAction Stop
     $core=Get-Module FrenchExDev2.QuietCli.Core.PoSh
-    $root=Join-Path $RunDirectory 'agent-instructions';[void][IO.Directory]::CreateDirectory($root)
+    $root=[IO.Path]::Combine($RunDirectory,'agent-instructions');[void][IO.Directory]::CreateDirectory($root)
     $utf8=[Text.UTF8Encoding]::new($false,$true)
     $cases=[ordered]@{};$results=[Collections.Generic.List[object]]::new();$mutations=[Collections.Generic.List[object]]::new()
     $campaign=@{Seed=73607;PropertyCases=48;MalformedMarkerCases=240;FilesystemProperties=24;MalformedFilesystemCases=0;MutantsKilled=0;MutantsTotal=4}
@@ -98,16 +98,16 @@ function Invoke-QuietAgentInstructionTests {
     $cases['references containing line breaks or control characters are rejected and backslashes are encoded']={Test-QuietAgentHostileReferences $builder}
     $cases['project installation preserves BOM and existing rules across generated Unicode paths and targets']={
         foreach($index in 1..24){
-            $project=Join-Path $root "project-$index-é漢 # space";[void][IO.Directory]::CreateDirectory($project)
+            $project=[IO.Path]::Combine($root,"project-$index-é漢 # space");[void][IO.Directory]::CreateDirectory($project)
             $newline=if($index%2){"`n"}else{"`r`n"};$original=[char]0xfeff+"# Existing rules $index$newline"
-            [void][IO.File]::WriteAllTextAsync((Join-Path $project 'AGENTS.md'),$original,$utf8).GetAwaiter().GetResult()
+            [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($project,'AGENTS.md'),$original,$utf8).GetAwaiter().GetResult()
             $installed=Add-QuietAgentInstruction -Path $project -Agents -Claude -Skill -DocumentDirectory 'instructions é漢 #percent%'
             if(@($installed.Files).Count -ne 3 -or @($installed.Documents).Count -ne 2){throw 'AgentInstallationMissingTargets'}
-            $claudeText=[IO.File]::ReadAllTextAsync((Join-Path $project 'CLAUDE.md'),$utf8).GetAwaiter().GetResult()
-            $skillTargetText=[IO.File]::ReadAllTextAsync((Join-Path $project 'SKILL.md'),$utf8).GetAwaiter().GetResult()
+            $claudeText=[IO.File]::ReadAllTextAsync([IO.Path]::Combine($project,'CLAUDE.md'),$utf8).GetAwaiter().GetResult()
+            $skillTargetText=[IO.File]::ReadAllTextAsync([IO.Path]::Combine($project,'SKILL.md'),$utf8).GetAwaiter().GetResult()
             if(!$claudeText.Contains('@./instructions\ é漢\ #percent%/AGENTS.md')){throw 'AgentClaudeImportMissing'}
-            if(!$skillTargetText.Contains('instructions é漢 %23percent%25/SKILL.md') -or (Test-Path (Join-Path $project 'SKILLS.md'))){throw 'AgentSkillTargetWrong'}
-            $path=Join-Path $project 'AGENTS.md';$text=[IO.File]::ReadAllTextAsync($path,$utf8).GetAwaiter().GetResult()
+            if(!$skillTargetText.Contains('instructions é漢 %23percent%25/SKILL.md') -or (Test-Path ([IO.Path]::Combine($project,'SKILLS.md')))){throw 'AgentSkillTargetWrong'}
+            $path=[IO.Path]::Combine($project,'AGENTS.md');$text=[IO.File]::ReadAllTextAsync($path,$utf8).GetAwaiter().GetResult()
             if(!$text.StartsWith($original.TrimStart([char]0xfeff))){throw 'AgentExistingRulesLost'}
             $bytes=[IO.File]::ReadAllBytesAsync($path).GetAwaiter().GetResult()
             if($bytes[0] -ne 0xef -or $bytes[1] -ne 0xbb -or $bytes[2] -ne 0xbf){throw 'AgentBomLost'}
@@ -115,24 +115,24 @@ function Invoke-QuietAgentInstructionTests {
             $again=Add-QuietAgentInstruction -Path $project -Agents -Claude -Skill -DocumentDirectory 'instructions é漢 #percent%'
             if(@($again.Files+$again.Documents|Where-Object Status -NE Unchanged).Count -or (Get-Item $path).LastWriteTimeUtc -ne $before){throw 'AgentRepeatedInstallRewroteFiles'}
             foreach($name in @('AGENTS.md','SKILL.md')){
-                $expected=[IO.File]::ReadAllBytesAsync((Join-Path $WorkspaceRoot "docs/agents/$name")).GetAwaiter().GetResult()
-                $actual=[IO.File]::ReadAllBytesAsync((Join-Path $project "instructions é漢 #percent%/$name")).GetAwaiter().GetResult()
+                $expected=[IO.File]::ReadAllBytesAsync([IO.Path]::Combine($WorkspaceRoot,"docs/agents/$name")).GetAwaiter().GetResult()
+                $actual=[IO.File]::ReadAllBytesAsync([IO.Path]::Combine($project,"instructions é漢 #percent%/$name")).GetAwaiter().GetResult()
                 if([Convert]::ToBase64String($actual) -cne [Convert]::ToBase64String($expected)){throw 'AgentCopyChangedProductionBytes'}
             }
         }
     }
     $cases['WhatIf and malformed targets preflight without partial writes']={
-        $project=Join-Path $root 'preflight';[void][IO.Directory]::CreateDirectory($project)
+        $project=[IO.Path]::Combine($root,'preflight');[void][IO.Directory]::CreateDirectory($project)
         $preview=Add-QuietAgentInstruction -Path $project -Agents -WhatIf
-        if((Test-Path (Join-Path $project '.skills')) -or (Test-Path (Join-Path $project 'AGENTS.md')) -or $preview.Files[0].Status -ne 'Simulated'){throw 'AgentWhatIfWroteFiles'}
+        if((Test-Path ([IO.Path]::Combine($project,'.skills'))) -or (Test-Path ([IO.Path]::Combine($project,'AGENTS.md'))) -or $preview.Files[0].Status -ne 'Simulated'){throw 'AgentWhatIfWroteFiles'}
         foreach($bad in @('<!-- quietcli:instructions:begin -->','<!-- quietcli:instructions:end -->')){
-            [void][IO.File]::WriteAllTextAsync((Join-Path $project 'AGENTS.md'),$bad,$utf8).GetAwaiter().GetResult()
+            [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($project,'AGENTS.md'),$bad,$utf8).GetAwaiter().GetResult()
             $rejected=$false;try{$null=Add-QuietAgentInstruction -Path $project -Agents}catch{$rejected=$true}
-            if(!$rejected -or (Test-Path (Join-Path $project '.skills'))){throw 'AgentMalformedPreflightWroteFiles'};$campaign.MalformedFilesystemCases++
+            if(!$rejected -or (Test-Path ([IO.Path]::Combine($project,'.skills')))){throw 'AgentMalformedPreflightWroteFiles'};$campaign.MalformedFilesystemCases++
         }
-        [void][IO.File]::WriteAllBytesAsync((Join-Path $project 'AGENTS.md'),[byte[]]@(0xff,0xfe)).GetAwaiter().GetResult()
+        [void][IO.File]::WriteAllBytesAsync([IO.Path]::Combine($project,'AGENTS.md'),[byte[]]@(0xff,0xfe)).GetAwaiter().GetResult()
         $rejected=$false;try{$null=Add-QuietAgentInstruction -Path $project -Agents}catch{$rejected=$true}
-        if(!$rejected -or (Test-Path (Join-Path $project '.skills'))){throw 'AgentInvalidUtf8Accepted'};$campaign.MalformedFilesystemCases++
+        if(!$rejected -or (Test-Path ([IO.Path]::Combine($project,'.skills')))){throw 'AgentInvalidUtf8Accepted'};$campaign.MalformedFilesystemCases++
         foreach($directory in @('.',"bad`nname")){
             $rejected=$false;try{$null=Add-QuietAgentInstruction -Path $project -Agents -DocumentDirectory $directory}catch{$rejected=$true}
             if(!$rejected){throw 'AgentConflictingDirectoryAccepted'};$campaign.MalformedFilesystemCases++
@@ -141,9 +141,9 @@ function Invoke-QuietAgentInstructionTests {
         if(!$rejected){throw 'AgentMissingSelectionAccepted'};$campaign.MalformedFilesystemCases++
     }
     $cases['linked instruction directory cannot redirect writes outside the project']={
-        $project=Join-Path $root 'linked-project';$outside=Join-Path $root 'outside';[void][IO.Directory]::CreateDirectory($project);[void][IO.Directory]::CreateDirectory($outside)
+        $project=[IO.Path]::Combine($root,'linked-project');$outside=[IO.Path]::Combine($root,'outside');[void][IO.Directory]::CreateDirectory($project);[void][IO.Directory]::CreateDirectory($outside)
         $kind=if($IsWindows){'Junction'}else{'SymbolicLink'}
-        $link=Join-Path $project '.skills'
+        $link=[IO.Path]::Combine($project,'.skills')
         $null=New-Item -ItemType $kind -Path $link -Target $outside
         try{
             $rejected=$false;try{$null=Add-QuietAgentInstruction -Path $project -Agents}catch{$rejected=$_.Exception.Message -eq 'AgentInstructionLinkedPath'}
@@ -154,24 +154,24 @@ function Invoke-QuietAgentInstructionTests {
         }
     }
     $cases['production resources stage byte-for-byte and run after installation outside sources']={
-        $stage=Join-Path $root 'installed/FrenchExDev2.QuietCli.Core.PoSh';[void][IO.Directory]::CreateDirectory($stage)
-        $module=Join-Path $WorkspaceRoot 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh'
-        foreach($name in @('FrenchExDev2.QuietCli.Core.PoSh.psd1','FrenchExDev2.QuietCli.Core.PoSh.psm1','protocol.json','runtime-targets.json','src','lib','resources')){Copy-Item -LiteralPath (Join-Path $module $name) -Destination $stage -Recurse}
+        $stage=[IO.Path]::Combine($root,'installed/FrenchExDev2.QuietCli.Core.PoSh');[void][IO.Directory]::CreateDirectory($stage)
+        $module=[IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh')
+        foreach($name in @('FrenchExDev2.QuietCli.Core.PoSh.psd1','FrenchExDev2.QuietCli.Core.PoSh.psm1','protocol.json','runtime-targets.json','src','lib','resources')){Copy-Item -LiteralPath ([IO.Path]::Combine($module,$name)) -Destination $stage -Recurse}
         Copy-QuietProductionAgentDocuments $WorkspaceRoot $stage
-        $expected=(Get-FileHash (Join-Path $WorkspaceRoot 'docs/agents/AGENTS.md') -Algorithm SHA256).Hash
-        if((Get-FileHash (Join-Path $stage 'resources/agents/AGENTS.md') -Algorithm SHA256).Hash -cne $expected){throw 'AgentPackageResourceMismatch'}
-        $project=Join-Path $root 'installed-project';[void][IO.Directory]::CreateDirectory($project)
-        $runner=Join-Path $PSHOME $(if($IsWindows){'pwsh.exe'}else{'pwsh'})
+        $expected=(Get-FileHash ([IO.Path]::Combine($WorkspaceRoot,'docs/agents/AGENTS.md')) -Algorithm SHA256).Hash
+        if((Get-FileHash ([IO.Path]::Combine($stage,'resources/agents/AGENTS.md')) -Algorithm SHA256).Hash -cne $expected){throw 'AgentPackageResourceMismatch'}
+        $project=[IO.Path]::Combine($root,'installed-project');[void][IO.Directory]::CreateDirectory($project)
+        $runner=[IO.Path]::Combine($PSHOME,$(if($IsWindows){'pwsh.exe'}else{'pwsh'}))
         $result=quiet -AsObject -Role Infrastructure -RecordDelimiter "`n" -Data @{Success=$false} -Output {
             param($event,$runtime)
             if($event.Stream -eq 'stdout' -and $event.Text.StartsWith('@@AGENT@@')){$reply=$event.Text.Substring(9)|ConvertFrom-Json;$runtime.Data.Success=$reply.Success -and !$reply.EngineStarted}
-        } -FilePath $runner -ArgumentList @('-NoLogo','-NonInteractive','-File',(Join-Path $PSScriptRoot 'AgentInstructions.Probe.ps1'),'-Manifest',(Join-Path $stage 'FrenchExDev2.QuietCli.Core.PoSh.psd1'),'-Project',$project,'-ExpectedHash',$expected)
+        } -FilePath $runner -ArgumentList @('-NoProfile','-NoLogo','-NonInteractive','-File',([IO.Path]::Combine($PSScriptRoot,'AgentInstructions.Probe.ps1')),'-Manifest',([IO.Path]::Combine($stage,'FrenchExDev2.QuietCli.Core.PoSh.psd1')),'-Project',$project,'-ExpectedHash',$expected)
         if($result.Outcome -ne 'Success' -or !$result.Data.Success -or !$result.Completeness.Source -or !$result.Completeness.Analysis){throw ('AgentInstalledProbeFailed: '+($result.Error|ConvertTo-Json -Compress))}
     }
     $cases['published skill examples produce verified business objects and offline Recall analyses']={
-        . (Join-Path $PSScriptRoot 'PersistentShell.Support.ps1')
-        $fixtureRoot=Join-Path $root 'skill-examples';[void][IO.Directory]::CreateDirectory($fixtureRoot)
-        $config=Join-Path $fixtureRoot 'fixture.gitconfig';$hooks=Join-Path $fixtureRoot 'hooks';[void][IO.Directory]::CreateDirectory($hooks)
+        . ([IO.Path]::Combine($PSScriptRoot,'PersistentShell.Support.ps1'))
+        $fixtureRoot=[IO.Path]::Combine($root,'skill-examples');[void][IO.Directory]::CreateDirectory($fixtureRoot)
+        $config=[IO.Path]::Combine($fixtureRoot,'fixture.gitconfig');$hooks=[IO.Path]::Combine($fixtureRoot,'hooks');[void][IO.Directory]::CreateDirectory($hooks)
         [void][IO.File]::WriteAllTextAsync($config,"[core]`n hooksPath = $($hooks.Replace('\','/'))`n[commit]`n gpgsign = false`n",$utf8).GetAwaiter().GetResult()
         $environment=@{GIT_CONFIG_GLOBAL=$config;GIT_CONFIG_NOSYSTEM='1';GIT_CONFIG_COUNT='0';GIT_CEILING_DIRECTORIES=$fixtureRoot;GIT_TERMINAL_PROMPT='0';GIT_AUTHOR_NAME='Skill example';GIT_COMMITTER_NAME='Skill example';GIT_AUTHOR_EMAIL='skill@example.invalid';GIT_COMMITTER_EMAIL='skill@example.invalid';GIT_AUTHOR_DATE='2020-01-01T00:00:00+0000';GIT_COMMITTER_DATE='2020-01-01T00:00:00+0000'}
         $saved=@{};foreach($name in $environment.Keys){$saved[$name]=[Environment]::GetEnvironmentVariable($name);[Environment]::SetEnvironmentVariable($name,$environment[$name])}
@@ -180,8 +180,8 @@ function Invoke-QuietAgentInstructionTests {
         try{
             $repository=New-QuietGitRepositoryFixture $fixtureRoot $environment
             $pattern='(?ms)<!-- quiet-example: (?<name>[^ ]+) -->\n```powershell\n(?<code>.*?)^```'
-            $agentsExamples=[regex]::Matches([IO.File]::ReadAllTextAsync((Join-Path $WorkspaceRoot 'docs/agents/AGENTS.md'),$utf8).GetAwaiter().GetResult(),$pattern)
-            $extendedExamples=[regex]::Matches([IO.File]::ReadAllTextAsync((Join-Path $WorkspaceRoot 'docs/agents/examples.md'),$utf8).GetAwaiter().GetResult(),$pattern)
+            $agentsExamples=[regex]::Matches([IO.File]::ReadAllTextAsync([IO.Path]::Combine($WorkspaceRoot,'docs/agents/AGENTS.md'),$utf8).GetAwaiter().GetResult(),$pattern)
+            $extendedExamples=[regex]::Matches([IO.File]::ReadAllTextAsync([IO.Path]::Combine($WorkspaceRoot,'docs/agents/examples.md'),$utf8).GetAwaiter().GetResult(),$pattern)
             if($agentsExamples.Count -ne 4 -or $extendedExamples.Count -ne 7){throw ('SkillExampleSetChanged: '+$agentsExamples.Count+'+'+$extendedExamples.Count)}
             $examples=@($agentsExamples)+@($extendedExamples)
             foreach($example in $examples){
@@ -201,12 +201,12 @@ function Invoke-QuietAgentInstructionTests {
         }
     }
     $cases['distributed documents are concise, self-contained, name every command and SKILL.md is generated from AGENTS.md']={
-        $manifest=Import-PowerShellDataFile (Join-Path $WorkspaceRoot 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psd1')
+        $manifest=Import-PowerShellDataFile ([IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psd1'))
         # Public commands are split between script functions and compiled cmdlets.
         $exports=[string[]]@($manifest.FunctionsToExport)+[string[]]@($manifest.CmdletsToExport)
         if($exports.Count -lt 20){throw 'AgentExportListUnexpectedlySmall'}
-        $agentsText=[IO.File]::ReadAllTextAsync((Join-Path $WorkspaceRoot 'docs/agents/AGENTS.md'),$utf8).GetAwaiter().GetResult()
-        $skillText=[IO.File]::ReadAllTextAsync((Join-Path $WorkspaceRoot 'docs/agents/SKILL.md'),$utf8).GetAwaiter().GetResult()
+        $agentsText=[IO.File]::ReadAllTextAsync([IO.Path]::Combine($WorkspaceRoot,'docs/agents/AGENTS.md'),$utf8).GetAwaiter().GetResult()
+        $skillText=[IO.File]::ReadAllTextAsync([IO.Path]::Combine($WorkspaceRoot,'docs/agents/SKILL.md'),$utf8).GetAwaiter().GetResult()
         Test-QuietAgentDocumentSet -AgentsText $agentsText -SkillText $skillText -ExportedCommands $exports
         $mutants=@(
             @{Name='command removed from AGENTS.md';Agents=$agentsText.Replace('`Import-QuietRecall`','Import-QuietRecall');Skill=$null},

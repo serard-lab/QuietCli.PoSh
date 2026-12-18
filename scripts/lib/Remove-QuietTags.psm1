@@ -1,4 +1,5 @@
 
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'TextLines.psm1')) -DisableNameChecking -ErrorAction Stop
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'WorkspaceLayout.psm1')) -DisableNameChecking -ErrorAction Stop
 function Invoke-QuietScriptRemoveQuietTags {
 #requires -Version 7.6
@@ -83,26 +84,33 @@ if(!$ReportPath){$ReportPath=[IO.Path]::Combine(([IO.Path]::GetTempPath()),('qui
 $ReportPath=[IO.Path]::GetFullPath($ReportPath,$PWD.Path)
 if(Test-Path -LiteralPath $ReportPath){throw 'TagRemovalReceiptAlreadyExists'}
 if(!(Test-Path -LiteralPath (Split-Path $ReportPath -Parent) -PathType Container)){throw 'TagRemovalReceiptParentMissing'}
+function Save-QuietTagRemovalReceipt {
+    <#
+    .SYNOPSIS
+    Rewrites the receipt as UTF-8 JSON with LF line endings on every platform.
+    #>
+    [IO.File]::WriteAllText($ReportPath,(ConvertTo-QuietLfText ($receipt|ConvertTo-Json -Depth 6))+"`n",[Text.UTF8Encoding]::new($false))
+}
 $receipt=@{Repository=$Repository;Workspace=$WorkspaceRoot;StartedUtc=[DateTimeOffset]::UtcNow.ToString('o');Local=$local;GitHub=$remoteTags;DeletedLocal=@();DeletedGitHub=@();State='Running';Error=$null}
-[IO.File]::WriteAllText($ReportPath,($receipt|ConvertTo-Json -Depth 6),[Text.UTF8Encoding]::new($false))
+Save-QuietTagRemovalReceipt
 try{
     foreach($tag in $remoteTags){
         $name=$tag.Ref.Substring('refs/tags/'.Length)
         $null=Invoke-QuietTagCommand gh @('api','--hostname','github.com','--method','DELETE',"repos/$Repository/git/refs/tags/$([Uri]::EscapeDataString($name))")
         $receipt.DeletedGitHub+=@($tag.Ref)
-        [IO.File]::WriteAllText($ReportPath,($receipt|ConvertTo-Json -Depth 6),[Text.UTF8Encoding]::new($false))
+        Save-QuietTagRemovalReceipt
     }
     foreach($tag in $local){
         $null=Invoke-QuietTagCommand git @('update-ref','-d',$tag.Ref,$tag.ObjectId)
         $receipt.DeletedLocal+=@($tag.Ref)
-        [IO.File]::WriteAllText($ReportPath,($receipt|ConvertTo-Json -Depth 6),[Text.UTF8Encoding]::new($false))
+        Save-QuietTagRemovalReceipt
     }
     $remainingLocal=@(Read-QuietTagReferences (Invoke-QuietTagCommand git @('for-each-ref','--format=%(refname)%09%(objectname)','refs/tags/')))
     $remainingRemote=@(Read-QuietTagReferences (Invoke-QuietTagCommand gh @('api','--hostname','github.com','--paginate',$endpoint,'--jq','.[] | [.ref, .object.sha] | @tsv')))
     if($remainingLocal.Count -or $remainingRemote.Count){throw 'TagRemovalReferencesRemain'}
     $receipt.State='Success'
 }catch{$receipt.State='Failed';$receipt.Error=$_.Exception.Message;throw}
-finally{[IO.File]::WriteAllText($ReportPath,($receipt|ConvertTo-Json -Depth 6),[Text.UTF8Encoding]::new($false))}
+finally{Save-QuietTagRemovalReceipt}
 [pscustomobject]@{Repository=$Repository;State=$receipt.State;DeletedLocal=$receipt.DeletedLocal.Count;DeletedGitHub=$receipt.DeletedGitHub.Count;RemainingLocal=0;RemainingGitHub=0;ReportPath=$ReportPath}
 
 }

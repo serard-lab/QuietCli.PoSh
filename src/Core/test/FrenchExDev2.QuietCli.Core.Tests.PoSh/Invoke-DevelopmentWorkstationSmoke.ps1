@@ -14,37 +14,37 @@ Internal background worker; use the ordinary entry point to retain the visible m
 [CmdletBinding()]
 param([string]$WorkspaceRoot=([IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot,'../../../..'))),[string]$RunDirectory,[ValidateSet('Windows','Debian','Ubuntu','Alpine','Fedora')][string[]]$Targets=@('Windows','Debian','Ubuntu','Alpine','Fedora'),[switch]$Worker)
 $ErrorActionPreference='Stop'
-Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/Common.psm1') -DisableNameChecking -ErrorAction Stop
+Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/Common.psm1')) -DisableNameChecking -ErrorAction Stop
 if(!$Worker){
     if(!$IsWindows){throw 'Launch the visible smoke monitor from Windows.'}
-    if(!$RunDirectory){$RunDirectory=Join-Path (Get-QuietReportRoot $WorkspaceRoot 'workstation') ([guid]::NewGuid().ToString('N'))}
+    if(!$RunDirectory){$RunDirectory=[IO.Path]::Combine((Get-QuietReportRoot $WorkspaceRoot 'workstation'),[guid]::NewGuid().ToString('N'))}
     if(Test-Path -LiteralPath $RunDirectory){throw 'WorkstationSmokeRunExists'}
     [void][IO.Directory]::CreateDirectory($RunDirectory)
-    $snapshot=Join-Path $RunDirectory 'source'
+    $snapshot=[IO.Path]::Combine($RunDirectory,'source')
     [void][IO.Directory]::CreateDirectory($snapshot)
-    foreach($directory in @('scripts','build')){Copy-Item -LiteralPath (Join-Path $WorkspaceRoot $directory) -Destination $snapshot -Recurse}
-    Copy-Item -LiteralPath (Join-Path $WorkspaceRoot 'global.json') -Destination $snapshot
-    $gitLocks=Join-Path $snapshot 'src/Git/src/FrenchExDev2.QuietCli.Git.PoSh/metadata'
+    foreach($directory in @('scripts','build')){Copy-Item -LiteralPath ([IO.Path]::Combine($WorkspaceRoot,$directory)) -Destination $snapshot -Recurse}
+    Copy-Item -LiteralPath ([IO.Path]::Combine($WorkspaceRoot,'global.json')) -Destination $snapshot
+    $gitLocks=[IO.Path]::Combine($snapshot,'src/Git/src/FrenchExDev2.QuietCli.Git.PoSh/metadata')
     [void][IO.Directory]::CreateDirectory($gitLocks)
-    Copy-Item -LiteralPath (Join-Path $WorkspaceRoot 'src/Git/src/FrenchExDev2.QuietCli.Git.PoSh/metadata/locks') -Destination $gitLocks -Recurse
-    Write-WorkspaceJson (Join-Path $RunDirectory 'source-inputs.json') @(Get-ChildItem -LiteralPath $snapshot -File -Recurse|ForEach-Object {@{Path=[IO.Path]::GetRelativePath($snapshot,$_.FullName).Replace('\','/');SHA256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash}})
-    Write-WorkspaceJson (Join-Path $RunDirectory 'targets.json') @($Targets)
-    $runner=Join-Path $PSHOME 'pwsh.exe'
-    $process=Start-Process $runner -WindowStyle Hidden -PassThru -ArgumentList @('-File',(ConvertTo-CiArgument $PSCommandPath),'-WorkspaceRoot',(ConvertTo-CiArgument $WorkspaceRoot),'-RunDirectory',(ConvertTo-CiArgument $RunDirectory),'-Worker') -RedirectStandardOutput (Join-Path $RunDirectory 'worker.stdout.log') -RedirectStandardError (Join-Path $RunDirectory 'worker.stderr.log')
-    $monitorPath=Join-Path $WorkspaceRoot 'scripts/Watch-Tests.ps1'
-    $monitor=Start-Process $runner -WindowStyle Normal -PassThru -ArgumentList @('-File',(ConvertTo-CiArgument $monitorPath),'-RunDirectory',(ConvertTo-CiArgument $RunDirectory)) -RedirectStandardError (Join-Path $RunDirectory 'monitor.stderr.log')
-    'Monitor: pwsh -File '+(ConvertTo-CiArgument $monitorPath)+' -RunDirectory '+(ConvertTo-CiArgument $RunDirectory)
+    Copy-Item -LiteralPath ([IO.Path]::Combine($WorkspaceRoot,'src/Git/src/FrenchExDev2.QuietCli.Git.PoSh/metadata/locks')) -Destination $gitLocks -Recurse
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'source-inputs.json')) @(Get-ChildItem -LiteralPath $snapshot -File -Recurse|ForEach-Object {@{Path=[IO.Path]::GetRelativePath($snapshot,$_.FullName).Replace('\','/');SHA256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash}})
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'targets.json')) @($Targets)
+    $runner=[IO.Path]::Combine($PSHOME,'pwsh.exe')
+    $process=Start-Process $runner -WindowStyle Hidden -PassThru -ArgumentList @('-NoProfile','-File',(ConvertTo-CiArgument $PSCommandPath),'-WorkspaceRoot',(ConvertTo-CiArgument $WorkspaceRoot),'-RunDirectory',(ConvertTo-CiArgument $RunDirectory),'-Worker') -RedirectStandardOutput ([IO.Path]::Combine($RunDirectory,'worker.stdout.log')) -RedirectStandardError ([IO.Path]::Combine($RunDirectory,'worker.stderr.log'))
+    $monitorPath=[IO.Path]::Combine($WorkspaceRoot,'scripts/Watch-Tests.ps1')
+    $monitor=Start-Process $runner -WindowStyle Normal -PassThru -ArgumentList @('-NoProfile','-File',(ConvertTo-CiArgument $monitorPath),'-RunDirectory',(ConvertTo-CiArgument $RunDirectory)) -RedirectStandardError ([IO.Path]::Combine($RunDirectory,'monitor.stderr.log'))
+    'Monitor: pwsh -NoProfile -File '+(ConvertTo-CiArgument $monitorPath)+' -RunDirectory '+(ConvertTo-CiArgument $RunDirectory)
     $summary=Wait-WorkspaceWorker -Worker $process -Monitor $monitor -Runner $runner -RunDirectory $RunDirectory -WorkspaceRoot $WorkspaceRoot -TimeoutSeconds 7200
     [pscustomobject]@{State=$summary.State.State;RunDirectory=$RunDirectory;Runs=$summary.State.Runs}
     if($summary.State.State -ne 'Success'){throw "Workstation smoke failed: $RunDirectory"};return
 }
-$Targets=@(Get-Content -LiteralPath (Join-Path $RunDirectory 'targets.json') -Raw -Encoding utf8|ConvertFrom-Json)
-Import-Module (Join-Path $WorkspaceRoot 'scripts/lib/WorkstationResources.psm1')
+$Targets=@(Get-Content -LiteralPath ([IO.Path]::Combine($RunDirectory,'targets.json')) -Raw -Encoding utf8|ConvertFrom-Json)
+Import-Module ([IO.Path]::Combine($WorkspaceRoot,'scripts/lib/WorkstationResources.psm1'))
 $ownership=Register-WorkstationRun $RunDirectory $WorkspaceRoot
-$runLease=[IO.FileStream]::new((Join-Path $RunDirectory 'run.lease'),[IO.FileMode]::CreateNew,[IO.FileAccess]::ReadWrite,[IO.FileShare]::Read)
+$runLease=[IO.FileStream]::new([IO.Path]::Combine($RunDirectory,'run.lease'),[IO.FileMode]::CreateNew,[IO.FileAccess]::ReadWrite,[IO.FileShare]::Read)
 $runLease.Lock(0,1)
 $smokeState=@{Project='FrenchExDev2.QuietCli.Core.Tests.PoSh';Task='Development workstation installation smoke';Workspace=$WorkspaceRoot;ProjectDirectory=$PSScriptRoot;Platform='Windows + Linux x64';State='Running';StartedUtc=[DateTimeOffset]::UtcNow.ToString('o');ProcessId=$PID;Passed=0;Failed=0;Case='Starting';Error=$null;Runs=@()}
-$receipts=[Collections.Generic.List[object]]::new();$statusPath=Join-Path $RunDirectory 'status.json'
+$receipts=[Collections.Generic.List[object]]::new();$statusPath=[IO.Path]::Combine($RunDirectory,'status.json')
 Write-WorkspaceJson $statusPath $smokeState
 function Invoke-SmokeProcess {
     <#
@@ -68,8 +68,8 @@ try{
     if(@($Targets|Where-Object {$_ -cne 'Windows'}).Count){$ownership=Register-WorkstationRun $RunDirectory $WorkspaceRoot -PodmanIdentity (Get-WorkstationPodmanIdentity)}
     if('Windows' -in $Targets){
         $row=@{Platform='Windows x64';State='Running';Identity="PID $PID";StartedUtc=[DateTimeOffset]::UtcNow.ToString('o');FinishedUtc=$null};$smokeState.Runs+=,$row;Write-WorkspaceJson $statusPath $smokeState
-        $missing=Join-Path $RunDirectory 'windows-control-must-not-exist'
-        $installer=Join-Path $WorkspaceRoot 'scripts/Install-DevelopmentWorkstation.ps1'
+        $missing=[IO.Path]::Combine($RunDirectory,'windows-control-must-not-exist')
+        $installer=[IO.Path]::Combine($WorkspaceRoot,'scripts/Install-DevelopmentWorkstation.ps1')
         $before=$env:PATH;$environmentRoot=$env:DOTNET_ROOT
         foreach($options in @(@{CheckOnly=$true},@{WhatIf=$true;Insiders=$true})){
             $report=& $installer -InstallRoot $missing -SkipEditor -SkipContainers -SkipNativeTools -SkipProfilers @options
@@ -79,7 +79,7 @@ try{
             [void]$receipts.Add(@{Platform='Windows';Mode=$options.Keys -join ',';State=$report.State;Components=$report.Components})
         }
         $smokeState.Case='Verified wrkflw archive, local listing and valid/invalid workflow definitions';Write-WorkspaceJson $statusPath $smokeState
-        $toolRoot=Join-Path (Get-QuietReportRoot $WorkspaceRoot 'toolchains') 'wrkflw-0.8.0'
+        $toolRoot=[IO.Path]::Combine((Get-QuietReportRoot $WorkspaceRoot 'toolchains'),'wrkflw-0.8.0')
         $target=Get-DevelopmentHost
         $spec=Get-DevelopmentSpecification $WorkspaceRoot $target
         $workflowPlan=New-DevelopmentPlan $target $WorkspaceRoot $toolRoot $spec -Skipped @('Editor','Containers','Native','Profilers')
@@ -87,11 +87,11 @@ try{
         & (Get-Module DevelopmentWorkstation) {param($plan) Install-DevelopmentWrkflw $plan} $workflowPlan
         $workflowInventory=Get-DevelopmentInventory $workflowPlan
         if($workflowInventory.Workflows.State -cne 'Ready'){throw 'WrkflwInstalledVersionNotVerified'}
-        $fixtureRoot=Join-Path $RunDirectory 'wrkflw-fixture'
-        $workflowDirectory=Join-Path $fixtureRoot '.github/workflows'
+        $fixtureRoot=[IO.Path]::Combine($RunDirectory,'wrkflw-fixture')
+        $workflowDirectory=[IO.Path]::Combine($fixtureRoot,'.github/workflows')
         [void][IO.Directory]::CreateDirectory($workflowDirectory)
-        $validPath=Join-Path $workflowDirectory 'ci.yml'
-        $invalidPath=Join-Path $fixtureRoot 'invalid.yml'
+        $validPath=[IO.Path]::Combine($workflowDirectory,'ci.yml')
+        $invalidPath=[IO.Path]::Combine($fixtureRoot,'invalid.yml')
         $valid="name: Local Unicode-é fixture`non: push`njobs:`n  check:`n    runs-on: ubuntu-latest`n    steps:`n      - run: echo fixture`n"
         [void][IO.File]::WriteAllTextAsync($validPath,$valid,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
         [void][IO.File]::WriteAllTextAsync($invalidPath,"jobs: [`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
@@ -116,7 +116,7 @@ if($first.State -ne 'Ready'){throw 'GuestFirstInstallationIncomplete'}
 . $first.ActivationScript
 # Activation must also preserve a framework-dependent PowerShell host on Alpine.
 . ./scripts/lib/Ci.Process.psm1
-if((Invoke-CiProcess (Join-Path $PSHOME 'pwsh') @('-Command','[Environment]::Version.ToString()')).Outcome -ne 'Success'){throw 'GuestActivatedPowerShellFailed'}
+if((Invoke-CiProcess ([IO.Path]::Combine($PSHOME,'pwsh')) @('-NoProfile','-Command','[Environment]::Version.ToString()')).Outcome -ne 'Success'){throw 'GuestActivatedPowerShellFailed'}
 $check=./scripts/Install-DevelopmentWorkstation.ps1 @options -CheckOnly
 if($check.State -ne 'Ready' -or $check.Actions.Count){throw 'GuestInstalledInventoryIncomplete'}
 $second=./scripts/Install-DevelopmentWorkstation.ps1 @options
@@ -132,7 +132,7 @@ if((Invoke-CiProcess $binary @('-runs=32','-rss_limit_mb=0')).Outcome -ne 'Succe
 $result=@{Platform=$name;RuntimeIdentifier=[Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier;Architecture=[Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant();PowerShell=$PSVersionTable.PSVersion.ToString();First=$first;Check=$check;Second=$second;SanitizerSmokeRuns=32;Scope='Real system packages, SDK archive, Zig, profiling cache, Git fallback when necessary; editor/Podman excluded inside disposable guest'}
 [IO.File]::WriteAllTextAsync(('/evidence/'+$name+'.json'),($result|ConvertTo-Json -Depth 15)+[char]10,[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
 '@
-    [void][IO.File]::WriteAllTextAsync((Join-Path $RunDirectory 'guest.ps1'),$guest.Replace("`r`n","`n")+"`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+    [void][IO.File]::WriteAllTextAsync([IO.Path]::Combine($RunDirectory,'guest.ps1'),$guest.Replace("`r`n","`n")+"`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
     # Repository CI images supply the matching PowerShell binaries, not workstation source files.
     $glibc='ghcr.io/frenchexdev2/quietcli2-ci-debian-x64:125b77f979a16f61399cbf12c7fee43c66f5ebc034e690ffc602c37d199771b4'
     $musl='ghcr.io/frenchexdev2/quietcli2-ci-alpine-x64:589f46af81426b1c91b57ac2e833fdfe417599cf3ab704bbc02e39a2ca151636'
@@ -146,15 +146,15 @@ $result=@{Platform=$name;RuntimeIdentifier=[Runtime.InteropServices.RuntimeInfor
             if($target -cne 'Alpine'){
                 $install=if($target -ceq 'Fedora'){'dnf install -y ca-certificates libicu openssl-libs krb5-libs libgcc libstdc++ zlib-ng-compat tar gzip'}else{'apt-get update && apt-get install -y ca-certificates libicu'+$(if($target -ceq 'Debian'){'72 libssl3'}else{'74 libssl3t64'})+' libgssapi-krb5-2 libstdc++6 zlib1g tar gzip'}
                 $containerfile=@("FROM $glibc AS host","FROM $($bases[$target])","RUN $install",'COPY --from=host /opt/powershell /opt/powershell','ENV PATH=/opt/powershell:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin','ENTRYPOINT ["pwsh"]') -join "`n"
-                $recipe=Join-Path $RunDirectory ($target+'.Containerfile');[void][IO.File]::WriteAllTextAsync($recipe,$containerfile+"`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
+                $recipe=[IO.Path]::Combine($RunDirectory,$target+'.Containerfile');[void][IO.File]::WriteAllTextAsync($recipe,$containerfile+"`n",[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
                 $image='localhost/'+$name
                 Add-WorkstationResource $RunDirectory Image $image
                 Invoke-SmokeProcess podman @('build','--pull=missing','--label',('io.frenchexdev.quietcli.workstation.run='+$ownership.RunId),'--tag',$image,'--file',$recipe,$RunDirectory)
             }
             $smokeState.Case="Install and check $target";Write-WorkspaceJson $statusPath $smokeState
             $bootstrapRuntime=if($target -ceq 'Alpine'){@('--env','DOTNET_ROOT=/usr/lib/dotnet')}else{@()}
-            Invoke-SmokeProcess podman (@('run','--name',$name,'--rm','--label',('io.frenchexdev.quietcli.workstation.run='+$ownership.RunId),'--env',"WORKSTATION_TARGET=$target",'--env','PATH=/opt/powershell:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin')+$bootstrapRuntime+@('--volume',((Join-Path $RunDirectory 'source')+':/workspace:ro'),'--volume',($RunDirectory+':/evidence:rw'),$image,'-File','/evidence/guest.ps1'))
-            $receipt=Get-Content -LiteralPath (Join-Path $RunDirectory ($target+'.json')) -Raw -Encoding utf8|ConvertFrom-Json
+            Invoke-SmokeProcess podman (@('run','--name',$name,'--rm','--label',('io.frenchexdev.quietcli.workstation.run='+$ownership.RunId),'--env',"WORKSTATION_TARGET=$target",'--env','PATH=/opt/powershell:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin')+$bootstrapRuntime+@('--volume',([IO.Path]::Combine($RunDirectory,'source')+':/workspace:ro'),'--volume',($RunDirectory+':/evidence:rw'),$image,'-NoProfile','-File','/evidence/guest.ps1'))
+            $receipt=Get-Content -LiteralPath ([IO.Path]::Combine($RunDirectory,$target+'.json')) -Raw -Encoding utf8|ConvertFrom-Json
             $expectedRid=if($target -ceq 'Alpine'){'linux-musl-x64'}else{'linux-x64'}
             if($receipt.Architecture -cne 'x64' -or $receipt.First.Target.Rid -cne $expectedRid){throw 'GuestArchitectureMismatch'}
             [void]$receipts.Add($receipt);$row.State='Success';$smokeState.Passed++
@@ -169,7 +169,7 @@ finally{
     try{$ownership=Complete-WorkstationRun $RunDirectory $smokeState.State}catch{$smokeState.Error='Resource receipt failure: '+$_.Exception.Message;$smokeState.State='Failed'}
     if(@($ownership.Resources|Where-Object State -NotIn @('Removed','Absent')).Count){$smokeState.State='Failed';$smokeState.Error='Owned resources remain protected; see ownership.json';$smokeState.Failed++}
     $runLease.Dispose()
-    Write-WorkspaceJson (Join-Path $RunDirectory 'summary.json') @{State=$smokeState;Receipts=@($receipts);Ownership=$ownership}
+    Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'summary.json')) @{State=$smokeState;Receipts=@($receipts);Ownership=$ownership}
     Write-WorkspaceJson $statusPath $smokeState
 }
 if($smokeState.State -ne 'Success'){throw "Workstation smoke failed: $RunDirectory"}

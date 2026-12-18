@@ -51,7 +51,22 @@ Version edits are committed together; independently selected packages may receiv
 
 ## Review and validation
 
-The CI optimization case exercises seeded numeric preview properties, metadata-driven discovery, real disposable commits, annotated tags, pushes to a private local bare repository, local/remote collisions, NoCommit, NoPush and no-write preview, delivery-branch refusals for commits and unmerged tags, PushTag batch validation and deferred delivery, and a killed delivery-guard mutant. No public Gallery publication is a test. Import declares functions only and performs no business action.
+`test/scripts/integration/lib/ReleaseTags.Tests.ps1` exercises metadata-driven discovery, real disposable commits, annotated tags, pushes to a private local bare repository, local and remote collisions, NoCommit, NoPush and no-write preview, delivery-branch refusals for commits and unmerged tags, PushTag batch validation and deferred delivery, and the batch outputs `Get-QuietReleasePlan.ps1 -ReadBatch` writes for the workflow. It runs the library in process and the `New-QuietPreviewTag.ps1` operator in a child pwsh, against the built Core module. No public Gallery publication is a test. Import declares functions only and performs no business action.
+
+`test/scripts/unit/lib/ReleaseTags.Tests.ps1` covers every export offline, with an in-memory Git double and doubled target discovery. It checks numeric preview ordering (seeded), the counter overflow, annotated batch validation (missing, lightweight, two-revision and mismatching batch tags), the delivery guard and its argument validation, the WhatIf, atomic and failed tag pushes, the selection conflicts, and every orchestration outcome: a commit on a work branch, a refusal on the delivery branch or detached HEAD, a dirty checkout, a no-write preview, a commit that does not advance HEAD, a manifest changed after planning, batch tagging with an atomic push, NoPush, an unmerged revision, a checkout changed before tagging and an unknown push outcome.
+
+Fixed defect: on Windows the receipt was written with the CRLF line endings that ConvertTo-Json emits. It is now normalized to LF, as the repository encoding rule requires.
+
+Mutation review:
+- `Push-QuietReleaseTags` used to set `TagPushState` to `Unknown` on a failed push and then discard the result. It now attaches the result to the exception as `Data['ReleaseTagPush']`, so the caller sees the `Unknown` state. The never-observable intermediate `Pending` assignment was removed.
+- After tag creation, `Invoke-QuietModuleRelease` compared the set's revision with HEAD. That comparison could never fail, because `Assert-QuietReleaseTagSet` already rejects any created tag whose commit differs from the revision recorded in its batch (`ReleaseTagBatchMismatch`). Only the set check remains.
+- Both manifest reads (planning and the pre-write recheck) go through the private `Read-QuietReleaseManifest`, a strict UTF-8 reader with exception fallbacks. Malformed bytes throw instead of turning into replacement characters.
+
+The `ReleaseTagDelivery` mutation target covers these functions. The unit tests use a strict Git double that rejects any unexpected argument vector, and they capture the ShouldProcess descriptions through a transcript.
+
+## Line endings
+
+Fixed finding: line endings were normalized by replacing CRLF only, so a lone CR survived in LF-only output. They now go through [`ConvertTo-QuietLfText`](TextLines.md) from [TextLines](TextLines.md), the repository's shared line-ending rule, which also converts a lone CR and keeps every other character.
 
 <!-- script-contract:begin -->
 ## Execution contract

@@ -84,6 +84,61 @@ internal static class RuntimeCases
             return Task.CompletedTask;
         });
 
+        await run("runtime UTF-8 decoding and record framing survive every byte boundary", () =>
+        {
+            foreach (string delimiter in new[] { "\n", "\r\n", "\r" })
+            {
+                string source = "été漢🙂" + delimiter + delimiter + "second" + delimiter + "tail";
+                byte[] bytes = Encoding.UTF8.GetBytes(source);
+                string[] expected = ["été漢🙂", "", "second"];
+                for (int split = 0; split <= bytes.Length; split++)
+                {
+                    using var state = new TextStreamState(delimiter, 128);
+                    var actual = new List<string>();
+                    foreach (byte[] block in new[] { bytes[..split], Array.Empty<byte>(), bytes[split..] })
+                    {
+                        string decoded = state.Decode(block);
+                        actual.AddRange(state.Frame(decoded));
+                    }
+                    string remainder = state.Finish();
+                    if (remainder.Length > 0) actual.Add(remainder);
+                    Require(actual.SequenceEqual(expected.Append("tail")),
+                        $"Delimiter {Convert.ToHexString(Encoding.UTF8.GetBytes(delimiter))}, split {split}: expected [{string.Join("|", expected.Append("tail"))}] got [{string.Join("|", actual)}]");
+                }
+
+                // Exercise the maximally fragmented path: one byte per native block.
+                using var fragmented = new TextStreamState(delimiter, 128);
+                var bytewise = new List<string>();
+                foreach (byte value in bytes)
+                    bytewise.AddRange(fragmented.Frame(fragmented.Decode([value])));
+                string final = fragmented.Finish();
+                if (final.Length > 0) bytewise.Add(final);
+                Require(bytewise.SequenceEqual(expected.Append("tail")), "Bytewise UTF-8 fragmentation changed records");
+            }
+            return Task.CompletedTask;
+        });
+
+        await run("runtime text stream rejects incomplete UTF-8 at EOF", () =>
+        {
+            using var state = new TextStreamState("\n", 128);
+            _ = state.Decode([0xF0, 0x9F, 0x99]);
+            try { _ = state.Finish(); throw new InvalidOperationException("Incomplete UTF-8 sequence was accepted at EOF"); }
+            catch (DecoderFallbackException) { }
+            return Task.CompletedTask;
+        });
+
+        await run("runtime record framing emits empty and unterminated records exactly once", () =>
+        {
+            using var state = new TextStreamState("\n", 128);
+            var records = new List<string>();
+            records.AddRange(state.Frame(state.Decode(Encoding.UTF8.GetBytes("\nalpha\n\nomega"))));
+            string tail = state.Finish();
+            if (tail.Length > 0) records.Add(tail);
+            Require(records.SequenceEqual(new[] { "", "alpha", "", "omega" }),
+                "Empty or final unterminated records were lost or duplicated");
+            return Task.CompletedTask;
+        });
+
         await run("runtime output callback emitting a value fails the analysis once", () =>
         {
             var runtime = TextRuntime(null);

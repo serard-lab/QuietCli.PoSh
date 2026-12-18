@@ -14,7 +14,7 @@ Original outcome of the campaign step.
 Optional Markdown job summary file.
 #>
 [CmdletBinding(SupportsShouldProcess)]
-param([Parameter(Mandatory)][string]$Directory,[Parameter(Mandatory)][ValidateSet('ScriptMutation','RunProfilesMutation','Component')][string]$Kind,[Parameter(Mandatory)][string]$Title,[Parameter(Mandatory)][ValidateSet('success','failure','cancelled')][string]$Outcome,[string]$SummaryPath)
+param([Parameter(Mandatory)][string]$Directory,[Parameter(Mandatory)][ValidateSet('ScriptMutation','Component')][string]$Kind,[Parameter(Mandatory)][string]$Title,[Parameter(Mandatory)][ValidateSet('success','failure','cancelled')][string]$Outcome,[string]$SummaryPath)
 if(!$PSCmdlet.ShouldProcess($Directory,'Export campaign visualization')){return}
 Import-Module ([IO.Path]::Combine($PSScriptRoot,'lib/CampaignReports.psm1')) -DisableNameChecking -ErrorAction Stop
 Write-QuietCampaignReport -Directory $Directory -Kind $Kind -Title $Title -Outcome $Outcome -SummaryPath $SummaryPath -Confirm:$false -ErrorAction Stop

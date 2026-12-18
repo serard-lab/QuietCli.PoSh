@@ -6,6 +6,15 @@ BeforeAll {
     $null=Import-QuietTestLibrary -Name 'Merge-PullRequest'
 }
 
+Describe 'Invoke-QuietPullRequestScript' {
+    It 'runs the named entry point of the scripts directory with the given parameters' {
+        # A run id that is not a number stops Watch-GitHubRun.ps1 at parameter binding, before any effect.
+        $failure = { & (Get-Module Merge-PullRequest) { Invoke-QuietPullRequestScript -Name 'Watch-GitHubRun.ps1' -Arguments @{RunId = 'not-a-number'} } } | Should -Throw -PassThru
+        $failure.Exception.Message | Should -Match 'RunId'
+        $failure.InvocationInfo.ScriptName | Should -BeLike '*Merge-PullRequest.psm1'
+    }
+}
+
 Describe 'Workspace pull request delivery' {
     BeforeEach {
         $script:head='a'*40
@@ -299,7 +308,7 @@ Describe 'Workspace pull request delivery' {
             $FilePath -ceq 'gh' -and ($ArgumentList -join ' ') -ceq 'pr list --repo example/QuietCli --head feature/work --state open --limit 2 --json number'
         }
         Should -Invoke Invoke-QuietPullRequestTool -ModuleName 'Merge-PullRequest' -Times 1 -Exactly -ParameterFilter {
-            $expected='api --method GET repos/example/QuietCli/actions/workflows/companions-ci.yml/runs -f event=pull_request -f head_sha='+('a'*40)+' -f per_page=20 --jq .workflow_runs | map({id,head_sha,head_branch,event,pull_requests: [.pull_requests[].number]})'
+            $expected='api --method GET repos/example/QuietCli/actions/workflows/companions-ci.yml/runs -f event=pull_request -f head_sha='+('a'*40)+' -f per_page=20 --jq .workflow_runs | map(select(.conclusion != "skipped") | {id,head_sha,head_branch,event,pull_requests: [.pull_requests[].number]})'
             $FilePath -ceq 'gh' -and ($ArgumentList -join ' ') -ceq $expected
         }
         Should -Invoke Invoke-QuietPullRequestScript -ModuleName 'Merge-PullRequest' -Times 1 -Exactly -ParameterFilter {

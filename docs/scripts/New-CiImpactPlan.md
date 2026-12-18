@@ -51,6 +51,20 @@ Use `-AsYaml` to return the plan as YAML. An omitted or null output path skips f
 ./scripts/New-CiImpactPlan.ps1 -Base $base -WorkingTree -AsYaml
 ```
 
+### Validated calls
+
+Before it writes anything, the planner validates every reusable workflow call that `companions-ci.yml` makes for the plan. It runs [Invoke-ComponentCheck.ps1](Invoke-ComponentCheck.md) `-ValidateOnly` on the planned tree with the arguments of each call, as listed by `Get-QuietCompanionsCiComponentChecks` ([CompanionWorkflows](lib/CompanionWorkflows.md)):
+
+| Call | Arguments |
+| --- | --- |
+| each product row | `-Suite`, `-QualificationMode full`, `-SolutionPath`, `-SourcePath`, `-TestPath` |
+| the grouped smoke, when a companion is smoked | `-Suite SmokeBatch -QualificationMode smoke -SuitesJson` |
+| each companion check | `-Suite`, `-Campaign` |
+
+- A rejected call fails the plan with the code of the validation, for example `CompanionProfilePathMismatch: SolutionPath`. No output and no report is written.
+- `companions-ci.yml` passes `prevalidated: true` to those calls, whose own validation job is skipped. A draft plan is validated too.
+- A local preview runs the same validation. It adds about 0.4 s per call.
+
 Outputs are written once each, in a stable order:
 
 | Output | Content |
@@ -59,20 +73,20 @@ Outputs are written once each, in a stable order:
 | `run_tooling` | Whether `tooling-ci.yml` runs at all. |
 | `image_suites` | JSON array of suites needed by the shared Linux producer. Fully qualified suites contribute their image chains. Selecting ReadyToRun also includes Core. A renewal-only PR selects all declared product image chains. |
 | `renew_image_caches` | `true` when the PR requests a fresh Linux image cache. |
-| `run_shared_build` | A selected product, smoke, distribution, benchmark, companion or tooling check uses shared compiled binaries. |
+| `run_shared_build` | A selected product, smoke, benchmark, companion campaign (mutation included) or tooling check uses shared compiled binaries. |
 | `tooling_requires_build` | Complete tooling or a selected script test needs compiled binaries. |
-| `run_distribution` | The distribution campaign. |
-| `run_layout` | Whether `layout-tests` runs. It is false only when script tests are the whole plan. |
+| `draft` | `true` for a draft pull request (`-Draft`). Every `run_*` flag, and `renew_image_caches`, is then `false`: the selections stay in the outputs and in the report, and no campaign starts. |
 | `run_smokes`, `smoke_suites` | The dependent smokes. |
 | `script_mutation_no_input_cache` | `true` when the PR asks to rerun selected script mutants and refresh the cache. |
+| `script_test_workers` | JSON array of the worker counts that the PR requests for the script tests. `script_tests` is then `all`, and the tooling scope at least `scripts`. |
 | `script_mutation_targets`, `script_tests` | `all`, or the compact JSON array of the selected names. |
 | `tooling_scope` | `full`, `scripts` or `none`. |
 
-The test file `test/scripts/integration/entrypoints/New-CiImpactPlan.Tests.ps1` runs the script on a fresh Git copy of the working tree. It covers each companion, documentation, script tests, repository scripts, the test runner, an unknown shared input, manual dispatches and every parameter rejection.
+The test file `test/scripts/integration/entrypoints/New-CiImpactPlan.Tests.ps1` runs the script on a fresh Git copy of the working tree. It covers each companion, documentation, script tests, repository scripts, the test runner, an unknown shared input, manual dispatches, draft pull requests and every parameter rejection. `-Draft` is accepted for a `pull_request` event only (`CiImpactDraftRequiresPullRequest`).
 
 ## Repository scripts select only their script tests
 
-Repository scripts (`scripts/**`) and their tests (`test/scripts/**`) select no product, smoke, image or layout work. [CiImpact](lib/CiImpact.md) lists them in `ScriptPaths`, and [ScriptsImpact](lib/ScriptsImpact.md) selects the script test files and mutation targets they reach.
+Repository scripts (`scripts/**`) and their tests (`test/scripts/**`) select no product, smoke or image work. [CiImpact](lib/CiImpact.md) lists them in `ScriptPaths`, and [ScriptsImpact](lib/ScriptsImpact.md) selects the script test files and mutation targets they reach.
 
 | Plan | `tooling_scope` | `script_tests`, `script_mutation_targets` |
 | --- | --- | --- |

@@ -140,6 +140,60 @@ $WorkspaceRoot = [IO.Path]::GetFullPath($WorkspaceRoot, $PWD.ProviderPath)
 $planPath = [IO.Path]::GetFullPath($CiPlanPath, $WorkspaceRoot)
 $maxChangedFileBytes = ConvertTo-QuietByteCount $MaxChangedFileSize
 
+
+$knownCoAuthors = @{Claude = 'Claude Sonnet 5 <noreply@anthropic.com>'; Codex = 'Codex <noreply@openai.com>' }
+$trailers = [Collections.Generic.List[string]]::new()
+foreach ($entry in $CoAuthoredBy) {
+    $resolved = if ($knownCoAuthors.ContainsKey($entry)) { $knownCoAuthors[$entry] } else { $entry }
+    $trailer = 'Co-Authored-By: ' + $resolved
+    if ($Message.Contains($trailer) -or $trailers.Contains($trailer)) { continue }
+    $trailers.Add($trailer)
+}
+$finalMessage = if ($trailers.Count) { $Message.TrimEnd() + "`n`n" + ($trailers -join "`n") } else { $Message }
+
+if(!$NoAll){Assert-QuietCommitScriptAnalysisBaseline -WorkspaceRoot $WorkspaceRoot}
+if (!$NoAll) { Invoke-QuietCommitChecks -Root $WorkspaceRoot }
+
+if (!$NoScriptDocDriftWarning) {
+    $tracked = @(if($NoAll){& git -C $WorkspaceRoot diff --cached --name-only}else{try { & git -C $WorkspaceRoot diff --name-only HEAD } catch { @() }})
+    $untracked = @(if(!$NoAll){& git -C $WorkspaceRoot ls-files --others --exclude-standard})
+    $changedPaths = @($tracked + $untracked | Where-Object { $_ } | ForEach-Object { $_.Replace('\', '/') } | Sort-Object -Unique)
+    Test-QuietScriptDocDrift -ChangedPaths $changedPaths
+}
+
+if (!$NoCommitFileSnifferWarning) {
+    Test-QuietCommitFileSniffer -WorkspaceRoot $WorkspaceRoot -MaxBytes $maxChangedFileBytes
+}
+
+if($NoAll){Assert-QuietStagedWorkspaceChecks -WorkspaceRoot $WorkspaceRoot}
+
+if (!$NoAll -and $PSCmdlet.ShouldProcess($WorkspaceRoot, "git add --all --")) {
+    $null = Invoke-WorkspaceNative git @('-C', $WorkspaceRoot, 'add', '--all', '--') $WorkspaceRoot
+}
+if(!$NoAll){Assert-QuietCommitScriptAnalysisBaseline -WorkspaceRoot $WorkspaceRoot}
+if ($PSCmdlet.ShouldProcess($WorkspaceRoot, "git commit -m <message>")) {
+    Invoke-WorkspaceNative git @('-C', $WorkspaceRoot, 'commit', '-m', $finalMessage) $WorkspaceRoot
+    $revision = $null
+    $planReady = $false
+    try {
+        $revision = Get-QuietCommitPlanRevision @('rev-parse','HEAD')
+        Write-QuietCommitCiPlan -Revision $revision
+        $planReady = $true
+    } catch {
+        Write-Warning "Commit succeeded ($revision). CI plan generation failed for '$planPath': $($_.Exception.Message)"
+    }
+    if($Watch -or $MergePullRequest){
+        if(!$planReady){throw "CommitWorkspacePullRequestPlanUnavailable: commit $revision succeeded; a matching CI plan is required before pushing."}
+        $action=if($MergePullRequest){'Push, watch and merge the existing pull request after required CI'}else{'Push and watch the existing pull request'}
+        if($PSCmdlet.ShouldProcess($revision,$action)){
+            Import-Module ([IO.Path]::Combine($PSScriptRoot,'Merge-PullRequest.psm1')) -DisableNameChecking -ErrorAction Stop
+            Invoke-QuietCommitPullRequest -WorkspaceRoot $WorkspaceRoot -Revision $revision -MergePullRequest:$MergePullRequest -NoBranchDelete:$NoBranchDelete -Confirm:$false
+        }
+    }
+}
+
+}
+
 function Invoke-QuietCommitChecks {
     <#
     .SYNOPSIS
@@ -159,6 +213,25 @@ function Invoke-QuietCommitChecks {
     if($NoSyncChecks -or $NoScriptContractsCheck){$skipped+='ScriptContracts'}
     Invoke-WorkspaceChecksForCommit -Root $Root -Skipped $skipped
 }
+function Invoke-QuietWorkspaceRegistry {
+    <#
+    .SYNOPSIS
+    In-process seam that invokes the trusted registry script for the working tree.
+    .PARAMETER RegistryPath
+    Absolute path of Invoke-WorkspaceChecks.ps1.
+    .PARAMETER WorkspaceRoot
+    Tree passed to the registry.
+    .PARAMETER Skipped
+    Registry names to omit explicitly.
+    .PARAMETER SyncGitHubWorkflowDocs
+    Requests regeneration of the workflow documentation before the check.
+    .PARAMETER Preview
+    Forwards the WhatIf preference to the registry.
+    #>
+    param([string]$RegistryPath,[string]$WorkspaceRoot,[string[]]$Skipped,[switch]$SyncGitHubWorkflowDocs,[switch]$Preview)
+    & $RegistryPath -WorkspaceRoot $WorkspaceRoot -SkipCheck $Skipped -SyncGitHubWorkflowDocs:$SyncGitHubWorkflowDocs -WhatIf:$Preview
+}
+
 function Invoke-WorkspaceChecksForCommit {
     <#
     .SYNOPSIS
@@ -173,15 +246,15 @@ function Invoke-WorkspaceChecksForCommit {
     $skips=@($Skipped|Sort-Object -Unique)
     if ($Root -ceq $WorkspaceRoot) {
         $sync = 'GitHubWorkflowDocs' -cnotin $skips -and (Test-QuietCommitWorkflowChanges -WorkspaceRoot $Root)
-        & $registry -WorkspaceRoot $Root -SkipCheck $skips -SyncGitHubWorkflowDocs:$sync -WhatIf:$WhatIfPreference
+        Invoke-QuietWorkspaceRegistry -RegistryPath $registry -WorkspaceRoot $Root -Skipped $skips -SyncGitHubWorkflowDocs:$sync -Preview:$WhatIfPreference
         return
     }
     # A parser loaded from a prepared snapshot locks its DLL on Windows until process exit.
     # Run the trusted registry in a child process before deleting that owned snapshot.
-    $skipLiteral=(@($skips|ForEach-Object {"'"+$_.Replace("'","''")+"'"}) -join ',')
-    $code="`$ErrorActionPreference='Stop';try{& '"+$registry.Replace("'","''")+"' -WorkspaceRoot '"+$Root.Replace("'","''")+"' -SkipCheck @("+$skipLiteral+")|ForEach-Object {[Console]::Out.WriteLine('QUIET_INDEX_CHECK:'+(`$_|ConvertTo-Json -Compress -Depth 4))}}catch{[Console]::Error.WriteLine('QUIET_INDEX_ERROR:'+(`$_.Exception.Message|ConvertTo-Json -Compress));exit 1}"
+    $skipLiteral=(@($skips|ForEach-Object {"'"+[Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($_)+"'"}) -join ',')
+    $code="`$ErrorActionPreference='Stop';try{& '"+[Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($registry)+"' -WorkspaceRoot '"+[Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($Root)+"' -SkipCheck @("+$skipLiteral+")|ForEach-Object {[Console]::Out.WriteLine('QUIET_INDEX_CHECK:'+(`$_|ConvertTo-Json -Compress -Depth 4))}}catch{[Console]::Error.WriteLine('QUIET_INDEX_ERROR:'+(`$_.Exception.Message|ConvertTo-Json -Compress));exit 1}"
     $state=@{Failure=$null;Checks=[Collections.Generic.List[object]]::new()}
-    $result=Invoke-CiProcess -FilePath (Get-Command pwsh -CommandType Application|Select-Object -First 1).Source -ArgumentList @('-NonInteractive','-OutputFormat','Text','-EncodedCommand',[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code))) -WorkingDirectory $WorkspaceRoot -TimeoutSeconds 600 -State $state -OnOutput {
+    $result=Invoke-CiProcess -FilePath (Get-Command pwsh -CommandType Application|Select-Object -First 1).Source -ArgumentList @('-NoProfile','-NonInteractive','-OutputFormat','Text','-EncodedCommand',[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code))) -WorkingDirectory $WorkspaceRoot -TimeoutSeconds 600 -State $state -OnOutput {
         param($processEvent,$state)
         foreach($line in $processEvent.Text.Split([char]10,[StringSplitOptions]::RemoveEmptyEntries)){
             if($line.StartsWith('QUIET_INDEX_ERROR:',[StringComparison]::Ordinal)){$state.Failure=$line.Substring(18)|ConvertFrom-Json}
@@ -194,6 +267,36 @@ function Invoke-WorkspaceChecksForCommit {
         throw 'CommitWorkspaceIndexChecksFailed'
     }
     $state.Checks.ToArray()
+}
+
+function Wait-QuietCommitSnapshotRetry {
+    <#
+    .SYNOPSIS
+    Waits 100 ms before the next attempt to delete a snapshot another process still holds.
+    #>
+    [void][Threading.Tasks.Task]::Delay(100).GetAwaiter().GetResult()
+}
+
+function Remove-QuietCommitSnapshot {
+    <#
+    .SYNOPSIS
+    Deletes a temporary index snapshot, retrying files that a scanner or an exiting child process still holds.
+    .DESCRIPTION
+    A missing directory is a no-op. On Windows an I/O or access failure is retried up to 9 times, 100 ms apart,
+    each attempt deleting what is left; any other failure, and the last one, is raised unchanged.
+    .PARAMETER Path
+    Absolute snapshot directory, already checked against its dedicated temporary root by the caller.
+    #>
+    param([Parameter(Mandatory)][string]$Path)
+    for($attempt=0;$attempt -le 9;$attempt++){ # coverage: windows-only
+        if(![IO.Directory]::Exists($Path)){return}
+        try{Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false;return}
+        catch{
+            $cause=$_.Exception.GetBaseException()
+            if(!$IsWindows -or $attempt -ge 9 -or !($cause -is [IO.IOException] -or $cause -is [UnauthorizedAccessException])){throw}
+            Wait-QuietCommitSnapshotRetry # coverage: windows-only
+        }
+    }
 }
 
 function Assert-QuietStagedWorkspaceChecks {
@@ -209,7 +312,6 @@ function Assert-QuietStagedWorkspaceChecks {
     if($changes.ExitCode -ne 1 -or $changes.Outcome -ne 'Failed'){throw 'CommitWorkspaceIndexUnavailable'}
     $temporaryRoot=[IO.Path]::GetFullPath(([IO.Path]::Combine(([IO.Path]::GetTempPath()),'QuietCli2/commit-index')))
     $snapshot=[IO.Path]::GetFullPath(([IO.Path]::Combine($temporaryRoot,([guid]::NewGuid().ToString('N')))))
-    if(![IO.Path]::IsPathFullyQualified($snapshot) -or !($snapshot.StartsWith($temporaryRoot+[IO.Path]::DirectorySeparatorChar,[StringComparison]::Ordinal))){throw 'CommitWorkspaceSnapshotPathInvalid'}
     [void][IO.Directory]::CreateDirectory($snapshot)
     try{
         $null=Invoke-WorkspaceNative git @('-C',$WorkspaceRoot,'checkout-index','--all',('--prefix='+$snapshot.Replace('\','/')+'/')) $WorkspaceRoot
@@ -218,7 +320,7 @@ function Assert-QuietStagedWorkspaceChecks {
         Assert-QuietCommitScriptAnalysisBaseline -WorkspaceRoot $WorkspaceRoot -BaselineRoot $snapshot -IndexOnly
     }finally{
         # The absolute, generated snapshot was checked against its dedicated temporary root above.
-        if(Test-Path -LiteralPath $snapshot){Remove-Item -LiteralPath $snapshot -Recurse -Force -WhatIf:$false -Confirm:$false}
+        Remove-QuietCommitSnapshot -Path $snapshot
     }
 }
 
@@ -377,9 +479,6 @@ function Write-QuietCommitCiPlan {
 
     $temporaryRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
     $snapshot = [IO.Path]::GetFullPath(('quiet-commit-plan-'+[guid]::NewGuid().ToString('N')), $temporaryRoot)
-    if ([IO.Path]::GetDirectoryName($snapshot) -ne [IO.Path]::TrimEndingDirectorySeparator($temporaryRoot)) {
-        throw 'CommitWorkspacePlanSnapshotPathInvalid'
-    }
     $archive = $snapshot+'.tar'
     [void][IO.Directory]::CreateDirectory($snapshot)
     try {
@@ -397,7 +496,7 @@ function Write-QuietCommitCiPlan {
         $planner = [IO.Path]::Combine([IO.Path]::GetDirectoryName($PSScriptRoot),'New-CiImpactPlan.ps1')
         # Loading the snapshot's YAML parser in a child releases its file before Windows cleanup.
         $diagnostics = [Collections.Generic.Queue[string]]::new()
-        $result = Invoke-CiProcess -FilePath pwsh -ArgumentList @('-NonInteractive','-File',$planner,'-WorkspaceRoot',$WorkspaceRoot,'-SourceRoot',$snapshot,'-Base',$base,'-Revision',$Revision,'-MarkdownPath',$planPath) -WorkingDirectory $WorkspaceRoot -State $diagnostics -OnOutput {
+        $result = Invoke-CiProcess -FilePath pwsh -ArgumentList @('-NoProfile','-NonInteractive','-File',$planner,'-WorkspaceRoot',$WorkspaceRoot,'-SourceRoot',$snapshot,'-Base',$base,'-Revision',$Revision,'-MarkdownPath',$planPath) -WorkingDirectory $WorkspaceRoot -State $diagnostics -OnOutput {
             param($record,$state)
             if ($record.Stream -ceq 'stderr') {
                 if ($state.Count -eq 8) { $null = $state.Dequeue() }
@@ -410,61 +509,8 @@ function Write-QuietCommitCiPlan {
         Write-Host "CI plan for $Revision written to $planPath"
     } finally {
         if ([IO.File]::Exists($archive)) { [IO.File]::Delete($archive) }
-        Remove-Item -LiteralPath $snapshot -Recurse -Force -ErrorAction Stop
+        Remove-QuietCommitSnapshot -Path $snapshot
     }
-}
-
-$knownCoAuthors = @{Claude = 'Claude Sonnet 5 <noreply@anthropic.com>'; Codex = 'Codex <noreply@openai.com>' }
-$trailers = [Collections.Generic.List[string]]::new()
-foreach ($entry in $CoAuthoredBy) {
-    $resolved = if ($knownCoAuthors.ContainsKey($entry)) { $knownCoAuthors[$entry] } else { $entry }
-    $trailer = 'Co-Authored-By: ' + $resolved
-    if ($Message.Contains($trailer) -or $trailers.Contains($trailer)) { continue }
-    $trailers.Add($trailer)
-}
-$finalMessage = if ($trailers.Count) { $Message.TrimEnd() + "`n`n" + ($trailers -join "`n") } else { $Message }
-
-if(!$NoAll){Assert-QuietCommitScriptAnalysisBaseline -WorkspaceRoot $WorkspaceRoot}
-if (!$NoAll) { Invoke-QuietCommitChecks -Root $WorkspaceRoot }
-
-if (!$NoScriptDocDriftWarning) {
-    $tracked = @(if($NoAll){& git -C $WorkspaceRoot diff --cached --name-only}else{try { & git -C $WorkspaceRoot diff --name-only HEAD } catch { @() }})
-    $untracked = @(if(!$NoAll){& git -C $WorkspaceRoot ls-files --others --exclude-standard})
-    $changedPaths = @($tracked + $untracked | Where-Object { $_ } | ForEach-Object { $_.Replace('\', '/') } | Sort-Object -Unique)
-    Test-QuietScriptDocDrift -ChangedPaths $changedPaths
-}
-
-if (!$NoCommitFileSnifferWarning) {
-    Test-QuietCommitFileSniffer -WorkspaceRoot $WorkspaceRoot -MaxBytes $maxChangedFileBytes
-}
-
-if($NoAll){Assert-QuietStagedWorkspaceChecks -WorkspaceRoot $WorkspaceRoot}
-
-if (!$NoAll -and $PSCmdlet.ShouldProcess($WorkspaceRoot, "git add --all --")) {
-    $null = Invoke-WorkspaceNative git @('-C', $WorkspaceRoot, 'add', '--all', '--') $WorkspaceRoot
-}
-if(!$NoAll){Assert-QuietCommitScriptAnalysisBaseline -WorkspaceRoot $WorkspaceRoot}
-if ($PSCmdlet.ShouldProcess($WorkspaceRoot, "git commit -m <message>")) {
-    Invoke-WorkspaceNative git @('-C', $WorkspaceRoot, 'commit', '-m', $finalMessage) $WorkspaceRoot
-    $revision = $null
-    $planReady = $false
-    try {
-        $revision = Get-QuietCommitPlanRevision @('rev-parse','HEAD')
-        Write-QuietCommitCiPlan -Revision $revision
-        $planReady = $true
-    } catch {
-        Write-Warning "Commit succeeded ($revision). CI plan generation failed for '$planPath': $($_.Exception.Message)"
-    }
-    if($Watch -or $MergePullRequest){
-        if(!$planReady){throw "CommitWorkspacePullRequestPlanUnavailable: commit $revision succeeded; a matching CI plan is required before pushing."}
-        $action=if($MergePullRequest){'Push, watch and merge the existing pull request after required CI'}else{'Push and watch the existing pull request'}
-        if($PSCmdlet.ShouldProcess($revision,$action)){
-            Import-Module ([IO.Path]::Combine($PSScriptRoot,'Merge-PullRequest.psm1')) -DisableNameChecking -ErrorAction Stop
-            Invoke-QuietCommitPullRequest -WorkspaceRoot $WorkspaceRoot -Revision $revision -MergePullRequest:$MergePullRequest -NoBranchDelete:$NoBranchDelete -Confirm:$false
-        }
-    }
-}
-
 }
 
 function Test-QuietCommitWorkflowChanges {

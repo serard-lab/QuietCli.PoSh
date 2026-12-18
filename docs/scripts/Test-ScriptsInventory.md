@@ -41,8 +41,8 @@ The check reads files and starts no process. The only write happens with `-Updat
 
 ## Critical review and verdict
 
-- **What "tested" means.** An export counts as tested when its name appears in a test file as a whole command word: case-insensitive, and not part of a longer `Verb-Noun` or variable name. This is a cheap, deterministic proxy. It does not prove that the test asserts anything about the export. That proof comes from line coverage (`coverage.targets.psd1`) and mutation (`mutation.targets.psd1`). The quality test also requires that no library listed as a coverage target keeps an inventory entry.
-- **Dynamic dispatch.** A function called only through a computed name (for example `& ('Find-QuietScriptMutant'+$name)`) is not seen. Its test must name it explicitly, as `ScriptMutators.Tests.ps1` does.
+- **What "tested" means.** An export counts as tested when its name appears in a test file as a whole command word: case-insensitive, and not part of a longer `Verb-Noun` or variable name. This is a cheap, deterministic proxy. It does not prove that the test asserts anything about the export. That proof comes from line coverage (`coverage.targets.psd1`) and mutation (`psmutant.config.json`). The quality test also requires that no library listed as a coverage target keeps an inventory entry.
+- **Dynamic dispatch.** A function called only through a computed name (for example `& ('Get-Quiet'+$name)`) is not seen. Its test must name it explicitly.
 - **Effect wrappers.** Worker and orchestration functions (`Invoke-QuietScript*`, `*Worker`) that are exercised end to end by integration tests through their entry point stay in the legacy list until a test names them.
 - **Strict exports.** A library whose Export-ModuleMember is missing, duplicated, uses a variable or a wildcard, or does not parse fails with `ScriptsInventoryExportsInvalid: <lib>`. The inventory therefore never silently skips a module.
 

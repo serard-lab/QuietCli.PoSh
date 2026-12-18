@@ -36,7 +36,7 @@ Example:
 
 - Creates a new timestamped+GUID-suffixed run directory (line 15–16) and writes `worker.stdout.log`/`worker.stderr.log` into it via `Start-Process` redirection (line 20).
 - Starts two OS processes: a hidden worker (`Hidden` window style on Windows, line 21) and, unless `-Headless`, a normal-visible monitor window (line 24) — satisfying the AGENTS.md requirement that test runs get a dedicated visible monitoring window.
-- Prints a "Monitor: pwsh -File ..." line to stdout (line 25) so the user can reopen the monitor manually.
+- Prints a "Monitor: pwsh -NoProfile -File ..." line to stdout (line 25) so the user can reopen the monitor manually.
 - Throws and leaves the run directory behind (with logs) if the gallery validation fails (line 28) — this is intentional, to keep failure evidence.
 
 ## Findings

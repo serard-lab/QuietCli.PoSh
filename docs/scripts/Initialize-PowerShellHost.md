@@ -26,9 +26,13 @@ The setup-powershell composite action prepares stable for native tooling, image 
 
 Creates a new destination, optionally populates the checksum-addressed cache and writes host-receipt.json. An existing destination is rejected. Failed downloads/extractions may leave diagnostic files; no automatic cleanup/retry or installation occurs.
 
+Extracted files carry no downloaded-from-Internet mark: neither HttpClient nor .NET extraction writes a `Zone.Identifier` stream, even when the cached archive itself carries one. A portable PowerShell downloaded with a browser and extracted with Windows Explorer does carry it; clear it with [Unblock-PowerShellHost.ps1](Unblock-PowerShellHost.md).
+
 ## Critical review and verdict
 
 The host lock and digest bind extraction, while execution identity remains the worker's responsibility. Offline ZIP and independently generated tar/gzip fixtures cover cache reuse, corruption and no-effect previews; archive presence is not ARM64 execution evidence. General hostile-archive qualification and hosted transfer speed are outside these checks. The selected release URLs are constructed from validated versions/RIDs rather than caller-provided hosts.
+
+`test/scripts/integration/entrypoints/PowerShellHost.Tests.ps1` runs the script in a child `pwsh` over owned locks and caches, without network: two ZIP and tar/gzip cache hits with receipts, a tampered cache, an unpublished preview, a missing RID, a malformed hash or version, an existing output directory, and WhatIf.
 
 <!-- script-library-boundary:begin -->
 ## Automation library boundary

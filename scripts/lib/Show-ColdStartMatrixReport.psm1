@@ -1,4 +1,4 @@
-using module ./RunLog.psm1
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'RunLog.psm1')) -DisableNameChecking -ErrorAction Stop
 function Invoke-QuietScriptShowColdStartMatrixReport {
 #requires -Version 7.6
 <#
@@ -53,13 +53,12 @@ function Get-ColdStartMatrixReportFiles {
             $found += [pscustomobject]@{ Target = 'windows (local)'; Path = $file.FullName; WrittenUtc = $file.LastWriteTimeUtc }
         }
     }
-    if (Test-Path -LiteralPath $ContainersDirectory -PathType Container) {
-        foreach ($run in Get-ChildItem -LiteralPath $ContainersDirectory -Directory -ErrorAction SilentlyContinue) {
-            $guest = [IO.Path]::Combine($run.FullName,'guest')
-            if (-not (Test-Path -LiteralPath $guest -PathType Container)) { continue }
-            foreach ($file in Get-ChildItem -LiteralPath $guest -Filter $Pattern -File -ErrorAction SilentlyContinue) {
-                $found += [pscustomobject]@{ Target = $run.Name; Path = $file.FullName; WrittenUtc = $file.LastWriteTimeUtc }
-            }
+    # -Directory yields nothing for a missing path or a file, so the container root needs no separate guard.
+    foreach ($run in Get-ChildItem -LiteralPath $ContainersDirectory -Directory -ErrorAction SilentlyContinue) {
+        $guest = [IO.Path]::Combine($run.FullName,'guest')
+        if (-not (Test-Path -LiteralPath $guest -PathType Container)) { continue }
+        foreach ($file in Get-ChildItem -LiteralPath $guest -Filter $Pattern -File -ErrorAction SilentlyContinue) {
+            $found += [pscustomobject]@{ Target = $run.Name; Path = $file.FullName; WrittenUtc = $file.LastWriteTimeUtc }
         }
     }
     return @($found | Sort-Object WrittenUtc -Descending)
@@ -74,7 +73,7 @@ function Format-RunMatrixVerdictCell {
     #>
     param($Entry)
     if ($null -eq $Entry) { return '-' }
-    $sign = if ($Entry.Difference.Median -ge 0) { '+' } else { '' }
+    $sign = if ($Entry.Difference.Median -ge 0) { '+' }
     return "$($Entry.Verdict) ($sign$(Format-RunDuration $Entry.Difference.Median))"
 }
 

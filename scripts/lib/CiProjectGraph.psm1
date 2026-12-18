@@ -109,10 +109,10 @@ function Get-QuietCiProjectGraph {
             # Read literal edges transitively, retaining conditions as a union of possible consumers.
             $pending=[Collections.Generic.Queue[string]]::new()
             foreach($inputPath in $imports){if($inputPath -match '\.(props|targets)$'){$pending.Enqueue($inputPath)}}
-            $visited=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
             $requiresEvaluation=($xml.OuterXml -match '<Import|Include="\$\(')
             while($pending.Count){
-                $inputPath=$pending.Dequeue();if(!$visited.Add($inputPath)){continue}
+                # Each path is queued once: only a path that is new to $imports enters the queue, which ends any cycle.
+                $inputPath=$pending.Dequeue()
                 $inputAbsolute=Resolve-QuietWorkspacePath $root $inputPath
                 if(!(Test-Path -LiteralPath $inputAbsolute)){continue}
                 if(!$documents.ContainsKey($inputPath)){$documents[$inputPath]=Read-QuietBuildXml ([IO.File]::ReadAllText($inputAbsolute,[Text.Encoding]::UTF8))}

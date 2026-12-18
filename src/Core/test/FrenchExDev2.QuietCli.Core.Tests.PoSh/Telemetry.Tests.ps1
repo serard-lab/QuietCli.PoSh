@@ -63,7 +63,7 @@ function Test-QuietAllocationTelemetry {
     Workspace whose existing companion launcher owns the visible monitor and private SQLite database.
     #>
     param([string]$WorkspaceRoot)
-    $fixture=Join-Path $PSScriptRoot 'lib/fixture/QuietCli.Fixture.dll'
+    $fixture=[IO.Path]::Combine($PSScriptRoot,'lib/fixture/QuietCli.Fixture.dll')
     $dotnet=(Get-Command dotnet -CommandType Application|Select-Object -First 1).Source
     $previousMode=(Get-QuietTestConfiguration).Values['engine.hosting']
     try{
@@ -129,7 +129,7 @@ function Measure-QuietProcessAllocations {
     Built workspace whose companion launcher owns the visible monitor and report files.
     #>
     param([string]$WorkspaceRoot)
-    $fixture=Join-Path $PSScriptRoot 'lib/fixture/QuietCli.Fixture.dll'
+    $fixture=[IO.Path]::Combine($PSScriptRoot,'lib/fixture/QuietCli.Fixture.dll')
     $dotnet=(Get-Command dotnet -CommandType Application|Select-Object -First 1).Source
     $previousMode=(Get-QuietTestConfiguration).Values['engine.hosting']
     try{

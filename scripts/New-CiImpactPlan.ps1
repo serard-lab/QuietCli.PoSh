@@ -18,6 +18,9 @@ pull_request or push recompute their own selective impact plan from the diff; wo
 workflow_dispatch only: companion names, as items or comma-separated, or all.
 .PARAMETER PullRequestBody
 Raw Markdown from a pull request, also accepted for a working-tree preview.
+.PARAMETER Draft
+pull_request only: the pull request is a draft. The plan explains every selection, but its outputs start no campaign:
+only the plan and the source checks run until the pull request is ready for review.
 .PARAMETER OutputPath
 GitHub job output file and standard report bundle.
 .PARAMETER MarkdownPath
@@ -37,6 +40,7 @@ param(
     [Parameter(ParameterSetName='Revision')][Alias('Event')][ValidateSet('pull_request','push','workflow_dispatch')][string]$processEvent='pull_request',
     [Parameter(ParameterSetName='Revision')][string[]]$Suite,
     [AllowNull()][AllowEmptyString()][string]$PullRequestBody,
+    [Parameter(ParameterSetName='Revision')][switch]$Draft,
     [AllowNull()][AllowEmptyString()][string]$OutputPath,
     [ValidateNotNullOrWhiteSpace()][string]$MarkdownPath,
     [switch]$AsObject,
@@ -53,6 +57,7 @@ if($dispatch -and $Base){throw 'CiImpactDispatchTakesNoBase'}
 if(!$dispatch -and !$Base){throw 'CiImpactBaseRequired'}
 if(!$dispatch -and $PSBoundParameters.ContainsKey('Suite')){throw 'CiImpactSuiteRequiresDispatch'}
 if($processEvent -cne 'pull_request' -and $PSBoundParameters.ContainsKey('PullRequestBody')){throw 'CiImpactBodyRequiresPullRequest'}
+if($processEvent -cne 'pull_request' -and $Draft){throw 'CiImpactDraftRequiresPullRequest'}
 $candidate=if($localPreview){'working-tree'}else{$Revision}
 $action=if($writeFiles -or $MarkdownPath){'Resolve changed suites and save the CI execution plan'}else{'Resolve changed suites'}
 if(!$PSCmdlet.ShouldProcess($candidate,$action)){return}
@@ -85,7 +90,7 @@ if($dispatch){
         $paths=@($paths | Select-Object -Unique)
     }
     $previous=@{}
-    foreach($path in $paths|Where-Object {$_ -match '\.(props|targets|csproj)$' -or $_ -ceq 'test/scripts/mutation.targets.psd1'}){
+    foreach($path in $paths|Where-Object {$_ -match '\.(props|targets|csproj)$' -or $_ -ceq 'test/scripts/psmutant.config.json'}){
         $content=@{Text=[Text.StringBuilder]::new()}
         $observed=Invoke-CiProcess -FilePath git -ArgumentList @('show',($Base+':'+$path)) -WorkingDirectory $WorkspaceRoot -State $content -OnOutput {param($e,$s)if($e.Stream -eq 'stdout'){[void]$s.Text.AppendLine($e.Text)}}
         if($observed.Outcome -eq 'Success'){$previous[$path]=$content.Text.ToString()}
@@ -96,9 +101,9 @@ $selection=Read-QuietPullRequestChecklist $PullRequestBody
 Add-QuietCiPullRequestSelection -Plan $plan -WorkspaceRoot $sourceTree -Options $selection.Selected
 # Script changes alone run only the script tests and mutation targets they reach; the full tooling runs them all.
 $scriptsImpact=if(!$plan.RunTooling -and @($plan.ScriptPaths).Count){
-    Get-QuietScriptsImpact -WorkspaceRoot $sourceTree -ChangedPaths @($plan.ScriptPaths) -PreviousMutationCatalogue $previous['test/scripts/mutation.targets.psd1']
+    Get-QuietScriptsImpact -WorkspaceRoot $sourceTree -ChangedPaths @($plan.ScriptPaths) -PreviousMutationConfig $previous['test/scripts/psmutant.config.json']
 }
-$scope=if($plan.RunTooling){'full'}elseif($plan.RunAllScriptMutations -or ($scriptsImpact -and ($scriptsImpact.TestFiles.Count -or $scriptsImpact.MutationTargets.Count))){'scripts'}else{'none'}
+$scope=if($plan.RunTooling){'full'}elseif($plan.RunAllScriptMutations -or $plan.ScriptTestWorkers.Count -or ($scriptsImpact -and ($scriptsImpact.TestFiles.Count -or $scriptsImpact.MutationTargets.Count))){'scripts'}else{'none'}
 $plan|Add-Member -NotePropertyName ToolingScope -NotePropertyValue $scope
 if($scriptsImpact){
     $plan.Reasons=@($plan.Reasons)+@(foreach($reason in $scriptsImpact.Reasons){
@@ -118,6 +123,12 @@ $rows=@(foreach($name in $plan.FullSuites){
     if($preview){$projects=@()}
     [ordered]@{suite=$name;solution_path=$runProfile[0].SolutionPath;source_path=$runProfile[0].SourcePath;test_path=$runProfile[0].TestPath;collect_performance=$runProfile[0].CollectPerformance;run_preview=$preview;build_projects_json=(ConvertTo-Json -InputObject @($projects) -Compress)}
 })
+# Every reusable call companions-ci.yml makes for this plan is validated here, once and before anything is written, by
+# the command the validation job of that call would run: the workflow then passes prevalidated and that job is skipped.
+$componentCheck=[IO.Path]::Combine($PSScriptRoot,'Invoke-ComponentCheck.ps1')
+foreach($call in Get-QuietCompanionsCiComponentChecks -Products $rows -SmokeSuites @($plan.SmokeSuites|Where-Object {$_}) -CompanionChecks @($plan.CompanionChecks|Where-Object {$_})){
+    & $componentCheck -WorkspaceRoot $sourceTree @call -ValidateOnly -Confirm:$false
+}
 $values="suite=$($plan.Suite)`nrun_products=$($plan.RunProducts.ToString().ToLowerInvariant())`nrun_tooling=$(($scope -cne 'none').ToString().ToLowerInvariant())`n"
 # ReadyToRun also consumes Core. A renewal-only PR prepares every declared image chain.
 $imageSuites=@(@($plan.FullSuites)+$(if($plan.RunReadyToRun){'Core'}) | Where-Object {$_} | Sort-Object -Unique)
@@ -131,27 +142,34 @@ $outputs=@{
     matrix=(@{include=$rows}|ConvertTo-Json -Depth 6 -Compress)
     smoke_suites=(ConvertTo-Json -InputObject @($plan.SmokeSuites) -Compress)
     run_smokes=($plan.SmokeSuites.Count -gt 0).ToString().ToLowerInvariant()
-    run_distribution=$plan.RunDistribution.ToString().ToLowerInvariant()
     run_readytorun=$plan.RunReadyToRun.ToString().ToLowerInvariant()
     companion_checks=(@{include=$plan.CompanionChecks}|ConvertTo-Json -Depth 4 -Compress)
     run_companion_checks=($plan.CompanionChecks.Count -gt 0).ToString().ToLowerInvariant()
     mutation_parallel=$plan.MutationParallel.ToString().ToLowerInvariant()
     pr_ci_options=ConvertTo-Json -InputObject $selection.Selected -Compress
     script_mutation_no_input_cache=$plan.ScriptMutationNoInputCache.ToString().ToLowerInvariant()
-    # The generated-layout campaign is skipped only when script tests are the whole selected work.
-    run_layout=!($scope -ceq 'scripts' -and !$plan.RunProducts -and !$plan.SmokeSuites.Count -and !$plan.RunDistribution -and !$plan.RunReadyToRun -and !$plan.CompanionChecks.Count)
     tooling_scope=$scope
-    script_tests=$(if($scope -ceq 'full' -or ($scriptsImpact -and $scriptsImpact.AllTests)){'all'}elseif($scriptsImpact){ConvertTo-Json -InputObject @($scriptsImpact.TestFiles) -Compress}else{'[]'})
+    script_test_workers=ConvertTo-Json -InputObject $plan.ScriptTestWorkers -Compress
+    # Requested worker counts regroup the files: only a run of every test puts them together.
+    script_tests=$(if($scope -ceq 'full' -or $plan.ScriptTestWorkers.Count -or ($scriptsImpact -and $scriptsImpact.AllTests)){'all'}elseif($scriptsImpact){ConvertTo-Json -InputObject @($scriptsImpact.TestFiles) -Compress}else{'[]'})
     script_mutation_targets=$(if($scope -ceq 'full' -or $plan.RunAllScriptMutations -or ($scriptsImpact -and $scriptsImpact.AllTargets)){'all'}elseif($scriptsImpact){ConvertTo-Json -InputObject @($scriptsImpact.MutationTargets) -Compress}else{'[]'})
 }
-$outputs.run_layout=$outputs.run_layout.ToString().ToLowerInvariant()
 $scriptSelection=if($scope -ceq 'scripts' -or (($localPreview -or $MarkdownPath) -and $scope -ceq 'full')){
-    Resolve-QuietScriptsCiSelection -WorkspaceRoot $sourceTree -Scope $scope -Tests $outputs.script_tests -Targets $outputs.script_mutation_targets
+    Resolve-QuietScriptsCiSelection -WorkspaceRoot $sourceTree -Scope $scope -Tests $outputs.script_tests -Targets $outputs.script_mutation_targets -Workers $outputs.script_test_workers
 }
 $outputs.tooling_requires_build=($scope -ceq 'full' -or $scriptSelection.RequiresBuild).ToString().ToLowerInvariant()
-$componentRequiresBuild=@($plan.CompanionChecks | Where-Object {$_ -and $_.campaign -cnotin @('mutation','profiled-mutation')}).Count -gt 0
-$outputs.run_shared_build=($plan.RunProducts -or $plan.SmokeSuites.Count -or $plan.RunDistribution -or $plan.RunReadyToRun -or $componentRequiresBuild -or
+# Every campaign tests the built distributions, mutation included: only its mutants compile in the job itself.
+$componentRequiresBuild=@($plan.CompanionChecks | Where-Object {$_}).Count -gt 0
+$outputs.run_shared_build=($plan.RunProducts -or $plan.SmokeSuites.Count -or $plan.RunReadyToRun -or $componentRequiresBuild -or
     $outputs.tooling_requires_build -ceq 'true').ToString().ToLowerInvariant()
+$outputs.draft=([bool]$Draft).ToString().ToLowerInvariant()
+$plan|Add-Member -NotePropertyName Draft -NotePropertyValue ([bool]$Draft)
+if($Draft){
+    # A draft still gets its plan and its source checks. Every campaign waits until the pull request
+    # is ready for review: the selection above stays in the report, only the outputs that start a job are turned off.
+    foreach($key in @('run_smokes','run_readytorun','run_companion_checks','renew_image_caches','run_shared_build')){$outputs[$key]='false'}
+    $values="suite=$($plan.Suite)`nrun_products=false`nrun_tooling=false`n"
+}
 if($localPreview -or $MarkdownPath){
     $plan|Add-Member -NotePropertyMembers ([ordered]@{
         RunScriptTooling=[bool]($scriptSelection.TestFiles.Count -or $scriptSelection.MutationTargets.Count)
@@ -161,7 +179,6 @@ if($localPreview -or $MarkdownPath){
     })
 }
 if($MarkdownPath){
-    $plan|Add-Member -NotePropertyName RunLayout -NotePropertyValue ($outputs.run_layout -ceq 'true')
     $MarkdownPath=[IO.Path]::GetFullPath($MarkdownPath,$WorkspaceRoot)
     Write-QuietCiPlanReport -Plan $plan -Base $baseLabel -Revision $candidate -MarkdownPath $MarkdownPath -Confirm:$false
 }

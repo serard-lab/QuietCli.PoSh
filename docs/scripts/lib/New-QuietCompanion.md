@@ -4,7 +4,7 @@
 Source file: [`lib/New-QuietCompanion.psm1`](../../../scripts/lib/New-QuietCompanion.psm1)
 <!-- script-source:end -->
 
-`Invoke-QuietScriptNewQuietCompanion` implements [New-QuietCompanion.ps1](../New-QuietCompanion.md). Importing the library loads only workspace helpers.
+`Invoke-QuietScriptNewQuietCompanion` implements [New-QuietCompanion.ps1](../New-QuietCompanion.md). Importing the library loads only workspace helpers. The `scripts/` directory holding the branch, credits and metadata entry scripts comes from the private helper `Get-QuietCompanionScriptRoot`; tests redefine it to run fixture scripts and restore it.
 
 Get-QuietCompanionScaffoldPlan validates the inputs and lists the branch and exact destination paths without writing.
 
@@ -13,6 +13,10 @@ The generator validates the requested group and credits, delegates branch creati
 The new `companions` entry in `build/companions.yaml` includes its source and test directories. The generator also refreshes the GitHub PR checklist with the options declared for that companion.
 
 Installation checks each destination and replaces files from temporary siblings. If installation fails, it restores the previous shared file bytes and removes the files and empty directories it created. The result reports the chosen branch, executable, parser variant and affected paths.
+
+## Line endings
+
+Fixed finding: line endings were normalized by replacing CRLF only, so a lone CR survived in LF-only output. They now go through [`ConvertTo-QuietLfText`](TextLines.md) from [TextLines](TextLines.md), the repository's shared line-ending rule, which also converts a lone CR and keeps every other character.
 
 <!-- script-contract:begin -->
 ## Execution contract

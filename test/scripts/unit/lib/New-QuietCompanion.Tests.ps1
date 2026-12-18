@@ -104,3 +104,239 @@ Describe 'Get-QuietCompanionScaffoldPlan and Invoke-QuietScriptNewQuietCompanion
         @(Get-ChildItem -LiteralPath ([IO.Path]::Combine($root, 'src')) -Force).Count | Should -Be 0
     }
 }
+
+Describe 'Companion generation in process' {
+    BeforeAll {
+        $script:companion = (Get-Command Get-QuietCompanionScaffoldPlan -CommandType Function).Module
+        $script:realScriptRoot = & $script:companion { ${function:Get-QuietCompanionScriptRoot} }
+        (& $script:companion { Get-QuietCompanionScriptRoot }) | Should -Exist
+        # Fixture entry scripts stand in for the branch, Git, metadata and credits scripts the generator runs.
+        $script:fixtureScripts = [IO.Path]::Combine($TestDrive, 'fixture-scripts')
+        $null = New-QuietTestFile ([IO.Path]::Combine($fixtureScripts, 'Start-QuietWorkBranch.ps1')) "[CmdletBinding(SupportsShouldProcess)]`nparam(`$Branch, `$WorkspaceRoot, `$BaseBranch)`n[IO.File]::WriteAllText([IO.Path]::Combine(`$WorkspaceRoot, 'started-branch'), `$Branch)"
+        $null = New-QuietTestFile ([IO.Path]::Combine($fixtureScripts, 'Invoke-Quiet.ps1')) "param(`$Companion, `$Runtime, [scriptblock]`$Code)`n& `$Code `$Runtime"
+        $null = New-QuietTestFile ([IO.Path]::Combine($fixtureScripts, 'Test-TestCaseMetadata.ps1')) "param(`$WorkspaceRoot, `$Suite)`n[IO.File]::WriteAllText([IO.Path]::Combine(`$WorkspaceRoot, 'metadata-checked'), `$Suite)"
+        $null = New-QuietTestFile ([IO.Path]::Combine($fixtureScripts, 'Sync-Credits.ps1')) "[CmdletBinding(SupportsShouldProcess)]`nparam(`$WorkspaceRoot, `$CreditsPath, [switch]`$Apply)`n[IO.File]::WriteAllText(`$CreditsPath, 'synced credits')"
+        & $script:companion { param($Path) ${function:script:Get-QuietCompanionScriptRoot} = [scriptblock]::Create("'$($Path.Replace("'", "''"))'") } $fixtureScripts
+
+        # A checkout with Core, its YAML resource, the catalogue and the shared files the generator updates.
+        function New-CompanionWorkspace {
+            $root = [IO.Path]::Combine($TestDrive, 'companion-' + [guid]::NewGuid().ToString('N'))
+            $core = 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh'
+            $null = New-QuietTestFile ([IO.Path]::Combine($root, $core, 'FrenchExDev2.QuietCli.Core.PoSh.psd1')) "@{ ModuleVersion = '2.1.0'; PrivateData = @{ QuietCli = @{ TestsModule = 'FrenchExDev2.QuietCli.Core.Tests.PoSh' } } }"
+            $null = New-QuietTestFile ([IO.Path]::Combine($root, $core, 'README.md')) '# Core'
+            $null = New-QuietTestFile ([IO.Path]::Combine($root, $core, 'resources', 'dependencies.lock.json')) '{}'
+            $null = New-QuietTestFile ([IO.Path]::Combine($root, $core, 'resources', 'yaml', 'YamlDotNet.dll')) 'fixture yaml'
+            $null = New-QuietTestFile ([IO.Path]::Combine($root, $core, 'notes.txt')) 'not copied'
+            $null = New-QuietTestFile ([IO.Path]::Combine($root, 'LICENSE')) 'MIT fixture'
+            $null = New-QuietTestFile ([IO.Path]::Combine($root, 'build', 'companions.yaml')) "schema: 1`ncompanions:`n  Core:`n    requires: []`nsuites:`n  Core:`n    core_evidence: true`n"
+            $null = New-QuietTestFile ([IO.Path]::Combine($root, '.github', 'pull_request_template.md')) '# Template'
+            $null = New-QuietTestFile ([IO.Path]::Combine($root, 'Quietly.slnx')) '<Solution />'
+            $null = New-QuietTestFile ([IO.Path]::Combine($root, 'CREDITS.md')) '# Credits'
+            $credits = New-QuietTestFile ([IO.Path]::Combine($root, 'native-license.md')) ('## Packer' + [char]10 + 'https://example.test/license')
+            [pscustomobject]@{ Root = $root; Credits = $credits }
+        }
+        function New-TestDirectoryLink([string]$Path, [string]$Target) {
+            [void][IO.Directory]::CreateDirectory($Target)
+            $null = New-Item -ItemType $(if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }) -Path $Path -Target $Target
+        }
+        $script:stageDoubles = @{
+            'Assert-QuietResource' = { param($WorkspaceRoot, $RelativePath, [switch]$WhatIf) [pscustomobject]@{ State = $script:yamlState } }
+            'Read-QuietCiCompanions' = { param($WorkspaceRoot) [pscustomobject]@{ Fixture = $true } }
+            'Expand-QuietPullRequestTemplate' = { param($Template, $Configuration) $Template + "`n- expanded" }
+            'Get-QuietWorkspaceSuiteSelection' = { param($WorkspaceRoot, $Suite) $script:selectedSuite = $Suite }
+            'Get-QuietWorkspaceBuildProjects' = { param($WorkspaceRoot) }
+            'Get-QuietWorkspaceSolutions' = { param($WorkspaceRoot) @([pscustomobject]@{ Path = 'Quietly.slnx'; Content = '<Solution Name="all" />' }, [pscustomobject]@{ Path = 'src/Packer/Packer.slnx'; Content = '<Solution Name="Packer" />' }, [pscustomobject]@{ Path = 'src/Core/Core.slnx'; Content = 'ignored' }) }
+            'Assert-QuietCompanionProfile' = { param($WorkspaceRoot, $Suite, $SolutionPath, $SourcePath, $TestPath) $script:profiled = $SolutionPath }
+        }
+    }
+
+    AfterAll {
+        if ($script:companion) { & $script:companion { param($Definition) ${function:script:Get-QuietCompanionScriptRoot} = $Definition } $script:realScriptRoot }
+    }
+
+    BeforeEach {
+        $script:workspace = New-CompanionWorkspace
+        $script:yamlState = 'Ready'
+    }
+
+    It 'renders the product, its tests and the compiled parser with the Core version and license' {
+        $stage = [IO.Path]::Combine($TestDrive, 'render-' + [guid]::NewGuid().ToString('N'))
+        & $script:companion { param($Root, $Stage, $License) New-QuietCompanionFiles $Root $Stage 'Packer' 'packer' $License -WithCSharp } $workspace.Root $stage "## Packer`nhttps://example.test"
+        $product = [IO.Path]::Combine($stage, 'src/Packer/src/FrenchExDev2.QuietCli.Packer.PoSh')
+        $manifest = Import-PowerShellDataFile -LiteralPath ([IO.Path]::Combine($product, 'FrenchExDev2.QuietCli.Packer.PoSh.psd1'))
+        $manifest.RequiredModules[0].ModuleVersion | Should -BeExactly '2.1.0'
+        $manifest.PrivateData.QuietCli.BuildProjects[0].Project | Should -BeExactly 'engine/QuietCli.Packer.Parser.csproj'
+        [IO.File]::ReadAllText([IO.Path]::Combine($product, 'engine', 'Parser.cs')) | Should -Match 'namespace QuietCli\.Packer;'
+        [IO.File]::ReadAllText([IO.Path]::Combine($product, 'LICENSE')) | Should -BeExactly 'MIT fixture'
+        $runner = [IO.File]::ReadAllText([IO.Path]::Combine($stage, 'src/Packer/test/FrenchExDev2.QuietCli.Packer.Tests.PoSh/FrenchExDev2.QuietCli.Packer.Tests.PoSh.psm1'))
+        $runner | Should -Match 'function Invoke-QuietPackerTests'
+        $runner | Should -Not -Match '__[A-Z_]+__'
+        $runner.EndsWith("'Invoke-QuietPackerTests'`n") | Should -BeTrue
+    }
+
+    It 'renders no parser without -WithCSharp and requires the Core manifest' {
+        $stage = [IO.Path]::Combine($TestDrive, 'render-' + [guid]::NewGuid().ToString('N'))
+        & $script:companion { param($Root, $Stage) New-QuietCompanionFiles $Root $Stage 'Packer' 'packer' 'credits' } $workspace.Root $stage
+        [IO.Directory]::Exists([IO.Path]::Combine($stage, 'src/Packer/src/FrenchExDev2.QuietCli.Packer.PoSh/engine')) | Should -BeFalse
+        $other = [IO.Path]::Combine($TestDrive, 'no-core-' + [guid]::NewGuid().ToString('N'))
+        $null = New-QuietTestFile ([IO.Path]::Combine($other, 'src/Git/src/FrenchExDev2.QuietCli.Git.PoSh/FrenchExDev2.QuietCli.Git.PoSh.psd1')) "@{ ModuleVersion = '1.0.0' }"
+        { & $script:companion { param($Root, $Stage) New-QuietCompanionFiles $Root $Stage 'Packer' 'packer' 'credits' } $other $stage } | Should -Throw '*CompanionCoreManifestMissing*'
+    }
+
+    It 'stages the observed sources, the registration, the template, the solutions and the credits' {
+        $stage = [IO.Path]::Combine($TestDrive, 'stage-' + [guid]::NewGuid().ToString('N'))
+        Use-QuietTestFunctionDouble -Module $script:companion -Doubles $script:stageDoubles -Action {
+            & $script:companion { param($Root, $Stage, $Scripts, $License) New-QuietCompanionStage $Root $Stage $Scripts 'Packer' 'packer' $License } $workspace.Root $stage $fixtureScripts "## Packer`nhttps://example.test"
+        }
+        $core = [IO.Path]::Combine($stage, 'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh')
+        [IO.File]::Exists([IO.Path]::Combine($core, 'README.md')) | Should -BeTrue
+        [IO.File]::Exists([IO.Path]::Combine($core, 'resources', 'dependencies.lock.json')) | Should -BeTrue
+        [IO.File]::Exists([IO.Path]::Combine($core, 'resources', 'yaml', 'YamlDotNet.dll')) | Should -BeTrue
+        [IO.File]::Exists([IO.Path]::Combine($core, 'notes.txt')) | Should -BeFalse
+        [IO.File]::ReadAllText([IO.Path]::Combine($stage, 'build', 'companions.yaml')) | Should -Match 'command: Invoke-QuietPackerTests'
+        [IO.File]::ReadAllText([IO.Path]::Combine($stage, '.github', 'pull_request_template.md')) | Should -BeExactly "# Template`n- expanded`n"
+        [IO.File]::ReadAllText([IO.Path]::Combine($stage, 'src', 'Packer', 'Packer.slnx')) | Should -BeExactly "<Solution Name=`"Packer`" />`n"
+        [IO.File]::Exists([IO.Path]::Combine($stage, 'src', 'Core', 'Core.slnx')) | Should -BeFalse
+        [IO.File]::ReadAllText([IO.Path]::Combine($stage, 'metadata-checked')) | Should -BeExactly 'Packer'
+        [IO.File]::ReadAllText([IO.Path]::Combine($stage, 'CREDITS.md')) | Should -BeExactly 'synced credits'
+        $script:selectedSuite | Should -BeExactly 'Packer'
+        $script:profiled | Should -BeExactly 'src/Packer/Packer.slnx'
+    }
+
+    It 'refuses a staged YAML resource that changed' {
+        $script:yamlState = 'Missing'
+        $stage = [IO.Path]::Combine($TestDrive, 'stage-' + [guid]::NewGuid().ToString('N'))
+        Use-QuietTestFunctionDouble -Module $script:companion -Doubles $script:stageDoubles -Action {
+            { & $script:companion { param($Root, $Stage, $Scripts) New-QuietCompanionStage $Root $Stage $Scripts 'Packer' 'packer' 'credits' } $workspace.Root $stage $fixtureScripts } | Should -Throw '*CompanionYamlResourceChanged*'
+        }
+    }
+
+    It 'rejects <Name>' -ForEach @(
+        @{ Name = 'a linked group path'; Case = 'link'; Expected = 'CompanionPathLinkRejected*' }
+        @{ Name = 'an existing group directory'; Case = 'directory'; Expected = 'CompanionDestinationExists: src/Packer' }
+        @{ Name = 'a project that already uses the name'; Case = 'project'; Expected = 'CompanionNameAlreadyUsed: Packer' }
+    ) {
+        $root = $workspace.Root
+        switch ($Case) {
+            'link' { [IO.Directory]::Delete([IO.Path]::Combine($root, 'src'), $true); New-TestDirectoryLink ([IO.Path]::Combine($root, 'src')) ([IO.Path]::Combine($TestDrive, 'linked-' + [guid]::NewGuid().ToString('N'))) }
+            'directory' { [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($root, 'src', 'packer')) }
+            'project' { $null = New-QuietTestFile ([IO.Path]::Combine($root, 'src/Tools/src/FrenchExDev2.QuietCli.Packer.PoSh/FrenchExDev2.QuietCli.Packer.PoSh.psd1')) "@{ ModuleVersion = '1.0.0' }" }
+        }
+        { & $script:companion { param($Root) Assert-NewCompanionAvailable $Root 'Packer' } $root } | Should -Throw $Expected
+    }
+
+    It 'validates the plan inputs: <Name>' -ForEach @(
+        @{ Name = 'a lowercase name'; Arguments = @{ Name = 'packer' }; Expected = 'CompanionNameInvalid: packer' }
+        @{ Name = 'a reserved device name'; Arguments = @{ Name = 'CON' }; Expected = 'CompanionNameInvalid: CON' }
+        @{ Name = 'an orchestration name'; Arguments = @{ Name = 'All' }; Expected = 'CompanionNameInvalid: All' }
+        @{ Name = 'an executable with a space'; Arguments = @{ Name = 'Packer'; Executable = 'bad exe' }; Expected = 'CompanionExecutableInvalid: bad exe' }
+        @{ Name = 'two branch options'; Arguments = @{ Name = 'Packer'; NoGitBranch = $true; GitBranch = 'companion/x' }; Expected = 'CompanionBranchOptionsConflict' }
+        @{ Name = 'credits without a heading'; Arguments = @{ Name = 'Packer' }; Credits = 'https://example.test only'; Expected = 'CompanionLicenseCreditsInvalid' }
+    ) {
+        if ($Credits) { [IO.File]::WriteAllText($workspace.Credits, $Credits) }
+        { Get-QuietCompanionScaffoldPlan @Arguments -WorkspaceRoot $workspace.Root -NativeLicensePath $workspace.Credits } | Should -Throw $Expected
+    }
+
+    It 'plans the catalogue and template updates of a checkout on its active branch' {
+        $plan = Get-QuietCompanionScaffoldPlan -Name Packer -Executable 'packer.io' -WorkspaceRoot $workspace.Root -NativeLicensePath $workspace.Credits -NoGitBranch
+        $plan.Branch | Should -BeNullOrEmpty
+        $plan.Action | Should -BeExactly 'Generate the companion on the active companion branch'
+        $plan.SharedPaths | Should -Be @('build/companions.yaml', 'Quietly.slnx', 'CREDITS.md', '.github/pull_request_template.md')
+    }
+
+    Context 'installation' {
+        BeforeEach {
+            $script:plan = Get-QuietCompanionScaffoldPlan -Name Packer -WorkspaceRoot $workspace.Root -NativeLicensePath $workspace.Credits
+            $script:status = [pscustomobject]@{ Outcome = 'Success'; Completeness = [pscustomobject]@{ Source = $true; Analysis = $true }; Error = @(); Data = [pscustomobject]@{ Detached = $false; Unborn = $false; Branch = 'companion/packer-work' } }
+            $script:suiteNames = @('Core')
+            $script:install = @{
+                'Assert-QuietResource' = { param($WorkspaceRoot, $RelativePath, [switch]$WhatIf) [pscustomobject]@{ State = $script:yamlState } }
+                'Get-QuietWorkspaceSuiteNames' = { param($WorkspaceRoot, $Scope) $script:suiteNames }
+                'New-QuietCompanionStage' = { param($Root, $Stage, $ScriptRoot, $Name, $Executable, $LicenseText, [switch]$WithCSharp)
+                    foreach ($path in $script:plan.Paths) { $null = New-QuietTestFile ([IO.Path]::Combine($Stage, $path)) ('staged ' + $path) } }
+                'quiet' = { $script:status }
+            }
+        }
+
+        It 'creates the branch, installs every planned file and returns the plan' {
+            Use-QuietTestFunctionDouble -Module $script:companion -Doubles $script:install -Action {
+                $script:result = Invoke-QuietScriptNewQuietCompanion -Name Packer -WorkspaceRoot $workspace.Root -NativeLicensePath $workspace.Credits -Confirm:$false
+            }
+            $script:result.Branch | Should -BeExactly 'companion/packer'
+            [IO.File]::ReadAllText([IO.Path]::Combine($workspace.Root, 'started-branch')) | Should -BeExactly 'companion/packer'
+            foreach ($path in $script:plan.Paths) { [IO.File]::ReadAllText([IO.Path]::Combine($workspace.Root, $path)) | Should -BeExactly ('staged ' + $path) }
+        }
+
+        It 'uses the active companion branch with -NoGitBranch' {
+            Use-QuietTestFunctionDouble -Module $script:companion -Doubles $script:install -Action {
+                $script:result = Invoke-QuietScriptNewQuietCompanion -Name Packer -WorkspaceRoot $workspace.Root -NativeLicensePath $workspace.Credits -NoGitBranch -Confirm:$false
+            }
+            $script:result.Branch | Should -BeExactly 'companion/packer-work'
+            [IO.File]::Exists([IO.Path]::Combine($workspace.Root, 'started-branch')) | Should -BeFalse
+        }
+
+        It 'refuses <Name>' -ForEach @(
+            @{ Name = 'an explicit -NoGitBranch:$false'; Case = 'switch'; Expected = 'CompanionNoGitBranchRequiresTrue' }
+            @{ Name = 'a YAML resource that is not ready'; Case = 'yaml'; Expected = 'CompanionYamlResourceNotReady*' }
+            @{ Name = 'a name already used by a suite'; Case = 'suite'; Expected = 'CompanionNameAlreadyUsed: Packer' }
+            @{ Name = 'a checkout outside a companion branch'; Case = 'branch'; Expected = 'CompanionActiveBranchRequired' }
+        ) {
+            $current = $false
+            switch ($Case) {
+                'yaml' { $script:yamlState = 'Missing' }
+                'suite' { $script:suiteNames = @('Core', 'packer') }
+                'branch' { $current = $true; $script:status.Data.Branch = 'fix/other' }
+            }
+            Use-QuietTestFunctionDouble -Module $script:companion -Doubles $script:install -Action {
+                if ($Case -ceq 'switch') {
+                    { Invoke-QuietScriptNewQuietCompanion -Name Packer -WorkspaceRoot $workspace.Root -NativeLicensePath $workspace.Credits -NoGitBranch:$false -Confirm:$false } | Should -Throw $Expected
+                } else {
+                    $selection = if ($current) { @{ NoGitBranch = $true } } else { @{} }
+                    { Invoke-QuietScriptNewQuietCompanion -Name Packer -WorkspaceRoot $workspace.Root -NativeLicensePath $workspace.Credits @selection -Confirm:$false } | Should -Throw $Expected
+                }
+            }
+            [IO.Directory]::Exists([IO.Path]::Combine($workspace.Root, 'src', 'Packer')) | Should -BeFalse
+        }
+    }
+
+    Context 'publication' {
+        BeforeEach {
+            $script:target = [IO.Path]::Combine($TestDrive, 'publish-' + [guid]::NewGuid().ToString('N'))
+            $script:stage = [IO.Path]::Combine($TestDrive, 'staged-' + [guid]::NewGuid().ToString('N'))
+            $null = New-QuietTestFile ([IO.Path]::Combine($target, 'shared.txt')) 'original'
+            $null = New-QuietTestFile ([IO.Path]::Combine($stage, 'shared.txt')) 'updated'
+            $null = New-QuietTestFile ([IO.Path]::Combine($stage, 'src/Packer/module.txt')) 'new'
+            $null = New-QuietTestFile ([IO.Path]::Combine($stage, 'fail.txt')) 'fail'
+            $script:original = @{ 'shared.txt' = [IO.File]::ReadAllBytes([IO.Path]::Combine($target, 'shared.txt')) }
+        }
+
+        It 'installs new and replaced files through a temporary sibling' {
+            & $script:companion { param($Target, $Stage, $Original) Publish-NewQuietCompanion $Target $Stage 'src/Packer' @('shared.txt', 'src/Packer/module.txt') $Original } $target $stage $original
+            [IO.File]::ReadAllText([IO.Path]::Combine($target, 'shared.txt')) | Should -BeExactly 'updated'
+            [IO.File]::ReadAllText([IO.Path]::Combine($target, 'src/Packer/module.txt')) | Should -BeExactly 'new'
+            @(Get-ChildItem -LiteralPath $target -Filter '.quiet-companion-*' -Force).Count | Should -Be 0
+        }
+
+        It 'refuses an existing destination and a shared file that changed' {
+            $null = New-QuietTestFile ([IO.Path]::Combine($target, 'fail.txt')) 'present'
+            { & $script:companion { param($Target, $Stage, $Original) Publish-NewQuietCompanion $Target $Stage 'src/Packer' @('fail.txt') $Original } $target $stage $original } | Should -Throw 'CompanionDestinationExists: fail.txt'
+            [IO.File]::WriteAllText([IO.Path]::Combine($target, 'shared.txt'), 'edited meanwhile')
+            { & $script:companion { param($Target, $Stage, $Original) Publish-NewQuietCompanion $Target $Stage 'src/Packer' @('shared.txt') $Original } $target $stage $original } | Should -Throw 'CompanionWorkspaceChanged: shared.txt'
+        }
+
+        It 'reports every rollback step that failed' {
+            $script:installCalls = 0
+            $doubles = @{ 'Install-NewCompanionFile' = { param($Path, $Bytes, $Replace)
+                $script:installCalls++
+                if ($Path.EndsWith('fail.txt')) { throw 'SimulatedWriteFailure' }
+                if ($script:installCalls -gt 3) { throw 'SimulatedRestoreFailure' }
+                [IO.File]::WriteAllBytes($Path, $Bytes)
+                if ($Path.EndsWith('module.txt')) { [IO.File]::WriteAllText([IO.Path]::Combine([IO.Path]::GetDirectoryName($Path), 'left.txt'), 'blocks the directory removal') }
+            } }
+            Use-QuietTestFunctionDouble -Module $script:companion -Doubles $doubles -Action {
+                { & $script:companion { param($Target, $Stage, $Original) Publish-NewQuietCompanion $Target $Stage 'src/Packer' @('shared.txt', 'src/Packer/module.txt', 'fail.txt') $Original } $target $stage $original } |
+                    Should -Throw 'CompanionRollbackIncomplete: SimulatedWriteFailure | SimulatedRestoreFailure | *'
+            }
+        }
+    }
+}

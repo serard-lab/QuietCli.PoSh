@@ -1,4 +1,4 @@
-using module ./RunLog.psm1
+Import-Module ([IO.Path]::Combine($PSScriptRoot,'RunLog.psm1')) -DisableNameChecking -ErrorAction Stop
 function Invoke-QuietScriptShowColdStartReport {
 #requires -Version 7.6
 <#
@@ -51,7 +51,7 @@ function Get-LatestColdStartReport {
     return $candidate.FullName
 }
 
-$reportPath = if ($Path) { [IO.Path]::GetFullPath($Path) } else { Get-LatestColdStartReport -Directory $ArtifactsDirectory -Pattern $Pattern }
+$reportPath = if ($Path) { [IO.Path]::GetFullPath($Path, $PWD.Path) } else { Get-LatestColdStartReport -Directory $ArtifactsDirectory -Pattern $Pattern }
 $report = Read-RunTextFile -Path $reportPath | ConvertFrom-Json
 
 $baselineLabel = $report.Parameters.BaselineLabel

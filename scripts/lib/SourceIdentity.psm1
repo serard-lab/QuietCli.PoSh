@@ -13,10 +13,22 @@ function Get-QuietSourceFiles {
     Repository or project directory.
     .PARAMETER ExcludeChildren
     Top-level child repositories excluded from orchestration sources.
+    .PARAMETER Directory
+    Directories relative to Root to enumerate instead of the whole Root; paths stay relative to Root and the same
+    pruning applies. A missing directory contributes nothing; Root itself or a directory outside it fails with
+    SourceDirectoryOutsideRoot, and one that is a link with SourceLinkNotAllowed.
     #>
-    param([string]$Root,[string[]]$ExcludeChildren=@())
+    param([string]$Root,[string[]]$ExcludeChildren=@(),[string[]]$Directory=@())
     $rootPath=[IO.Path]::GetFullPath($Root)
-    $pending=[Collections.Generic.Stack[string]]::new();$pending.Push($rootPath)
+    $pending=[Collections.Generic.Stack[string]]::new()
+    if($Directory.Count -eq 0){$pending.Push($rootPath)}
+    foreach($relative in $Directory){
+        $full=[IO.Path]::GetFullPath([IO.Path]::Combine($rootPath,$relative))
+        if(!$full.StartsWith($rootPath.TrimEnd([IO.Path]::DirectorySeparatorChar)+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw ('SourceDirectoryOutsideRoot: '+$relative)}
+        if(![IO.Directory]::Exists($full)){continue}
+        if([IO.File]::GetAttributes($full) -band [IO.FileAttributes]::ReparsePoint){throw ('SourceLinkNotAllowed: '+$full)}
+        $pending.Push($full)
+    }
     $files=[Collections.Generic.List[string]]::new()
     while($pending.Count){
         $directory=$pending.Pop()
@@ -84,7 +96,8 @@ function Get-QuietBinaryInputs {
         }
         if($document.SelectNodes('//Import').Count){$unknownPackages=$true}
         foreach($import in $document.SelectNodes('//Import[@Project]')){
-            $include=$import.GetAttribute('Project')
+            # MSBuild separates with a backslash and reads it as a separator on every host, as here.
+            $include=$import.GetAttribute('Project').Replace('\','/')
             if($include -notmatch '[$*?;]'){
                 $imported=[IO.Path]::GetFullPath($include,$directory)
                 if(!$imported.StartsWith($workspace,[StringComparison]::OrdinalIgnoreCase)){throw 'BinaryInputOutsideWorkspace'}
@@ -92,11 +105,13 @@ function Get-QuietBinaryInputs {
             }
         }
         foreach($reference in $document.SelectNodes('//ProjectReference[@Include]|//Compile[@Include]')){
-            $include=$reference.GetAttribute('Include')
+            $include=$reference.GetAttribute('Include').Replace('\','/')
             if($include -match '[$*?;]'){throw ('BinaryInputExpressionUnsupported: '+$include)}
             $dependency=[IO.Path]::GetFullPath(([IO.Path]::Combine($directory,$include)))
+            # A referenced project is checked when it is taken from the stack, like the selected project.
+            if($reference.Name -ceq 'ProjectReference'){$pending.Push($dependency);continue}
             if(!$dependency.StartsWith($workspace,[StringComparison]::OrdinalIgnoreCase)){throw 'BinaryInputOutsideWorkspace'}
-            if($reference.Name -ceq 'ProjectReference'){$pending.Push($dependency)}else{[void]$roots.Add((Split-Path $dependency -Parent))}
+            [void]$roots.Add((Split-Path $dependency -Parent))
         }
     }
     $files=foreach($root in $roots){foreach($file in Get-QuietSourceFiles $root){$file.Path=[IO.Path]::GetRelativePath($WorkspaceRoot,((Resolve-QuietWorkspacePath -WorkspaceRoot $root -RelativePath $file.Path))).Replace('\','/');$file}}

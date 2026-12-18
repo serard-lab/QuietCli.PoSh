@@ -22,20 +22,25 @@ BeforeAll {
         $null=& $git $Repository @('add','--',$Path)
         $null=& $git $Repository @('commit','-q','-m',('write '+$Path))
     }
+    $layout={param([string]$Root)@{Origin=[IO.Path]::Combine($Root,'origin.git');Seed=[IO.Path]::Combine($Root,'seed');Work=[IO.Path]::Combine($Root,'work')}}
+    # The three repositories are built once; each test works on its own copy.
+    $template=[IO.Path]::Combine($TestDrive,'template')
+    $built=& $layout $template
+    [void][IO.Directory]::CreateDirectory($template)
+    $null=& $git $template @('init','-q','--bare','-b','develop',$built.Origin)
+    $null=& $git $template @('init','-q','-b','develop',$built.Seed)
+    & $commit $built.Seed 'README.md' "base`n"
+    $null=& $git $built.Seed @('remote','add','origin',$built.Origin)
+    $null=& $git $built.Seed @('push','-q','origin','develop')
+    $null=& $git $template @('clone','-q','--branch','develop',$built.Origin,$built.Work)
+    # The child script shelves with git stash, which needs an identity of its own.
+    foreach($setting in @(@('user.name','quiet-test'),@('user.email','quiet-test@invalid'),@('commit.gpgsign','false'),@('core.autocrlf','false'))){
+        $null=& $git $built.Work (@('config')+$setting)
+    }
     $newFixture={param([string]$Label)
-        $root=[IO.Path]::Combine($TestDrive,$Label)
-        $fixture=@{Origin=[IO.Path]::Combine($root,'origin.git');Seed=[IO.Path]::Combine($root,'seed');Work=[IO.Path]::Combine($root,'work')}
-        [void][IO.Directory]::CreateDirectory($root)
-        $null=& $git $root @('init','-q','--bare','-b','develop',$fixture.Origin)
-        $null=& $git $root @('init','-q','-b','develop',$fixture.Seed)
-        & $commit $fixture.Seed 'README.md' "base`n"
-        $null=& $git $fixture.Seed @('remote','add','origin',$fixture.Origin)
-        $null=& $git $fixture.Seed @('push','-q','origin','develop')
-        $null=& $git $root @('clone','-q','--branch','develop',$fixture.Origin,$fixture.Work)
-        # The child script shelves with git stash, which needs an identity of its own.
-        foreach($setting in @(@('user.name','quiet-test'),@('user.email','quiet-test@invalid'),@('commit.gpgsign','false'),@('core.autocrlf','false'))){
-            $null=& $git $fixture.Work (@('config')+$setting)
-        }
+        $fixture=& $layout (Copy-QuietTestDirectory -Source $template -Destination ([IO.Path]::Combine($TestDrive,$Label)))
+        # The copied clones still name the template's origin.
+        foreach($clone in $fixture.Seed,$fixture.Work){$null=& $git $clone @('remote','set-url','origin',$fixture.Origin)}
         $fixture
     }
     $advance={param($Fixture,[string]$Path)
@@ -60,6 +65,13 @@ BeforeAll {
             Stashes=& $git $Fixture.Work @('stash','list')
             Branches=& $git $Fixture.Work @('branch','--list','--format=%(refname:short)')
         }
+    }
+}
+
+AfterAll {
+    # Git writes its objects read-only on Windows, in the template and in its copies; clear the flag so TestDrive can be removed.
+    if([IO.Directory]::Exists($TestDrive)){
+        foreach($file in [IO.Directory]::EnumerateFiles($TestDrive,'*',[IO.SearchOption]::AllDirectories)){[IO.File]::SetAttributes($file,[IO.FileAttributes]::Normal)}
     }
 }
 
@@ -223,6 +235,7 @@ Describe 'New-QuietCompanion.ps1' {
                 "$core/resources/yaml/YamlDotNet.dll",
                 "$core/resources/dependencies.lock.json",
                 'scripts/Invoke-Quiet.ps1',
+                'scripts/lib/TextLines.psm1',
                 'scripts/lib/WorkspaceLayout.psm1',
                 'scripts/lib/WorkspaceProjects.psm1',
                 'scripts/lib/CompanionWorkflows.psm1',

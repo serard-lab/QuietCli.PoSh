@@ -61,7 +61,7 @@ The sandbox launcher ensures the machine is running, sets the pipe and runs `qui
 this shared fixture:
 
 ```powershell
-pwsh -File ./src/Vagrant/src/FrenchExDev2.QuietCli.Vagrant.PoSh/sandboxes/simple-docker-multi-machine/Invoke-Vagrant.ps1
+pwsh -NoProfile -File ./src/Vagrant/src/FrenchExDev2.QuietCli.Vagrant.PoSh/sandboxes/simple-docker-multi-machine/Invoke-Vagrant.ps1
 ```
 
 The launcher expects the Podman machine `frenchexdev2`, Vagrant, and a Docker-compatible CLI

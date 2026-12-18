@@ -63,10 +63,8 @@ $entry=if($env:GITHUB_ACTIONS -ceq 'true'){'Invoke-GitHubCi.ps1'}else{'Invoke-Wo
 $launch=[IO.Path]::Combine($PSScriptRoot,$entry)
 $budget=[Math]::Min(4,[Math]::Max(1,[Environment]::ProcessorCount))
 if($PSBoundParameters.ContainsKey('Parallel') -and !$Parallel){$budget=1}
-$mutationSuite=if($mutation){$mutation['suite']}
-foreach($selected in $suites|Where-Object {!$mutationSuite -and !$SkipBuild}){
-    $parameters=@{WorkspaceRoot=$WorkspaceRoot;Suite=$selected;ReuseVerifiedBuild=$true}
-    if($selected -cne 'Distribution'){$parameters.RuntimeIdentifier=@([Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier)}
+foreach($selected in $suites|Where-Object {!$SkipBuild}){
+    $parameters=@{WorkspaceRoot=$WorkspaceRoot;Suite=$selected;ReuseVerifiedBuild=$true;RuntimeIdentifier=@([Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier)}
     & ([IO.Path]::Combine($PSScriptRoot,'Build-Workspace.ps1')) @parameters
 }
 if($QualificationMode -ceq 'build'){return}
@@ -75,7 +73,7 @@ if($QualificationMode -ceq 'smoke'){
     if($RunDirectory){$parameters.RunDirectory=$RunDirectory}
     & ([IO.Path]::Combine($PSScriptRoot,'Invoke-WorkspaceCi.ps1')) @parameters
 }else{
-    $testSuite=if($mutationSuite){$mutationSuite}else{$Suite}
+    $testSuite=$Suite
     $parameters=@{WorkspaceRoot=$WorkspaceRoot;Suite=$testSuite;SkipBuild=$true;SkipTty=$true}
     if($RunDirectory){$parameters.RunDirectory=$RunDirectory}
     if($Campaign -cne 'qualification'){$parameters.MaxConcurrency=$budget}

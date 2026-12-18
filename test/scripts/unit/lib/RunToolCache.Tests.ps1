@@ -1,7 +1,7 @@
 #requires -Version 7.6
 BeforeAll {
     Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','TestWorkspace.psm1')) -Force -DisableNameChecking -ErrorAction Stop
-    $null=Import-QuietTestLibrary -Name RunToolCache
+    $script:library = Import-QuietTestLibrary -Name RunToolCache
     $newPackage={param([string]$Name,[string]$Entrypoint)
         $stage=[IO.Path]::Combine($TestDrive,'stage-'+[guid]::NewGuid().ToString('N'));$null=New-QuietTestFile ([IO.Path]::Combine($stage,$Entrypoint)) '@{}'
         $archive=$stage+'.zip';[IO.Compression.ZipFile]::CreateFromDirectory($stage,$archive)
@@ -11,14 +11,16 @@ BeforeAll {
 }
 
 Describe 'Get-RunTestToolPackages' {
-    It 'pins Pester 6.2.0 and PSScriptAnalyzer 1.25.0 by SHA-256 in catalogue order' {
+    It 'pins Pester 6.3.0, PSScriptAnalyzer 1.25.0 and PSMutant 0.9.2 by SHA-256 in catalogue order' {
         $packages=@(Get-RunTestToolPackages)
-        $packages.Name|Should -Be @('Pester','PSScriptAnalyzer')
-        $packages[0].Version|Should -BeExactly '6.2.0'
+        $packages.Name|Should -Be @('Pester','PSScriptAnalyzer','PSMutant')
+        $packages[0].Version|Should -BeExactly '6.3.0'
         $packages[1].Version|Should -BeExactly '1.25.0'
+        $packages[2].Version|Should -BeExactly '0.9.2'
+        $packages.Entrypoint|Should -Be @('Pester.psd1','PSScriptAnalyzer.psd1','PSMutant.psd1')
         foreach($package in $packages){$package.SHA256|Should -Match '^[0-9A-F]{64}$';$package.Url|Should -BeLike 'https://www.powershellgallery.com/api/v2/package/*'}
     }
-    It 'selects <Tool> once' -ForEach @(@{Tool=@('pester');Names=@('Pester')};@{Tool=@('scriptanalyzer','pester');Names=@('Pester','PSScriptAnalyzer')};@{Tool=@('scriptanalyzer');Names=@('PSScriptAnalyzer')}) {
+    It 'selects <Tool> once' -ForEach @(@{Tool=@('pester');Names=@('Pester')};@{Tool=@('scriptanalyzer','pester');Names=@('Pester','PSScriptAnalyzer')};@{Tool=@('scriptanalyzer');Names=@('PSScriptAnalyzer')};@{Tool=@('psmutant');Names=@('PSMutant')};@{Tool=@('psmutant','pester');Names=@('Pester','PSMutant')}) {
         @(Get-RunTestToolPackages -Tool $Tool).Name|Should -Be $Names
     }
     It 'rejects an unknown tool' {
@@ -174,7 +176,7 @@ Describe 'run tool cache lock' {
     It 'times out while another holder owns the cache lock and succeeds after release' {
         $directory=[IO.Path]::Combine($TestDrive,'locked-cache');[void][IO.Directory]::CreateDirectory($directory)
         $lockPath=[IO.Path]::Combine($directory,'tool-cache.lock')
-        $module=Get-Module RunToolCache
+        $module=$script:library
         $hold=[IO.File]::Open($lockPath,[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
         try{
             {& $module { param($path) Enter-QuietRunToolCacheLock -Path $path -TimeoutSeconds 1 } $lockPath}|Should -Throw -ExpectedMessage 'RunToolCacheLockTimeout:*'
@@ -200,13 +202,43 @@ Describe 'Initialize-QuietTestTools' {
     }
     It 'returns verified module manifests from the pinned archives' {
         $cache=Get-QuietTestToolDirectory -WorkspaceRoot (Get-QuietTestWorkspaceRoot)
-        $archive=[IO.Path]::Combine($cache,'Pester','Pester.6.2.0.nupkg')
+        $archive=[IO.Path]::Combine($cache,'Pester','Pester.6.3.0.nupkg')
         if(![IO.File]::Exists($archive)){Set-ItResult -Skipped -Because 'the pinned Pester archive is not cached';return}
         $target=[IO.Path]::Combine($TestDrive,'pinned');[void][IO.Directory]::CreateDirectory([IO.Path]::Combine($target,'Pester'))
-        [IO.File]::Copy($archive,[IO.Path]::Combine($target,'Pester','Pester.6.2.0.nupkg'))
+        [IO.File]::Copy($archive,[IO.Path]::Combine($target,'Pester','Pester.6.3.0.nupkg'))
         $tools=Initialize-QuietTestTools -WorkspaceRoot $TestDrive -OutputDirectory $target -Tool pester -Offline
         $tools.PesterModulePath|Should -BeLike '*Pester.psd1'
         $tools.ScriptAnalyzerModulePath|Should -BeNullOrEmpty
-        (Import-PowerShellDataFile -LiteralPath $tools.PesterModulePath).ModuleVersion|Should -BeExactly '6.2.0'
+        $tools.PSMutantModulePath|Should -BeNullOrEmpty
+        (Import-PowerShellDataFile -LiteralPath $tools.PesterModulePath).ModuleVersion|Should -BeExactly '6.3.0'
+    }
+}
+
+Describe 'Initialize-RunToolCache defaults and layout' {
+    It 'downloads through its own HTTP client without a byte provider' {
+        $one = & $newPackage 'Delta' 'Delta.psd1'
+        $responder = Start-QuietTestHttpResponder -Body $one.Bytes
+        try {
+            $one.Package.Url = $responder.Uri + 'Delta'
+            $result = Initialize-RunToolCache -OutputDirectory ([IO.Path]::Combine($TestDrive, 'http')) -Packages @($one.Package)
+        }
+        finally { Stop-QuietTestHttpResponder $responder }
+        [IO.File]::Exists($result.Paths['Delta']) | Should -BeTrue
+    }
+
+    It 'refuses an archive without the declared entry point' {
+        $one = & $newPackage 'Epsilon' 'Other.psd1'
+        $one.Package.Entrypoint = 'Epsilon.psd1'
+        $provider = { param($url) , $one.Bytes }.GetNewClosure()
+        { Initialize-RunToolCache -OutputDirectory ([IO.Path]::Combine($TestDrive, 'layout')) -Packages @($one.Package) -DownloadBytes $provider } | Should -Throw -ExpectedMessage 'ProfilerPackageLayoutMismatch'
+    }
+
+    It 'lets a nested acquisition of a lock this process holds pass without a second stream' {
+        $directory = [IO.Path]::Combine($TestDrive, 'nested-lock'); [void][IO.Directory]::CreateDirectory($directory)
+        $lockPath = [IO.Path]::Combine($directory, 'tool-cache.lock')
+        $module = $script:library
+        $stream = & $module { param($path) Enter-QuietRunToolCacheLock -Path $path -TimeoutSeconds 5 } $lockPath
+        try { & $module { param($path) Enter-QuietRunToolCacheLock -Path $path -TimeoutSeconds 1 } $lockPath | Should -BeNullOrEmpty }
+        finally { & $module { param($path, $value) Exit-QuietRunToolCacheLock -Path $path -Stream $value } $lockPath $stream }
     }
 }

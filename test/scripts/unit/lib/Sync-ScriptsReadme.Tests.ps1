@@ -36,6 +36,21 @@ Describe 'Invoke-QuietScriptSyncScriptsReadme source links' {
         [IO.File]::ReadAllText($library,[Text.Encoding]::UTF8) | Should -BeExactly $before
     }
 
+    It 'refuses a missing scripts directory' {
+        $paths = & $newPaths
+        { Invoke-QuietScriptSyncScriptsReadme @paths } | Should -Throw -ExpectedMessage ('ScriptsPathMissing: ' + $paths.ScriptsPath)
+    }
+
+    It 'reports a missing README in check mode, then fails' {
+        $paths = & $newPaths
+        $null = New-QuietTestFile ([IO.Path]::Combine($paths.ScriptsPath,'Foo.ps1')) '# Script'
+        $null = New-QuietTestFile ([IO.Path]::Combine($paths.DocsPath,'Foo.md')) "# Foo`n"
+        (Invoke-QuietScriptSyncScriptsReadme @paths -Apply -Confirm:$false).State | Should -BeExactly 'Missing (Applied)'
+        $readme = [IO.Path]::Combine($paths.DocsPath, 'README.md')
+        [IO.File]::Delete($readme)
+        { Invoke-QuietScriptSyncScriptsReadme @paths } | Should -Throw -ExpectedMessage ('ScriptsReadmeNonCompliant: ' + $readme + ' (Missing)')
+    }
+
     It 'fails without write for missing docs or malformed source markers' {
         $paths = & $newPaths
         $null = New-QuietTestFile ([IO.Path]::Combine($paths.ScriptsPath,'Foo.ps1')) '# Script'

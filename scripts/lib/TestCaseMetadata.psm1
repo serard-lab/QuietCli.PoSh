@@ -97,8 +97,8 @@ function Get-QuietTestCaseInventory {
     }
     if(!$names.Count -or $declarations.Count -ne 1){throw 'TestCaseMetadataCatalogueMissingOrDuplicate'}
     if($declarations[0] -isnot [Management.Automation.Language.CommandExpressionAst] -or $declarations[0].Expression -isnot [Management.Automation.Language.HashtableAst]){throw 'TestCaseMetadataMustBeLiteral'}
+    # SafeGetValue of a hashtable literal always yields a Hashtable.
     try{$metadata=$declarations[0].Expression.SafeGetValue()}catch{throw 'TestCaseMetadataMustBeLiteral'}
-    if($metadata -isnot [hashtable]){throw 'TestCaseMetadataMustBeHashtable'}
     Assert-QuietTestCaseMetadata -CaseNames $names.ToArray() -Metadata $metadata
     foreach($name in $names){
         $declared=$metadata[$name].ContainsKey('EnabledWhen')

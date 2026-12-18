@@ -34,6 +34,22 @@ function ConvertTo-CiArgument {
     [void]$builder.Append('\',($backslashes*2)).Append('"')
     $builder.ToString()
 }
+function New-CiProcessInstance {
+    [Diagnostics.Process]::new()
+}
+function Start-CiProcessInstance {
+    param([Parameter(Mandatory)][Diagnostics.Process]$Process)
+    $Process.Start()
+}
+function Invoke-DisposeCiProcessInstance {
+    param([Parameter(Mandatory)][Diagnostics.Process]$Process)
+    $Process.Dispose()
+}
+function Stop-CiProcessTree {
+    # Best-effort cleanup: a tree that cannot be killed must not hide the outcome or error already being returned.
+    param([Parameter(Mandatory)][Diagnostics.Process]$Process)
+    try{$Process.Kill($true)}catch{$null = $_.Exception.Message; Write-Verbose ('Ignored cleanup or optional metadata error: ' + $_.Exception.Message)}
+}
 function Start-CiProcess {
     <#
     .SYNOPSIS
@@ -53,8 +69,8 @@ function Start-CiProcess {
     $start=[Diagnostics.ProcessStartInfo]::new($application.Source)
     $start.UseShellExecute=$false;$start.CreateNoWindow=$true;$start.WorkingDirectory=$WorkingDirectory
     foreach($argument in $ArgumentList){[void]$start.ArgumentList.Add($argument)}
-    $process=[Diagnostics.Process]::new();$process.StartInfo=$start
-    try{if(!$process.Start()){throw 'CiProcessStartFailed'};$process}catch{$process.Dispose();throw}
+    $process=New-CiProcessInstance;$process.StartInfo=$start
+    try{if(!(Start-CiProcessInstance -Process $process)){throw 'CiProcessStartFailed'};$process}catch{Invoke-DisposeCiProcessInstance -Process $process;throw}
 }
 function Invoke-CiProcess {
     <#
@@ -143,7 +159,7 @@ function Invoke-CiProcess {
         if($process.HasExited){$exitCode=$process.ExitCode}
         if($exitCode -ne 0 -and $outcome -eq 'Success'){$outcome='Failed'}
         [pscustomobject]@{FilePath=$application.Source;Outcome=$outcome;ExitCode=$exitCode;ElapsedMs=$watch.Elapsed.TotalMilliseconds}
-    }finally{if($started -and !$process.HasExited){try{$process.Kill($true)}catch{$null = $_.Exception.Message; Write-Verbose ('Ignored cleanup or optional metadata error: ' + $_.Exception.Message)}};$process.Dispose()}
+    }finally{if($started -and !$process.HasExited){Stop-CiProcessTree -Process $process};$process.Dispose()}
 }
 
-Export-ModuleMember -Function 'ConvertTo-CiArgument','Start-CiProcess','Invoke-CiProcess'
+Export-ModuleMember -Function 'Initialize-CiConsoleEncoding','ConvertTo-CiArgument','Start-CiProcess','Invoke-CiProcess'

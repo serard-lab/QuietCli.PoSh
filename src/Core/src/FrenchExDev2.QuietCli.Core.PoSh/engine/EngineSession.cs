@@ -166,8 +166,11 @@ internal sealed class EngineSession : IAsyncDisposable
     internal async Task<(object Data, byte[]? Payload)> ReadAsync(string invocationId)
     {
         var native = invocations[invocationId];
+        // Completion is read before the queue: it ends only after the readers queued their last block, so an empty read
+        // that follows it is final. Read after the queue, a process ending in between would hide its last blocks.
+        bool completed = native.IsCompleted;
         var block = await native.NextAsync();
-        return (new { Stream = block?.Stream, Completed = native.IsCompleted && block == null, Execution = native.Snapshot() }, block?.Bytes);
+        return (new { Stream = block?.Stream, Completed = completed && block == null, Execution = native.Snapshot() }, block?.Bytes);
     }
 
     /// <summary>Returns a progress heartbeat or a bounded aggregate page within one short exchange.</summary>
