@@ -112,7 +112,7 @@ jobs:
           $values=[ordered]@{tests=$tests;run_tests=(& $flag $selection.TestFiles.Count);workers=(ConvertTo-Json -InputObject $selection.TestWorkers -Compress);requires_build=(& $flag $selection.RequiresBuild);targets=(ConvertTo-Json -InputObject @($selection.MutationTargets) -Compress);batches=$batches;run_mutation=(& $flag $selection.MutationTargets.Count)}
           foreach($key in $values.Keys){[IO.File]::AppendAllText($env:GITHUB_OUTPUT,$key+'='+$values[$key]+"`n",[Text.UTF8Encoding]::new($false))}
   core-independence:
-    name: Core builds and qualifies without the Git companion
+    name: Core builds and qualifies
     if: inputs.scope == 'full'
     runs-on: windows-2025
     timeout-minutes: 25
@@ -144,7 +144,7 @@ jobs:
         if: steps.reuse.outputs.reused != 'true'
         shell: pwsh
         run: ./scripts/Initialize-Workspace.ps1 -Restore
-      - name: Build only Core and run its entire suite with Git source absent
+      - name: Build only Core and run its entire suite
         if: steps.reuse.outputs.reused != 'true'
         shell: pwsh
         run: ./scripts/Test-CoreIndependence.ps1
@@ -213,7 +213,7 @@ jobs:
         if: steps.reuse.outputs.reused != 'true'
         shell: pwsh
         run: ./scripts/Initialize-TestTools.ps1 -Confirm:$false
-      - name: Build Core and Git for the entry points that run quiet git
+      - name: Build Core
         # Start-QuietWorkBranch.ps1 drives git through quiet, which needs the built engine; its tests declare it.
         if: needs.script-selection.outputs.requires_build == 'true' && steps.reuse.outputs.reused != 'true'
         shell: pwsh
@@ -222,7 +222,7 @@ jobs:
         if: needs.script-selection.outputs.requires_build == 'true' && inputs.build_artifact != '' && steps.reuse.outputs.reused != 'true'
         with:
           artifact: ${{ inputs.build_artifact }}
-      - name: Build Core and Git for standalone script tests
+      - name: Build Core for standalone script tests
         if: needs.script-selection.outputs.requires_build == 'true' && inputs.build_artifact == '' && steps.reuse.outputs.reused != 'true'
         shell: pwsh
         run: ./scripts/Build-Workspace.ps1 -Suite Git
