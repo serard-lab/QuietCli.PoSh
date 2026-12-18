@@ -722,7 +722,7 @@ Describe 'Cache keys and artifact names' {
         ($keys.Owner|Sort-Object) -join ','|Should -BeExactly 'actions/cache-nuget,ci.yml/linux-result'
         foreach($entry in $keys){[string]$entry.Step['with']['key']|Should -BeExactly $expected -Because "$($entry.Owner) shares the NuGet cache of its OS and architecture"}
         $users=@($allSteps|Where-Object {([string]$_.Step['uses']) -ceq './.github/actions/cache-nuget'}|ForEach-Object Owner)
-        foreach($job in 'ci.yml/windows','companions-ci.yml/build','publish-psgallery.yml/package','quietcli2-readytorun.yml/readytorun','quietcli2-readytorun.yml/readytorun-linux','tooling-ci.yml/core-independence','tooling-ci.yml/script-tests','workspace-component-ci.yml/component'){$users|Should -Contain $job}
+        foreach($job in 'ci.yml/core-independence','ci.yml/windows','companions-ci.yml/build','publish-psgallery.yml/package','quietcli2-readytorun.yml/readytorun','quietcli2-readytorun.yml/readytorun-linux','tooling-ci.yml/script-tests','workspace-component-ci.yml/component'){$users|Should -Contain $job}
     }
 }
 

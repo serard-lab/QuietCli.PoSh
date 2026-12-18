@@ -1,6 +1,6 @@
 # ci.yml
 
-<!-- workflow-source-sha256: 9346BF2D35E9913AFAD2320B3FA8C0F1B67D0780929111E2DCE82EA259188769 -->
+<!-- workflow-source-sha256: 070E21FDE96AFD2A37D4078CFCAD1CCF592B5FCA381B1D23FC5CB64D63320EB6 -->
 
 ## Purpose
 
@@ -26,6 +26,20 @@ Profile validation initializes the checkout's deterministic GitHub environment i
 
 Uses profile validation, source-bound build preparation, explicit selected qualification/smoke entry points and private artifacts. The PR planner publishes plan.json and impact.md; build_projects_json passes affected CSharp paths to Build-Workspace. GitHub may prepare pinned SDK/PowerShell resources and verified image caches. No module publication or repository setting change is performed here.
 
+## Core without the Git companion
+
+The `core-independence` job proves that Core builds and passes its whole suite without the Git companion. It runs
+[Test-CoreIndependence](../../scripts/Test-CoreIndependence.md) on `windows-2025`, after `linux-matrix`, for a full
+qualification of a suite that declares Core evidence (`has_core`), and is skipped otherwise. The script copies the
+sources without the real Git module into a short temporary path, which avoids Windows native-library path limits,
+builds only Core and Core.Tests, and runs the complete Core suite; Git remains an executable fixture dependency. Saved
+evidence records the isolated source and binary identity and the generated scripted companion regression.
+
+Its artifact, `serard-lab-quietcli-core-independence-<suite>`, keeps the top-level JSON reports, receipts and
+diagnostic logs and the isolated case-worker reports for fourteen days. It excludes nested fixture workspaces,
+binaries and generated packages, and missing report evidence fails the upload. The gate passes its result as
+`-IndependenceResult`: success is required when the suite declares Core evidence, skipped otherwise.
+
 ## Result reuse
 
 With `reuse_results` (default `false`; `companions-ci.yml` sets it on pull requests only), each Windows and Linux row
@@ -37,6 +51,11 @@ cache, the build, the image load, the suites and the evidence assembly. It uploa
 `serard-lab-quietcli-reused-evidence-…` and its reuse receipt as `serard-lab-quietcli-result-reuse-<suite>-…`. A row
 that collects Core performance never reuses: `performance-results` requires evidence of this revision. A row that ran
 and succeeded records its result with `result-cache-save`, under a key of its run attempt.
+
+With `reuse_results`, `core-independence` also runs `result-cache-use` before the NuGet cache, under the context
+`{"job":"core-independence"}`. Its green result is reused unless the change selects Core or the full tooling; its
+receipt is `serard-lab-quietcli-result-reuse-<suite>-core-independence-…`, and it records a fresh success with
+`result-cache-save`.
 
 The gate downloads the reuse receipts of its suite when `reuse_results` is set and passes them as `-ReuseDirectory`.
 The receipt lists them as `ReusedResults`, and the gate then withholds `qualified_sha`: publication and develop
@@ -62,6 +81,7 @@ Generated from the workflow by Sync-GitHubWorkflowsReadme.ps1. Conditions can sk
 flowchart TD
     event["Triggers: workflow_call, workflow_dispatch"]
     job_component_check["component-check"]
+    job_core_independence["core-independence"]
     job_linux_images["linux-images"]
     job_linux_matrix["linux-matrix"]
     job_linux_result["linux-result"]
@@ -71,6 +91,7 @@ flowchart TD
     job_validate["validate"]
     job_windows["windows"]
     job_validate --> job_component_check
+    job_linux_matrix --> job_core_independence
     job_linux_matrix --> job_linux_images
     job_validate --> job_linux_matrix
     job_linux_matrix --> job_linux_result
@@ -82,6 +103,7 @@ flowchart TD
     job_windows --> job_qualification_gate
     job_linux_result --> job_qualification_gate
     job_performance_results --> job_qualification_gate
+    job_core_independence --> job_qualification_gate
     job_tooling --> job_qualification_gate
     event --> job_tooling
     event --> job_validate
@@ -91,11 +113,12 @@ flowchart TD
 | Job | Execution | Needs | Condition | Script entry points |
 | --- | --- | --- | --- | --- |
 | component-check | reuses ./.github/workflows/workspace-component-ci.yml | validate | <code>&#36;{{ !cancelled() &#38;&#38; (needs.validate.result == 'success' &#124;&#124; (inputs.prevalidated &#38;&#38; needs.validate.result == 'skipped')) &#38;&#38; (inputs.qualification&#95;mode == 'smoke' &#124;&#124; inputs.qualification&#95;mode == 'build') }}</code> |  |
+| core-independence | runner windows-2025 | linux-matrix | <code>&#36;{{ !cancelled() &#38;&#38; needs.linux-matrix.result == 'success' &#38;&#38; needs.linux-matrix.outputs.has&#95;core == 'true' &#38;&#38; !inputs.images&#95;only &#38;&#38; (inputs.qualification&#95;mode == '' &#124;&#124; inputs.qualification&#95;mode == 'full') }}</code> | [`./scripts/Initialize-Workspace.ps1`](../../scripts/Initialize-Workspace.md), [`./scripts/Test-CoreIndependence.ps1`](../../scripts/Test-CoreIndependence.md) |
 | linux-images | reuses ./.github/workflows/linux-images.yml | linux-matrix | <code>&#36;{{ !cancelled() &#38;&#38; needs.linux-matrix.result == 'success' &#38;&#38; !inputs.images&#95;prepared &#38;&#38; (inputs.images&#95;only &#124;&#124; inputs.qualification&#95;mode == '' &#124;&#124; inputs.qualification&#95;mode == 'full') }}</code> |  |
 | linux-matrix | runner ubuntu-26.04 | validate | <code>&#36;{{ !cancelled() &#38;&#38; (needs.validate.result == 'success' &#124;&#124; (inputs.prevalidated &#38;&#38; needs.validate.result == 'skipped')) &#38;&#38; (inputs.qualification&#95;mode == '' &#124;&#124; inputs.qualification&#95;mode == 'full') }}</code> | [`./scripts/Initialize-CiEnvironment.ps1`](../../scripts/Initialize-CiEnvironment.md), [`./scripts/Select-PowerShellCiMatrix.ps1`](../../scripts/Select-PowerShellCiMatrix.md), [`./scripts/lib/GitHubCi.psm1`](../../scripts/lib/GitHubCi.md), [`./scripts/Initialize-CiCompanions.ps1`](../../scripts/Initialize-CiCompanions.md), [`./scripts/Select-GitHubCiMatrix.ps1`](../../scripts/Select-GitHubCiMatrix.md) |
 | linux-result | <code>runner &#36;{{ matrix.runner }}</code> | linux-matrix, linux-images | <code>&#36;{{ !cancelled() &#38;&#38; !inputs.images&#95;only &#38;&#38; (inputs.qualification&#95;mode == '' &#124;&#124; inputs.qualification&#95;mode == 'full') &#38;&#38; needs.linux-matrix.result == 'success' &#38;&#38; (needs.linux-images.result == 'success' &#124;&#124; (inputs.images&#95;prepared &#38;&#38; needs.linux-images.result == 'skipped')) }}</code> | [`./scripts/Initialize-Workspace.ps1`](../../scripts/Initialize-Workspace.md), [`./scripts/Get-CompanionBuildKey.ps1`](../../scripts/Get-CompanionBuildKey.md), [`./scripts/Build-Workspace.ps1`](../../scripts/Build-Workspace.md), [`./scripts/Initialize-Profilers.ps1`](../../scripts/Initialize-Profilers.md), [`./scripts/Invoke-GitHubCi.ps1`](../../scripts/Invoke-GitHubCi.md), [`./scripts/New-CoreEvidenceBundle.ps1`](../../scripts/New-CoreEvidenceBundle.md), [`./scripts/New-CorePerformanceReport.ps1`](../../scripts/New-CorePerformanceReport.md), [`./scripts/Export-CiFailureDiagnostics.ps1`](../../scripts/Export-CiFailureDiagnostics.md) |
 | performance-results | runner ubuntu-26.04 | linux-matrix, windows, linux-result | <code>&#36;{{ always() &#38;&#38; !inputs.images&#95;only &#38;&#38; (inputs.qualification&#95;mode == '' &#124;&#124; inputs.qualification&#95;mode == 'full') &#38;&#38; inputs.collect&#95;performance &#38;&#38; needs.linux-matrix.outputs.has&#95;core == 'true' }}</code> | [`./scripts/Initialize-CiEnvironment.ps1`](../../scripts/Initialize-CiEnvironment.md), [`./scripts/New-CorePerformanceReport.ps1`](../../scripts/New-CorePerformanceReport.md) |
-| qualification-gate | runner ubuntu-26.04 | linux-matrix, windows, linux-result, performance-results, tooling | <code>&#36;{{ always() &#38;&#38; !inputs.images&#95;only &#38;&#38; (inputs.qualification&#95;mode == '' &#124;&#124; inputs.qualification&#95;mode == 'full') }}</code> | [`./scripts/Initialize-CiEnvironment.ps1`](../../scripts/Initialize-CiEnvironment.md), [`./scripts/Assert-QualificationGate.ps1`](../../scripts/Assert-QualificationGate.md) |
+| qualification-gate | runner ubuntu-26.04 | linux-matrix, windows, linux-result, performance-results, core-independence, tooling | <code>&#36;{{ always() &#38;&#38; !inputs.images&#95;only &#38;&#38; (inputs.qualification&#95;mode == '' &#124;&#124; inputs.qualification&#95;mode == 'full') }}</code> | [`./scripts/Initialize-CiEnvironment.ps1`](../../scripts/Initialize-CiEnvironment.md), [`./scripts/Assert-QualificationGate.ps1`](../../scripts/Assert-QualificationGate.md) |
 | tooling | reuses ./.github/workflows/tooling-ci.yml |  | <code>inputs.run&#95;tooling &#38;&#38; !inputs.images&#95;only &#38;&#38; (inputs.qualification&#95;mode == '' &#124;&#124; inputs.qualification&#95;mode == 'full')</code> |  |
 | validate | runner ubuntu-26.04 |  | <code>&#36;{{ !inputs.prevalidated }}</code> | [`./scripts/Invoke-ComponentCheck.ps1`](../../scripts/Invoke-ComponentCheck.md) |
 | windows | <code>runner &#36;{{ matrix.image }}</code> | linux-matrix | <code>&#36;{{ !cancelled() &#38;&#38; needs.linux-matrix.result == 'success' &#38;&#38; !inputs.images&#95;only &#38;&#38; (inputs.qualification&#95;mode == '' &#124;&#124; inputs.qualification&#95;mode == 'full') }}</code> | [`./scripts/Initialize-CiEnvironment.ps1`](../../scripts/Initialize-CiEnvironment.md), [`./scripts/Initialize-Workspace.ps1`](../../scripts/Initialize-Workspace.md), [`./scripts/Initialize-PowerShellHost.ps1`](../../scripts/Initialize-PowerShellHost.md), [`./scripts/Get-CompanionBuildKey.ps1`](../../scripts/Get-CompanionBuildKey.md), [`./scripts/Build-Workspace.ps1`](../../scripts/Build-Workspace.md), [`./scripts/Initialize-CiCompanions.ps1`](../../scripts/Initialize-CiCompanions.md), [`./scripts/Initialize-Profilers.ps1`](../../scripts/Initialize-Profilers.md), [`./scripts/Invoke-GitHubCi.ps1`](../../scripts/Invoke-GitHubCi.md), [`./scripts/New-CoreEvidenceBundle.ps1`](../../scripts/New-CoreEvidenceBundle.md), [`./scripts/New-CorePerformanceReport.ps1`](../../scripts/New-CorePerformanceReport.md), [`./scripts/Export-CiFailureDiagnostics.ps1`](../../scripts/Export-CiFailureDiagnostics.md) |

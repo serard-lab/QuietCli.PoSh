@@ -15,6 +15,9 @@ Aggregate Windows matrix result supplied by GitHub needs.
 Aggregate Linux matrix result supplied by GitHub needs.
 .PARAMETER PerformanceResult
 Matrix profiling/readable-report job result; required for scopes declaring Core evidence.
+.PARAMETER IndependenceResult
+Result of the job that builds Core without the Git companion and runs its suite (Test-CoreIndependence.ps1);
+required for scopes declaring Core evidence.
 .PARAMETER SkipTty
 Explicit GitHub CI scope excluding TTY/PTY campaigns; recorded as excluded, never passed.
 .PARAMETER MutationResult
@@ -45,6 +48,7 @@ Checkout whose suite declarations decide whether Core native evidence is require
     [Parameter(Mandatory)][string]$WindowsResult,
     [Parameter(Mandatory)][string]$LinuxResult,
     [string]$PerformanceResult='skipped',
+    [string]$IndependenceResult='skipped',
     [Parameter(Mandatory)][string]$MutationResult,
     [string]$ToolingResult='skipped',[string]$ToolingMutationResult='skipped',[switch]$RequireTooling,
     [AllowEmptyString()][string]$ToolingCompletionResult='skipped',[AllowEmptyString()][string]$ToolingWorkflowResult='skipped',
@@ -65,11 +69,11 @@ $performanceRequired=$selection.HasCoreEvidence
 $performanceExpected=if($performanceRequired){'success'}else{'skipped'}
 $toolingExpected=if($RequireTooling){'success'}else{'skipped'}
 $toolingReady=if($RequireTooling){$ToolingWorkflowResult -ceq 'success' -and $ToolingResult -ceq 'success' -and $ToolingMutationResult -ceq 'success' -and $ToolingCompletionResult -ceq 'success'}else{$ToolingWorkflowResult -ceq 'skipped' -and $ToolingCompletionResult -ceq 'skipped'}
-$ready=$WindowsResult -ceq 'success' -and $LinuxResult -ceq 'success' -and $MutationResult -ceq $mutationExpected -and $PerformanceResult -ceq $performanceExpected -and $ToolingResult -ceq $toolingExpected -and $ToolingMutationResult -ceq $toolingExpected -and $toolingReady
+$ready=$WindowsResult -ceq 'success' -and $LinuxResult -ceq 'success' -and $MutationResult -ceq $mutationExpected -and $PerformanceResult -ceq $performanceExpected -and $IndependenceResult -ceq $performanceExpected -and $ToolingResult -ceq $toolingExpected -and $ToolingMutationResult -ceq $toolingExpected -and $toolingReady
 $tree=Read-QuietRepositoryValue $WorkspaceRoot @('rev-parse','HEAD^{tree}')
 $reused=@(if($ReuseDirectory){foreach($receipt in (Read-QuietCiResultReuseReceipts -Directory $ReuseDirectory)){foreach($result in @($receipt.Results)){[ordered]@{Job=$receipt.Job;Kind=$receipt.Kind;Subject=$result.Subject;Revision=$result.Revision;RunId=[string]$result.RunId}}}})
 [void][IO.Directory]::CreateDirectory((Split-Path ([IO.Path]::GetFullPath($ReceiptPath,$PWD.Path)) -Parent))
-Write-WorkspaceJson $ReceiptPath @{Revision=$Revision;Tree=$tree;Suite=$Suite;Ready=$ready;Windows=$WindowsResult;Linux=$LinuxResult;Performance=$PerformanceResult;PerformanceRequired=$performanceRequired;Mutation=$MutationResult;MutationRequired=$mutationRequired;Tooling=$ToolingResult;ToolingMutation=$ToolingMutationResult;ToolingCompletion=$ToolingCompletionResult;ToolingWorkflow=$ToolingWorkflowResult;ToolingRequired=[bool]$RequireTooling;ReusedResults=$reused;RunId=$env:GITHUB_RUN_ID;RunAttempt=$env:GITHUB_RUN_ATTEMPT;TtyQualification=$(if($SkipTty){'Excluded'}elseif($mutationRequired){'Required for selected Core evidence'}else{'Not required by selected suites'})}
+Write-WorkspaceJson $ReceiptPath @{Revision=$Revision;Tree=$tree;Suite=$Suite;Ready=$ready;Windows=$WindowsResult;Linux=$LinuxResult;Performance=$PerformanceResult;PerformanceRequired=$performanceRequired;Independence=$IndependenceResult;IndependenceRequired=$performanceRequired;Mutation=$MutationResult;MutationRequired=$mutationRequired;Tooling=$ToolingResult;ToolingMutation=$ToolingMutationResult;ToolingCompletion=$ToolingCompletionResult;ToolingWorkflow=$ToolingWorkflowResult;ToolingRequired=[bool]$RequireTooling;ReusedResults=$reused;RunId=$env:GITHUB_RUN_ID;RunAttempt=$env:GITHUB_RUN_ATTEMPT;TtyQualification=$(if($SkipTty){'Excluded'}elseif($mutationRequired){'Required for selected Core evidence'}else{'Not required by selected suites'})}
 if(!$ready){throw 'QualificationRejected: every required job must succeed for this revision.'}
 if($reused.Count){Write-Host "Qualification accepted with $($reused.Count) reused results: qualified_sha withheld, reuse never qualifies a delivery.";return}
 [void][IO.File]::AppendAllTextAsync($OutputPath,("qualified_sha=$Revision`n"),[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()

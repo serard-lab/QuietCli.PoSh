@@ -50,21 +50,18 @@ Describe 'tooling-ci.yml selection' {
         [string]$step['run']|Should -Match ([regex]::Escape('batches=$batches;'))
     }
 
-    It 'runs <Job> only for the full scope' -ForEach @(
-        @{Job='core-independence';Condition='inputs.scope == ''full'''}
-    ) {
-        [string]$jobs[$Job]['if']|Should -BeExactly $Condition
+    It 'leaves the build of Core without Git to the product qualification' {
+        # ci.yml runs core-independence for every suite that declares Core evidence; scripts never qualify Core.
+        $jobs.ContainsKey('core-independence')|Should -BeFalse
+        [IO.File]::ReadAllText([IO.Path]::Combine($root,'.github','workflows','tooling-ci.yml'))|Should -Not -Match 'Test-CoreIndependence'
     }
 }
 
 Describe 'tooling-ci.yml script tests' {
     It 'skips the NuGet cache in jobs that only use a shared build' {
         $scripts=@(& $uses $jobs['script-tests'] './.github/actions/cache-nuget')
-        $independence=@(& $uses $jobs['core-independence'] './.github/actions/cache-nuget')
-        foreach($steps in $scripts,$independence){$steps.Count|Should -Be 1}
+        $scripts.Count|Should -Be 1
         $scripts[0]['if']|Should -BeExactly "`${{ needs.script-selection.outputs.requires_build == 'true' && inputs.build_artifact == '' && steps.reuse.outputs.reused != 'true' }}"
-        # Core without Git always builds its own sources, unless it reused an earlier result and builds nothing.
-        $independence[0]['if']|Should -BeExactly "steps.reuse.outputs.reused != 'true'"
     }
 
     It 'runs every script test with coverage, or only the selected files, on Windows and Linux' {
@@ -314,7 +311,6 @@ Describe 'tooling-ci.yml jobs' {
 
 Describe 'tooling-ci.yml result reuse' {
     It 'decides reuse in <Job> only when asked, before the NuGet cache, and records only what ran' -ForEach @(
-        @{Job='core-independence';Kind='core-independence';Recorded='success() && inputs.reuse_results && steps.reuse.outputs.reused != ''true'''}
         @{Job='script-tests';Kind='script-tests';Recorded='always() && inputs.reuse_results && steps.script_tests.outcome != '''' && steps.script_tests.outcome != ''skipped'''}
         @{Job='script-tests-alpine';Kind='script-tests';Recorded='always() && inputs.reuse_results && steps.script_tests.outcome != '''' && steps.script_tests.outcome != ''skipped'''}
     ) {
@@ -331,7 +327,7 @@ Describe 'tooling-ci.yml result reuse' {
         foreach($field in 'kind','job','subject','context'){[string]$save[0]['with'][$field]|Should -BeExactly ([string]$use[0]['with'][$field]) -Because $field}
         $at=& $indexOf $jobs[$Job] $use[0]
         foreach($nuget in @(& $uses $jobs[$Job] './.github/actions/cache-nuget')){(& $indexOf $jobs[$Job] $nuget)|Should -BeGreaterThan $at}
-        $run=@($steps|Where-Object {$_['id'] -ceq 'script_tests' -or ([string]$_['run']).Contains('Test-CoreIndependence.ps1')})
+        $run=@($steps|Where-Object {$_['id'] -ceq 'script_tests'})
         $run.Count|Should -Be 1
         [string]$run[0]['if']|Should -BeLike "*steps.reuse.outputs.reused != 'true'*"
     }
@@ -339,7 +335,6 @@ Describe 'tooling-ci.yml result reuse' {
     It 'records the green script test files from the report of each host' {
         [string]@(& $uses $jobs['script-tests'] './.github/actions/result-cache-save')[0]['with']['report-path']|Should -BeExactly 'artifacts/script-tests/report.json'
         [string]@(& $uses $jobs['script-tests-alpine'] './.github/actions/result-cache-save')[0]['with']['report-path']|Should -BeExactly 'artifacts/script-tests/guest/report.json'
-        [string]@(& $uses $jobs['core-independence'] './.github/actions/result-cache-save')[0]['with']['evidence-directory']|Should -BeExactly 'artifacts/core-independence'
         [string]$jobs['script-tests-alpine']['env']['QUIETCLI_RESULT_CONTEXT']|Should -BeLike ('*"image":"'+[string]$jobs['script-tests-alpine']['env']['SCRIPTS_TESTS_IMAGE']+'"*')
     }
 }

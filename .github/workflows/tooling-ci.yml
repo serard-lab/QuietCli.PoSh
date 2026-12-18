@@ -58,7 +58,7 @@ permissions:
 jobs:
   results:
     name: Report separate tooling qualification results
-    needs: [core-independence, script-tests, script-tests-alpine, script-mutation, script-mutation-complete]
+    needs: [script-tests, script-tests-alpine, script-mutation, script-mutation-complete]
     if: ${{ always() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -111,63 +111,6 @@ jobs:
           $flag={param([bool]$Value)$Value.ToString().ToLowerInvariant()}
           $values=[ordered]@{tests=$tests;run_tests=(& $flag $selection.TestFiles.Count);workers=(ConvertTo-Json -InputObject $selection.TestWorkers -Compress);requires_build=(& $flag $selection.RequiresBuild);targets=(ConvertTo-Json -InputObject @($selection.MutationTargets) -Compress);batches=$batches;run_mutation=(& $flag $selection.MutationTargets.Count)}
           foreach($key in $values.Keys){[IO.File]::AppendAllText($env:GITHUB_OUTPUT,$key+'='+$values[$key]+"`n",[Text.UTF8Encoding]::new($false))}
-  core-independence:
-    name: Core builds and qualifies
-    if: inputs.scope == 'full'
-    runs-on: windows-2025
-    timeout-minutes: 25
-    env:
-      QUIETCLI_RESULT_CONTEXT: '{"job":"core-independence"}'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          global-json-file: global.json
-      - uses: ./.github/actions/bootstrap
-      # Before the NuGet cache: a reused run restores no package, and its post step would save an empty folder.
-      - uses: ./.github/actions/result-cache-use
-        id: reuse
-        if: inputs.reuse_results
-        with:
-          kind: core-independence
-          job: core-independence
-          subject: '["core-independence"]'
-          context: ${{ env.QUIETCLI_RESULT_CONTEXT }}
-          evidence-directory: artifacts/reused-evidence
-          receipt-artifact: serard-lab-quietcli-result-reuse-tooling-core-independence-${{ github.sha }}-attempt${{ github.run_attempt }}
-          evidence-artifact: serard-lab-quietcli-reused-core-independence-${{ github.sha }}-attempt${{ github.run_attempt }}
-      - uses: ./.github/actions/cache-nuget
-        if: steps.reuse.outputs.reused != 'true'
-      - name: Verify sources and pinned resources
-        if: steps.reuse.outputs.reused != 'true'
-        shell: pwsh
-        run: ./scripts/Initialize-Workspace.ps1 -Restore
-      - name: Build only Core and run its entire suite
-        if: steps.reuse.outputs.reused != 'true'
-        shell: pwsh
-        run: ./scripts/Test-CoreIndependence.ps1
-      - uses: ./.github/actions/result-cache-save
-        if: success() && inputs.reuse_results && steps.reuse.outputs.reused != 'true'
-        with:
-          kind: core-independence
-          job: core-independence
-          subject: '["core-independence"]'
-          context: ${{ env.QUIETCLI_RESULT_CONTEXT }}
-          evidence-directory: artifacts/core-independence
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && steps.reuse.outputs.reused != 'true'
-        with:
-          name: serard-lab-quietcli-core-independence
-          path: |
-            artifacts/core-independence/*/independence.json
-            artifacts/core-independence/*/tests/*.json
-            artifacts/core-independence/*/tests/*.log
-            artifacts/core-independence/*/tests/core-cases/*/*.json
-            artifacts/core-independence/*/tests/core-cases/*/*.log
-          if-no-files-found: error
-          retention-days: 14
   script-tests:
     # Pester 6 unit and integration tests of scripts/ and scripts/lib (test/scripts), on both host families. With
     # coverage each worker runs one group of files in one process, so every worker count groups the files differently.

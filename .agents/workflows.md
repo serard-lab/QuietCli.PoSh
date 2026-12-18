@@ -28,7 +28,7 @@ pwsh -NoProfile -File scripts/Test-GitHubWorkflowDocs.ps1             # gate
 | `companions-ci.yml` | single PR and develop entry point; plans and qualifies affected groups |
 | `ci.yml` | shared manual and reusable implementation |
 | `linux-images.yml` | reusable; one image handoff per native Linux RID |
-| `tooling-ci.yml` | script tests and mutation, once, outside the product matrix |
+| `tooling-ci.yml` | script tests and mutation of `scripts/`, once, outside the product matrix; never a product job |
 | `scripts-docs-check.yml`, `scripts-docs-apply.yml` | check registry and script docs |
 | `sync-credits-check.yml`, `sync-credits-apply.yml` | credits |
 | `release-tags.yml` | validates independent module versions and annotated batches |
@@ -58,7 +58,7 @@ pwsh -NoProfile -File scripts/Test-GitHubWorkflowDocs.ps1             # gate
 
 ## Qualification gate
 
-- The gate waits for Windows, Linux and performance evidence.
+- The gate waits for Windows, Linux and performance evidence, and for Core built without the Git companion (`core-independence`) when the suite declares Core evidence.
 - The reusable workflow exposes `qualified_sha` only after the gate passes.
 - Gallery publication requests All, requires a successful result with `qualified_sha` equal to `github.sha`, and checks out that exact revision.
 - No previous revision's success qualifies a new delivery.

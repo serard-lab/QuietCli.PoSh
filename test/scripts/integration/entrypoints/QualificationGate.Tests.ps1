@@ -40,17 +40,18 @@ Describe 'Assert-QualificationGate' {
         $expectedMutation=if($SkipTty -or $Suite -eq 'Git'){'skipped'}else{'success'}
         $expectedPerformance=if($Suite -eq 'Git'){'skipped'}else{'success'}
         $cases=[Collections.Generic.List[object]]::new();$expected=[Collections.Generic.List[object]]::new()
-        foreach($job in 'WindowsResult','LinuxResult','MutationResult','PerformanceResult'){
+        # Core evidence also requires the build of Core without the Git companion: Independence follows Performance.
+        foreach($job in 'WindowsResult','LinuxResult','MutationResult','PerformanceResult','IndependenceResult'){
             foreach($result in 'success','failure','cancelled','skipped',''){
-                $case=@{Suite=$Suite;SkipTty=$SkipTty;Revision=$script:revision;WindowsResult='success';LinuxResult='success';MutationResult=$expectedMutation;PerformanceResult=$expectedPerformance}+(New-GateFiles)
+                $case=@{Suite=$Suite;SkipTty=$SkipTty;Revision=$script:revision;WindowsResult='success';LinuxResult='success';MutationResult=$expectedMutation;PerformanceResult=$expectedPerformance;IndependenceResult=$expectedPerformance}+(New-GateFiles)
                 $case[$job]=$result
                 $cases.Add($case)
-                $ready=if($job -eq 'MutationResult'){$result -ceq $expectedMutation}elseif($job -eq 'PerformanceResult'){$result -ceq $expectedPerformance}else{$result -ceq 'success'}
+                $ready=if($job -eq 'MutationResult'){$result -ceq $expectedMutation}elseif($job -in 'PerformanceResult','IndependenceResult'){$result -ceq $expectedPerformance}else{$result -ceq 'success'}
                 $expected.Add(@{Job=$job;Result=$result;Ready=$ready})
             }
         }
         $outcomes=Invoke-Gate $cases.ToArray()
-        $outcomes|Should -HaveCount 20
+        $outcomes|Should -HaveCount 25
         for($index=0;$index -lt $outcomes.Count;$index++){
             $outcome=$outcomes[$index];$case=$expected[$index]
             $because="$($case.Job)='$($case.Result)'"
@@ -64,6 +65,8 @@ Describe 'Assert-QualificationGate' {
                 $decision=$outcome.Receipt|ConvertFrom-Json
                 $decision.MutationRequired|Should -Be (!$SkipTty -and $Suite -ne 'Git') -Because $because
                 $decision.PerformanceRequired|Should -Be ($Suite -ne 'Git') -Because $because
+                $decision.IndependenceRequired|Should -Be ($Suite -ne 'Git') -Because $because
+                $decision.Independence|Should -BeExactly $(if($case.Job -eq 'IndependenceResult'){$case.Result}else{$expectedPerformance}) -Because $because
                 if($SkipTty){$decision.TtyQualification|Should -BeExactly 'Excluded' -Because $because}
                 if(!$case.Ready){$outcome.Error|Should -BeLike 'QualificationRejected:*' -Because $because}
             }else{

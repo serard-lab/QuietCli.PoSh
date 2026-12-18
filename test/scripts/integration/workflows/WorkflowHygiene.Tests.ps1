@@ -251,7 +251,7 @@ Describe 'Job bootstrap' {
 
     It 'is used by exactly the jobs that need its three steps' {
         $users=@($jobs|Where-Object {(& $parts $_.Job).Bootstrap}|ForEach-Object Owner|Sort-Object -CaseSensitive)
-        $users -join ','|Should -BeExactly 'ci.yml/linux-result,ci.yml/validate,quietcli2-readytorun.yml/readytorun,quietcli2-readytorun.yml/readytorun-linux,tooling-ci.yml/core-independence,tooling-ci.yml/script-mutation,tooling-ci.yml/script-tests,workspace-component-ci.yml/component,workspace-component-ci.yml/validate'
+        $users -join ','|Should -BeExactly 'ci.yml/core-independence,ci.yml/linux-result,ci.yml/validate,quietcli2-readytorun.yml/readytorun,quietcli2-readytorun.yml/readytorun-linux,tooling-ci.yml/script-mutation,tooling-ci.yml/script-tests,workspace-component-ci.yml/component,workspace-component-ci.yml/validate'
     }
 
     It 'replaces its three steps in a job, once, before the first script of that job' {
@@ -299,7 +299,7 @@ Describe 'Profile validation of the reusable engines' {
     }
 
     It 'validates <Name> unless its caller says the plan already did' -ForEach @(
-        @{Name='ci.yml';Needing='component-check,linux-matrix';After='component-check,linux-images,linux-matrix,linux-result,performance-results,qualification-gate,windows'}
+        @{Name='ci.yml';Needing='component-check,linux-matrix';After='component-check,core-independence,linux-images,linux-matrix,linux-result,performance-results,qualification-gate,windows'}
         @{Name='workspace-component-ci.yml';Needing='component';After='component'}
     ) {
         $workflow=& $document $Name

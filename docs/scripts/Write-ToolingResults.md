@@ -8,8 +8,9 @@ Source file: [`Write-ToolingResults.ps1`](../../scripts/Write-ToolingResults.ps1
 
 `./scripts/Write-ToolingResults.ps1 -NeedsJson $env:TOOLING_NEEDS -OutputPath $env:GITHUB_OUTPUT`
 exports independent functional, mutation-shard and catalogue-completeness results.
-The tooling workflow runs its result job with `always()` after all five prerequisites:
-core-independence, script-tests, script-tests-alpine, script-mutation and script-mutation-complete.
+The tooling workflow runs its result job with `always()` after all four prerequisites:
+script-tests, script-tests-alpine, script-mutation and script-mutation-complete. Core built without the Git
+companion is a product job of ci.yml, which hands it to the gate as `-IndependenceResult`.
 This step reports decisions; it never converts a failed prerequisite to success.
 
 ## Dependencies and effects

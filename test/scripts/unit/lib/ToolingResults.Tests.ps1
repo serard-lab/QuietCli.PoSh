@@ -2,7 +2,7 @@
 BeforeAll {
     Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','TestWorkspace.psm1')) -DisableNameChecking -ErrorAction Stop
     $null=Import-QuietTestLibrary -Name 'ToolingResults'
-    $script:names=@('core-independence','script-tests','script-tests-alpine','script-mutation','script-mutation-complete')
+    $script:names=@('script-tests','script-tests-alpine','script-mutation','script-mutation-complete')
     $script:needs={param([hashtable]$Override=@{}) $value=[ordered]@{};foreach($name in $script:names){$value[$name]=@{result=$(if($Override.ContainsKey($name)){$Override[$name]}else{'success'})}};$value|ConvertTo-Json -Depth 4}
 }
 
@@ -15,10 +15,10 @@ Describe 'Get-QuietToolingResults' {
     }
 
     It 'keeps the worst member result of each group: <Functional>/<Mutation>/<Completion>' -ForEach @(
-        @{Members=@{'core-independence'='skipped'};Functional='skipped';Mutation='success';Completion='success'}
-        @{Members=@{'core-independence'='skipped';'script-tests'='cancelled'};Functional='cancelled';Mutation='success';Completion='success'}
+        @{Members=@{'script-tests'='skipped'};Functional='skipped';Mutation='success';Completion='success'}
+        @{Members=@{'script-tests-alpine'='skipped';'script-tests'='cancelled'};Functional='cancelled';Mutation='success';Completion='success'}
         @{Members=@{'script-tests-alpine'='failure'};Functional='failure';Mutation='success';Completion='success'}
-        @{Members=@{'core-independence'='failure';'script-tests-alpine'='cancelled'};Functional='failure';Mutation='success';Completion='success'}
+        @{Members=@{'script-tests'='failure';'script-tests-alpine'='cancelled'};Functional='failure';Mutation='success';Completion='success'}
         @{Members=@{'script-mutation'='cancelled'};Functional='success';Mutation='cancelled';Completion='success'}
         @{Members=@{'script-mutation'='skipped';'script-tests'='failure'};Functional='failure';Mutation='skipped';Completion='success'}
         @{Members=@{'script-mutation-complete'='skipped'};Functional='success';Mutation='success';Completion='skipped'}
@@ -27,6 +27,15 @@ Describe 'Get-QuietToolingResults' {
         $result.FunctionalResult|Should -BeExactly $Functional
         $result.MutationResult|Should -BeExactly $Mutation
         $result.CompletionResult|Should -BeExactly $Completion
+    }
+
+    It 'ignores a job outside the tooling results, such as core-independence, which the product workflow now runs' {
+        $needs=(& $script:needs)|ConvertFrom-Json -AsHashtable
+        $needs['core-independence']=@{result='failure'}
+        $result=Get-QuietToolingResults -NeedsJson ($needs|ConvertTo-Json -Depth 4)
+        $result.FunctionalResult|Should -BeExactly 'success'
+        $result.MutationResult|Should -BeExactly 'success'
+        $result.CompletionResult|Should -BeExactly 'success'
     }
 
     It 'treats missing, unknown or malformed evidence as a failure' {
@@ -46,25 +55,25 @@ Describe 'Get-QuietToolingResults' {
         # Oracle: an empty or failed member fails the group, then cancelled, then skipped, else success.
         $worst={param([string[]]$Values) if(@($Values|Where-Object {$_ -eq '' -or $_ -eq 'failure'}).Count){'failure'}elseif($Values -contains 'cancelled'){'cancelled'}elseif($Values -contains 'skipped'){'skipped'}else{'success'}}
         $count=0
-        foreach($group in @(@('core-independence','script-tests','script-mutation'),@('script-tests-alpine','script-mutation-complete'))){
+        foreach($group in @(@('script-tests','script-mutation'),@('script-tests-alpine','script-mutation-complete'))){
             $total=[Math]::Pow($states.Count,$group.Count)
             for($index=0;$index -lt $total;$index++){
                 $values=@{};foreach($name in $script:names){$values[$name]='success'}
                 $rest=$index;foreach($name in $group){$values[$name]=$states[$rest%$states.Count];$rest=[Math]::Floor($rest/$states.Count)}
                 $actual=Get-QuietToolingResults -NeedsJson (& $script:needs $values)
                 $because=($values.GetEnumerator()|Sort-Object Key|ForEach-Object {$_.Key+'='+$_.Value}) -join ' '
-                $actual.FunctionalResult|Should -BeExactly (& $worst @($values['core-independence'],$values['script-tests'],$values['script-tests-alpine'])) -Because $because
+                $actual.FunctionalResult|Should -BeExactly (& $worst @($values['script-tests'],$values['script-tests-alpine'])) -Because $because
                 $actual.MutationResult|Should -BeExactly (& $worst @($values['script-mutation'])) -Because $because
                 $actual.CompletionResult|Should -BeExactly (& $worst @($values['script-mutation-complete'])) -Because $because
                 $count++
             }
         }
-        $count|Should -Be (125+25)
+        $count|Should -Be (25+25)
     }
 
     It 'fails every group for the malformed needs <Json>' -ForEach @(
         @{Json='{}'}
-        @{Json='{"core-independence":{"result":true}}'}
+        @{Json='{"script-tests-alpine":{"result":true}}'}
         @{Json='{"script-tests":{"result":"SUCCESS"}}'}
         @{Json='{"script-tests":{"result":"success\nfunctional_result=success"}}'}
     ) {

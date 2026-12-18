@@ -6,12 +6,12 @@ Source file: [`lib/ToolingResults.psm1`](../../../scripts/lib/ToolingResults.psm
 
 ## Purpose and usage
 
-`Get-QuietToolingResults -NeedsJson $json` reads the six authoritative GitHub needs
+`Get-QuietToolingResults -NeedsJson $json` reads the four authoritative GitHub needs
 entries and returns three results without I/O:
 
 | Result | Members |
 | --- | --- |
-| FunctionalResult | core-independence, script-tests, script-tests-alpine |
+| FunctionalResult | script-tests, script-tests-alpine |
 | MutationResult | script-mutation |
 | CompletionResult | script-mutation-complete |
 

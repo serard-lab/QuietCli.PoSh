@@ -1,6 +1,7 @@
 #requires -Version 7.6
 # tooling-ci.yml always publishes three separate results from all of its jobs, and ci.yml hands each one, plus the
-# overall tooling workflow result, to Assert-QualificationGate.
+# overall tooling workflow result, to Assert-QualificationGate. ci.yml also builds Core without the Git companion for
+# every suite with Core evidence and hands that result to the gate.
 BeforeAll {
     Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','TestWorkspace.psm1')) -DisableNameChecking -ErrorAction Stop
     $root=Get-QuietTestWorkspaceRoot
@@ -16,7 +17,7 @@ BeforeAll {
 Describe 'Tooling results wiring' {
     It 'runs the results job always, after every tooling job' {
         [string]$job['if']|Should -BeExactly '${{ always() }}'
-        (@($job['needs']|Sort-Object) -join ',')|Should -BeExactly 'core-independence,script-mutation,script-mutation-complete,script-tests,script-tests-alpine'
+        (@($job['needs']|Sort-Object) -join ',')|Should -BeExactly 'script-mutation,script-mutation-complete,script-tests,script-tests-alpine'
     }
 
     It 'exposes <Name> from the results step through the reusable workflow' -ForEach @(@{Name='functional_result'},@{Name='mutation_result'},@{Name='completion_result'}) {
@@ -36,5 +37,47 @@ Describe 'Tooling results wiring' {
     It 'passes the overall tooling workflow result to the gate' {
         [string]$step['env']['TOOLING_WORKFLOW_RESULT']|Should -BeExactly '${{ needs.tooling.result }}'
         ([string]$step['run']).Contains('-ToolingWorkflowResult $env:TOOLING_WORKFLOW_RESULT')|Should -BeTrue
+    }
+}
+
+Describe 'Core independence in the product qualification' {
+    BeforeAll {
+        $independence=$ci['jobs']['core-independence']
+        $steps=@($independence['steps'])
+        $usesOf={param([string]$Action)@($steps|Where-Object {[string]$_['uses'] -ceq $Action})}
+    }
+
+    It 'runs once the matrix is known, only for a full qualification of a suite with Core evidence' {
+        [string]$independence['needs']|Should -BeExactly 'linux-matrix'
+        [string]$independence['if']|Should -BeExactly "`${{ !cancelled() && needs.linux-matrix.result == 'success' && needs.linux-matrix.outputs.has_core == 'true' && !inputs.images_only && (inputs.qualification_mode == '' || inputs.qualification_mode == 'full') }}"
+        [string]$independence['timeout-minutes']|Should -BeExactly '25'
+        @($steps|Where-Object {[string]$_['run'] -ceq './scripts/Test-CoreIndependence.ps1'}).Count|Should -Be 1
+    }
+
+    It 'passes its result to the gate as -IndependenceResult' {
+        @($ci['jobs']['qualification-gate']['needs'])|Should -Contain 'core-independence'
+        [string]$step['env']['INDEPENDENCE_RESULT']|Should -BeExactly '${{ needs.core-independence.result }}'
+        ([string]$step['run']).Contains('-IndependenceResult $env:INDEPENDENCE_RESULT')|Should -BeTrue
+    }
+
+    It 'decides reuse before the NuGet cache, names its receipt for the gate and records only what ran' {
+        $use=@(& $usesOf './.github/actions/result-cache-use')
+        $use.Count|Should -Be 1
+        [string]$use[0]['if']|Should -BeExactly 'inputs.reuse_results'
+        [string]$use[0]['with']['kind']|Should -BeExactly 'core-independence'
+        # The gate downloads serard-lab-quietcli-result-reuse-<suite>-*: a reused result then withholds qualified_sha.
+        [string]$use[0]['with']['receipt-artifact']|Should -BeLike 'serard-lab-quietcli-result-reuse-${{ inputs.suite || ''All'' }}-core-independence-*'
+        [array]::IndexOf($steps,$use[0])|Should -BeLessThan ([array]::IndexOf($steps,@(& $usesOf './.github/actions/cache-nuget')[0]))
+        [string]@(& $usesOf './.github/actions/cache-nuget')[0]['if']|Should -BeExactly "steps.reuse.outputs.reused != 'true'"
+        $save=@(& $usesOf './.github/actions/result-cache-save')
+        [string]$save[0]['if']|Should -BeExactly "success() && inputs.reuse_results && steps.reuse.outputs.reused != 'true'"
+        foreach($field in 'kind','job','subject','context'){[string]$save[0]['with'][$field]|Should -BeExactly ([string]$use[0]['with'][$field]) -Because $field}
+        [string]$save[0]['with']['evidence-directory']|Should -BeExactly 'artifacts/core-independence'
+    }
+
+    It 'names its evidence after the suite, so two suites of one run never collide' {
+        $upload=@($steps|Where-Object {[string]$_['uses'] -like 'actions/upload-artifact@*'})
+        $upload.Count|Should -Be 1
+        [string]$upload[0]['with']['name']|Should -BeExactly 'serard-lab-quietcli-core-independence-${{ inputs.suite || ''All'' }}'
     }
 }
