@@ -100,6 +100,22 @@ Describe 'TestWorkspace' {
             [object]::ReferenceEquals($visible.Module,(Get-Module Shadow))|Should -BeTrue -Because 'doubles bound to the imported library must reach what the tests run'
         }finally{$env:QUIETCLI_SCRIPTS_ROOT=$saved;Get-Module Shadow -All|Remove-Module -Force}
     }
+    It 'removes a copy of the library that another checkout loaded into the scope of the caller' {
+        # A checkout script that a test runs from a copy of the workspace imports its libraries from that copy.
+        $scripts=[IO.Path]::Combine($TestDrive,'checkout')
+        $text="function Get-Stray{1}`nExport-ModuleMember -Function Get-Stray"
+        $null=New-QuietTestFile ([IO.Path]::Combine($scripts,'lib','Stray.psm1')) $text
+        $copy=New-QuietTestFile ([IO.Path]::Combine($TestDrive,'checkout-copy','scripts','lib','Stray.psm1')) $text
+        $saved=$env:QUIETCLI_SCRIPTS_ROOT
+        try{
+            $env:QUIETCLI_SCRIPTS_ROOT=$scripts
+            $shared=New-Module -ScriptBlock {}
+            & $shared {param($path)Import-Module $path -ErrorAction Stop} $copy
+            $library=& $shared {param($command)& $command -Name 'Stray'} (Get-Command Import-QuietTestLibrary)
+            @(Get-Module -Name Stray -All|ForEach-Object Path)|Should -BeExactly @($library.Path) -Because 'a double bound by module name must find one copy'
+            [object]::ReferenceEquals((& $shared {Get-Command Get-Stray}).Module,$library)|Should -BeTrue
+        }finally{$env:QUIETCLI_SCRIPTS_ROOT=$saved;Get-Module Stray -All|Remove-Module -Force}
+    }
     It 'puts the library ahead of another library that re-exports its functions in the scope of the caller' {
         # A script that a test runs in this process imports Common into the scope all test files share, and Common
         # re-exports Start-CiProcess from its own copy of Ci.Process: doubles bound to Ci.Process would miss it.

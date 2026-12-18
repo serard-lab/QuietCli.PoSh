@@ -24,8 +24,9 @@ function Import-QuietTestLibrary {
     .SYNOPSIS
     Imports scripts/lib/<Name>.psm1 from the scripts root under test, globally, replacing a previous import.
     .DESCRIPTION
-    Also removes every other copy of the library from the scope of the caller, such as one that an earlier test file
-    imported into the scope all test files share. Doubles bound to the imported library would miss such a
+    Also removes every other copy of the library from the scope of the caller, wherever it was loaded from, such as one
+    that an earlier test file imported into the scope all test files share, or one that a checkout script that a test
+    ran from a copy of the workspace imported there from that copy. Doubles bound to the imported library would miss such a
     copy, so the tests could reach the real host. When another module provides some of its functions in that scope,
     such as Common, which re-exports those of Ci.Process from its own copy and which a script that a test runs in
     this process imports there, it imports the library into that scope too, so the library comes first. Throws
@@ -45,9 +46,11 @@ function Import-QuietTestLibrary {
     $caller=$PSCmdlet.SessionState.Module
     # The runner creates that scope inside the library Invoke-ScriptsTests. When the tests of that library ask for it, the
     # running copy stays: removing it would take the scope, with every function the tests imported, along.
-    if($caller){& $caller {param($path,$caller)
-        Get-Module|Where-Object {$_.Path -eq $path -and $_.NestedModules -notcontains $caller}|Remove-Module -Force
-    } ([IO.Path]::GetFullPath($path)) $caller}
+    # A copy from another path counts too: a checkout script that a test runs from a copy of the workspace imports its
+    # libraries from that copy, and Pester refuses to bind a double by module name to two modules of that name.
+    if($caller){& $caller {param($name,$caller)
+        Get-Module|Where-Object {$_.Name -eq $name -and $_.NestedModules -notcontains $caller}|Remove-Module -Force
+    } $Name $caller}
     $library=Import-Module $path -Force -DisableNameChecking -Global -ErrorAction Stop -PassThru
     if($caller -and $library.ExportedFunctions.Count){
         # The caller's own lookup decides what its tests run, so it has the last word. A function that the tests
