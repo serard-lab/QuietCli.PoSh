@@ -103,7 +103,8 @@
     "scripts/lib/WorkspaceLayout.psm1",
     "scripts/lib/WorkstationResources.psm1",
     "scripts/lib/WslConfiguration.psm1",
-    "scripts/lib/GitHubRelease.psm1"
+    "scripts/lib/GitHubRelease.psm1",
+    "scripts/lib/CiResultReuse.psm1"
   ],
   "tests": {
     "scripts/lib/AgentInstructions.psm1": [
@@ -418,6 +419,9 @@
     ],
     "scripts/lib/GitHubRelease.psm1": [
       "test/scripts/unit/lib/GitHubRelease.Tests.ps1"
+    ],
+    "scripts/lib/CiResultReuse.psm1": [
+      "test/scripts/unit/lib/CiResultReuse.Tests.ps1"
     ]
   },
   "operators": [

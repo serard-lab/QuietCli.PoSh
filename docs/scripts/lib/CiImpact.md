@@ -10,7 +10,7 @@ Exports `Get-QuietCiImpact`, `Get-QuietCiDispatchImpact`, `Test-QuietDevelopRece
 
 Get-QuietCiImpact reads the validated YAML suite catalogue. Companion changes select all suites whose transitive requirements include that product. Core production changes select Core and smoke its dependents; changes limited to a companion's tests select that suite without dependent runtime smokes. Shared or unknown changes select All plus tooling. Multiple affected suites share one matrix. Existing FrenchExDev application modules consume Core and separate executable companions; application membership does not qualify a CLI handler.
 
-Test-QuietDevelopReceipt requires explicit booleans, exact tree/run/attempt identities and successful required Windows, Linux, performance, tooling and mutation outcomes. Missing fields fail closed.
+Test-QuietDevelopReceipt requires explicit booleans, exact tree/run/attempt identities and successful required Windows, Linux, performance, tooling and mutation outcomes, and an empty `ReusedResults` array: a pull request receipt that reused an earlier result is never develop evidence. Missing fields fail closed.
 
 The root and nested `.gitignore` files appear in `ChangedPaths` and have no effect on CI selection.
 

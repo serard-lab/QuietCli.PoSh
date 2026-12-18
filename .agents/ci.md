@@ -49,6 +49,7 @@ After a commit, read `artifacts/plan.md` and give the user its link and selected
 - Develop recomputes the selective plan from its push diff.
 - PR and develop impact receipts describe their exact selected scope. They never authorize publication.
 - Never reuse develop tree evidence to authorize publication: see [publication](publication.md).
+- A PR may reuse the green result of an earlier run of the same job context when the PR selection rules select nothing it depends on ([Invoke-CiResultCache](../docs/scripts/Invoke-CiResultCache.md)). Report a reused result as reused, with its run, never as run. Its gate withholds `qualified_sha`; develop, manual and release runs never reuse.
 
 ## Manual qualification
 

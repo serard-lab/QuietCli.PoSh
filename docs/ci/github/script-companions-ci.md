@@ -1,6 +1,6 @@
 # companions-ci.yml
 
-<!-- workflow-source-sha256: 64EF031C983F1388101F8FE42EC4189B4FC7D0D7B07F76FA479CC6568E9302D9 -->
+<!-- workflow-source-sha256: 7AD27DF1860735C5D50B96101066AE12674DFE92869854591BB27EF53924736B -->
 
 ## Purpose
 
@@ -130,6 +130,8 @@ See [companion layout and selective CI](../../README-companion-layout-and-ci.md)
 ## Pull request checklist
 
 The script test worker checkboxes pass their counts as `script_test_workers` to `tooling-ci.yml`, and make the plan select every script test.
+
+A pull request passes `reuse_results: true` to `products` and `tooling-only`; a push to develop and a manual run pass `false` and run every selected job. See [result reuse](script-ci.md#result-reuse).
 
 The script mutation cache checkbox passes `script_mutation_no_input_cache` to `tooling-ci.yml`. It changes how the selected script mutation shards run. Their selection still comes from the diff and the repository script mutation checkbox.
 

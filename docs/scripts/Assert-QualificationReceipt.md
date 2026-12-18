@@ -24,7 +24,7 @@ Appends `qualified_sha` to the selected GitHub output file only after successful
 
 ## Findings
 
-Requires a boolean successful decision, Suite All, successful Windows/Linux, the explicit GitHub TTY exclusion, and matching run/attempt/revision. Tests damage every required field, fuzz malformed JSON and exercise a revision-check mutation. Receipt transport uses download-artifact's current-run default, without a caller-selected external run ID.
+Requires a boolean successful decision, Suite All, successful Windows/Linux, the explicit GitHub TTY exclusion, and matching run/attempt/revision. `ReusedResults` must be an empty array: a receipt that lists a reused result, or has no such list, is rejected, because a result reused from an earlier run never qualifies a delivery. Tests damage every required field, fuzz malformed JSON and exercise a revision-check mutation. Receipt transport uses download-artifact's current-run default, without a caller-selected external run ID.
 
 ## Verdict
 
@@ -33,7 +33,7 @@ Suitable for deduplicating trusted same-run publication orchestration. The recei
 <!-- script-contract:begin -->
 ## Execution contract
 
-Purpose: Accepts an All qualification receipt only for this exact revision and workflow attempt.
+Purpose: Accepts an All qualification receipt only for this exact revision and workflow attempt, with no reused result.
 
 Boundary: **Executable**. Preview API: **ShouldProcess**. Guarded functions: 0.
 

@@ -96,6 +96,33 @@ Describe 'Assert-QualificationGate' {
             ($outcome.Receipt|ConvertFrom-Json).($receiptFields[$case.Field])|Should -BeExactly $case.Value -Because $because
         }
     }
+
+    It 'lists every reused result and withholds qualified_sha, rejects a malformed receipt, and records none without reuse' {
+        $reuse=[IO.Path]::Combine($TestDrive,'reuse');$broken=[IO.Path]::Combine($TestDrive,'broken-reuse')
+        $null=New-QuietTestFile ([IO.Path]::Combine($reuse,'windows-Git.json')) (ConvertTo-Json -Depth 6 -InputObject ([ordered]@{SchemaVersion=1;Kind='product';Job='windows-Git';Results=@(
+            [ordered]@{Subject='Git';Revision=('b'*40);RunId='77';RunAttempt='1'})}))
+        $null=New-QuietTestFile ([IO.Path]::Combine($broken,'bad.json')) '{"SchemaVersion":2}'
+        $base={@{Suite='Git';Revision=('a'*40);WindowsResult='success';LinuxResult='success';MutationResult='skipped';PerformanceResult='skipped'}+(New-GateFiles)}
+        $outcomes=Invoke-Gate @(((& $base)+@{ReuseDirectory=$reuse}),((& $base)+@{ReuseDirectory=$broken}),(& $base),((& $base)+@{ReuseDirectory=[IO.Path]::Combine($TestDrive,'none')}))
+        $outcomes[0].Accepted|Should -BeTrue
+        $outcomes[0].Output|Should -BeNullOrEmpty
+        $listed=@(($outcomes[0].Receipt|ConvertFrom-Json).ReusedResults)
+        $listed.Count|Should -Be 1
+        $listed[0].Job|Should -BeExactly 'windows-Git'
+        $listed[0].Kind|Should -BeExactly 'product'
+        $listed[0].Subject|Should -BeExactly 'Git'
+        $listed[0].Revision|Should -BeExactly ('b'*40)
+        $listed[0].RunId|Should -BeExactly '77'
+        $outcomes[1].Accepted|Should -BeFalse
+        $outcomes[1].Error|Should -BeExactly 'CiResultReuseReceiptInvalid: bad.json'
+        foreach($outcome in $outcomes[2],$outcomes[3]){
+            $outcome.Accepted|Should -BeTrue
+            $outcome.Output|Should -BeExactly ("qualified_sha="+('a'*40)+"`n")
+            $receipt=$outcome.Receipt|ConvertFrom-Json
+            $receipt.ReusedResults.GetType().Name|Should -BeExactly 'Object[]'
+            $receipt.ReusedResults.Count|Should -Be 0
+        }
+    }
 }
 
 Describe 'Write-ToolingResults' {

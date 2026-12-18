@@ -194,7 +194,8 @@ function Get-QuietCiDispatchImpact {
 function Test-QuietDevelopReceipt {
     <#
     .SYNOPSIS
-    Accepts successful PR evidence only for the exact merged source tree and originating workflow attempt.
+    Accepts successful PR evidence only for the exact merged source tree and originating workflow attempt, with no
+    result reused from an earlier run.
     .PARAMETER Receipt
     Parsed bounded artifact document.
     .PARAMETER Tree
@@ -211,7 +212,8 @@ function Test-QuietDevelopReceipt {
         $Receipt.PerformanceRequired -isnot [bool] -or $Receipt.Performance -cne $(if($Receipt.PerformanceRequired){'success'}else{'skipped'}) -or
         $Receipt.ToolingRequired -isnot [bool] -or $Receipt.Tooling -cne $(if($Receipt.ToolingRequired){'success'}else{'skipped'}) -or
         $Receipt.ToolingMutation -cne $(if($Receipt.ToolingRequired){'success'}else{'skipped'}) -or
-        $Receipt.MutationRequired -isnot [bool] -or $Receipt.Mutation -cne $(if($Receipt.MutationRequired){'success'}else{'skipped'})){return $false}
+        $Receipt.MutationRequired -isnot [bool] -or $Receipt.Mutation -cne $(if($Receipt.MutationRequired){'success'}else{'skipped'}) -or
+        $Receipt.ReusedResults -isnot [object[]] -or $Receipt.ReusedResults.Count){return $false}
     return $true
 }
 function Add-QuietCiPullRequestSelection {

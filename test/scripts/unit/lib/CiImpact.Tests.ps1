@@ -918,8 +918,18 @@ Describe 'Test-QuietDevelopReceipt' {
             [pscustomobject]@{Tree=$tree;Ready=$true;RunId='17';RunAttempt='2';Windows='success';Linux='success'
                 PerformanceRequired=$Performance;Performance=$(if($Performance){'success'}else{'skipped'})
                 ToolingRequired=$Tooling;Tooling=$(if($Tooling){'success'}else{'skipped'});ToolingMutation=$(if($Tooling){'success'}else{'skipped'})
-                MutationRequired=$Mutation;Mutation=$(if($Mutation){'success'}else{'skipped'})}
+                MutationRequired=$Mutation;Mutation=$(if($Mutation){'success'}else{'skipped'});ReusedResults=@()}
         }
+    }
+
+    It 'rejects a receipt with <Case>' -ForEach @(
+        @{Case='a reused result';Value=@([pscustomobject]@{Job='windows';Subject='Git'})}
+        @{Case='no list of reused results';Value=$null}
+        @{Case='reused results written as text';Value=''}
+    ) {
+        $receipt=& $newReceipt $true $true $true
+        $receipt.ReusedResults=$Value
+        Test-QuietDevelopReceipt -Receipt $receipt -Tree $tree -RunId '17' -RunAttempt '2'|Should -BeFalse
     }
 
     It 'accepts every consistent receipt for the exact tree and attempt' -ForEach @(

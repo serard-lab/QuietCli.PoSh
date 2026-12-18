@@ -52,7 +52,7 @@ pwsh -NoProfile -File scripts/Test-GitHubWorkflowDocs.ps1             # gate
 ## Cache keys and artifact names
 
 - Every cache key, restore key, artifact name and artifact pattern starts with `serard-lab-quietcli-`. `CompanionsCi.Tests.ps1` checks every workflow and action.
-- A key names its content, never a commit or a run, unless each run really produces new content (incremental mutation and analysis caches).
+- A key names its content, never a commit or a run, unless each run really produces new content (incremental mutation and analysis caches, and the job result caches of `result-cache-use` and `result-cache-save`).
 - The shared pull-request build is keyed by `hashFiles` alone. Its patterns must cover every compile input the build manifests verify; the same test compares them with the real closure.
 - Before changing a cache key to save space, measure what the runs really store: `Measure-MutationCaches.ps1` reads a saved cache listing and counts the script mutation caches that repeat the previous size ([doc](../docs/scripts/Measure-MutationCaches.md)).
 

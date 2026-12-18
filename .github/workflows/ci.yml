@@ -59,6 +59,11 @@ on:
         type: boolean
         required: false
         default: false
+      reuse_results:
+        description: Reuse a green result of the same job context that no change since then reaches (pull requests only; it never qualifies a delivery)
+        type: boolean
+        required: false
+        default: false
   workflow_dispatch:
     inputs:
       images_only:
@@ -161,6 +166,13 @@ jobs:
       - name: Initialize deterministic GitHub environment
         shell: pwsh
         run: ./scripts/Initialize-CiEnvironment.ps1 -Target GitHub -ContainerRuntime docker -Confirm:$false
+      # The receipts of the jobs that reused an earlier result: the gate lists them and then withholds qualified_sha.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.reuse_results
+        with:
+          pattern: serard-lab-quietcli-result-reuse-${{ inputs.suite || 'All' }}-*
+          path: artifacts/result-reuse
+          merge-multiple: true
       - name: Require successful qualification of this exact revision
         id: gate
         shell: pwsh
@@ -176,7 +188,7 @@ jobs:
           REQUIRE_TOOLING: ${{ inputs.run_tooling }}
         run: |
           # Objective: Fail closed and emit a commit-bound receipt only after every required check succeeds.
-          ./scripts/Assert-QualificationGate.ps1 -Suite $env:QUIETCLI_SUITE -Revision $env:GITHUB_SHA -WindowsResult $env:WINDOWS_RESULT -LinuxResult $env:LINUX_RESULT -PerformanceResult $env:PERFORMANCE_RESULT -MutationResult skipped -ToolingWorkflowResult $env:TOOLING_WORKFLOW_RESULT -ToolingResult $env:TOOLING_RESULT -ToolingMutationResult $env:TOOLING_MUTATION_RESULT -ToolingCompletionResult $env:TOOLING_COMPLETION_RESULT -RequireTooling:($env:REQUIRE_TOOLING -ceq 'true') -SkipTty -ReceiptPath ./artifacts/qualification-gate/receipt.json -OutputPath $env:GITHUB_OUTPUT
+          ./scripts/Assert-QualificationGate.ps1 -Suite $env:QUIETCLI_SUITE -Revision $env:GITHUB_SHA -WindowsResult $env:WINDOWS_RESULT -LinuxResult $env:LINUX_RESULT -PerformanceResult $env:PERFORMANCE_RESULT -MutationResult skipped -ToolingWorkflowResult $env:TOOLING_WORKFLOW_RESULT -ToolingResult $env:TOOLING_RESULT -ToolingMutationResult $env:TOOLING_MUTATION_RESULT -ToolingCompletionResult $env:TOOLING_COMPLETION_RESULT -RequireTooling:($env:REQUIRE_TOOLING -ceq 'true') -SkipTty -ReuseDirectory ./artifacts/result-reuse -ReceiptPath ./artifacts/qualification-gate/receipt.json -OutputPath $env:GITHUB_OUTPUT
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -195,6 +207,9 @@ jobs:
       QUIETCLI_SUITE_HAS_CORE: ${{ needs.linux-matrix.outputs.has_core }}
       # Read by the build steps instead of an expression pasted into their script text.
       MATRIX_RID: ${{ matrix.rid }}
+      # Profiled Core evidence feeds performance-results, which requires this revision: such a row never reuses.
+      QUIETCLI_RESULT_REUSE: ${{ inputs.reuse_results && !(inputs.collect_performance && needs.linux-matrix.outputs.has_core == 'true') }}
+      QUIETCLI_RESULT_CONTEXT: ${{ format('{{"job":"windows","suite":{0},"build_projects":{1},"collect_performance":{2}}}', toJson(inputs.suite || 'All'), toJson(inputs.build_projects_json || '[]'), toJson(inputs.collect_performance)) }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.linux-matrix.outputs.windows_matrix) }}
@@ -210,14 +225,30 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-      - uses: ./.github/actions/cache-nuget
       - uses: ./.github/actions/cache-resources
         with:
           host-channel: ${{ matrix.channel }}
+      # Before the NuGet cache: a reused row restores no package, and its post step would save an empty folder.
+      - uses: ./.github/actions/result-cache-use
+        id: reuse
+        if: env.QUIETCLI_RESULT_REUSE == 'true'
+        with:
+          kind: product
+          job: windows-${{ matrix.rid }}-${{ matrix.channel }}-${{ matrix.mode }}
+          subject: ${{ format('["{0}"]', inputs.suite || 'All') }}
+          context: ${{ env.QUIETCLI_RESULT_CONTEXT }}
+          matrix: ${{ toJson(matrix) }}
+          evidence-directory: artifacts/reused-evidence
+          receipt-artifact: serard-lab-quietcli-result-reuse-${{ inputs.suite || 'All' }}-windows-${{ matrix.rid }}-${{ matrix.channel }}-${{ matrix.mode }}-${{ github.sha }}-attempt${{ github.run_attempt }}
+          evidence-artifact: serard-lab-quietcli-reused-evidence-${{ matrix.rid }}-${{ matrix.channel }}-${{ matrix.mode }}-${{ github.sha }}-attempt${{ github.run_attempt }}-${{ inputs.suite || 'All' }}
+      - uses: ./.github/actions/cache-nuget
+        if: steps.reuse.outputs.reused != 'true'
       - name: Verify monorepo structure and external resources
+        if: steps.reuse.outputs.reused != 'true'
         shell: pwsh
         run: ./scripts/Initialize-Workspace.ps1 -Restore
       - name: Prepare the pinned PowerShell host without installing or changing profiles
+        if: steps.reuse.outputs.reused != 'true'
         shell: pwsh
         env:
           HOST_CHANNEL: ${{ matrix.channel }}
@@ -227,31 +258,32 @@ jobs:
           $hostInfo=./scripts/Initialize-PowerShellHost.ps1 -Channel $env:HOST_CHANNEL -RuntimeIdentifier $env:HOST_RID -OutputDirectory (Join-Path $env:RUNNER_TEMP 'quietcli-powershell-host')
           [void][IO.File]::AppendAllTextAsync($env:GITHUB_PATH,($hostInfo.Directory+"`n"),[Text.UTF8Encoding]::new($false)).GetAwaiter().GetResult()
       - name: Fingerprint the selected build closure
-        if: inputs.build_artifact == ''
+        if: inputs.build_artifact == '' && steps.reuse.outputs.reused != 'true'
         id: build_key
         shell: pwsh
         env:
           EXPECTED_RID: ${{ matrix.rid }}
         run: ./scripts/Get-CompanionBuildKey.ps1 -Suite $env:QUIETCLI_SUITE -RuntimeIdentifier $env:EXPECTED_RID -ReadyToRun -OutputPath $env:GITHUB_OUTPUT
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: inputs.build_artifact == ''
+        if: inputs.build_artifact == '' && steps.reuse.outputs.reused != 'true'
         with:
           path: src/**/lib/
           key: ${{ steps.build_key.outputs.cache_key }}
           restore-keys: ${{ steps.build_key.outputs.cache_prefix }}
       - name: Build all required distributions in Release
-        if: inputs.build_artifact == ''
+        if: inputs.build_artifact == '' && steps.reuse.outputs.reused != 'true'
         shell: pwsh
         run: ./scripts/Build-Workspace.ps1 -Project @(ConvertFrom-Json $env:QUIETCLI_BUILD_PROJECTS) -ReuseVerifiedBuild -Suite $env:QUIETCLI_SUITE -Configuration Release -ReadyToRun -RuntimeIdentifier $env:MATRIX_RID -ReadyToRunRuntimeIdentifier $env:MATRIX_RID
       - uses: ./.github/actions/load-ci-build
-        if: inputs.build_artifact != ''
+        if: inputs.build_artifact != '' && steps.reuse.outputs.reused != 'true'
         with:
           artifact: ${{ inputs.build_artifact }}
       - name: Require the shared RID build and restore the selected package graph
-        if: inputs.build_artifact != ''
+        if: inputs.build_artifact != '' && steps.reuse.outputs.reused != 'true'
         shell: pwsh
         run: ./scripts/Build-Workspace.ps1 -RequireVerifiedBuild -Suite $env:QUIETCLI_SUITE -ReadyToRun -RuntimeIdentifier $env:MATRIX_RID -ReadyToRunRuntimeIdentifier $env:MATRIX_RID
       - name: Resolve declared companion qualification controls
+        if: steps.reuse.outputs.reused != 'true'
         shell: pwsh
         env:
           QUIETCLI_SUITE: ${{ inputs.suite || 'All' }}
@@ -267,6 +299,7 @@ jobs:
           [void][IO.Directory]::CreateDirectory('./artifacts/tests')
           Copy-Item -LiteralPath $tools.Receipt -Destination ./artifacts/tests/profiler-tools.json
       - name: Run selected suites with mandatory Core integration evidence
+        if: steps.reuse.outputs.reused != 'true'
         shell: pwsh
         env:
           EXPECTED_RID: ${{ matrix.rid }}
@@ -283,7 +316,7 @@ jobs:
           }
           ./scripts/Invoke-GitHubCi.ps1 @parameters
       - name: Assemble revision-bound report and trace evidence
-        if: always()
+        if: always() && steps.reuse.outputs.reused != 'true'
         shell: pwsh
         env:
           QUIETCLI_SUITE: ${{ inputs.suite || 'All' }}
@@ -302,7 +335,7 @@ jobs:
             }
           }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: always() && steps.reuse.outputs.reused != 'true'
         with:
           name: serard-lab-quietcli-core-evidence-${{ matrix.rid }}-${{ matrix.channel }}-${{ matrix.mode }}-${{ github.sha }}-${{ inputs.suite || 'All' }}
           path: artifacts/evidence
@@ -310,6 +343,15 @@ jobs:
           if-no-files-found: error
           retention-days: 30
           compression-level: 1
+      - uses: ./.github/actions/result-cache-save
+        if: success() && env.QUIETCLI_RESULT_REUSE == 'true' && steps.reuse.outputs.reused != 'true'
+        with:
+          kind: product
+          job: windows-${{ matrix.rid }}-${{ matrix.channel }}-${{ matrix.mode }}
+          subject: ${{ format('["{0}"]', inputs.suite || 'All') }}
+          context: ${{ env.QUIETCLI_RESULT_CONTEXT }}
+          matrix: ${{ toJson(matrix) }}
+          evidence-directory: artifacts/evidence
       - name: Prepare bounded redacted failure diagnostics
         if: failure()
         shell: pwsh
@@ -383,6 +425,9 @@ jobs:
       QUIETCLI_SUITE_HAS_CORE: ${{ needs.linux-matrix.outputs.has_core }}
       # Read by the build steps instead of an expression pasted into their script text.
       MATRIX_RID: ${{ matrix.rid }}
+      # Profiled Core evidence feeds performance-results, which requires this revision: such a row never reuses.
+      QUIETCLI_RESULT_REUSE: ${{ inputs.reuse_results && !(inputs.collect_performance && needs.linux-matrix.outputs.has_core == 'true') }}
+      QUIETCLI_RESULT_CONTEXT: ${{ format('{{"job":"linux","suite":{0},"build_projects":{1},"collect_performance":{2}}}', toJson(inputs.suite || 'All'), toJson(inputs.build_projects_json || '[]'), toJson(inputs.collect_performance)) }}
     permissions: {contents: read, packages: read}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
@@ -397,53 +442,70 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
+      - uses: ./.github/actions/result-cache-use
+        id: reuse
+        if: env.QUIETCLI_RESULT_REUSE == 'true'
+        with:
+          kind: product
+          job: linux-${{ matrix.rid }}
+          subject: ${{ format('["{0}"]', inputs.suite || 'All') }}
+          context: ${{ env.QUIETCLI_RESULT_CONTEXT }}
+          matrix: ${{ toJson(matrix) }}
+          evidence-directory: artifacts/reused-evidence
+          receipt-artifact: serard-lab-quietcli-result-reuse-${{ inputs.suite || 'All' }}-linux-${{ matrix.rid }}-${{ github.sha }}-attempt${{ github.run_attempt }}
+          evidence-artifact: serard-lab-quietcli-reused-evidence-${{ matrix.rid }}-Auto-${{ github.sha }}-attempt${{ github.run_attempt }}-${{ inputs.suite || 'All' }}
       - name: Restore NuGet packages before build and tests
         id: nuget-cache
+        if: steps.reuse.outputs.reused != 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
           key: serard-lab-quietcli-nuget-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/*.csproj', 'Directory.Packages.props', 'Directory.Build.props', 'global.json') }}
       - name: Verify monorepo structure and external resources
+        if: steps.reuse.outputs.reused != 'true'
         shell: pwsh
         run: ./scripts/Initialize-Workspace.ps1 -Restore
       - name: Fingerprint the selected build closure
-        if: inputs.build_artifact == ''
+        if: inputs.build_artifact == '' && steps.reuse.outputs.reused != 'true'
         id: build_key
         shell: pwsh
         env:
           EXPECTED_RID: ${{ matrix.rid }}
         run: ./scripts/Get-CompanionBuildKey.ps1 -Suite $env:QUIETCLI_SUITE -RuntimeIdentifier $env:EXPECTED_RID -ReadyToRun -OutputPath $env:GITHUB_OUTPUT
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: inputs.build_artifact == ''
+        if: inputs.build_artifact == '' && steps.reuse.outputs.reused != 'true'
         with:
           path: src/**/lib/
           key: ${{ steps.build_key.outputs.cache_key }}
           restore-keys: ${{ steps.build_key.outputs.cache_prefix }}
       - name: Build engines for the six distributions
-        if: inputs.build_artifact == ''
+        if: inputs.build_artifact == '' && steps.reuse.outputs.reused != 'true'
         shell: pwsh
         run: ./scripts/Build-Workspace.ps1 -Project @(ConvertFrom-Json $env:QUIETCLI_BUILD_PROJECTS) -ReuseVerifiedBuild -Suite $env:QUIETCLI_SUITE -Configuration Release -ReadyToRun -RuntimeIdentifier $env:MATRIX_RID -ReadyToRunRuntimeIdentifier $env:MATRIX_RID
       - uses: ./.github/actions/load-ci-build
-        if: inputs.build_artifact != ''
+        if: inputs.build_artifact != '' && steps.reuse.outputs.reused != 'true'
         with:
           artifact: ${{ inputs.build_artifact }}
       - name: Require the shared RID build and restore NuGet for offline staging
-        if: inputs.build_artifact != ''
+        if: inputs.build_artifact != '' && steps.reuse.outputs.reused != 'true'
         shell: pwsh
         run: ./scripts/Build-Workspace.ps1 -RequireVerifiedBuild -Suite $env:QUIETCLI_SUITE -ReadyToRun -RuntimeIdentifier $env:MATRIX_RID -ReadyToRunRuntimeIdentifier $env:MATRIX_RID
       - uses: ./.github/actions/load-ci-image-bundle
         id: image
+        if: steps.reuse.outputs.reused != 'true'
         with:
           suite: ${{ inputs.suite || 'All' }}
           rid: ${{ matrix.rid }}
           artifact_scope: ${{ inputs.images_prepared && 'workspace' || 'standalone' }}
       - name: Load the verified image produced for this run
+        if: steps.reuse.outputs.reused != 'true'
         shell: pwsh
         env:
           NATIVE_IMAGE: ${{ steps.image.outputs.image }}
         run: |
           [IO.File]::AppendAllText($env:GITHUB_ENV,"QUIETCLI_NATIVE_IMAGE=$env:NATIVE_IMAGE`n",[Text.UTF8Encoding]::new($false))
       - name: Run selected suites and Core integration in the native image
+        if: steps.reuse.outputs.reused != 'true'
         shell: pwsh
         env:
           PLATFORM: ${{ matrix.platform }}
@@ -459,7 +521,7 @@ jobs:
           }
           ./scripts/Invoke-GitHubCi.ps1 @parameters
       - name: Assemble revision-bound guest reports and profiling traces
-        if: always()
+        if: always() && steps.reuse.outputs.reused != 'true'
         shell: pwsh
         env:
           QUIETCLI_SUITE: ${{ inputs.suite || 'All' }}
@@ -473,7 +535,7 @@ jobs:
             }
           }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: always() && steps.reuse.outputs.reused != 'true'
         with:
           name: serard-lab-quietcli-core-evidence-${{ matrix.rid }}-Auto-${{ github.sha }}-${{ inputs.suite || 'All' }}
           path: artifacts/evidence
@@ -481,6 +543,15 @@ jobs:
           if-no-files-found: error
           retention-days: 30
           compression-level: 1
+      - uses: ./.github/actions/result-cache-save
+        if: success() && env.QUIETCLI_RESULT_REUSE == 'true' && steps.reuse.outputs.reused != 'true'
+        with:
+          kind: product
+          job: linux-${{ matrix.rid }}
+          subject: ${{ format('["{0}"]', inputs.suite || 'All') }}
+          context: ${{ env.QUIETCLI_RESULT_CONTEXT }}
+          matrix: ${{ toJson(matrix) }}
+          evidence-directory: artifacts/evidence
       - name: Prepare bounded redacted failure diagnostics
         if: failure()
         shell: pwsh
@@ -497,7 +568,7 @@ jobs:
           retention-days: 14
           compression-level: 6
       - name: Save NuGet packages using the resolved restore key
-        if: ${{ success() && steps.nuget-cache.outputs.cache-hit != 'true' }}
+        if: ${{ success() && steps.reuse.outputs.reused != 'true' && steps.nuget-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages

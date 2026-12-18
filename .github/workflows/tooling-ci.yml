@@ -38,6 +38,11 @@ on:
         type: boolean
         required: false
         default: true
+      reuse_results:
+        description: Reuse a green Core independence or script test result of the same job context that no change since then reaches (pull requests only)
+        type: boolean
+        required: false
+        default: false
     outputs:
       functional_result:
         description: Aggregate Core independence and script test job result
@@ -111,6 +116,8 @@ jobs:
     if: inputs.scope == 'full'
     runs-on: windows-2025
     timeout-minutes: 25
+    env:
+      QUIETCLI_RESULT_CONTEXT: '{"job":"core-independence"}'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -118,16 +125,39 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-      - uses: ./.github/actions/cache-nuget
       - uses: ./.github/actions/bootstrap
+      # Before the NuGet cache: a reused run restores no package, and its post step would save an empty folder.
+      - uses: ./.github/actions/result-cache-use
+        id: reuse
+        if: inputs.reuse_results
+        with:
+          kind: core-independence
+          job: core-independence
+          subject: '["core-independence"]'
+          context: ${{ env.QUIETCLI_RESULT_CONTEXT }}
+          evidence-directory: artifacts/reused-evidence
+          receipt-artifact: serard-lab-quietcli-result-reuse-tooling-core-independence-${{ github.sha }}-attempt${{ github.run_attempt }}
+          evidence-artifact: serard-lab-quietcli-reused-core-independence-${{ github.sha }}-attempt${{ github.run_attempt }}
+      - uses: ./.github/actions/cache-nuget
+        if: steps.reuse.outputs.reused != 'true'
       - name: Verify sources and pinned resources
+        if: steps.reuse.outputs.reused != 'true'
         shell: pwsh
         run: ./scripts/Initialize-Workspace.ps1 -Restore
       - name: Build only Core and run its entire suite with Git source absent
+        if: steps.reuse.outputs.reused != 'true'
         shell: pwsh
         run: ./scripts/Test-CoreIndependence.ps1
+      - uses: ./.github/actions/result-cache-save
+        if: success() && inputs.reuse_results && steps.reuse.outputs.reused != 'true'
+        with:
+          kind: core-independence
+          job: core-independence
+          subject: '["core-independence"]'
+          context: ${{ env.QUIETCLI_RESULT_CONTEXT }}
+          evidence-directory: artifacts/core-independence
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: always() && steps.reuse.outputs.reused != 'true'
         with:
           name: serard-lab-quietcli-core-independence
           path: |
@@ -154,6 +184,8 @@ jobs:
       matrix:
         os: [windows-2025, ubuntu-26.04]
         workers: ${{ fromJson(needs.script-selection.outputs.workers) }}
+    env:
+      QUIETCLI_RESULT_CONTEXT: '{"job":"script-tests"}'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -161,32 +193,47 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-      - uses: ./.github/actions/cache-nuget
-        if: ${{ needs.script-selection.outputs.requires_build == 'true' && inputs.build_artifact == '' }}
       - uses: ./.github/actions/bootstrap
+      # Before the NuGet cache: a reused run restores no package, and its post step would save an empty folder.
+      - uses: ./.github/actions/result-cache-use
+        id: reuse
+        if: inputs.reuse_results
+        with:
+          kind: script-tests
+          job: script-tests-${{ matrix.os }}-workers${{ matrix.workers }}
+          subject: ${{ needs.script-selection.outputs.tests }}
+          context: ${{ env.QUIETCLI_RESULT_CONTEXT }}
+          matrix: ${{ toJson(matrix) }}
+          receipt-artifact: serard-lab-quietcli-result-reuse-tooling-script-tests-${{ matrix.os }}-workers${{ matrix.workers || 'auto' }}-${{ github.sha }}-attempt${{ github.run_attempt }}
+      - uses: ./.github/actions/cache-nuget
+        if: ${{ needs.script-selection.outputs.requires_build == 'true' && inputs.build_artifact == '' && steps.reuse.outputs.reused != 'true' }}
       - uses: ./.github/actions/cache-test-tools
+        if: steps.reuse.outputs.reused != 'true'
       - name: Initialize the checkout and the pinned test tools
+        if: steps.reuse.outputs.reused != 'true'
         shell: pwsh
         run: ./scripts/Initialize-TestTools.ps1 -Confirm:$false
       - name: Build Core and Git for the entry points that run quiet git
         # Start-QuietWorkBranch.ps1 drives git through quiet, which needs the built engine; its tests declare it.
-        if: needs.script-selection.outputs.requires_build == 'true'
+        if: needs.script-selection.outputs.requires_build == 'true' && steps.reuse.outputs.reused != 'true'
         shell: pwsh
         run: ./scripts/Initialize-Workspace.ps1 -Restore
       - uses: ./.github/actions/load-ci-build
-        if: needs.script-selection.outputs.requires_build == 'true' && inputs.build_artifact != ''
+        if: needs.script-selection.outputs.requires_build == 'true' && inputs.build_artifact != '' && steps.reuse.outputs.reused != 'true'
         with:
           artifact: ${{ inputs.build_artifact }}
       - name: Build Core and Git for standalone script tests
-        if: needs.script-selection.outputs.requires_build == 'true' && inputs.build_artifact == ''
+        if: needs.script-selection.outputs.requires_build == 'true' && inputs.build_artifact == '' && steps.reuse.outputs.reused != 'true'
         shell: pwsh
         run: ./scripts/Build-Workspace.ps1 -Suite Git
       # Every test runs once with the global coverage threshold; a selection is a partial run, so it skips coverage.
+      # A reused result leaves only the other files: an explicit list, so a partial run without coverage.
       - name: Run the selected script tests
         id: script_tests
+        if: steps.reuse.outputs.reused != 'true'
         shell: pwsh
         env:
-          SCRIPT_TESTS: ${{ needs.script-selection.outputs.tests }}
+          SCRIPT_TESTS: ${{ steps.reuse.outputs.tests || needs.script-selection.outputs.tests }}
           WORKERS: ${{ matrix.workers }}
         run: |
           $workers=if([int]$env:WORKERS){[int]$env:WORKERS}else{[Math]::Max(1,[Environment]::ProcessorCount-1)}
@@ -203,6 +250,16 @@ jobs:
             artifacts/script-tests/*.log
           if-no-files-found: error
           retention-days: 14
+      # Also after a failure: the files that ran green are recorded, the failed ones run again next time.
+      - uses: ./.github/actions/result-cache-save
+        if: always() && inputs.reuse_results && steps.script_tests.outcome != '' && steps.script_tests.outcome != 'skipped'
+        with:
+          kind: script-tests
+          job: script-tests-${{ matrix.os }}-workers${{ matrix.workers }}
+          subject: ${{ needs.script-selection.outputs.tests }}
+          context: ${{ env.QUIETCLI_RESULT_CONTEXT }}
+          matrix: ${{ toJson(matrix) }}
+          report-path: artifacts/script-tests/report.json
   script-tests-alpine:
     # The same script tests on Alpine musl x64: a disposable container of the official .NET SDK image, run by the
     # Ubuntu runner's Docker daemon, holds a Git snapshot of the checkout. The guest restores Core's resources and
@@ -219,6 +276,8 @@ jobs:
     env:
       # The SDK tag follows global.json; the index digest pins it (ContainerScriptsTests.Tests.ps1 checks both).
       SCRIPTS_TESTS_IMAGE: mcr.microsoft.com/dotnet/sdk:11.0.100-alpine3.24@sha256:52556c0fb9d0f609ae9aeab9efeeba96f4acc2f7038f7696f2235ccbdbb8e290
+      # The guest image is part of the context: a new SDK image never reuses a result of the previous one.
+      QUIETCLI_RESULT_CONTEXT: '{"job":"script-tests-alpine","image":"mcr.microsoft.com/dotnet/sdk:11.0.100-alpine3.24@sha256:52556c0fb9d0f609ae9aeab9efeeba96f4acc2f7038f7696f2235ccbdbb8e290"}'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -231,17 +290,36 @@ jobs:
         shell: pwsh
         run: ./scripts/Initialize-CiEnvironment.ps1 -Target GitHub -ContainerRuntime docker -Confirm:$false
       - uses: ./.github/actions/setup-powershell
+      # The reuse decision reads the companion catalogue on the host, with the pinned YAML parser.
+      - name: Restore the pinned YAML parser that the reuse decision loads
+        if: inputs.reuse_results
+        shell: pwsh
+        run: ./scripts/Restore-CoreResources.ps1 -IncludePackage yamldotnet -Confirm:$false
+      - uses: ./.github/actions/result-cache-use
+        id: reuse
+        if: inputs.reuse_results
+        with:
+          kind: script-tests
+          job: script-tests-alpine-workers${{ matrix.workers }}
+          subject: ${{ needs.script-selection.outputs.tests }}
+          context: ${{ env.QUIETCLI_RESULT_CONTEXT }}
+          matrix: ${{ toJson(matrix) }}
+          receipt-artifact: serard-lab-quietcli-result-reuse-tooling-script-tests-alpine-workers${{ matrix.workers || 'auto' }}-${{ github.sha }}-attempt${{ github.run_attempt }}
       - uses: ./.github/actions/cache-test-tools
+        if: steps.reuse.outputs.reused != 'true'
       # The host keeps the pinned tool archives that the guest installs offline.
       - name: Initialize the checkout and the pinned test tools
+        if: steps.reuse.outputs.reused != 'true'
         shell: pwsh
         run: ./scripts/Initialize-TestTools.ps1 -Confirm:$false
       # Every test runs once with the global coverage threshold; a selection is a partial run, so it skips coverage.
+      # A reused result leaves only the other files: an explicit list, so a partial run without coverage.
       - name: Run the selected script tests in the Alpine container
         id: script_tests
+        if: steps.reuse.outputs.reused != 'true'
         shell: pwsh
         env:
-          SCRIPT_TESTS: ${{ needs.script-selection.outputs.tests }}
+          SCRIPT_TESTS: ${{ steps.reuse.outputs.tests || needs.script-selection.outputs.tests }}
           REQUIRES_BUILD: ${{ needs.script-selection.outputs.requires_build }}
           WORKERS: ${{ matrix.workers }}
         run: |
@@ -264,6 +342,16 @@ jobs:
             artifacts/script-tests/guest/*.log
           if-no-files-found: error
           retention-days: 14
+      # Also after a failure: the files that ran green are recorded, the failed ones run again next time.
+      - uses: ./.github/actions/result-cache-save
+        if: always() && inputs.reuse_results && steps.script_tests.outcome != '' && steps.script_tests.outcome != 'skipped'
+        with:
+          kind: script-tests
+          job: script-tests-alpine-workers${{ matrix.workers }}
+          subject: ${{ needs.script-selection.outputs.tests }}
+          context: ${{ env.QUIETCLI_RESULT_CONTEXT }}
+          matrix: ${{ toJson(matrix) }}
+          report-path: artifacts/script-tests/guest/report.json
   script-mutation:
     # One job per batch of selected modules of test/scripts/psmutant.config.json, each one PSMutant run. A module keeps
     # its batch from one run to the next, so the cache of the batch holds its previous report; script-mutation-complete

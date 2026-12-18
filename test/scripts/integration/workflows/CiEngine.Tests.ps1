@@ -57,12 +57,13 @@ Describe 'NuGet packages of the Linux job' {
 
     It 'saves only after a successful job that missed the exact key' {
         $id=[string]$steps[$restore[0]]['id']
-        $steps[$save[0]]['if']|Should -BeExactly ('${{ success() && steps.'+$id+".outputs.cache-hit != 'true' }}")
+        # A row that reused an earlier result restored no package: saving its folder would store an empty cache.
+        $steps[$save[0]]['if']|Should -BeExactly ('${{ success() && steps.reuse.outputs.reused != ''true'' && steps.'+$id+".outputs.cache-hit != 'true' }}")
     }
 
     It 'restores the packages on both build paths: <Switch> when <Condition>' -ForEach @(
-        @{Switch='-ReuseVerifiedBuild';Condition="inputs.build_artifact == ''"}
-        @{Switch='-RequireVerifiedBuild';Condition="inputs.build_artifact != ''"}
+        @{Switch='-ReuseVerifiedBuild';Condition="inputs.build_artifact == '' && steps.reuse.outputs.reused != 'true'"}
+        @{Switch='-RequireVerifiedBuild';Condition="inputs.build_artifact != '' && steps.reuse.outputs.reused != 'true'"}
     ) {
         $step=@($builds|ForEach-Object {$steps[$_]}|Where-Object {[string]$_['run'] -match ('(?:^|\s)'+[regex]::Escape($Switch)+'(?:\s|$)')})
         $step.Count|Should -Be 1
@@ -139,6 +140,52 @@ Describe 'Core evidence uploads of ci.yml' {
         [string]$uploads[0]['with']['include-hidden-files']|Should -BeExactly 'true'
         [string]$uploads[0]['with']['path']|Should -BeExactly 'artifacts/evidence'
         [string]$uploads[0]['with']['if-no-files-found']|Should -BeExactly 'error'
-        [string]$uploads[0]['if']|Should -BeExactly 'always()'
+        [string]$uploads[0]['if']|Should -BeExactly "always() && steps.reuse.outputs.reused != 'true'"
+    }
+}
+
+Describe 'Result reuse of the product rows of ci.yml' {
+    It 'reuses a <Job> row only when the caller asks and the row feeds no performance report' -ForEach @(@{Job='windows'},@{Job='linux-result'}) {
+        $job=$engine['jobs'][$Job]
+        [string]$job['env']['QUIETCLI_RESULT_REUSE']|Should -BeExactly "`${{ inputs.reuse_results && !(inputs.collect_performance && needs.linux-matrix.outputs.has_core == 'true') }}"
+        $steps=@($job['steps'])
+        $use=@($steps|Where-Object {[string]$_['uses'] -ceq './.github/actions/result-cache-use'})
+        $use.Count|Should -Be 1
+        [string]$use[0]['id']|Should -BeExactly 'reuse'
+        [string]$use[0]['if']|Should -BeExactly "env.QUIETCLI_RESULT_REUSE == 'true'"
+        [string]$use[0]['with']['kind']|Should -BeExactly 'product'
+        [string]$use[0]['with']['matrix']|Should -BeExactly '${{ toJson(matrix) }}'
+        [string]$use[0]['with']['evidence-directory']|Should -BeExactly 'artifacts/reused-evidence'
+        [string]$use[0]['with']['receipt-artifact']|Should -BeLike 'serard-lab-quietcli-result-reuse-${{ inputs.suite || ''All'' }}-*-${{ github.sha }}-attempt${{ github.run_attempt }}'
+        [string]$use[0]['with']['evidence-artifact']|Should -BeLike 'serard-lab-quietcli-reused-evidence-*'
+        $save=@($steps|Where-Object {[string]$_['uses'] -ceq './.github/actions/result-cache-save'})
+        $save.Count|Should -Be 1
+        [string]$save[0]['if']|Should -BeExactly "success() && env.QUIETCLI_RESULT_REUSE == 'true' && steps.reuse.outputs.reused != 'true'"
+        [string]$save[0]['with']['evidence-directory']|Should -BeExactly 'artifacts/evidence'
+        foreach($field in 'kind','job','subject','context','matrix'){[string]$save[0]['with'][$field]|Should -BeExactly ([string]$use[0]['with'][$field]) -Because $field}
+        $at=[Array]::IndexOf($steps,$use[0])
+        $at|Should -BeLessThan ([Array]::IndexOf($steps,$save[0]))
+        # Every step after the decision that builds, loads or runs is skipped for a reused row.
+        foreach($step in $steps[($at+1)..($steps.Count-1)]){
+            $text=[string]$step['run']+[string]$step['uses']
+            if($text -cmatch 'Build-Workspace|Invoke-GitHubCi|New-CoreEvidenceBundle|Initialize-Workspace|load-ci-build|load-ci-image-bundle|cache-nuget|Get-CompanionBuildKey'){
+                [string]$step['if']|Should -BeLike "*steps.reuse.outputs.reused != 'true'*" -Because $text
+            }
+        }
+    }
+
+    It 'lists the reuse receipts of its suite in the gate, downloaded only when reuse was asked' {
+        $steps=@($engine['jobs']['qualification-gate']['steps'])
+        $download=@($steps|Where-Object {[string]$_['uses'] -like 'actions/download-artifact@*'})
+        $download.Count|Should -Be 1
+        [string]$download[0]['if']|Should -BeExactly 'inputs.reuse_results'
+        [string]$download[0]['with']['pattern']|Should -BeExactly 'serard-lab-quietcli-result-reuse-${{ inputs.suite || ''All'' }}-*'
+        [string]$download[0]['with']['path']|Should -BeExactly 'artifacts/result-reuse'
+        [string]$download[0]['with']['merge-multiple']|Should -BeExactly 'true'
+        [string]@($steps|Where-Object {$_['id'] -ceq 'gate'})[0]['run']|Should -Match ([regex]::Escape('-ReuseDirectory ./artifacts/result-reuse'))
+        $reuseInput=$engine['on']['workflow_call']['inputs']['reuse_results']
+        [string]$reuseInput['type']|Should -BeExactly 'boolean'
+        [string]$reuseInput['default']|Should -BeExactly 'false'
+        $engine['on']['workflow_dispatch']['inputs'].ContainsKey('reuse_results')|Should -BeFalse -Because 'a manual run qualifies afresh'
     }
 }

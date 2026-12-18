@@ -5,7 +5,7 @@ BeforeAll {
     Import-Module ([IO.Path]::Combine($PSScriptRoot,'..','..','support','TestWorkspace.psm1')) -DisableNameChecking -ErrorAction Stop
     $entry=[IO.Path]::Combine((Get-QuietTestScriptsRoot),'Assert-QualificationReceipt.ps1')
     $revision='a'*40
-    $receipt=[ordered]@{Ready=$true;Revision=$revision;Suite='All';Windows='success';Linux='success';Performance='success';PerformanceRequired=$true;Mutation='skipped';MutationRequired=$false;TtyQualification='Excluded';RunId='42';RunAttempt='2'}
+    $receipt=[ordered]@{Ready=$true;Revision=$revision;Suite='All';Windows='success';Linux='success';Performance='success';PerformanceRequired=$true;Mutation='skipped';MutationRequired=$false;TtyQualification='Excluded';RunId='42';RunAttempt='2';ReusedResults=@()}
     $validate={param([string]$Text,[string[]]$Extra=@())
         $directory=[IO.Path]::Combine($TestDrive,[guid]::NewGuid().ToString('N'))
         $path=New-QuietTestFile ([IO.Path]::Combine($directory,'receipt.json')) $Text
@@ -44,6 +44,9 @@ Describe 'Assert-QualificationReceipt' {
         @{Field='TtyQualification';Value='Included';Shown='included'}
         @{Field='RunId';Value='43';Shown='another run'}
         @{Field='RunAttempt';Value='3';Shown='another attempt'}
+        @{Field='ReusedResults';Value=$null;Shown='missing'}
+        @{Field='ReusedResults';Value='';Shown='a string'}
+        @{Field='ReusedResults';Value=@([ordered]@{Job='windows';Subject='Git'});Shown='one reused result'}
     ) {
         $result=& $validate (& $change $Field $Value)
         $result.ExitCode|Should -Not -Be 0

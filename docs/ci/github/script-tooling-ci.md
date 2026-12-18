@@ -1,6 +1,6 @@
 # tooling-ci.yml
 
-<!-- workflow-source-sha256: AF6099BD88024CA89F180B95909EAF28079CD460678114F9CDE9B7FB8CF36A1A -->
+<!-- workflow-source-sha256: E73465EFD3B0C55768875B0EE5D68A6356931F980A7C022D0A8A05B5552BCB35 -->
 
 ## Purpose
 
@@ -22,6 +22,17 @@ Optional `workflow_call` inputs choose what runs and how the mutation jobs execu
 | `script_mutation_targets` | `all` | `all`, or a JSON array of module names from `test/scripts/psmutant.config.json`. |
 | `script_mutation_no_input_cache` | `false` | `true` skips the cache restore and runs every selected mutant again (`-RefreshCache`). The batch still saves its new report. |
 | `mutation_parallel` | `true` | `false` runs one batch at a time, each with one PSMutant worker. |
+| `reuse_results` | `false` | `true`, on pull requests only, reuses a green Core independence result, and each green script test file, of an earlier run of the same job context that no change since then reaches. |
+
+With `reuse_results`, `core-independence` and each script test row run the `result-cache-use` action before the NuGet
+cache ([Invoke-CiResultCache](../../scripts/Invoke-CiResultCache.md)). Core independence is reused unless the change
+selects Core or the full tooling. A script test file is reused unless the change selects that file or the full
+tooling; the files left run as an explicit list, a partial run without coverage, and a row with none left skips its
+run. The Alpine row restores the pinned YAML parser first, since the decision reads the companion catalogue on the
+host, and its context names the SDK image. Each row records what ran green with `result-cache-save`: Core
+independence after success, script tests after every completed run, from `report.json` of the host or the guest, so a
+failed file runs again next time while the green ones are kept. A reuse uploads its receipt as
+`serard-lab-quietcli-result-reuse-tooling-…`.
 
 `companions-ci.yml` passes `scope: scripts` when only `scripts/` or `test/scripts/` changed. It then passes the files and modules those changes reach, as computed by [ScriptsImpact](../../scripts/lib/ScriptsImpact.md). In that case `core-independence` and `tooling` are skipped. A manual `Tooling` dispatch of `companions-ci.yml` runs them again.
 
@@ -182,7 +193,7 @@ flowchart TD
 | script-mutation-complete | runner ubuntu-26.04 | script-selection, script-mutation | <code>&#36;{{ always() &#38;&#38; !cancelled() &#38;&#38; needs.script-selection.outputs.run&#95;mutation != 'false' }}</code> | [`./scripts/Assert-ScriptMutationShards.ps1`](../../scripts/Assert-ScriptMutationShards.md) |
 | script-selection | runner ubuntu-26.04 |  | default success condition | [`./scripts/lib/ScriptsImpact.psm1`](../../scripts/lib/ScriptsImpact.md) |
 | script-tests | <code>runner &#36;{{ matrix.os }}</code> | script-selection | <code>needs.script-selection.outputs.run&#95;tests == 'true'</code> | [`./scripts/Initialize-TestTools.ps1`](../../scripts/Initialize-TestTools.md), [`./scripts/Initialize-Workspace.ps1`](../../scripts/Initialize-Workspace.md), [`./scripts/Build-Workspace.ps1`](../../scripts/Build-Workspace.md), [`./scripts/Invoke-ScriptsTests.ps1`](../../scripts/Invoke-ScriptsTests.md) |
-| script-tests-alpine | runner ubuntu-26.04 | script-selection | <code>needs.script-selection.outputs.run&#95;tests == 'true'</code> | [`./scripts/Initialize-CiEnvironment.ps1`](../../scripts/Initialize-CiEnvironment.md), [`./scripts/Initialize-TestTools.ps1`](../../scripts/Initialize-TestTools.md), [`./scripts/Invoke-ContainerScriptsTests.ps1`](../../scripts/Invoke-ContainerScriptsTests.md) |
+| script-tests-alpine | runner ubuntu-26.04 | script-selection | <code>needs.script-selection.outputs.run&#95;tests == 'true'</code> | [`./scripts/Initialize-CiEnvironment.ps1`](../../scripts/Initialize-CiEnvironment.md), [`./scripts/Restore-CoreResources.ps1`](../../scripts/Restore-CoreResources.md), [`./scripts/Initialize-TestTools.ps1`](../../scripts/Initialize-TestTools.md), [`./scripts/Invoke-ContainerScriptsTests.ps1`](../../scripts/Invoke-ContainerScriptsTests.md) |
 
 <!-- workflow-generated:end -->
 

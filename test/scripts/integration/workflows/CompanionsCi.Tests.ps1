@@ -498,8 +498,14 @@ Describe 'companions-ci.yml script-only plans' {
         @{Name='scope';Source='tooling_scope'},@{Name='script_tests';Source='script_tests'},@{Name='script_mutation_targets';Source='script_mutation_targets'}
     ) {
         $with=$companions['jobs']['tooling-only']['with']
-        (@($with.Keys)|Sort-Object -CaseSensitive) -join ','|Should -BeExactly 'build_artifact,mutation_parallel,scope,script_mutation_no_input_cache,script_mutation_targets,script_test_workers,script_tests'
+        (@($with.Keys)|Sort-Object -CaseSensitive) -join ','|Should -BeExactly 'build_artifact,mutation_parallel,reuse_results,scope,script_mutation_no_input_cache,script_mutation_targets,script_test_workers,script_tests'
         [string]$with[$Name]|Should -BeExactly ('${{ needs.plan.outputs.'+$Source+' }}')
+    }
+
+    It 'lets only a pull request reuse earlier green results, in the products and in tooling' {
+        foreach($name in 'products','tooling-only'){
+            [string]$companions['jobs'][$name]['with']['reuse_results']|Should -BeExactly "`${{ github.event_name == 'pull_request' }}" -Because $name
+        }
     }
 
     It 'passes the cache choice as a boolean to tooling' {
@@ -606,8 +612,8 @@ Describe 'Shared PR build artifact' {
         }
         foreach($name in 'windows','linux-result'){
             $steps=@($engine['jobs'][$name]['steps'])
-            ($steps|Where-Object {$_['run'] -match 'Build-Workspace\.ps1.*-ReuseVerifiedBuild'})['if']|Should -BeExactly "inputs.build_artifact == ''"
-            ($steps|Where-Object {$_['run'] -match 'Build-Workspace\.ps1 -RequireVerifiedBuild'})['if']|Should -BeExactly "inputs.build_artifact != ''"
+            ($steps|Where-Object {$_['run'] -match 'Build-Workspace\.ps1.*-ReuseVerifiedBuild'})['if']|Should -BeExactly "inputs.build_artifact == '' && steps.reuse.outputs.reused != 'true'"
+            ($steps|Where-Object {$_['run'] -match 'Build-Workspace\.ps1 -RequireVerifiedBuild'})['if']|Should -BeExactly "inputs.build_artifact != '' && steps.reuse.outputs.reused != 'true'"
         }
     }
 }

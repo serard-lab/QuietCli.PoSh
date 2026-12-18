@@ -206,6 +206,8 @@ jobs:
       images_prepared: ${{ needs.images.result == 'success' }}
       build_artifact: ${{ needs.build.outputs.artifact }}
       prevalidated: true
+      # Only a pull request reuses earlier green results; develop requalifies everything after the merge.
+      reuse_results: ${{ github.event_name == 'pull_request' }}
   smokes:
     name: Dependent smoke (${{ matrix.runner }})
     needs: [plan, source-checks, build]
@@ -234,6 +236,7 @@ jobs:
       mutation_parallel: ${{ needs.plan.outputs.mutation_parallel == 'true' }}
       script_mutation_no_input_cache: ${{ needs.plan.outputs.script_mutation_no_input_cache == 'true' }}
       build_artifact: ${{ needs.build.outputs.artifact }}
+      reuse_results: ${{ github.event_name == 'pull_request' }}
   companion-checks:
     needs: [plan, source-checks, build]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.source-checks.result == 'success' && needs.plan.outputs.run_companion_checks == 'true' && (github.event_name != 'pull_request' || needs.plan.outputs.run_shared_build == 'false' || needs.build.outputs.artifact != '') }}

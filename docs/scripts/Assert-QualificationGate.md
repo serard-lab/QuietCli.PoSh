@@ -19,6 +19,7 @@ Writes a revision-bound decision and emits `qualified_sha` only when every decla
 | PerformanceResult | success for scopes declaring Core evidence; skipped otherwise. |
 | MutationResult | success for native Core qualification without SkipTty; skipped when TTY is excluded or outside scope. |
 | RequireTooling, ToolingWorkflowResult, ToolingResult, ToolingMutationResult, ToolingCompletionResult | All exactly success when requested; all skipped otherwise. Missing outputs reject qualification. |
+| ReuseDirectory | Reuse receipts of this run ([Invoke-CiResultCache](Invoke-CiResultCache.md)). Every reused result is listed in the receipt as `ReusedResults`; when there is one, the gate still accepts the run but withholds `qualified_sha`. A malformed receipt rejects the run with `CiResultReuseReceiptInvalid: <file>`. A missing directory holds none. |
 | Revision | Exact 40-character SHA. |
 | WorkspaceRoot | Selects the validated suite catalogue; default script checkout. |
 | ReceiptPath, OutputPath | Decision JSON and GitHub step output file. |
@@ -39,7 +40,8 @@ Tests: `test/scripts/integration/entrypoints/QualificationGate.Tests.ps1` runs t
 every value of each required job for All, Core and Git, with and without TTY. Only complete success writes
 `qualified_sha`. The receipt states which evidence is required, and a rejection says `QualificationRejected`. An empty
 mandatory result is refused at parameter binding, before any receipt exists. With `-RequireTooling`, each tooling
-result must be exactly `success`, and the receipt keeps the value received.
+result must be exactly `success`, and the receipt keeps the value received. A reuse receipt is listed and withholds
+`qualified_sha`, a malformed one rejects the run, and a run without reuse records an empty `ReusedResults`.
 
 
 
@@ -48,7 +50,7 @@ result must be exactly `success`, and the receipt keeps the value received.
 
 This entry point contains no function definitions. Automation helpers are imported from `scripts/lib` with `-DisableNameChecking`; path composition uses `System.IO.Path`. Public parameters and the documented operation remain unchanged.
 
-Direct library contracts: [CiCompanions.psm1](lib/CiCompanions.md), [Common.psm1](lib/Common.md).
+Direct library contracts: [CiCompanions.psm1](lib/CiCompanions.md), [CiResultReuse.psm1](lib/CiResultReuse.md), [Common.psm1](lib/Common.md).
 
 See [the library index](README.md) and [RAC-PS-003 / RAC-PS-004](../README-automation-contracts.md) for dependency, preview and source-layout obligations.
 <!-- script-library-boundary:end -->

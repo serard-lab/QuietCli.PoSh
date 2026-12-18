@@ -19,7 +19,7 @@ BeforeAll {
 Describe 'tooling-ci.yml selection' {
     It 'defaults every input to the full campaign, so callers without inputs keep it' {
         $inputs=$workflow['on']['workflow_call']['inputs']
-        (@($inputs.Keys)|Sort-Object -CaseSensitive) -join ','|Should -BeExactly 'build_artifact,mutation_parallel,scope,script_mutation_no_input_cache,script_mutation_targets,script_test_workers,script_tests'
+        (@($inputs.Keys)|Sort-Object -CaseSensitive) -join ','|Should -BeExactly 'build_artifact,mutation_parallel,reuse_results,scope,script_mutation_no_input_cache,script_mutation_targets,script_test_workers,script_tests'
         [string]$inputs['build_artifact']['type']|Should -BeExactly 'string'
         [string]$inputs['build_artifact']['default']|Should -BeExactly ''
         [string]$inputs['mutation_parallel']['type']|Should -BeExactly 'boolean'
@@ -30,6 +30,8 @@ Describe 'tooling-ci.yml selection' {
         [string]$inputs['script_mutation_targets']['default']|Should -BeExactly 'all'
         [string]$inputs['script_mutation_no_input_cache']['type']|Should -BeExactly 'boolean'
         [string]$inputs['script_mutation_no_input_cache']['default']|Should -BeExactly 'false'
+        [string]$inputs['reuse_results']['type']|Should -BeExactly 'boolean'
+        [string]$inputs['reuse_results']['default']|Should -BeExactly 'false'
     }
 
     It 'validates the selection once and exposes only booleans and JSON lists' {
@@ -60,8 +62,9 @@ Describe 'tooling-ci.yml script tests' {
         $scripts=@(& $uses $jobs['script-tests'] './.github/actions/cache-nuget')
         $independence=@(& $uses $jobs['core-independence'] './.github/actions/cache-nuget')
         foreach($steps in $scripts,$independence){$steps.Count|Should -Be 1}
-        $scripts[0]['if']|Should -BeExactly "`${{ needs.script-selection.outputs.requires_build == 'true' && inputs.build_artifact == '' }}"
-        $independence[0].ContainsKey('if')|Should -BeFalse -Because 'Core without Git always builds its own sources'
+        $scripts[0]['if']|Should -BeExactly "`${{ needs.script-selection.outputs.requires_build == 'true' && inputs.build_artifact == '' && steps.reuse.outputs.reused != 'true' }}"
+        # Core without Git always builds its own sources, unless it reused an earlier result and builds nothing.
+        $independence[0]['if']|Should -BeExactly "steps.reuse.outputs.reused != 'true'"
     }
 
     It 'runs every script test with coverage, or only the selected files, on Windows and Linux' {
@@ -72,7 +75,7 @@ Describe 'tooling-ci.yml script tests' {
         $commands=& $runs $job
         $commands|Should -Match ([regex]::Escape('./scripts/Initialize-TestTools.ps1'))
         $step=@($job['steps']|Where-Object {$_['id'] -ceq 'script_tests'})[0]
-        [string]$step['env']['SCRIPT_TESTS']|Should -BeExactly '${{ needs.script-selection.outputs.tests }}'
+        [string]$step['env']['SCRIPT_TESTS']|Should -BeExactly '${{ steps.reuse.outputs.tests || needs.script-selection.outputs.tests }}'
         $lines=@(([string]$step['run']).Split("`n",[StringSplitOptions]::RemoveEmptyEntries))
         $lines.Count|Should -Be 4
         $lines[1]|Should -BeExactly '$options=@{Headless=$true;RunDirectory=''./artifacts/script-tests'';ThrottleLimit=$workers;TimeoutSeconds=5400}'
@@ -104,10 +107,10 @@ Describe 'tooling-ci.yml script tests' {
     It 'builds the engine only when a selected test declares it' {
         $build=@($jobs['script-tests']['steps']|Where-Object {([string]$_['run']).Contains('./scripts/Build-Workspace.ps1')})
         $build.Count|Should -Be 1
-        [string]$build[0]['if']|Should -BeExactly "needs.script-selection.outputs.requires_build == 'true' && inputs.build_artifact == ''"
+        [string]$build[0]['if']|Should -BeExactly "needs.script-selection.outputs.requires_build == 'true' && inputs.build_artifact == '' && steps.reuse.outputs.reused != 'true'"
         $load=@(& $uses $jobs['script-tests'] './.github/actions/load-ci-build')
         $load.Count|Should -Be 1
-        [string]$load[0]['if']|Should -BeExactly "needs.script-selection.outputs.requires_build == 'true' && inputs.build_artifact != ''"
+        [string]$load[0]['if']|Should -BeExactly "needs.script-selection.outputs.requires_build == 'true' && inputs.build_artifact != '' && steps.reuse.outputs.reused != 'true'"
     }
 
     It 'runs the same selection on Alpine musl in the digest-pinned SDK container, with its own bound and artifact' {
@@ -120,7 +123,7 @@ Describe 'tooling-ci.yml script tests' {
         (& $uses $job './.github/actions/cache-nuget').Count|Should -Be 0 -Because 'the guest restores its own packages'
         (& $uses $job './.github/actions/load-ci-build').Count|Should -Be 0 -Because 'a host build cannot run on musl'
         $step=@($job['steps']|Where-Object {$_['id'] -ceq 'script_tests'})[0]
-        [string]$step['env']['SCRIPT_TESTS']|Should -BeExactly '${{ needs.script-selection.outputs.tests }}'
+        [string]$step['env']['SCRIPT_TESTS']|Should -BeExactly '${{ steps.reuse.outputs.tests || needs.script-selection.outputs.tests }}'
         [string]$step['env']['REQUIRES_BUILD']|Should -BeExactly '${{ needs.script-selection.outputs.requires_build }}'
         $lines=@(([string]$step['run']).Split("`n",[StringSplitOptions]::RemoveEmptyEntries))
         $lines[4]|Should -BeExactly './scripts/Invoke-ContainerScriptsTests.ps1 @options'
@@ -306,5 +309,37 @@ Describe 'tooling-ci.yml jobs' {
     It 'runs no private Tooling or Distribution suite' {
         $jobs.ContainsKey('tooling')|Should -BeFalse
         [IO.File]::ReadAllText([IO.Path]::Combine($root,'.github','workflows','tooling-ci.yml'))|Should -Not -Match '-Suite (Tooling|Distribution)\b'
+    }
+}
+
+Describe 'tooling-ci.yml result reuse' {
+    It 'decides reuse in <Job> only when asked, before the NuGet cache, and records only what ran' -ForEach @(
+        @{Job='core-independence';Kind='core-independence';Recorded='success() && inputs.reuse_results && steps.reuse.outputs.reused != ''true'''}
+        @{Job='script-tests';Kind='script-tests';Recorded='always() && inputs.reuse_results && steps.script_tests.outcome != '''' && steps.script_tests.outcome != ''skipped'''}
+        @{Job='script-tests-alpine';Kind='script-tests';Recorded='always() && inputs.reuse_results && steps.script_tests.outcome != '''' && steps.script_tests.outcome != ''skipped'''}
+    ) {
+        $steps=@($jobs[$Job]['steps'])
+        $use=@(& $uses $jobs[$Job] './.github/actions/result-cache-use')
+        $use.Count|Should -Be 1
+        [string]$use[0]['id']|Should -BeExactly 'reuse'
+        [string]$use[0]['if']|Should -BeExactly 'inputs.reuse_results'
+        [string]$use[0]['with']['kind']|Should -BeExactly $Kind
+        [string]$use[0]['with']['receipt-artifact']|Should -BeLike 'serard-lab-quietcli-result-reuse-tooling-*-${{ github.sha }}-attempt${{ github.run_attempt }}'
+        $save=@(& $uses $jobs[$Job] './.github/actions/result-cache-save')
+        $save.Count|Should -Be 1
+        [string]$save[0]['if']|Should -BeExactly $Recorded
+        foreach($field in 'kind','job','subject','context'){[string]$save[0]['with'][$field]|Should -BeExactly ([string]$use[0]['with'][$field]) -Because $field}
+        $at=& $indexOf $jobs[$Job] $use[0]
+        foreach($nuget in @(& $uses $jobs[$Job] './.github/actions/cache-nuget')){(& $indexOf $jobs[$Job] $nuget)|Should -BeGreaterThan $at}
+        $run=@($steps|Where-Object {$_['id'] -ceq 'script_tests' -or ([string]$_['run']).Contains('Test-CoreIndependence.ps1')})
+        $run.Count|Should -Be 1
+        [string]$run[0]['if']|Should -BeLike "*steps.reuse.outputs.reused != 'true'*"
+    }
+
+    It 'records the green script test files from the report of each host' {
+        [string]@(& $uses $jobs['script-tests'] './.github/actions/result-cache-save')[0]['with']['report-path']|Should -BeExactly 'artifacts/script-tests/report.json'
+        [string]@(& $uses $jobs['script-tests-alpine'] './.github/actions/result-cache-save')[0]['with']['report-path']|Should -BeExactly 'artifacts/script-tests/guest/report.json'
+        [string]@(& $uses $jobs['core-independence'] './.github/actions/result-cache-save')[0]['with']['evidence-directory']|Should -BeExactly 'artifacts/core-independence'
+        [string]$jobs['script-tests-alpine']['env']['QUIETCLI_RESULT_CONTEXT']|Should -BeLike ('*"image":"'+[string]$jobs['script-tests-alpine']['env']['SCRIPTS_TESTS_IMAGE']+'"*')
     }
 }

@@ -1,6 +1,6 @@
 # ci.yml
 
-<!-- workflow-source-sha256: 1A2DF361F36AA04FB7B1370C369CC41FB5BC366E84435EF5394A9101770C3307 -->
+<!-- workflow-source-sha256: 9346BF2D35E9913AFAD2320B3FA8C0F1B67D0780929111E2DCE82EA259188769 -->
 
 ## Purpose
 
@@ -25,6 +25,22 @@ The Windows and Linux build steps read their RID from the `MATRIX_RID` job varia
 Profile validation initializes the checkout's deterministic GitHub environment immediately after checkout, like execution jobs. It performs no product build. The Linux matrix job restores the pinned resource archive cache before `Initialize-CiCompanions.ps1` reads the YAML catalogue. It then writes the four native targets with `Select-GitHubCiMatrix.ps1 -TargetsOnly`; the image producer receives them as `matrix_json` and the test driver fans out over the same output. The `validate` and Linux driver jobs start with the `bootstrap` action: container runtime, resource archives, stable host. The consumer extracts and verifies YamlDotNet in the current checkout.
 
 Uses profile validation, source-bound build preparation, explicit selected qualification/smoke entry points and private artifacts. The PR planner publishes plan.json and impact.md; build_projects_json passes affected CSharp paths to Build-Workspace. GitHub may prepare pinned SDK/PowerShell resources and verified image caches. No module publication or repository setting change is performed here.
+
+## Result reuse
+
+With `reuse_results` (default `false`; `companions-ci.yml` sets it on pull requests only), each Windows and Linux row
+first runs the `result-cache-use` action, before the NuGet cache. It restores the newest result entry of its exact
+context (`serard-lab-quietcli-results-v1-product-<digest>-`, the digest naming the job, suite, build projects,
+performance flag, matrix row and runner image) and reuses its green result when the change since that result selects
+nothing of the suite ([Invoke-CiResultCache](../../scripts/Invoke-CiResultCache.md)). A reused row skips the NuGet
+cache, the build, the image load, the suites and the evidence assembly. It uploads the cached evidence as
+`serard-lab-quietcli-reused-evidence-…` and its reuse receipt as `serard-lab-quietcli-result-reuse-<suite>-…`. A row
+that collects Core performance never reuses: `performance-results` requires evidence of this revision. A row that ran
+and succeeded records its result with `result-cache-save`, under a key of its run attempt.
+
+The gate downloads the reuse receipts of its suite when `reuse_results` is set and passes them as `-ReuseDirectory`.
+The receipt lists them as `ReusedResults`, and the gate then withholds `qualified_sha`: publication and develop
+evidence reject such a receipt.
 
 ## Validation and limits
 
