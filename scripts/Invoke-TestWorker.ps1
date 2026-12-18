@@ -68,9 +68,9 @@ try{
     if($env:QUIETCLI_EXPECT_RUNTIME_MAJOR -and [Environment]::Version.Major -ne [int]$env:QUIETCLI_EXPECT_RUNTIME_MAJOR){throw 'PowerShellRuntimeMajorMismatch'}
     if($env:QUIETCLI_EXPECT_HOST_VERSION -and $PSVersionTable.PSVersion.ToString() -cne $env:QUIETCLI_EXPECT_HOST_VERSION){throw 'PowerShellVersionMismatch'}
     if($ExpectedRuntimeIdentifier -and $state.Platform -cne $ExpectedRuntimeIdentifier){throw "HostRuntimeMismatch: expected $ExpectedRuntimeIdentifier, observed $($state.Platform)"}
-    $sourceIdentity=Get-QuietWorkspaceIdentity $WorkspaceRoot -Suite $Suite -IncludeBinaries:($Suite -notin @('AgentInstructions','WorkspaceLayout','CompanionSmoke'))
+    $sourceIdentity=Get-QuietWorkspaceIdentity $WorkspaceRoot -Suite $Suite -IncludeBinaries:($Suite -notin @('AgentInstructions','CompanionSmoke'))
     Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'source-identity.json')) $sourceIdentity
-    if($Suite -notin @('WorkspaceLayout','CompanionSmoke')){
+    if($Suite -ne 'CompanionSmoke'){
     Import-Module ([IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psd1')) -Force -DisableNameChecking -ErrorAction Stop
     $expectedCorePath=[IO.Path]::GetFullPath(([IO.Path]::Combine($WorkspaceRoot,'src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/FrenchExDev2.QuietCli.Core.PoSh.psm1')))
     $actualCorePath=(Get-Command FrenchExDev2.QuietCli.Core.PoSh\Invoke-QuietCli -ErrorAction Stop).Module.Path
@@ -85,30 +85,6 @@ try{
             param($name,$caseState,$passed,$failed)
     $null = $caseState
             $state.Case=$name;$state.Passed=$passed;$state.Failed=$failed;Write-WorkspaceJson $statusPath $state
-        }
-        $state.Passed=$summary.Passed;$state.Failed=$summary.Failed;$summaries.Add($summary)
-    }elseif($Suite -eq 'WorkspaceLayout'){
-        Import-Module ([IO.Path]::Combine($WorkspaceRoot,'src/Tooling/test/FrenchExDev2.QuietCli.Tooling.Tests.PoSh/WorkspaceLayout.Tests.psm1')) -DisableNameChecking -ErrorAction Stop
-        $state.Project='FrenchExDev2.QuietCli.Tooling.Tests.PoSh';$state.ProjectDirectory=Resolve-QuietWorkspacePath $WorkspaceRoot $state.Project;$state.Task='Grouped workspace and selective CI'
-        $summary=Invoke-QuietWorkspaceLayoutTests -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory -OnProgress {
-            param($name,$caseState,$passed,$failed)
-    $null = $caseState
-            $state.Case=$name;$state.Passed=$passed;$state.Failed=$failed;Write-WorkspaceJson $statusPath $state
-        }
-        $state.Passed=$summary.Passed;$state.Failed=$summary.Failed;$summaries.Add($summary)
-    }elseif($Suite -in @('Tooling','Distribution')){
-        # RequiredModules do not inherit the importing companion's DisableNameChecking option.
-        Import-Module (Resolve-QuietWorkspacePath $WorkspaceRoot 'FrenchExDev2.QuietCli.Core.Tests.PoSh/FrenchExDev2.QuietCli.Core.Tests.PoSh.psd1') -DisableNameChecking -ErrorAction Stop
-        $testModule='FrenchExDev2.QuietCli.'+$Suite+'.Tests.PoSh'
-        $testManifest=Resolve-QuietWorkspacePath -WorkspaceRoot $WorkspaceRoot -RelativePath ($testModule+'/'+$testModule+'.psd1')
-        Import-Module $testManifest -DisableNameChecking -ErrorAction Stop
-        $runnerName=(Import-PowerShellDataFile -LiteralPath $testManifest).PrivateData.QuietCli.TestCatalogue.Runner
-        $state.Project=$testModule;$state.Task=$Suite+' qualification'
-        $toolingState=$state
-        $summary=& (Get-Command ($testModule+'\'+$runnerName) -ErrorAction Stop) -WorkspaceRoot $WorkspaceRoot -RunDirectory $RunDirectory -OnProgress {
-            param($name,$caseState,$passed,$failed)
-            $toolingState.Case=$name;$toolingState.Passed=$passed;$toolingState.Failed=$failed;Write-WorkspaceJson $statusPath $toolingState
-            if($env:GITHUB_ACTIONS -ceq 'true'){Write-Host ("CI case [$caseState] $name | passed=$passed failed=$failed")}
         }
         $state.Passed=$summary.Passed;$state.Failed=$summary.Failed;$summaries.Add($summary)
     }elseif($Suite -eq 'Script'){
@@ -241,15 +217,15 @@ try{
 finally{
     if($sourceIdentity){
         try{
-            $after=Get-QuietWorkspaceIdentity $WorkspaceRoot -Suite $Suite -IncludeBinaries:($Suite -notin @('AgentInstructions','WorkspaceLayout','CompanionSmoke'))
+            $after=Get-QuietWorkspaceIdentity $WorkspaceRoot -Suite $Suite -IncludeBinaries:($Suite -notin @('AgentInstructions','CompanionSmoke'))
             $drift=@(foreach($before in $sourceIdentity.Projects){$current=@($after.Projects|Where-Object Name -CEQ $before.Name)[0];if($current.SourceSHA256 -cne $before.SourceSHA256){$before.Name}};if($sourceIdentity.Repository.SourceSHA256 -cne $after.Repository.SourceSHA256){'Monorepo'})
             if($drift.Count){$state.State='Failed';$state.Failed++;$state.Case='Sources changed during the run';$state.Error=$drift -join ', '}
             Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'source-identity-final.json')) $after
-            if($Suite -notin @('Import','WorkspaceLayout')){$engineIdentity=Get-QuietEngine}
-            if($Suite -notin @('Import','WorkspaceLayout') -and $ExpectedRuntimeIdentifier -and $engineIdentity.Engine.RuntimeIdentifier -cne $ExpectedRuntimeIdentifier){throw 'FinalEngineRuntimeMismatch'}
+            if($Suite -ne 'Import'){$engineIdentity=Get-QuietEngine}
+            if($Suite -ne 'Import' -and $ExpectedRuntimeIdentifier -and $engineIdentity.Engine.RuntimeIdentifier -cne $ExpectedRuntimeIdentifier){throw 'FinalEngineRuntimeMismatch'}
         }catch{$state.State='Failed';$state.Failed++;$state.Error='Build/source identity verification failed: '+$_.Exception.Message}
     }
-    if($Suite -notin @('WorkspaceLayout')){try{Stop-QuietEngine}catch{$null = $_.Exception.Message; Write-Verbose ('Ignored cleanup or optional metadata error: ' + $_.Exception.Message)}}
+    try{Stop-QuietEngine}catch{$null = $_.Exception.Message; Write-Verbose ('Ignored cleanup or optional metadata error: ' + $_.Exception.Message)}
     $state.FinishedUtc=[DateTimeOffset]::UtcNow.ToString('o')
     Write-WorkspaceJson ([IO.Path]::Combine($RunDirectory,'summary.json')) @{State=$state;Suites=$summaries.ToArray();Profiling=$profiling;EngineIdentity=$engineIdentity;HostRuntime=[Runtime.InteropServices.RuntimeInformation]::FrameworkDescription;PowerShellVersion=$PSVersionTable.PSVersion.ToString();OSArchitecture=[Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString();ProcessArchitecture=[Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString();OSDescription=[Runtime.InteropServices.RuntimeInformation]::OSDescription;MachineName=[Environment]::MachineName;ExpectedRuntimeIdentifier=$ExpectedRuntimeIdentifier;RunnerImage=$env:ImageOS;RunnerImageVersion=$env:ImageVersion}
     Write-WorkspaceJson $statusPath $state

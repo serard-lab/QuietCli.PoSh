@@ -172,7 +172,7 @@ Describe 'CiFixtures' {
                 if(@($catalogue.Configuration.Suites.Values|Where-Object Group -CEQ $name).Count -ne 1){throw "suite $name"}
                 if(@($catalogue.Modules|Where-Object SolutionGroup -CEQ $name).Count -ne 2){throw "projects $name"}
             }
-            foreach($group in 'Tooling','Distribution'){if(@($catalogue.Modules|Where-Object {$_.SolutionGroup -ceq $group -and $_.IsTest}).Count -ne 1){throw $group}}
+            if(@($catalogue.Modules).Count -ne 2*$companions.Count){throw 'only companion projects'}
             $true
         }
     }

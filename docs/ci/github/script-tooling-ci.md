@@ -1,19 +1,14 @@
 # tooling-ci.yml
 
-<!-- workflow-source-sha256: 64296910E356E1D875F373A14049031836A057FBD74BC9B20661C3FD4007FC41 -->
+<!-- workflow-source-sha256: AF6099BD88024CA89F180B95909EAF28079CD460678114F9CDE9B7FB8CF36A1A -->
 
 ## Purpose
 
-Reusable private repository-automation qualification, run once independently of the product matrix. Tooling.Tests owns its .psm1 catalogue and metadata; Core.Tests retains private assertion helpers. The single complete tooling build supplies the independently declared Distribution.Tests catalogue. Test-CoreIndependence -Suite Distribution -SkipBuild verifies/copies Core/Core.Tests libraries to an owned checkout without Git, then runs every distribution case once, without another build. The script tests run on Windows, Ubuntu and Alpine; the script mutation runs [PSMutant](https://github.com/Fortigi/PSMutant) over the `scripts/lib` modules in balanced batches and requires 100 % with no survivor on each. Measurements and product profiling occur on separate runners.
+Reusable repository-automation qualification, run once independently of the product matrix. The Pester tests of `test/scripts` qualify `scripts/`, including packaging and distribution entry points that need the built checkout. The script tests run on Windows, Ubuntu and Alpine; the script mutation runs [PSMutant](https://github.com/Fortigi/PSMutant) over the `scripts/lib` modules in balanced batches and requires 100 % with no survivor on each. Measurements and product profiling occur on separate runners.
 
 A separate job builds and runs complete Core qualification in a fresh source copy without the real Git module. Git remains an executable fixture dependency. It uses a short temporary path to avoid Windows native-library path limits. Saved evidence records the isolated source/binary identity and generated scripted companion regression.
 
-The automation job's displayed name explicitly includes distribution independence. Its separately
-identified `distribution_independence` step runs the complete Distribution catalogue in the owned
-Git-free source copy. A passing Tooling catalogue followed by a failed distribution probe still
-fails the job; the named step distinguishes those results without weakening qualification.
-
-The automation job prepares no profiler: it runs no profiled suite. The run-profile tooling is a set of `scripts/` modules, qualified by the script tests and the script mutation. The script mutation performs no product build or import. New native build jobs reuse the common NuGet cache.
+The run-profile tooling is a set of `scripts/` modules, qualified by the script tests and the script mutation. The script mutation performs no product build or import. New native build jobs reuse the common NuGet cache.
 
 ## Scope and selection
 
@@ -58,9 +53,9 @@ How each job runs depends on the selection:
 
 Its tools come from [Initialize-TestTools](../../scripts/Initialize-TestTools.md), after the `cache-test-tools` action has restored the pinned archives. The archives are keyed by OS and the hash of `scripts/lib/RunToolCache.psm1`, and each SHA-256 is re-verified before extraction.
 
-Some test files drive git through `quiet` and declare `#ScriptsImpact: RequiresBuild`, such as the [Start-QuietWorkBranch](../../scripts/Start-QuietWorkBranch.md) integration tests. When one is selected, a `script-tests` row restores the workspace and uses the shared PR artifact or builds the Git suite on a standalone run. Full functional tooling uses the same PR artifact. The Core independence job builds and runs in its own copy with Git source absent.
+Some test files drive git through `quiet` and declare `#ScriptsImpact: RequiresBuild`, such as the [Start-QuietWorkBranch](../../scripts/Start-QuietWorkBranch.md) integration tests. When one is selected, a `script-tests` row restores the workspace and uses the shared PR artifact or builds the Git suite on a standalone run. The Core independence job builds and runs in its own copy with Git source absent.
 
-The `cache-nuget` action runs for the Core independence build, standalone functional tooling and standalone script tests whose selected cases require a build.
+The `cache-nuget` action runs for the Core independence build and standalone script tests whose selected cases require a build.
 
 Each `script-tests` row uploads its report, JUnit, coverage and log as `serard-lab-quietcli-script-tests-<os>-workers<count>-<sha>-attempt<n>`, and `script-tests-alpine` as `serard-lab-quietcli-script-tests-alpine-workers<count>-<sha>-attempt<n>`, with the guest's files under `guest/`.
 
@@ -100,12 +95,12 @@ In the `scripts` scope, the result aggregates of the skipped full-only jobs read
 
 ## Validation and limits
 
-An always-running result job observes the six jobs: core-independence, tooling,
+An always-running result job observes the five jobs: core-independence,
 script-tests, script-tests-alpine, script-mutation and script-mutation-complete. It exports
 functional_result, mutation_result and completion_result through workflow_call.
 Each result is the worst of its members:
 
-- functional covers independence, tooling and both script test jobs;
+- functional covers independence and both script test jobs;
 - mutation covers the script mutation matrix;
 - completion covers its completion job.
 
@@ -117,7 +112,7 @@ Cancellation may prevent hosted output delivery; missing evidence never qualifie
 
 Failures in any job fail this reusable workflow and its calling gate. Artifact uploads require started campaigns, so a skipped step cannot create an empty-artifact failure. Local partial tests do not establish the complete hosted campaign or a measured speedup. This workflow never publishes packages.
 
-Ordinary tooling and independence artifacts select top-level JSON reports, receipts and diagnostic logs, plus isolated case-worker reports. They exclude nested fixture workspaces, binaries and generated packages. Functional tooling failures additionally upload their existing fixture trees under a separate seven-day diagnostic artifact; those trees are never uploaded on success. Missing required report evidence still fails the ordinary artifact upload. Product/release package artifacts are unaffected.
+Independence artifacts select top-level JSON reports, receipts and diagnostic logs, plus isolated case-worker reports. They exclude nested fixture workspaces, binaries and generated packages. Missing required report evidence still fails the ordinary artifact upload. Product/release package artifacts are unaffected.
 
 Native orchestration and test/smoke steps select checksum-pinned GA PowerShell through the local setup-powershell action. The jobs that also need the container runtime preset and the resource archives use the `bootstrap` action, which runs the three in that order. Linux guest images retain their own reviewed lock (Debian 7.7.0; accepted Alpine 7.6.10-r0 exception). The setup changes only the job PATH; it does not install a machine-wide host or enable optional Preview.
 
@@ -127,7 +122,7 @@ Reusable workflow_call from CI or the tooling-only entry point; no independent p
 
 ## Scripts and effects
 
-The Tooling suite runs with `-MaxConcurrency 4`, one worker per core of the standard Windows runner of a public repository. Its cases stay sequential: the budget only reaches the commit workspace case, whose eleven mutant workers ran two at a time for 5 min 8 s of the 12 min step (run 48713856434). Script tests with coverage run one worker per group of files and merge the commands the groups executed: see [Invoke-ScriptsTests](../../scripts/Invoke-ScriptsTests.md). The mutation_parallel input limits the batches and the PSMutant workers of each. Full tooling still requires the script mutation evidence of every module.
+Script tests with coverage run one worker per group of files and merge the commands the groups executed: see [Invoke-ScriptsTests](../../scripts/Invoke-ScriptsTests.md). The mutation_parallel input limits the batches and the PSMutant workers of each. Full tooling still requires the script mutation evidence of every module.
 
 Uses the shared scripts/ entry points, discovered manifests, selected source-bound builds and private artifacts described above. Git identifies committed internal sources; generated execution receipts retain actual source hashes and dirty state. Pinned external resources retain their dedicated locks. Network access is limited to pinned dependency preparation, verified image caches and explicit GitHub evidence reads. No module publication occurs here.
 
@@ -135,18 +130,16 @@ Uses the shared scripts/ entry points, discovered manifests, selected source-bou
 
 ```mermaid
 flowchart TD
-    F[Tooling functional runner] --> D[Distribution once with verified IL outputs]
     I[Separate Core source copy without Git] --> IC[Build and run full Core]
     T[Script tests on Windows, Ubuntu and Alpine] --> M[Script mutation: one PSMutant run per batch]
     M --> R[result.json per SHA, batch and attempt]
     R --> V[Every selected module once, each batch passing]
     V --> C[Completion receipt]
-    D --> OK[Reusable workflow success requires all jobs]
-    IC --> OK
+    IC --> OK[Reusable workflow success requires all jobs]
     C --> OK
 ```
 
-Ordinary tooling/independence reports retain fourteen days; failed functional fixture trees have a separate seven-day diagnostic artifact. The completion job downloads only the current SHA/attempt and requires every selected module. See [script responsibilities and dates](../README.md).
+Independence reports retain fourteen days. The completion job downloads only the current SHA/attempt and requires every selected module. See [script responsibilities and dates](../README.md).
 <!-- workflow-generated:begin -->
 
 [Workflow source](../../../.github/workflows/tooling-ci.yml)
@@ -165,10 +158,8 @@ flowchart TD
     job_script_selection["script-selection"]
     job_script_tests["script-tests"]
     job_script_tests_alpine["script-tests-alpine"]
-    job_tooling["tooling"]
     event --> job_core_independence
     job_core_independence --> job_results
-    job_tooling --> job_results
     job_script_tests --> job_results
     job_script_tests_alpine --> job_results
     job_script_mutation --> job_results
@@ -181,19 +172,17 @@ flowchart TD
     event --> job_script_selection
     job_script_selection --> job_script_tests
     job_script_selection --> job_script_tests_alpine
-    event --> job_tooling
 ~~~
 
 | Job | Execution | Needs | Condition | Script entry points |
 | --- | --- | --- | --- | --- |
 | core-independence | runner windows-2025 |  | <code>inputs.scope == 'full'</code> | [`./scripts/Initialize-Workspace.ps1`](../../scripts/Initialize-Workspace.md), [`./scripts/Test-CoreIndependence.ps1`](../../scripts/Test-CoreIndependence.md) |
-| results | runner ubuntu-26.04 | core-independence, tooling, script-tests, script-tests-alpine, script-mutation, script-mutation-complete | <code>&#36;{{ always() }}</code> | [`./scripts/Write-ToolingResults.ps1`](../../scripts/Write-ToolingResults.md) |
+| results | runner ubuntu-26.04 | core-independence, script-tests, script-tests-alpine, script-mutation, script-mutation-complete | <code>&#36;{{ always() }}</code> | [`./scripts/Write-ToolingResults.ps1`](../../scripts/Write-ToolingResults.md) |
 | script-mutation | runner ubuntu-26.04 | script-selection, script-tests, script-tests-alpine | <code>&#36;{{ !cancelled() &#38;&#38; needs.script-selection.outputs.run&#95;mutation == 'true' &#38;&#38; contains(fromJson('&#91;"success","skipped"&#93;'), needs.script-tests.result) &#38;&#38; contains(fromJson('&#91;"success","skipped"&#93;'), needs.script-tests-alpine.result) }}</code> | [`./scripts/Initialize-TestTools.ps1`](../../scripts/Initialize-TestTools.md), [`./scripts/Restore-CoreResources.ps1`](../../scripts/Restore-CoreResources.md), [`./scripts/Invoke-ScriptsMutation.ps1`](../../scripts/Invoke-ScriptsMutation.md), [`./scripts/Export-CampaignReport.ps1`](../../scripts/Export-CampaignReport.md) |
 | script-mutation-complete | runner ubuntu-26.04 | script-selection, script-mutation | <code>&#36;{{ always() &#38;&#38; !cancelled() &#38;&#38; needs.script-selection.outputs.run&#95;mutation != 'false' }}</code> | [`./scripts/Assert-ScriptMutationShards.ps1`](../../scripts/Assert-ScriptMutationShards.md) |
 | script-selection | runner ubuntu-26.04 |  | default success condition | [`./scripts/lib/ScriptsImpact.psm1`](../../scripts/lib/ScriptsImpact.md) |
 | script-tests | <code>runner &#36;{{ matrix.os }}</code> | script-selection | <code>needs.script-selection.outputs.run&#95;tests == 'true'</code> | [`./scripts/Initialize-TestTools.ps1`](../../scripts/Initialize-TestTools.md), [`./scripts/Initialize-Workspace.ps1`](../../scripts/Initialize-Workspace.md), [`./scripts/Build-Workspace.ps1`](../../scripts/Build-Workspace.md), [`./scripts/Invoke-ScriptsTests.ps1`](../../scripts/Invoke-ScriptsTests.md) |
 | script-tests-alpine | runner ubuntu-26.04 | script-selection | <code>needs.script-selection.outputs.run&#95;tests == 'true'</code> | [`./scripts/Initialize-CiEnvironment.ps1`](../../scripts/Initialize-CiEnvironment.md), [`./scripts/Initialize-TestTools.ps1`](../../scripts/Initialize-TestTools.md), [`./scripts/Invoke-ContainerScriptsTests.ps1`](../../scripts/Invoke-ContainerScriptsTests.md) |
-| tooling | runner windows-2025 |  | <code>inputs.scope == 'full'</code> | [`./scripts/Initialize-Workspace.ps1`](../../scripts/Initialize-Workspace.md), [`./scripts/Build-Workspace.ps1`](../../scripts/Build-Workspace.md), [`./scripts/Invoke-GitHubCi.ps1`](../../scripts/Invoke-GitHubCi.md), [`./scripts/Test-CoreIndependence.ps1`](../../scripts/Test-CoreIndependence.md) |
 
 <!-- workflow-generated:end -->
 

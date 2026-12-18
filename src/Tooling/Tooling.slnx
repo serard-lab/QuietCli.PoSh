@@ -1,9 +1,0 @@
-<Solution>
-  <Folder Name="/test/" />
-  <Folder Name="/test/FrenchExDev2.QuietCli.Tooling.Tests.PoSh/">
-    <File Path="test/FrenchExDev2.QuietCli.Tooling.Tests.PoSh/FrenchExDev2.QuietCli.Tooling.Tests.PoSh.psd1" />
-    <File Path="test/FrenchExDev2.QuietCli.Tooling.Tests.PoSh/FrenchExDev2.QuietCli.Tooling.Tests.PoSh.psm1" />
-    <File Path="test/FrenchExDev2.QuietCli.Tooling.Tests.PoSh/README.md" />
-    <File Path="test/FrenchExDev2.QuietCli.Tooling.Tests.PoSh/WorkspaceLayout.Tests.psm1" />
-  </Folder>
-</Solution>

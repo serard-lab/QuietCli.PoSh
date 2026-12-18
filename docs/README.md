@@ -29,8 +29,7 @@ Start with the [product README](../README.md) for installation, requirements and
 - [Git](../src/Git/src/FrenchExDev2.QuietCli.Git.PoSh/README.md) and [Git tests](../src/Git/test/FrenchExDev2.QuietCli.Git.Tests.PoSh/README.md).
 - [Git command reference](README-git-command-reference.md): command forms grouped by their returned data, shared results and implementation links.
 - [Vagrant](../src/Vagrant/src/FrenchExDev2.QuietCli.Vagrant.PoSh/README.md), [Vagrant tests](../src/Vagrant/test/FrenchExDev2.QuietCli.Vagrant.Tests.PoSh/README.md) and the [shared Vagrant fixture](../src/Vagrant/test/FrenchExDev2.QuietCli.Vagrant.Tests.PoSh/fixture/README.md).
-- [Distribution tests](../src/Distribution/test/FrenchExDev2.QuietCli.Distribution.Tests.PoSh/README.md) cover six-RID packaging outside the native matrix.
-- [Repository tooling tests](../src/Tooling/test/FrenchExDev2.QuietCli.Tooling.Tests.PoSh/README.md) cover the automation and release gates.
+- [Repository script tests](../test/scripts/README.md) cover the automation, the release gates and six-RID packaging outside the native matrix.
 
 ## Agent instructions and examples
 

@@ -20,7 +20,7 @@ workflow_dispatch only: companion names, as items or comma-separated, or all.
 Raw Markdown from a pull request, also accepted for a working-tree preview.
 .PARAMETER Draft
 pull_request only: the pull request is a draft. The plan explains every selection, but its outputs start no campaign:
-only the plan, the source checks and the layout tests run until the pull request is ready for review.
+only the plan and the source checks run until the pull request is ready for review.
 .PARAMETER OutputPath
 GitHub job output file and standard report bundle.
 .PARAMETER MarkdownPath
@@ -126,7 +126,7 @@ $rows=@(foreach($name in $plan.FullSuites){
 # Every reusable call companions-ci.yml makes for this plan is validated here, once and before anything is written, by
 # the command the validation job of that call would run: the workflow then passes prevalidated and that job is skipped.
 $componentCheck=[IO.Path]::Combine($PSScriptRoot,'Invoke-ComponentCheck.ps1')
-foreach($call in Get-QuietCompanionsCiComponentChecks -Products $rows -SmokeSuites @($plan.SmokeSuites|Where-Object {$_}) -CompanionChecks @($plan.CompanionChecks|Where-Object {$_}) -Distribution:$plan.RunDistribution){
+foreach($call in Get-QuietCompanionsCiComponentChecks -Products $rows -SmokeSuites @($plan.SmokeSuites|Where-Object {$_}) -CompanionChecks @($plan.CompanionChecks|Where-Object {$_})){
     & $componentCheck -WorkspaceRoot $sourceTree @call -ValidateOnly -Confirm:$false
 }
 $values="suite=$($plan.Suite)`nrun_products=$($plan.RunProducts.ToString().ToLowerInvariant())`nrun_tooling=$(($scope -cne 'none').ToString().ToLowerInvariant())`n"
@@ -142,35 +142,31 @@ $outputs=@{
     matrix=(@{include=$rows}|ConvertTo-Json -Depth 6 -Compress)
     smoke_suites=(ConvertTo-Json -InputObject @($plan.SmokeSuites) -Compress)
     run_smokes=($plan.SmokeSuites.Count -gt 0).ToString().ToLowerInvariant()
-    run_distribution=$plan.RunDistribution.ToString().ToLowerInvariant()
     run_readytorun=$plan.RunReadyToRun.ToString().ToLowerInvariant()
     companion_checks=(@{include=$plan.CompanionChecks}|ConvertTo-Json -Depth 4 -Compress)
     run_companion_checks=($plan.CompanionChecks.Count -gt 0).ToString().ToLowerInvariant()
     mutation_parallel=$plan.MutationParallel.ToString().ToLowerInvariant()
     pr_ci_options=ConvertTo-Json -InputObject $selection.Selected -Compress
     script_mutation_no_input_cache=$plan.ScriptMutationNoInputCache.ToString().ToLowerInvariant()
-    # The generated-layout campaign is skipped only when script tests are the whole selected work.
-    run_layout=!($scope -ceq 'scripts' -and !$plan.RunProducts -and !$plan.SmokeSuites.Count -and !$plan.RunDistribution -and !$plan.RunReadyToRun -and !$plan.CompanionChecks.Count)
     tooling_scope=$scope
     script_test_workers=ConvertTo-Json -InputObject $plan.ScriptTestWorkers -Compress
     # Requested worker counts regroup the files: only a run of every test puts them together.
     script_tests=$(if($scope -ceq 'full' -or $plan.ScriptTestWorkers.Count -or ($scriptsImpact -and $scriptsImpact.AllTests)){'all'}elseif($scriptsImpact){ConvertTo-Json -InputObject @($scriptsImpact.TestFiles) -Compress}else{'[]'})
     script_mutation_targets=$(if($scope -ceq 'full' -or $plan.RunAllScriptMutations -or ($scriptsImpact -and $scriptsImpact.AllTargets)){'all'}elseif($scriptsImpact){ConvertTo-Json -InputObject @($scriptsImpact.MutationTargets) -Compress}else{'[]'})
 }
-$outputs.run_layout=$outputs.run_layout.ToString().ToLowerInvariant()
 $scriptSelection=if($scope -ceq 'scripts' -or (($localPreview -or $MarkdownPath) -and $scope -ceq 'full')){
     Resolve-QuietScriptsCiSelection -WorkspaceRoot $sourceTree -Scope $scope -Tests $outputs.script_tests -Targets $outputs.script_mutation_targets -Workers $outputs.script_test_workers
 }
 $outputs.tooling_requires_build=($scope -ceq 'full' -or $scriptSelection.RequiresBuild).ToString().ToLowerInvariant()
 $componentRequiresBuild=@($plan.CompanionChecks | Where-Object {$_ -and $_.campaign -cnotin @('mutation','profiled-mutation')}).Count -gt 0
-$outputs.run_shared_build=($plan.RunProducts -or $plan.SmokeSuites.Count -or $plan.RunDistribution -or $plan.RunReadyToRun -or $componentRequiresBuild -or
+$outputs.run_shared_build=($plan.RunProducts -or $plan.SmokeSuites.Count -or $plan.RunReadyToRun -or $componentRequiresBuild -or
     $outputs.tooling_requires_build -ceq 'true').ToString().ToLowerInvariant()
 $outputs.draft=([bool]$Draft).ToString().ToLowerInvariant()
 $plan|Add-Member -NotePropertyName Draft -NotePropertyValue ([bool]$Draft)
 if($Draft){
-    # A draft still gets its plan, its source checks and its layout tests. Every campaign waits until the pull request
+    # A draft still gets its plan and its source checks. Every campaign waits until the pull request
     # is ready for review: the selection above stays in the report, only the outputs that start a job are turned off.
-    foreach($key in @('run_smokes','run_distribution','run_readytorun','run_companion_checks','renew_image_caches','run_shared_build')){$outputs[$key]='false'}
+    foreach($key in @('run_smokes','run_readytorun','run_companion_checks','renew_image_caches','run_shared_build')){$outputs[$key]='false'}
     $values="suite=$($plan.Suite)`nrun_products=false`nrun_tooling=false`n"
 }
 if($localPreview -or $MarkdownPath){
@@ -182,7 +178,6 @@ if($localPreview -or $MarkdownPath){
     })
 }
 if($MarkdownPath){
-    $plan|Add-Member -NotePropertyName RunLayout -NotePropertyValue ($outputs.run_layout -ceq 'true')
     $MarkdownPath=[IO.Path]::GetFullPath($MarkdownPath,$WorkspaceRoot)
     Write-QuietCiPlanReport -Plan $plan -Base $baseLabel -Revision $candidate -MarkdownPath $MarkdownPath -Confirm:$false
 }

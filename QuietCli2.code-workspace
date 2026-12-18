@@ -37,14 +37,6 @@
       "path": "src/Vagrant/test/FrenchExDev2.QuietCli.Vagrant.Tests.PoSh"
     },
     {
-      "name": "Distribution.Tests",
-      "path": "src/Distribution/test/FrenchExDev2.QuietCli.Distribution.Tests.PoSh"
-    },
-    {
-      "name": "Tooling.Tests",
-      "path": "src/Tooling/test/FrenchExDev2.QuietCli.Tooling.Tests.PoSh"
-    },
-    {
       "name": "Workspace",
       "path": "."
     }

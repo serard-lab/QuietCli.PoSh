@@ -50,7 +50,6 @@ Describe 'tooling-ci.yml selection' {
 
     It 'runs <Job> only for the full scope' -ForEach @(
         @{Job='core-independence';Condition='inputs.scope == ''full'''}
-        @{Job='tooling';Condition='inputs.scope == ''full'''}
     ) {
         [string]$jobs[$Job]['if']|Should -BeExactly $Condition
     }
@@ -58,11 +57,9 @@ Describe 'tooling-ci.yml selection' {
 
 Describe 'tooling-ci.yml script tests' {
     It 'skips the NuGet cache in jobs that only use a shared build' {
-        $tooling=@(& $uses $jobs['tooling'] './.github/actions/cache-nuget')
         $scripts=@(& $uses $jobs['script-tests'] './.github/actions/cache-nuget')
         $independence=@(& $uses $jobs['core-independence'] './.github/actions/cache-nuget')
-        foreach($steps in $tooling,$scripts,$independence){$steps.Count|Should -Be 1}
-        $tooling[0]['if']|Should -BeExactly "`${{ inputs.build_artifact == '' }}"
+        foreach($steps in $scripts,$independence){$steps.Count|Should -Be 1}
         $scripts[0]['if']|Should -BeExactly "`${{ needs.script-selection.outputs.requires_build == 'true' && inputs.build_artifact == '' }}"
         $independence[0].ContainsKey('if')|Should -BeFalse -Because 'Core without Git always builds its own sources'
     }
@@ -305,12 +302,9 @@ Describe 'Campaign report artifacts' {
     }
 }
 
-Describe 'tooling-ci.yml worker budget' {
-    It 'gives the Tooling suite one worker per core of its runner' {
-        $job=$jobs['tooling']
-        # A standard Windows runner of a public repository has four cores; the commit workspace case spends them on its mutant workers.
-        [string]$job['runs-on']|Should -BeExactly 'windows-2025'
-        $run={param($Id)[string]@($job['steps']|Where-Object {[string]$_['id'] -ceq $Id})[0]['run']}
-        (& $run 'tooling_tests')|Should -BeExactly './scripts/Invoke-GitHubCi.ps1 -Suite Tooling -SkipBuild -SkipTty -MaxConcurrency 4 -RunDirectory ./artifacts/tooling/tests'
+Describe 'tooling-ci.yml jobs' {
+    It 'runs no private Tooling or Distribution suite' {
+        $jobs.ContainsKey('tooling')|Should -BeFalse
+        [IO.File]::ReadAllText([IO.Path]::Combine($root,'.github','workflows','tooling-ci.yml'))|Should -Not -Match '-Suite (Tooling|Distribution)\b'
     }
 }

@@ -11,7 +11,7 @@ entries and returns three results without I/O:
 
 | Result | Members |
 | --- | --- |
-| FunctionalResult | core-independence, tooling, script-tests, script-tests-alpine |
+| FunctionalResult | core-independence, script-tests, script-tests-alpine |
 | MutationResult | script-mutation |
 | CompletionResult | script-mutation-complete |
 
@@ -48,6 +48,10 @@ Boundary: **Library**. Preview API: **Library**. Guarded functions: 0.
 
 See [the complete review](../preview-support.md) for orchestration guards, delegated effects and static-analysis limits.
 <!-- script-contract:end -->
+
+## Mutation
+
+One mutant is declared equivalent in `test/scripts/psmutant.config.json`: `-ceq -> -eq` in `Get-QuietToolingResults`. Each member result is already one of four lowercase literals or `failure`, so a case-insensitive comparison selects the same members.
 
 <!-- credits:begin -->
 ## Credits

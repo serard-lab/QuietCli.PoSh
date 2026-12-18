@@ -6,9 +6,9 @@
 
 [New-CiImpactPlan](../scripts/New-CiImpactPlan.md) uses the complete no-rename diff and transitive `build/companions.yaml` requirements. A companion change qualifies its owning group; Core changes qualify Core plus dependent smokes. ProjectReference edges select dependent builds. PackageReference consumers and inherited props/targets select the projects affected by central XML changes. Unknown shared paths use an explained conservative fallback. Several affected groups share one matrix. Reviewed run-profile command/store/definition paths select tooling only; shared profiler, encoding, report and build changes still require All. Mixed paths union requirements.
 
-Core.Tests depends only on Core. Its scaffolding fixture generates a scripted Git-status companion; Git remains an executable tool without importing the real Git module. Tooling.Tests owns repository automation. Distribution.Tests owns the architecture, installed-package and packaged-Recall checks executed once in tooling. Existing FrenchExDev application modules are consumers; membership does not qualify their CLI semantics.
+Core.Tests depends only on Core. Its scaffolding fixture generates a scripted Git-status companion; Git remains an executable tool without importing the real Git module. The `test/scripts` Pester tests own the repository automation and the architecture, installed-package and packaged-Recall checks; they run in the tooling workflow. Existing FrenchExDev application modules are consumers; membership does not qualify their CLI semantics.
 
-[Build-Workspace](../scripts/Build-Workspace.md) compiles the selected dependency closure once, rejects undeclared project references and publishes portable outputs with `--no-build`. Product rows publish their tested RID. Tooling prepares all required IL distributions once and reuses verified Core/Core.Tests outputs for Distribution in an owned Git-absent checkout. Release packaging retains its separate all-RID ReadyToRun build.
+[Build-Workspace](../scripts/Build-Workspace.md) compiles the selected dependency closure once, rejects undeclared project references and publishes portable outputs with `--no-build`. Product rows publish their tested RID. The script tests that need binaries reuse the Core and Git build of the tooling workflow. Release packaging retains its separate all-RID ReadyToRun build.
 
 ```mermaid
 flowchart TD
@@ -17,8 +17,7 @@ flowchart TD
     C -- Yes --> CORE[Complete Core suite]
     CORE --> FAN[Bounded independent companion workers]
     C -- No --> ONE[Selected companion runner]
-    TOOL[Separate tooling workflow] --> TB[Full IL build and automation tests]
-    TB --> DIST[Distribution once using verified outputs]
+    TOOL[Separate tooling workflow] --> TB[Script tests and PSMutant]
     IND[Separate Git-absent checkout] --> CT[Core build and full suite]
 ```
 

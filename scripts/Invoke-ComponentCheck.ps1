@@ -64,8 +64,7 @@ $launch=[IO.Path]::Combine($PSScriptRoot,$entry)
 $budget=[Math]::Min(4,[Math]::Max(1,[Environment]::ProcessorCount))
 if($PSBoundParameters.ContainsKey('Parallel') -and !$Parallel){$budget=1}
 foreach($selected in $suites|Where-Object {!$SkipBuild}){
-    $parameters=@{WorkspaceRoot=$WorkspaceRoot;Suite=$selected;ReuseVerifiedBuild=$true}
-    if($selected -cne 'Distribution'){$parameters.RuntimeIdentifier=@([Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier)}
+    $parameters=@{WorkspaceRoot=$WorkspaceRoot;Suite=$selected;ReuseVerifiedBuild=$true;RuntimeIdentifier=@([Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier)}
     & ([IO.Path]::Combine($PSScriptRoot,'Build-Workspace.ps1')) @parameters
 }
 if($QualificationMode -ceq 'build'){return}

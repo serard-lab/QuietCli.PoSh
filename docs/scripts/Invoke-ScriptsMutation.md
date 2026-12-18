@@ -44,7 +44,7 @@ The unit and integration tests themselves are run by [Invoke-ScriptsTests.ps1](I
 - `mutate`: the modules, as `scripts/lib/<Name>.psm1`; `tests`: the unit test files of each, under `test/scripts/unit/`.
 - `operators`: all 14 PSMutant operators. `coveredLinesOnly`: `true`, so a mutant on a line that the module's tests never run is counted as not covered, not as a survivor; the coverage campaign of [Invoke-ScriptsTests.ps1](Invoke-ScriptsTests.md) judges those lines.
 - `sandboxSubtrees`: `scripts`, `test/scripts` and `.wsl`, the trees copied into each sandbox. `.wsl` holds the WSL templates that `Podman.psm1` reads beside the scripts by default. A test reads any other checkout file, such as a workflow, a Core resource or a tool cache, from the workspace that `Get-QuietTestWorkspaceRoot` returns, so its path does not depend on where the sandbox copied it. `thresholds.break`: 100.
-- `equivalents`: `"<file>:<function>:<line> <description>": "<proof>"`, one entry per equivalent mutant, with a proof of at least 20 characters. PSMutant reports an entry that no longer matches a mutant as stale, which fails the gate.
+- `equivalents`: `"<file>:<function>:<description>": "<proof>"`, one entry per equivalent mutant (the description as the report writes it, for example `-ceq -> -eq`), with a proof of at least 20 characters. PSMutant reports an entry that no longer matches a mutant as stale, which fails the gate.
 - `_minutes`, `_inputs`: read by this script, ignored by PSMutant. `_minutes` is the duration hint (1–999) of a long module, which balances the CI batches. `_inputs` lists globs of the files outside `scripts` and `test/scripts` that a module's tests read, such as `build/**`: PSMutant's incremental key does not cover them.
 
 ### Gate

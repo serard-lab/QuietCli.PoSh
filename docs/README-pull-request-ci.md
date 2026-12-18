@@ -54,7 +54,7 @@ Qualify Core with the locked Windows Preview hosts alongside the production matr
 
 ## Draft pull requests
 
-A draft is planned, not qualified. Its run publishes the usual plan, with the campaigns that the ready pull request will start, and runs only the source checks and the layout tests. It reports `QuietCli draft CI`, never the required check, and its receipt records `QualificationMode: draft`. Marking the pull request **Ready for review** starts the selected campaigns on the same revision and reports `QuietCli required CI`. Converting a pull request back to a draft starts nothing; its next update is planned as a draft. The scripted merge refuses a draft and a draft receipt.
+A draft is planned, not qualified. Its run publishes the usual plan, with the campaigns that the ready pull request will start, and runs only the source checks. It reports `QuietCli draft CI`, never the required check, and its receipt records `QualificationMode: draft`. Marking the pull request **Ready for review** starts the selected campaigns on the same revision and reports `QuietCli required CI`. Converting a pull request back to a draft starts nothing; its next update is planned as a draft. The scripted merge refuses a draft and a draft receipt.
 
 ## CI results
 

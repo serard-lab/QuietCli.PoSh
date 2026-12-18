@@ -25,9 +25,10 @@ See [Hosted qualification](../../../../docs/README-qualification-github.md) for 
 Only the actual `src/Core/test/FrenchExDev2.QuietCli.Core.Tests.PoSh` source directory enables
 workspace helper discovery. A flat installed package beside a checkout uses its own Recall build
 manifest and binary hashes, even when four parent directories contain `scripts/lib/Common.psm1`.
-The Distribution regression creates that hosted artifact layout with throwing source-helper sentinels,
-checks 33 workspace-location properties and 32 malformed paths, kills the workspace-guard mutant,
-and requires rejection of the damaged packaged binary.
+The Core case 'test source workspace resolves only the checkout module, never a source lookalike'
+checks the workspace-location properties and malformed paths and kills the workspace-guard mutant.
+`test/scripts/integration/entrypoints/WorkspacePackage.Tests.ps1` creates the hosted artifact layout
+with throwing source-helper sentinels and requires rejection of the damaged packaged binary.
 
 In a source checkout, the companion loads `scripts/lib/Common.psm1` into its own private module scope, including the CI process,
 JSON, source-identity and project-discovery helpers. Test functions do not depend on a caller script
@@ -274,7 +275,7 @@ GitHub matrix rows build Release ReadyToRun for their tested RID. The Windows x6
 The automation contracts (container runtime discovery, ShouldProcess classification, workflow documentation, the check registry, resource restoration and the commit pipeline) test `./scripts`, not Core: their Pester tests live under [test/scripts](../../../../test/scripts). See [the commit-suite review](../../../../docs/testing/commit-workspace.md).
 # Qualification scope
 
-Core product qualification requires only Core. The scaffolding case generates a scripted git-status companion and checks clean/untracked Unicode observations without the real Git module. Repository commit and source-check catalogues belong to private Tooling.Tests. The three full-distribution architecture, Gallery installation and packaged Recall checks belong to private Distribution.Tests and run once behind the tooling build barrier. Build-Workspace -Suite Core compiles only Core and its own tests; Test-CoreIndependence verifies a source copy with Git absent.
+Core product qualification requires only Core. The scaffolding case generates a scripted git-status companion and checks clean/untracked Unicode observations without the real Git module. Repository commit and source-check assertions, and the full-distribution architecture, Gallery installation and packaged Recall checks, are Pester tests under `test/scripts`. Build-Workspace -Suite Core compiles only Core and its own tests; Test-CoreIndependence verifies a source copy with Git absent.
 
 The compiled configuration/delivery mutation harness separates offline restore from compilation.
 Restore uses only the existing global package cache and an empty explicit local feed; build uses

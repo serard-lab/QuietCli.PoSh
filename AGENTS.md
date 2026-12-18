@@ -33,7 +33,6 @@ What needs permission: [conduct](.agents/conduct.md). Daily loop: [workstation](
 | `*.c`, `*.h` | [c](.agents/c.md) |
 | `src/Core/**` | [engine](.agents/engine.md) |
 | `src/Git/**`, `src/Vagrant/**` | [companions](.agents/companions.md) |
-| `src/Tooling/**`, `src/Distribution/**` | [tooling-tests](.agents/tooling-tests.md) |
 | modules, solutions, build | [workspace](.agents/workspace.md) |
 | native PTY sources and tests | [native-pty](.agents/native-pty.md) |
 | `src/**/third_party/**` | [third-party](.agents/third-party.md) |

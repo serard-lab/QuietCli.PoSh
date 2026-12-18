@@ -169,7 +169,6 @@ Describe 'New-CiImpactPlan.ps1' {
         $values=[IO.File]::ReadAllLines($output,[Text.Encoding]::UTF8)
         $values | Should -Contain 'tooling_scope=scripts'
         $values | Should -Contain 'run_products=false'
-        $values | Should -Contain 'run_layout=true'
         $values | Should -Contain 'run_readytorun=true'
         $values | Should -Contain 'pr_ci_options=["readytorun"]'
     }
@@ -366,9 +365,7 @@ ConvertTo-Json -InputObject $plan -Depth 10 -Compress
         $observed.Values['suite']|Should -BeExactly $Companion
         $observed.Values['run_products']|Should -BeExactly 'true'
         $observed.Values['run_tooling']|Should -BeExactly 'false'
-        $observed.Values['run_distribution']|Should -BeExactly 'false'
         $observed.Values['run_smokes']|Should -BeExactly $(if($expectedSmokes.Count){'true'}else{'false'})
-        $observed.Values['run_layout']|Should -BeExactly 'true'
         $observed.Values['tooling_scope']|Should -BeExactly 'none'
         $observed.Values['script_tests']|Should -BeExactly '[]'
         $observed.Values['script_mutation_targets']|Should -BeExactly '[]'
@@ -418,10 +415,8 @@ ConvertTo-Json -InputObject $plan -Depth 10 -Compress
         $observed.Run.ExitCode|Should -Be 0 -Because ($observed.Run.Output+$observed.Run.Error)
         $observed.Values['tooling_scope']|Should -BeExactly 'scripts'
         $observed.Values['run_tooling']|Should -BeExactly 'true'
-        $observed.Values['run_layout']|Should -BeExactly 'false' -Because 'script tests are the whole plan'
         $observed.Values['run_products']|Should -BeExactly 'false'
         $observed.Values['run_smokes']|Should -BeExactly 'false'
-        $observed.Values['run_distribution']|Should -BeExactly 'false'
         @(& $suites $observed.Values).Count|Should -Be 0 -Because 'companion qualification after a script change is a manual dispatch'
         @(& $images $observed.Values).Count|Should -Be 0
         $selectedTests=[string[]](ConvertFrom-Json $observed.Values['script_tests'])
@@ -444,7 +439,6 @@ ConvertTo-Json -InputObject $plan -Depth 10 -Compress
         $observed=& $plan (& $git @('rev-parse','HEAD'))
         $observed.Run.ExitCode | Should -Be 0 -Because ($observed.Run.Output+$observed.Run.Error)
         $observed.Values['run_products'] | Should -BeExactly 'false'
-        $observed.Values['run_layout'] | Should -BeExactly 'false'
         $observed.Values['tooling_scope'] | Should -BeExactly 'scripts'
         $observed.Values['script_mutation_targets'] | Should -BeExactly '["SqliteDocumentation"]'
         $observed.Values['script_tests'] | Should -BeExactly '["unit/lib/SqliteDocumentation.Tests.ps1"]'
@@ -458,7 +452,6 @@ ConvertTo-Json -InputObject $plan -Depth 10 -Compress
         $observed.Values['tooling_scope']|Should -BeExactly 'scripts'
         $observed.Values['script_tests']|Should -BeExactly 'all'
         $observed.Values['script_mutation_targets']|Should -BeExactly 'all'
-        $observed.Values['run_layout']|Should -BeExactly 'false'
         $report=[IO.File]::ReadAllText([IO.Path]::Combine($workspace,'artifacts','ci-plan','impact.md'))
         $report|Should -Match 'Tooling: scripts\.'
         $report|Should -Match ('\| '+[regex]::Escape($Path)+' \|  \| unit/lib/CiImpact\.Tests\.ps1 \| Scripts \| script-test \| TestRunnerChanged \|')
@@ -473,7 +466,6 @@ ConvertTo-Json -InputObject $plan -Depth 10 -Compress
         $observed.Values['tooling_scope']|Should -BeExactly 'full'
         $observed.Values['script_tests']|Should -BeExactly 'all'
         $observed.Values['script_mutation_targets']|Should -BeExactly 'all'
-        $observed.Values['run_layout']|Should -BeExactly 'true'
         @(& $smokes $observed.Values).Count|Should -Be 0 -Because 'a fully selected suite is never smoked'
     }
 
@@ -596,10 +588,9 @@ if($Suite -ceq $env:QUIETCLI_PLAN_REJECT){throw ('FixtureProfileRejected: '+$Sui
         $draft=& $plan $revision @('-Draft') 'pull_request'
         $draft.Run.ExitCode|Should -Be 0 -Because ($draft.Run.Output+$draft.Run.Error)
         $draft.Values['draft']|Should -BeExactly 'true'
-        foreach($key in 'run_products','run_tooling','run_smokes','run_distribution','run_readytorun','run_companion_checks','renew_image_caches','run_shared_build'){
+        foreach($key in 'run_products','run_tooling','run_smokes','run_readytorun','run_companion_checks','renew_image_caches','run_shared_build'){
             $draft.Values[$key]|Should -BeExactly 'false' -Because $key
         }
-        $draft.Values['run_layout']|Should -BeExactly 'true' -Because 'the layout tests are the cheap part of the plan'
         (& $suites $draft.Values) -join ','|Should -BeExactly 'Git' -Because 'the plan still explains what the ready pull request will run'
         foreach($key in @($ready.Values.Keys|Where-Object {$_ -cnotmatch '\A(draft|run_|renew_image_caches)'})){$draft.Values[$key]|Should -BeExactly $ready.Values[$key] -Because $key}
         (@($draft.Values.Keys) -join ',')|Should -BeExactly (@($ready.Values.Keys) -join ',')
@@ -621,7 +612,7 @@ if($Suite -ceq $env:QUIETCLI_PLAN_REJECT){throw ('FixtureProfileRejected: '+$Sui
     It 'writes every output key once, in a stable order' {
         $observed=& $plan (& $commit 'docs/README-impact-keys.md')
         $observed.Values['script_mutation_no_input_cache']|Should -BeExactly 'false'
-        @($observed.Values.Keys) -join ','|Should -BeExactly 'suite,run_products,run_tooling,companion_checks,draft,image_suites,matrix,mutation_parallel,pr_ci_options,renew_image_caches,run_companion_checks,run_distribution,run_layout,run_readytorun,run_shared_build,run_smokes,script_mutation_no_input_cache,script_mutation_targets,script_test_workers,script_tests,smoke_suites,tooling_requires_build,tooling_scope'
+        @($observed.Values.Keys) -join ','|Should -BeExactly 'suite,run_products,run_tooling,companion_checks,draft,image_suites,matrix,mutation_parallel,pr_ci_options,renew_image_caches,run_companion_checks,run_readytorun,run_shared_build,run_smokes,script_mutation_no_input_cache,script_mutation_targets,script_test_workers,script_tests,smoke_suites,tooling_requires_build,tooling_scope'
     }
 
     It 'qualifies <Expected> in full on a manual dispatch of <Suite>, without reading a diff' -ForEach @(
@@ -644,9 +635,7 @@ if($Suite -ceq $env:QUIETCLI_PLAN_REJECT){throw ('FixtureProfileRejected: '+$Sui
         $values['script_tests']|Should -BeExactly $(if($Tooling -ceq 'full'){'all'}else{'[]'})
         $values['script_mutation_targets']|Should -BeExactly $(if($Tooling -ceq 'full'){'all'}else{'[]'})
         $values['script_test_workers']|Should -BeExactly '[]'
-        $values['run_layout']|Should -BeExactly 'true'
-        $values['run_distribution']|Should -BeExactly 'false'
-        @($values.Keys) -join ','|Should -BeExactly 'suite,run_products,run_tooling,companion_checks,draft,image_suites,matrix,mutation_parallel,pr_ci_options,renew_image_caches,run_companion_checks,run_distribution,run_layout,run_readytorun,run_shared_build,run_smokes,script_mutation_no_input_cache,script_mutation_targets,script_test_workers,script_tests,smoke_suites,tooling_requires_build,tooling_scope'
+        @($values.Keys) -join ','|Should -BeExactly 'suite,run_products,run_tooling,companion_checks,draft,image_suites,matrix,mutation_parallel,pr_ci_options,renew_image_caches,run_companion_checks,run_readytorun,run_shared_build,run_smokes,script_mutation_no_input_cache,script_mutation_targets,script_test_workers,script_tests,smoke_suites,tooling_requires_build,tooling_scope'
         $report=[IO.File]::ReadAllText([IO.Path]::Combine($workspace,'artifacts','ci-plan','impact.md'))
         $report|Should -Match 'Base: manual-dispatch;'
         $report|Should -Match '\| workflow_dispatch \|.*\| full \| ManualDispatch \|'

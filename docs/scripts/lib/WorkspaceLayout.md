@@ -19,7 +19,7 @@ The conventional grouped path is resolved before a bounded catalogue scan; isola
 ## Critical review
 
 - The implementation in scripts/lib/WorkspaceLayout.psm1 keeps executable orchestration in entry points and helper functions in libraries; imports do not start business operations.
-- WorkspaceLayout.Tests.psm1 covers generated membership, preview behavior, selective package consumption, 120-companion isolation, malformed XML and a targeted selection mutant. CompanionSmoke.Tests.psm1 exercises actual imports and native integration.
+- The `test/scripts` Pester tests cover generated membership, preview behavior, selective package consumption, malformed XML and selection; PSMutant judges the libraries. CompanionSmoke.Tests.psm1 exercises actual imports and native integration.
 - Hosted Windows/Linux matrix and cache-transfer evidence must be read from the revision's CI artifacts; local checks do not establish unexecuted targets.
 - Fixed defect: `Repair-QuietWorkspaceReferences` called WorkspaceProjects functions that only `Move-QuietWorkspaceProjects` imported, so a direct call in a fresh session failed. It now imports WorkspaceProjects itself. `test/scripts/unit/lib/WorkspaceLayout.Tests.ps1` covers this in a child process, alongside the exported layout, membership and migration helpers.
 - Fixed defect: `Move-QuietWorkspaceProjects` wrote rewritten manifests and files with a non-strict encoding while it read them strictly. One strict UTF-8 encoding without a byte-order mark now serves both. An undecodable file stops the migration before any directory moves, instead of being rewritten with replacement characters. The library no longer re-reads the project catalogue after confirmation, because that result was never used.

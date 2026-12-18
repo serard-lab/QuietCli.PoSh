@@ -23,7 +23,6 @@ Contract: [workspace projects](../docs/README-workspace-projects.md). Adding one
 | `Git.Tests` | Git assertions | Git, Core.Tests |
 | `Vagrant` | pure PowerShell consumer | Core |
 | `Vagrant.Tests` | Vagrant fixtures | Vagrant, Core.Tests |
-| `Tooling.Tests`, `Distribution.Tests` | private tooling and distribution assertions | |
 
 - Business modules contain no tests. Put fixtures and assertions in their companion project.
 - Core tests stay independent of the real Git business module.

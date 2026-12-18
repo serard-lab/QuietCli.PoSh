@@ -40,7 +40,7 @@ on:
         default: true
     outputs:
       functional_result:
-        description: Aggregate Core independence and functional tooling job result
+        description: Aggregate Core independence and script test job result
         value: ${{ jobs.results.outputs.functional_result }}
       mutation_result:
         description: Script mutation batch result
@@ -53,7 +53,7 @@ permissions:
 jobs:
   results:
     name: Report separate tooling qualification results
-    needs: [core-independence, tooling, script-tests, script-tests-alpine, script-mutation, script-mutation-complete]
+    needs: [core-independence, script-tests, script-tests-alpine, script-mutation, script-mutation-complete]
     if: ${{ always() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -138,63 +138,6 @@ jobs:
             artifacts/core-independence/*/tests/core-cases/*/*.log
           if-no-files-found: error
           retention-days: 14
-  tooling:
-    name: Repository automation and distribution independence
-    if: inputs.scope == 'full'
-    runs-on: windows-2025
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          global-json-file: global.json
-      - uses: ./.github/actions/cache-nuget
-        if: ${{ inputs.build_artifact == '' }}
-      - uses: ./.github/actions/bootstrap
-      - name: Initialize and verify the checkout
-        shell: pwsh
-        run: ./scripts/Initialize-Workspace.ps1 -Restore
-      - uses: ./.github/actions/load-ci-build
-        if: inputs.build_artifact != ''
-        with:
-          artifact: ${{ inputs.build_artifact }}
-      - name: Build the tooling distributions for standalone qualification
-        if: inputs.build_artifact == ''
-        shell: pwsh
-        run: ./scripts/Build-Workspace.ps1
-      - name: Qualify repository automation once
-        id: tooling_tests
-        shell: pwsh
-        run: ./scripts/Invoke-GitHubCi.ps1 -Suite Tooling -SkipBuild -SkipTty -MaxConcurrency 4 -RunDirectory ./artifacts/tooling/tests
-      - name: Qualify distribution independence without Git or another build
-        id: distribution_independence
-        shell: pwsh
-        run: ./scripts/Test-CoreIndependence.ps1 -Suite Distribution -SkipBuild
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && steps.tooling_tests.outcome != '' && steps.tooling_tests.outcome != 'skipped'
-        with:
-          name: serard-lab-quietcli-tooling-${{ github.sha }}
-          path: |
-            artifacts/tooling/tests/*.json
-            artifacts/tooling/tests/*.log
-            artifacts/tooling/tests/core-cases/*/*.json
-            artifacts/tooling/tests/core-cases/*/*.log
-            artifacts/core-independence/*/independence.json
-            artifacts/core-independence/*/tests/*.json
-            artifacts/core-independence/*/tests/*.log
-          if-no-files-found: error
-          retention-days: 14
-      - name: Preserve tooling fixtures only after a failed campaign
-        if: failure() && steps.tooling_tests.outcome == 'failure'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: serard-lab-quietcli-failed-tooling-fixtures-${{ github.sha }}
-          path: artifacts/tooling
-          if-no-files-found: warn
-          retention-days: 7
-          compression-level: 1
   script-tests:
     # Pester 6 unit and integration tests of scripts/ and scripts/lib (test/scripts), on both host families. With
     # coverage each worker runs one group of files in one process, so every worker count groups the files differently.

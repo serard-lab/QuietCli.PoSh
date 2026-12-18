@@ -5,11 +5,9 @@ BeforeAll {
     $newPlan={
         [pscustomobject]@{
             FullSuites=@('Core','Git')
-            SmokeSuites=@('Vagrant','Tooling')
+            SmokeSuites=@('Vagrant','Docs')
             ToolingScope='scripts'
             PullRequestOptions=@('mutation','performance')
-            RunLayout=$false
-            RunDistribution=$true
             ScriptTests=@('one','two')
             ScriptTestsRequireBuild=$true
             ScriptMutationTargets=@('TargetA','TargetB')
@@ -40,11 +38,9 @@ Describe 'Write-QuietCiPlanReport' {
 Base: base; candidate: head.
 
 Full suites: Core, Git.
-Smoke suites: Vagrant, Tooling.
+Smoke suites: Vagrant, Docs.
 Tooling: scripts.
 Requested PR options: mutation, performance.
-Layout tests: False.
-Distribution: True.
 Script test files: 2.
 Script tests require a Core/Git build: True.
 Script mutation targets: TargetA, TargetB.

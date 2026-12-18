@@ -251,7 +251,7 @@ Describe 'Job bootstrap' {
 
     It 'is used by exactly the jobs that need its three steps' {
         $users=@($jobs|Where-Object {(& $parts $_.Job).Bootstrap}|ForEach-Object Owner|Sort-Object -CaseSensitive)
-        $users -join ','|Should -BeExactly 'ci.yml/linux-result,ci.yml/validate,quietcli2-readytorun.yml/readytorun,quietcli2-readytorun.yml/readytorun-linux,tooling-ci.yml/core-independence,tooling-ci.yml/script-mutation,tooling-ci.yml/script-tests,tooling-ci.yml/tooling,workspace-component-ci.yml/component,workspace-component-ci.yml/validate'
+        $users -join ','|Should -BeExactly 'ci.yml/linux-result,ci.yml/validate,quietcli2-readytorun.yml/readytorun,quietcli2-readytorun.yml/readytorun-linux,tooling-ci.yml/core-independence,tooling-ci.yml/script-mutation,tooling-ci.yml/script-tests,workspace-component-ci.yml/component,workspace-component-ci.yml/validate'
     }
 
     It 'replaces its three steps in a job, once, before the first script of that job' {
@@ -300,7 +300,7 @@ Describe 'Profile validation of the reusable engines' {
 
     It 'validates <Name> unless its caller says the plan already did' -ForEach @(
         @{Name='ci.yml';Needing='component-check,linux-matrix';After='component-check,linux-images,linux-matrix,linux-result,performance-results,qualification-gate,windows'}
-        @{Name='workspace-component-ci.yml';Needing='component,tooling';After='component,tooling'}
+        @{Name='workspace-component-ci.yml';Needing='component';After='component'}
     ) {
         $workflow=& $document $Name
         $declared=(& $triggers $workflow)['workflow_call']['inputs']['prevalidated']
@@ -311,7 +311,8 @@ Describe 'Profile validation of the reusable engines' {
         $direct=@($jobs.Keys|Where-Object {(& $needs $jobs[$_]) -ccontains 'validate'}|Sort-Object -CaseSensitive)
         $direct -join ','|Should -BeExactly $Needing
         foreach($name in $direct){
-            ([string]$jobs[$name]['if']).StartsWith('${{ !cancelled() && '+$accepted+' && ',[StringComparison]::Ordinal)|Should -BeTrue -Because "$Name/$name runs after a passed validation or a skipped one the caller answers for, and after no other"
+            $condition=[string]$jobs[$name]['if']
+            ($condition.StartsWith('${{ !cancelled() && '+$accepted+' && ',[StringComparison]::Ordinal) -or $condition -ceq '${{ !cancelled() && '+$accepted+' }}')|Should -BeTrue -Because "$Name/$name runs after a passed validation or a skipped one the caller answers for, and after no other"
         }
         # A skipped job skips every job downstream of it that names no status function.
         $reached=& $downstream $jobs 'validate'
@@ -327,7 +328,7 @@ Describe 'Profile validation of the reusable engines' {
 
     It 'passes prevalidated only from the calls the plan job of companions-ci.yml validated' {
         $entries=@($calls|Where-Object {$_.Job.ContainsKey('with') -and $_.Job['with'].ContainsKey('prevalidated')})
-        ($entries.Owner|Sort-Object -CaseSensitive) -join ','|Should -BeExactly 'ci.yml/component-check,companions-ci.yml/companion-checks,companions-ci.yml/distribution,companions-ci.yml/products,companions-ci.yml/smokes'
+        ($entries.Owner|Sort-Object -CaseSensitive) -join ','|Should -BeExactly 'ci.yml/component-check,companions-ci.yml/companion-checks,companions-ci.yml/products,companions-ci.yml/smokes'
         foreach($entry in $entries){
             if($entry.Owner -ceq 'ci.yml/component-check'){
                 # The engine only hands on what its own caller said.
@@ -354,13 +355,12 @@ Describe 'Profile validation of the reusable engines' {
         & $passed 'products'|Should -BeExactly 'suite=${{ matrix.suite }};qualification_mode=full;solution_path=${{ matrix.solution_path }};source_path=${{ matrix.source_path }};test_path=${{ matrix.test_path }}'
         & $passed 'smokes'|Should -BeExactly 'suite=SmokeBatch;qualification_mode=smoke;suites_json=${{ needs.plan.outputs.smoke_suites }}'
         & $passed 'companion-checks'|Should -BeExactly 'suite=${{ matrix.suite }};campaign=${{ matrix.campaign }}'
-        & $passed 'distribution'|Should -BeExactly 'suite=Distribution'
         [string]$jobs['products']['strategy']['matrix']|Should -BeExactly '${{ fromJson(needs.plan.outputs.matrix) }}'
         [string]$jobs['companion-checks']['strategy']['matrix']|Should -BeExactly '${{ fromJson(needs.plan.outputs.companion_checks) }}'
         Import-QuietTestLibrary -Name CompanionWorkflows|Out-Null
         $row=[ordered]@{suite='S';solution_path='a';source_path='b';test_path='c'}
-        $validated=@(Get-QuietCompanionsCiComponentChecks -Products @($row) -SmokeSuites S -CompanionChecks @([ordered]@{suite='S';campaign='mutation'}) -Distribution)
-        (@($validated|ForEach-Object {@($_.Keys) -join '+'}) -join ',')|Should -BeExactly 'Suite+QualificationMode+SolutionPath+SourcePath+TestPath,Suite+QualificationMode+SuitesJson,Suite+Campaign,Suite'
+        $validated=@(Get-QuietCompanionsCiComponentChecks -Products @($row) -SmokeSuites S -CompanionChecks @([ordered]@{suite='S';campaign='mutation'}))
+        (@($validated|ForEach-Object {@($_.Keys) -join '+'}) -join ',')|Should -BeExactly 'Suite+QualificationMode+SolutionPath+SourcePath+TestPath,Suite+QualificationMode+SuitesJson,Suite+Campaign'
     }
 }
 

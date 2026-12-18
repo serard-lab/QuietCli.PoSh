@@ -29,7 +29,7 @@ function Get-QuietCiImpact {
     $builds=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $reasons=[Collections.Generic.List[object]]::new()
     $scripts=[Collections.Generic.List[string]]::new()
-    $tooling=$false;$conservative=$false;$distribution=$false
+    $tooling=$false;$conservative=$false
     foreach($project in $graph|Where-Object EvaluationFailure){
         $conservative=$true
         foreach($group in $configuration.Companions.Keys){[void]$selected.Add($group)}
@@ -50,7 +50,9 @@ function Get-QuietCiImpact {
                 $left=Read-QuietBuildXml $before;$right=Read-QuietBuildXml $after
                 foreach($xml in @($left,$right)){foreach($node in @($xml.SelectNodes('//PackageVersion'))){[void]$node.ParentNode.RemoveChild($node)}}
                 if($left.OuterXml -ceq $right.OuterXml){
-                    $affected=@($graph|Where-Object {$_.Imports -ccontains $path -and @($_.Packages|Where-Object {$_.Name.ToLowerInvariant() -cin $packages -and !$_.Version -and !$_.VersionOverride}).Count})
+                    # NuGet package identifiers ignore case.
+                    $changed=[Collections.Generic.HashSet[string]]::new([string[]]$packages,[StringComparer]::OrdinalIgnoreCase)
+                    $affected=@($graph|Where-Object {$_.Imports -ccontains $path -and @($_.Packages|Where-Object {$changed.Contains($_.Name) -and !$_.Version -and !$_.VersionOverride}).Count})
                     $reason='CentralPackageConsumer'
                     if($packages.Count -and @($right.SelectNodes('//CentralPackageTransitivePinningEnabled')|Where-Object {$_.InnerText.Trim() -ine 'false'}).Count){
                         $affected=@($graph|Where-Object {$_.Imports -ccontains $path})
@@ -64,8 +66,6 @@ function Get-QuietCiImpact {
             $owners=@($modules|Where-Object {$path.StartsWith($_.Path+'/',[StringComparison]::Ordinal) -or $path.StartsWith($_.Name+'/',[StringComparison]::Ordinal)})
             if($owners.Count){
                 foreach($owner in $owners){
-                    if($owner.SolutionGroup -ceq 'Tooling'){$tooling=$true;continue}
-                    if($owner.SolutionGroup -ceq 'Distribution'){$distribution=$true;continue}
                     foreach($suite in $configuration.Suites.Keys){
                         if($configuration.Suites[$suite].TestsModule -ceq $owner.Name -or $configuration.Suites[$suite].Group -ceq $owner.SolutionGroup){
                             $group=$configuration.Suites[$suite].Group
@@ -86,14 +86,11 @@ function Get-QuietCiImpact {
                 # A companion's own automation is qualified by its suite and is never loaded by a dependent: no smoke.
                 [void]$selected.Add($Matches.group)
                 $reasons.Add([pscustomobject]@{Input=$path;Package=$null;Project=$null;Companion=$Matches.group;Action='full';Reason='CompanionAutomationChanged'})
-            }elseif($path -ceq '.github/workflows/distribution-ci.yml'){
-                $distribution=$true
-            }elseif($path -ceq '.github/workflows/tooling-component-ci.yml'){
-                $tooling=$true
             }elseif($path -match '^\.github/workflows/(?<name>[a-z0-9]+)-ci\.yml$'){
                 $workflow=$Matches.name
                 $names=@($configuration.Companions.Keys|Where-Object {$_ -ieq $workflow})
-                if($names.Count){[void]$selected.Add($names[0]);[void]$smokeCandidates.Add($names[0])}elseif($workflow -ceq 'tooling'){$tooling=$true}else{$tooling=$true;$conservative=$true;foreach($name in $configuration.Companions.Keys){[void]$selected.Add($name)}}
+                # Companion names are unique without case, so at most one matches.
+                if($names.Count){foreach($name in $names){[void]$selected.Add($name);[void]$smokeCandidates.Add($name)}}elseif($workflow -ceq 'tooling'){$tooling=$true}else{$tooling=$true;$conservative=$true;foreach($name in $configuration.Companions.Keys){[void]$selected.Add($name)}}
             }elseif($path -match '^src/[^/]+/[^/]+\.slnx$|^Quietly\.slnx$'){
                 # Solution files only list projects: their builds follow from the project changes themselves.
             }else{
@@ -104,7 +101,7 @@ function Get-QuietCiImpact {
         }
         foreach($project in $affected){
             [void]$builds.Add($project.Path)
-            # Selection is only ever read through companion names, so a Tooling or Distribution group is inert here.
+            # Selection is only ever read through companion names, so a group that is no companion is inert here.
             [void]$selected.Add($project.Group)
             if(!$project.IsTest){[void]$smokeCandidates.Add($project.Group)}
             $reasons.Add([pscustomobject]@{Input=$path;Package=($packages -join ',');Project=$project.Path;Companion=$project.Group;Action='build';Reason=$reason})
@@ -137,7 +134,7 @@ function Get-QuietCiImpact {
     }
     $names=@($configuration.Companions.Keys|Where-Object {$selected.Contains($_)})
     foreach($name in $smokes){$reasons.Add([pscustomobject]@{Input='DependencyGraph';Package=$null;Project=$null;Companion=$name;Action='smoke';Reason='ChangedRuntimeDependency'})}
-    [pscustomobject]@{SchemaVersion=2;Suite=$(if($names.Count -eq 1){$names[0]}elseif($names.Count){'Selected'}else{'None'});RunProducts=($names.Count -gt 0);RunTooling=$tooling;RunDistribution=$distribution;ChangedPaths=@($ChangedPaths);SelectedSuites=$names;FullSuites=$names;SmokeSuites=@($smokes|Sort-Object);BuildProjects=@($builds|Sort-Object);Reasons=$reasons.ToArray();ConservativeFull=$conservative;ScriptPaths=[string[]]$scripts.ToArray()}
+    [pscustomobject]@{SchemaVersion=2;Suite=$(if($names.Count -eq 1){$names}elseif($names.Count){'Selected'}else{'None'});RunProducts=($names.Count -gt 0);RunTooling=$tooling;ChangedPaths=@($ChangedPaths);SelectedSuites=$names;FullSuites=$names;SmokeSuites=@($smokes|Sort-Object);BuildProjects=@($builds|Sort-Object);Reasons=$reasons.ToArray();ConservativeFull=$conservative;ScriptPaths=[string[]]$scripts.ToArray()}
 }
 
 function Get-QuietCiDependentSmokes {
@@ -191,7 +188,7 @@ function Get-QuietCiDispatchImpact {
         if($tooling){[pscustomobject]@{Input='workflow_dispatch';Package=$null;Project=$null;Companion='Tooling';Action='full';Reason='ManualDispatch'}}
         foreach($name in $smokes){[pscustomobject]@{Input='DependencyGraph';Package=$null;Project=$null;Companion=$name;Action='smoke';Reason='ChangedRuntimeDependency'}}
     )
-    [pscustomobject]@{SchemaVersion=2;Suite=$(if($names.Count -eq 1){$names[0]}elseif($names.Count){'Selected'}else{'None'});RunProducts=($names.Count -gt 0);RunTooling=$tooling;RunDistribution=$false;ChangedPaths=@();SelectedSuites=$names;FullSuites=$names;SmokeSuites=@($smokes|Sort-Object);BuildProjects=@();Reasons=$reasons;ConservativeFull=$false;ScriptPaths=[string[]]@()}
+    [pscustomobject]@{SchemaVersion=2;Suite=$(if($names.Count -eq 1){$names}elseif($names.Count){'Selected'}else{'None'});RunProducts=($names.Count -gt 0);RunTooling=$tooling;ChangedPaths=@();SelectedSuites=$names;FullSuites=$names;SmokeSuites=@($smokes|Sort-Object);BuildProjects=@();Reasons=$reasons;ConservativeFull=$false;ScriptPaths=[string[]]@()}
 }
 
 function Test-QuietDevelopReceipt {
@@ -240,8 +237,9 @@ function Add-QuietCiPullRequestSelection {
     $byCompanion=[ordered]@{}
     $companionByOption=@{}
     foreach($option in $requested){
-        $prefix,$name=$option -split '-(?=[a-z0-9]+$)',2
-        $capability=if($prefix -ceq 'run-profile-mutation'){'Mutation'}else{'Companion'}
+        $separator=$option.LastIndexOf('-')
+        $prefix=$option.Substring(0,$separator);$name=$option.Substring($separator+1)
+        $capability=if([string]::Equals($prefix,'run-profile-mutation',[StringComparison]::Ordinal)){'Mutation'}else{'Companion'}
         $companion=Get-QuietCompanions -Configuration $configuration -Name $name -Capability $capability
         $companionByOption[$option]=$companion
         if(!$byCompanion.Contains($companion)){$byCompanion[$companion]=@{}}

@@ -41,8 +41,8 @@ permissions:
   contents: read
 jobs:
   validate:
-    # companions-ci.yml validates every call of its plan once, in its plan job, and says so with prevalidated. The two
-    # jobs below name the results they accept: a skipped job otherwise skips every job that needs it.
+    # companions-ci.yml validates every call of its plan once, in its plan job, and says so with prevalidated. The
+    # job below names the results it accepts: a skipped job otherwise skips every job that needs it.
     if: ${{ !inputs.prevalidated }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
@@ -62,15 +62,9 @@ jobs:
           SUITES_JSON: ${{ inputs.suites_json }}
           CAMPAIGN: ${{ inputs.campaign }}
         run: ./scripts/Invoke-ComponentCheck.ps1 -Suite $env:SUITE -QualificationMode $env:MODE -SolutionPath $env:SOLUTION -SourcePath $env:SOURCE -TestPath $env:TEST -SuitesJson $env:SUITES_JSON -Campaign $env:CAMPAIGN -ValidateOnly
-  tooling:
-    needs: validate
-    if: ${{ !cancelled() && (needs.validate.result == 'success' || (inputs.prevalidated && needs.validate.result == 'skipped')) && inputs.suite == 'Tooling' && inputs.qualification_mode == 'full' }}
-    uses: ./.github/workflows/tooling-ci.yml
-    with:
-      build_artifact: ${{ inputs.build_artifact }}
   component:
     needs: validate
-    if: ${{ !cancelled() && (needs.validate.result == 'success' || (inputs.prevalidated && needs.validate.result == 'skipped')) && (inputs.suite != 'Tooling' || inputs.qualification_mode != 'full') }}
+    if: ${{ !cancelled() && (needs.validate.result == 'success' || (inputs.prevalidated && needs.validate.result == 'skipped')) }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 60
     steps:

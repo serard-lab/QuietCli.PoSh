@@ -8,7 +8,7 @@ Exports `Get-QuietCiImpact`, `Get-QuietCiDispatchImpact`, `Test-QuietDevelopRece
 
 `Add-QuietCiPullRequestSelection` adds checked options to the diff-based plan. Each selected performance option adds its own unprofiled companion test campaign, independently of the mutation and profiling choices. It resolves companion names through `Get-QuietCompanions` and uses one profiled mutation pass when both options select the same companion. The script mutation cache checkbox sets `ScriptMutationNoInputCache` for selected targets. The script test worker checkboxes fill `ScriptTestWorkers` with their counts. **Renew images caches** sets `RenewImageCaches` and adds a Linux image preparation reason.
 
-Get-QuietCiImpact reads the validated YAML suite catalogue. Companion changes select all suites whose transitive requirements include that product. Core production changes select Core and smoke its dependents; changes limited to a companion's tests select that suite without dependent runtime smokes. Shared or unknown changes select All plus tooling. Multiple affected suites share one matrix. Tooling.Tests belongs to its own campaign. Existing FrenchExDev application modules consume Core and separate executable companions; application membership does not qualify a CLI handler.
+Get-QuietCiImpact reads the validated YAML suite catalogue. Companion changes select all suites whose transitive requirements include that product. Core production changes select Core and smoke its dependents; changes limited to a companion's tests select that suite without dependent runtime smokes. Shared or unknown changes select All plus tooling. Multiple affected suites share one matrix. Existing FrenchExDev application modules consume Core and separate executable companions; application membership does not qualify a CLI handler.
 
 Test-QuietDevelopReceipt requires explicit booleans, exact tree/run/attempt identities and successful required Windows, Linux, performance, tooling and mutation outcomes. Missing fields fail closed.
 
@@ -40,7 +40,7 @@ Tests:
 
 `Get-QuietCiDispatchImpact -Suite` builds the plan of a manual `companions-ci.yml` run without reading a diff. Its input is a list of companion names or `Tooling`, as items or comma-separated, matched without case, or `all`.
 - **Selection:** each requested companion is fully qualified, in catalogue order. Unselected companions that depend on one are smoked. `Tooling` selects the full tooling workflow: Core without Git, the run profiles, every script test with coverage and every script mutation target. `all` selects every companion and the full tooling.
-- **Plan shape:** `RunProducts` is true when a companion is selected; `RunTooling` is true for `Tooling` or `all`. `Suite` is the single companion, `Selected` or `None`. `RunDistribution` and `ConservativeFull` are false. `ChangedPaths`, `BuildProjects` and `ScriptPaths` are empty.
+- **Plan shape:** `RunProducts` is true when a companion is selected; `RunTooling` is true for `Tooling` or `all`. `Suite` is the single companion, `Selected` or `None`. `ConservativeFull` is false. `ChangedPaths`, `BuildProjects` and `ScriptPaths` are empty.
 - **Reasons:** each full suite, and the tooling, records `workflow_dispatch|ManualDispatch`.
 - **Errors:** an empty or blank selection fails with `CiDispatchSuiteRequired`. An unknown name fails with `CiDispatchSuiteUnknown: <name>`; no prefix or wildcard is accepted.
 

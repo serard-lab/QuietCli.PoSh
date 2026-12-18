@@ -537,5 +537,8 @@
       "src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/dependencies.lock.json",
       "src/Core/src/FrenchExDev2.QuietCli.Core.PoSh/resources/yaml/YamlDotNet.dll"
     ]
+  },
+  "equivalents": {
+    "scripts/lib/ToolingResults.psm1:Get-QuietToolingResults:-ceq -> -eq": "Every member result is first reduced to one of the lowercase literals success, failure, cancelled or skipped by -cin, and the compared states are the same lowercase literals, so a case-insensitive comparison selects exactly the same members."
   }
 }

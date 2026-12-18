@@ -10,7 +10,6 @@ Run ./scripts/Sync-GitHubWorkflowsReadme.ps1 -Apply to regenerate graphs and thi
 | --- | --- |
 | [ci.yml](../../../.github/workflows/ci.yml) | [documentation](script-ci.md) |
 | [companions-ci.yml](../../../.github/workflows/companions-ci.yml) | [documentation](script-companions-ci.md) |
-| [distribution-ci.yml](../../../.github/workflows/distribution-ci.yml) | [documentation](script-distribution-ci.md) |
 | [linux-images.yml](../../../.github/workflows/linux-images.yml) | [documentation](script-linux-images.md) |
 | [packages-update.yml](../../../.github/workflows/packages-update.yml) | [documentation](script-packages-update.md) |
 | [pr-cache-cleanup.yml](../../../.github/workflows/pr-cache-cleanup.yml) | [documentation](script-pr-cache-cleanup.md) |
@@ -24,7 +23,6 @@ Run ./scripts/Sync-GitHubWorkflowsReadme.ps1 -Apply to regenerate graphs and thi
 | [sync-credits-apply.yml](../../../.github/workflows/sync-credits-apply.yml) | [documentation](script-sync-credits-apply.md) |
 | [sync-credits-check.yml](../../../.github/workflows/sync-credits-check.yml) | [documentation](script-sync-credits-check.md) |
 | [tooling-ci.yml](../../../.github/workflows/tooling-ci.yml) | [documentation](script-tooling-ci.md) |
-| [tooling-component-ci.yml](../../../.github/workflows/tooling-component-ci.yml) | [documentation](script-tooling-component-ci.md) |
 | [workspace-component-ci.yml](../../../.github/workflows/workspace-component-ci.yml) | [documentation](script-workspace-component-ci.md) |
 
 [Execution model](../execution-model.md) and [automation requirements](../../README-automation-contracts.md).

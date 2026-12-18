@@ -40,6 +40,14 @@ pwsh -NoProfile -File scripts/Invoke-ContainerScriptsTests.ps1 -Coverage  # Linu
 { Test-QuietScriptLayout -WorkspaceRoot $root } | Should -Throw -ExpectedMessage 'ScriptLayoutInvalid: *'
 ```
 
+## Packaged distributions
+
+`GalleryPackaging`, `WorkspacePackage` and `EngineDistributions` install and probe a package as a consumer would.
+
+- No source tree, no Git, no neighbouring checkout: a nearby checkout never substitutes its binary receipt for the package's.
+- A probe emits structured JSON on success and on failure, and keeps a nonzero exit for a rejection.
+- A damaged binary is rejected with the exact `RecallToolsBinaryIntegrityFailed`; a decoder failure or an unrelated child error never counts.
+
 ## Impact headers
 
 A header sits on a line of its own near the top of the test file.

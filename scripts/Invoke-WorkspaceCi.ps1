@@ -52,7 +52,7 @@ if($Profiler){
         $ProfilerModulePath=$tools.ProfilerModulePath;$ClrProfilerPath=$tools.ClrProfilerPath
     }
 }
-if(!$SkipBuild -and $Suite -notin @('WorkspaceLayout','CompanionSmoke')){& ([IO.Path]::Combine($PSScriptRoot,'Build-Workspace.ps1')) -WorkspaceRoot $WorkspaceRoot -Suite $Suite}
+if(!$SkipBuild -and $Suite -ne 'CompanionSmoke'){& ([IO.Path]::Combine($PSScriptRoot,'Build-Workspace.ps1')) -WorkspaceRoot $WorkspaceRoot -Suite $Suite}
 if(!$RunDirectory){$RunDirectory=[IO.Path]::Combine((Get-QuietReportRoot $WorkspaceRoot 'tests'),([DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss')+'-'+[guid]::NewGuid().ToString('N').Substring(0,6)))}
 if(Test-Path -LiteralPath $RunDirectory){throw 'TestRunDirectoryExists'}
 [void][IO.Directory]::CreateDirectory($RunDirectory)

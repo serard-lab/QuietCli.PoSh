@@ -2,7 +2,7 @@
 
 ## Classification contract
 
-Each companion owns its catalogue: Core.Tests, Git.Tests, Vagrant.Tests and Tooling.Tests declare their own literal metadata inside their own .psm1. Their manifests declare TestCatalogue (runner and explicitly scoped helper sources) and TestExecution independently. Shared readers validate these declarations without importing product modules or moving Git/Vagrant cases into a Core-owned registry. The default gate discovers all test projects; use -Suite to inspect one.
+Each companion owns its catalogue: Core.Tests, Git.Tests and Vagrant.Tests declare their own literal metadata inside their own .psm1. Their manifests declare TestCatalogue (runner and explicitly scoped helper sources) and TestExecution independently. Shared readers validate these declarations without importing product modules or moving Git/Vagrant cases into a Core-owned registry. The default gate discovers all test projects; use -Suite to inspect one.
 
 Git preserves its shared-repository prerequisites and declares optional mutation cases in its catalogue. Use `./scripts/Test-TestCaseMetadata.ps1 -Suite Git` for current totals and active case counts. Vagrant declares 14 cases, with six pure Unit parsers eligible for isolated processes; its environment/handler/native-fixture cases remain ordered. Both companion caps are two. EnabledWhen declarations are statically matched to actual literal optional registration guards; active runtime catalogues must match exactly before filtering. ProcessEnvironment is an explicit dependency. Filtered/stopped Git/Vagrant runs preserve Partial/Incomplete scope.
 
@@ -15,7 +15,7 @@ Dependencies use `FileSystem`, `NativeProcess`, `GitProcess`, `DotNetBuild` and 
 ```powershell
 ./scripts/Test-TestCaseMetadata.ps1
 ./scripts/Invoke-WorkspaceChecks.ps1 -Check TestCaseMetadata
-./scripts/Invoke-WorkspaceCi.ps1 -Suite Tooling -SkipBuild -SkipTty -Case 'test case classifications*'
+./scripts/Invoke-ScriptsTests.ps1 -Path 'unit/lib/TestCaseMetadata.Tests.ps1','integration/entrypoints/Test-TestCaseMetadata.Tests.ps1'
 ```
 
 `TestCaseMetadata` is first in the shared local/commit/CI registry. The GitHub check workflow includes Core test-source changes in its path filters. The runtime guard remains active for direct Core/All execution, including manual CI invocations. Classification cannot turn a failed/skipped case into success or qualify a partial run.

@@ -463,7 +463,7 @@ Describe 'companions-ci.yml qualification ordering' {
         $products=$companions['jobs']['products']
         @($products['needs'])|Should -Contain 'images'
         $guard=[string]$products['if']
-        foreach($clause in @('always()','!cancelled()',"needs.images.result == 'success'","needs.plan.result == 'success'","needs.source-checks.result == 'success'","needs.layout-tests.result == 'success'","needs.plan.outputs.run_products == 'true'")){
+        foreach($clause in @('always()','!cancelled()',"needs.images.result == 'success'","needs.plan.result == 'success'","needs.source-checks.result == 'success'","needs.plan.outputs.run_products == 'true'")){
             $guard.Contains($clause)|Should -BeTrue -Because $clause
         }
     }
@@ -479,29 +479,19 @@ Describe 'companions-ci.yml qualification ordering' {
 
 Describe 'companions-ci.yml script-only plans' {
     It 'exposes the plan output <Name> from the plan step' -ForEach @(
-        @{Name='run_layout'},@{Name='tooling_scope'},@{Name='script_tests'},@{Name='script_test_workers'},@{Name='script_mutation_targets'},@{Name='script_mutation_no_input_cache'},@{Name='run_tooling'},
+        @{Name='tooling_scope'},@{Name='script_tests'},@{Name='script_test_workers'},@{Name='script_mutation_targets'},@{Name='script_mutation_no_input_cache'},@{Name='run_tooling'},
         @{Name='run_shared_build'},@{Name='tooling_requires_build'},@{Name='draft'}
     ) {
         [string]$companions['jobs']['plan']['outputs'][$Name]|Should -BeExactly ('${{ steps.plan.outputs.'+$Name+' }}')
     }
 
-    It 'runs the layout tests only when the plan asks for them' {
-        $layout=$companions['jobs']['layout-tests']
-        @($layout['needs']) -join ','|Should -BeExactly 'plan'
-        [string]$layout['if']|Should -BeExactly 'needs.plan.outputs.run_layout == ''true'''
-        [string]$layout['runs-on']|Should -BeExactly 'ubuntu-26.04' -Because 'the layout suite builds nothing and starts no native process'
-        ((& $runs $layout) -join "`n")|Should -Not -Match 'Build-Workspace|dotnet ' -Because 'a build would need the Windows runner and its SDK'
-        @($layout['steps']|Where-Object {([string]$_['uses']) -clike 'actions/setup-dotnet@*'}).Count|Should -Be 0
-    }
-
-    It 'starts the tooling after the layout tests, or without them only when the plan skipped them' {
+    It 'starts the tooling after the plan and the source checks' {
         $tooling=$companions['jobs']['tooling-only']
-        (@($tooling['needs'])|Sort-Object -CaseSensitive) -join ','|Should -BeExactly 'build,layout-tests,plan,source-checks'
+        (@($tooling['needs'])|Sort-Object -CaseSensitive) -join ','|Should -BeExactly 'build,plan,source-checks'
         $guard=[string]$tooling['if']
-        foreach($clause in @('always()','!cancelled()',"needs.plan.result == 'success'","needs.source-checks.result == 'success'","needs.layout-tests.result == 'success' || (needs.layout-tests.result == 'skipped' && needs.plan.outputs.run_layout == 'false')","needs.plan.outputs.run_tooling == 'true'")){
+        foreach($clause in @('always()','!cancelled()',"needs.plan.result == 'success'","needs.source-checks.result == 'success'","needs.plan.outputs.run_tooling == 'true'")){
             $guard.Contains($clause)|Should -BeTrue -Because $clause
         }
-        $guard|Should -Not -Match "needs\.layout-tests\.result == 'failure'"
     }
 
     It 'passes the planned selection <Name> to tooling-ci.yml' -ForEach @(
@@ -524,8 +514,15 @@ Describe 'companions-ci.yml script-only plans' {
         $companions['jobs']['ci-status']['needs']|Should -Contain 'companion-checks'
     }
 
-    It 'keeps every product, smoke and distribution job behind the layout tests' -ForEach @(@{Job='products'},@{Job='smokes'},@{Job='distribution'}) {
-        @($companions['jobs'][$Job]['needs'])|Should -Contain 'layout-tests'
+    It 'has no layout-tests or distribution job and no output that starts one' {
+        foreach($name in 'layout-tests','distribution'){$companions['jobs'].ContainsKey($name)|Should -BeFalse -Because $name}
+        foreach($name in 'run_layout','run_distribution'){$companions['jobs']['plan']['outputs'].ContainsKey($name)|Should -BeFalse -Because $name}
+        @($companions['jobs']['ci-status']['needs'])|Should -Not -Contain 'layout-tests'
+    }
+
+    It 'keeps every product and smoke job behind the source checks' -ForEach @(@{Job='products'},@{Job='smokes'}) {
+        @($companions['jobs'][$Job]['needs'])|Should -Contain 'source-checks'
+        [string]$companions['jobs'][$Job]['if']|Should -Match "needs\.source-checks\.result == 'success'"
     }
 }
 
@@ -601,7 +598,7 @@ Describe 'Shared PR build artifact' {
     }
 
     It 'passes the producer ID to each consumer instead of letting a PR fall back to compilation' {
-        foreach($name in 'products','smokes','tooling-only','companion-checks','distribution','readytorun'){
+        foreach($name in 'products','smokes','tooling-only','companion-checks','readytorun'){
             $job=$companions['jobs'][$name]
             $job['needs']|Should -Contain 'build'
             $job['with']['build_artifact']|Should -BeExactly '${{ needs.build.outputs.artifact }}'
@@ -719,7 +716,7 @@ Describe 'Cache keys and artifact names' {
         ($keys.Owner|Sort-Object) -join ','|Should -BeExactly 'actions/cache-nuget,ci.yml/linux-result'
         foreach($entry in $keys){[string]$entry.Step['with']['key']|Should -BeExactly $expected -Because "$($entry.Owner) shares the NuGet cache of its OS and architecture"}
         $users=@($allSteps|Where-Object {([string]$_.Step['uses']) -ceq './.github/actions/cache-nuget'}|ForEach-Object Owner)
-        foreach($job in 'ci.yml/windows','companions-ci.yml/build','publish-psgallery.yml/package','quietcli2-readytorun.yml/readytorun','quietcli2-readytorun.yml/readytorun-linux','tooling-ci.yml/core-independence','tooling-ci.yml/tooling','tooling-ci.yml/script-tests','workspace-component-ci.yml/component'){$users|Should -Contain $job}
+        foreach($job in 'ci.yml/windows','companions-ci.yml/build','publish-psgallery.yml/package','quietcli2-readytorun.yml/readytorun','quietcli2-readytorun.yml/readytorun-linux','tooling-ci.yml/core-independence','tooling-ci.yml/script-tests','workspace-component-ci.yml/component'){$users|Should -Contain $job}
     }
 }
 

@@ -34,7 +34,6 @@ Then:
 - Unknown shared inputs use an explained conservative fallback.
 - Repository scripts (`scripts/**`, `test/scripts/**`) select only the script tests and script mutation targets they reach (`ScriptsImpact.psm1`).
 - The PowerShell planner supplies generated product profiles to the shared workflow.
-- Tooling and Distribution keep dedicated component entry points.
 - Core tests stay independent of the real Git business module. All keeps Core-first execution.
 
 ```powershell

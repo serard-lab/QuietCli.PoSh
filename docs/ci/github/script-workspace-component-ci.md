@@ -1,10 +1,10 @@
 # workspace-component-ci.yml
 
-<!-- workflow-source-sha256: 45A3D2CC3FEDA838EB4857889DC967838F0B29C5FEAE41EDCBD44057FD4F2D19 -->
+<!-- workflow-source-sha256: 0E83D7ED0CB89C2243C4E57DD85F96FA2CD735A287D2636802F68B1977C1552E -->
 
 ## Purpose
 
-Shared profile-validated workspace build/smoke engine. Supports individual components and an explicit nonempty SmokeBatch. It verifies paths, prepares source-bound dependencies, restores verified target-scoped caches and uses the common local/headless test runner. Full Tooling delegates to its existing workflow. Smokes are separate evidence and never publication qualification.
+Shared profile-validated workspace build/smoke engine. Supports individual components and an explicit nonempty SmokeBatch. It verifies paths, prepares source-bound dependencies, restores verified target-scoped caches and uses the common local/headless test runner. Smokes are separate evidence and never publication qualification.
 
 ## Triggers
 
@@ -12,12 +12,11 @@ Reusable workflow_call.
 
 ## Scripts and effects
 
-PR smokes, Distribution and non-mutation companion campaigns consume the shared build artifact. The standalone path retains its scoped build cache. Mutation campaigns produce their own evidence from isolated source variants.
+PR smokes and non-mutation companion campaigns consume the shared build artifact. The standalone path retains its scoped build cache. Mutation campaigns produce their own evidence from isolated source variants.
 
 The `validate` job stops after 10 minutes, like every other job with a runner: no job relies on the 6 hour default. A caller whose own plan job already ran the same validation passes `prevalidated: true`, and the job is skipped:
-- `companions-ci.yml` does for its smokes, companion checks and Distribution ([New-CiImpactPlan](../../scripts/New-CiImpactPlan.md#validated-calls)); `ci.yml` hands on the value it received;
-- the generated `distribution-ci.yml` and `tooling-component-ci.yml` leave the default `false` and are validated here;
-- `component` and `tooling` accept a passed validation, or a skipped one when `prevalidated` is set, and nothing else;
+- `companions-ci.yml` does for its smokes and companion checks ([New-CiImpactPlan](../../scripts/New-CiImpactPlan.md#validated-calls)); `ci.yml` hands on the value it received;
+- `component` accepts a passed validation, or a skipped one when `prevalidated` is set, and nothing else;
 - the `component` job still validates its own request first, since `Invoke-ComponentCheck.ps1` checks the profile before it builds.
 
 The `cache-nuget` action runs for standalone builds and isolated mutation campaigns, keyed by runner OS, architecture and the same four dependency files as every other workflow. Other artifact consumers do not need to populate the NuGet packages directory.
@@ -32,9 +31,9 @@ Uses profile validation, source-bound build preparation, explicit selected quali
 
 ## Validation and limits
 
-The stable automatic gate requires planning, source checks, generated-layout tests and every selected job. Skipped scopes are untested, not passed. A smoke/build result is not full product or publication qualification. Full native product runs retain their declared host/RID matrix, profiling policy and explicit TTY/Preview exclusions. Cache hits require source/payload/target verification; partial restores rebuild stale distributions.
+The stable automatic gate requires planning, source checks and every selected job. Skipped scopes are untested, not passed. A smoke/build result is not full product or publication qualification. Full native product runs retain their declared host/RID matrix, profiling policy and explicit TTY/Preview exclusions. Cache hits require source/payload/target verification; partial restores rebuild stale distributions.
 
-Only a hosted run proves that a skipped `validate` job leaves the component job running. Local WorkspaceLayout and CompanionSmoke reports exercise the selection and actual integration paths. Hosted matrix results must be inspected for the delivered revision. Authored workflow-source-sha256 receipts are reviewed separately from generated YAML and job graphs.
+Only a hosted run proves that a skipped `validate` job leaves the component job running. Local CompanionSmoke reports and the `test/scripts` Pester tests exercise the integration and selection paths. Hosted matrix results must be inspected for the delivered revision. Authored workflow-source-sha256 receipts are reviewed separately from generated YAML and job graphs.
 
 <!-- workflow-generated:begin -->
 
@@ -48,17 +47,14 @@ Generated from the workflow by Sync-GitHubWorkflowsReadme.ps1. Conditions can sk
 flowchart TD
     event["Triggers: workflow_call"]
     job_component["component"]
-    job_tooling["tooling"]
     job_validate["validate"]
     job_validate --> job_component
-    job_validate --> job_tooling
     event --> job_validate
 ~~~
 
 | Job | Execution | Needs | Condition | Script entry points |
 | --- | --- | --- | --- | --- |
-| component | <code>runner &#36;{{ inputs.runner }}</code> | validate | <code>&#36;{{ !cancelled() &#38;&#38; (needs.validate.result == 'success' &#124;&#124; (inputs.prevalidated &#38;&#38; needs.validate.result == 'skipped')) &#38;&#38; (inputs.suite != 'Tooling' &#124;&#124; inputs.qualification&#95;mode != 'full') }}</code> | [`./scripts/Initialize-Workspace.ps1`](../../scripts/Initialize-Workspace.md), [`./scripts/Get-CompanionBuildKey.ps1`](../../scripts/Get-CompanionBuildKey.md), [`./scripts/Invoke-ComponentCheck.ps1`](../../scripts/Invoke-ComponentCheck.md), [`./scripts/Export-CampaignReport.ps1`](../../scripts/Export-CampaignReport.md) |
-| tooling | reuses ./.github/workflows/tooling-ci.yml | validate | <code>&#36;{{ !cancelled() &#38;&#38; (needs.validate.result == 'success' &#124;&#124; (inputs.prevalidated &#38;&#38; needs.validate.result == 'skipped')) &#38;&#38; inputs.suite == 'Tooling' &#38;&#38; inputs.qualification&#95;mode == 'full' }}</code> |  |
+| component | <code>runner &#36;{{ inputs.runner }}</code> | validate | <code>&#36;{{ !cancelled() &#38;&#38; (needs.validate.result == 'success' &#124;&#124; (inputs.prevalidated &#38;&#38; needs.validate.result == 'skipped')) }}</code> | [`./scripts/Initialize-Workspace.ps1`](../../scripts/Initialize-Workspace.md), [`./scripts/Get-CompanionBuildKey.ps1`](../../scripts/Get-CompanionBuildKey.md), [`./scripts/Invoke-ComponentCheck.ps1`](../../scripts/Invoke-ComponentCheck.md), [`./scripts/Export-CampaignReport.ps1`](../../scripts/Export-CampaignReport.md) |
 | validate | runner ubuntu-26.04 |  | <code>&#36;{{ !inputs.prevalidated }}</code> | [`./scripts/Invoke-ComponentCheck.ps1`](../../scripts/Invoke-ComponentCheck.md) |
 
 <!-- workflow-generated:end -->

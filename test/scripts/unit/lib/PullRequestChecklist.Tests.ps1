@@ -263,14 +263,12 @@ Describe 'Pull request CI checklist' {
         (Test-QuietPullRequestCiSelection $current $proof) | Should -Be $Expected -Because 'a draft run starts no campaign, so it never stands for a full run'
     }
 
-    It 'adds Preview, ReadyToRun and full Tooling without replacing the mandatory suite and distribution' {
+    It 'adds Preview, ReadyToRun and full Tooling without replacing the mandatory suite' {
         $plan=Get-QuietCiDispatchImpact -WorkspaceRoot $root -Suite Git
-        $plan.RunDistribution=$true
         Add-QuietCiPullRequestSelection -Plan $plan -WorkspaceRoot $root -Options mutation,readytorun,preview
         $plan.FullSuites | Should -Contain 'Git'
         $plan.FullSuites | Should -Contain 'Core'
         $plan.RunTooling | Should -BeTrue
-        $plan.RunDistribution | Should -BeTrue
         $plan.RunReadyToRun | Should -BeTrue
         $plan.RunPreview | Should -BeTrue
         $plan.Reasons.Reason | Should -Contain 'RequestedByPullRequestChecklist'

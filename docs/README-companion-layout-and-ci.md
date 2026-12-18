@@ -22,13 +22,12 @@ src/
     Vagrant.slnx
     src/FrenchExDev2.QuietCli.Vagrant.PoSh/
     test/FrenchExDev2.QuietCli.Vagrant.Tests.PoSh/
-  Tooling/
-    Tooling.slnx
-    test/FrenchExDev2.QuietCli.Tooling.Tests.PoSh/
-  Distribution/
-    Distribution.slnx
-    test/FrenchExDev2.QuietCli.Distribution.Tests.PoSh/
+test/scripts/
 ~~~
+
+Every group under src is a product companion. The tests and mutants of the repository
+automation (`scripts/`) live under `test/scripts`, outside every product group: see
+[script tests](../test/scripts/README.md).
 
 Module names, GUIDs and Gallery identities do not depend on directory locations.
 PrivateData.QuietCli.SolutionGroup associates each inert manifest with its group.
@@ -56,12 +55,10 @@ GitHub workflow files remain under the root .github/workflows directory:
 | Core | ci.yml | src/Core/Core.slnx |
 | Git | ci.yml | src/Git/Git.slnx |
 | Vagrant | ci.yml | src/Vagrant/Vagrant.slnx |
-| Tooling | tooling-component-ci.yml | src/Tooling/Tooling.slnx |
-| Distribution | distribution-ci.yml | src/Distribution/Distribution.slnx |
 
 The planner supplies product profiles to the shared CI matrix from the companion catalogue.
 For a manual product smoke or build, use `ci.yml` with `suite`, `qualification_mode` and
-`run_tooling=false`. Tooling and Distribution keep their dedicated component workflows.
+`run_tooling=false`. A group without a companion profile is rejected (`CompanionCiProfileMissing`).
 
 A change limited to repository scripts (`scripts/**`, `test/scripts/**`) runs only the script tests and
 script mutation targets it reaches, through
@@ -163,13 +160,13 @@ while compilation remains limited to stale or unpublished projects. Restore fail
 
 ~~~powershell
 ./scripts/Invoke-WorkspaceChecks.ps1
-./scripts/Invoke-WorkspaceCi.ps1 -Suite WorkspaceLayout -SkipBuild
+./scripts/Invoke-ScriptsTests.ps1 -Path 'unit/lib/WorkspaceLayout.Tests.ps1','unit/lib/WorkspaceSolutions.Tests.ps1','unit/lib/CiImpact.Tests.ps1'
 ./scripts/Invoke-WorkspaceCi.ps1 -Suite CompanionSmoke -SmokeSuitesJson '["Core","Git","Vagrant"]' -SkipBuild
 ~~~
 
 Local suites retain their dedicated visible monitor and saved terminal reports.
-WorkspaceLayout covers 120-companion selection, XML properties/malformed inputs,
-generation previews, multiple modules per group and targeted selection mutations.
+The `test/scripts` Pester tests cover selection, XML properties/malformed inputs,
+generation previews and multiple modules per group; PSMutant judges their libraries.
 Smokes check actual imports and native integration, and are recorded as smokes.
 
 Source policy changes require their affected regression/property/fuzz/mutation
@@ -177,9 +174,10 @@ campaigns. A selective success does not establish global or publication
 qualification. Publication retains the exact-revision, current-run All evidence
 and explicit tag requirements.
 
-Workflow documentation remains authored and reviewed. The workflow generator does
-not refresh source-SHA review receipts. After reviewing the matching document,
-regenerate the workflow graphs/index and run the shared gates.
+Workflow documentation remains authored and reviewed. No workflow is generated from
+the companion catalogue, and the graph generator does not refresh source-SHA review
+receipts. After reviewing the matching document, regenerate the workflow graphs/index
+and run the shared gates.
 
 <!-- credits:begin -->
 ## Credits

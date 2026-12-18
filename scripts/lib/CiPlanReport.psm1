@@ -44,9 +44,7 @@ function Write-QuietCiPlanReport {
         $choices=if($Plan.PullRequestOptions.Count){$Plan.PullRequestOptions -join ', '}else{'none'}
         $lines.Add('Requested PR options: '+$choices+'.')
     }
-    if($Plan.PSObject.Properties['RunLayout']){
-        $lines.Add('Layout tests: '+$Plan.RunLayout+'.')
-        $lines.Add('Distribution: '+$Plan.RunDistribution+'.')
+    if($Plan.PSObject.Properties['ScriptTests']){
         $lines.Add('Script test files: '+$Plan.ScriptTests.Count+'.')
         $lines.Add('Script tests require a Core/Git build: '+$Plan.ScriptTestsRequireBuild+'.')
         $lines.Add('Script mutation targets: '+(@($Plan.ScriptMutationTargets) -join ', ')+'.')
